@@ -7,27 +7,31 @@ defmodule SecantService.Application do
 
   @impl true
   def start(_type, _args) do
-    children = [
-      SecantServiceWeb.Telemetry,
-      SecantService.Repo,
-      {DNSCluster, query: Application.get_env(:secant_service, :dns_cluster_query) || :ignore},
-      {Oban,
-       AshOban.config(
-         Application.fetch_env!(:secant_service, :ash_domains),
-         Application.fetch_env!(:secant_service, Oban)
-       )},
-      # Start the Finch HTTP client for sending emails
-      {Phoenix.PubSub, name: SecantService.PubSub},
-      {Finch, name: SecantService.Finch},
-      {Registry, keys: :unique, name: Registry.NodeDBWriter},
-      {Registry, keys: :unique, name: Registry.NodeValues},
-      {Registry, keys: :unique, name: Registry.NodeServices},
-      {Registry, keys: :unique, name: Registry.PlotCache},
-      # the NodeDBWriters' writes
-      {Task.Supervisor, name: SecantService.TaskSupervisor},
-      SecantClient.Supervisor,
-      {SecantService.NodeSupervisor, []}
-    ]
+    children =
+      [
+        SecantServiceWeb.Telemetry,
+        SecantService.Repo,
+        {DNSCluster, query: Application.get_env(:secant_service, :dns_cluster_query) || :ignore},
+        {Oban,
+         AshOban.config(
+           Application.fetch_env!(:secant_service, :ash_domains),
+           Application.fetch_env!(:secant_service, Oban)
+         )},
+        # Start the Finch HTTP client for sending emails
+        {Phoenix.PubSub, name: SecantService.PubSub},
+        {Finch, name: SecantService.Finch},
+        {Registry, keys: :unique, name: Registry.NodeDBWriter},
+        {Registry, keys: :unique, name: Registry.NodeValues},
+        {Registry, keys: :unique, name: Registry.NodeServices},
+        {Registry, keys: :unique, name: Registry.PlotCache},
+        # the NodeDBWriters' writes, and loads of the system definitions directory
+        {Task.Supervisor, name: SecantService.TaskSupervisor}
+      ] ++
+        systems_loader() ++
+        [
+          SecantClient.Supervisor,
+          {SecantService.NodeSupervisor, []}
+        ]
 
     # Tests start the NodeManager themselves (see SecantService.NodeCase)
     node_manager =
@@ -50,6 +54,16 @@ defmodule SecantService.Application do
     result = Supervisor.start_link(children, opts)
 
     result
+  end
+
+  # Loads SECoP system definitions from SECANT_SYSTEMS_DIR, under a supervisor
+  # of its own that is never restarted: a crash-looping loader stops watching
+  # the directory but cannot restart the application and its node connections.
+  defp systems_loader do
+    case Application.get_env(:secant_service, :systems_dir) do
+      nil -> []
+      dir -> [SecantServiceWeb.Systems.Loader.supervisor_spec(dir: dir)]
+    end
   end
 
   # Tell Phoenix to update the endpoint configuration

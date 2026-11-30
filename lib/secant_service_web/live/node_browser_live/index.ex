@@ -24,6 +24,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     socket =
       socket
       |> assign(:node, node)
+      # before the matches are worked out, so a load in between is not missed
+      |> assign(:systems_generation, follow_system_definitions(socket))
       |> assign(:systems, systems_for(node))
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
@@ -73,6 +75,29 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   def handle_event("plot_parameter", %{"param" => param}, socket) do
     plot_param = if param in ["", socket.assigns.plot_param], do: nil, else: param
     {:noreply, assign(socket, :plot_param, plot_param)}
+  end
+
+  # The system definitions directory was loaded again: a node with systems
+  # re-mounts in place, keeping the module, to show the new definitions.
+  @impl true
+  def handle_info({:system_definitions, generation}, socket) do
+    %{systems_generation: seen, systems: systems, node: node} = socket.assigns
+
+    if is_integer(seen) and generation > seen and node != nil and systems.bindings != %{} do
+      query = if module = socket.assigns.selected_module, do: [module: module], else: []
+
+      {:noreply, push_navigate(socket, to: ~p"/browse/node/#{node.uuid}?#{query}", replace: true)}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  # Subscribe before reading the generation, so a load in between is not missed.
+  defp follow_system_definitions(socket) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.system_definitions())
+      SecantServiceWeb.Systems.generation()
+    end
   end
 
   def selected_module(%{modules: modules}, name), do: Enum.find(modules, &(&1.name == name))

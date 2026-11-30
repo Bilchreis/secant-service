@@ -36,6 +36,13 @@ services:
       # 'db' hostname is not resolvable with host networking (no Docker DNS),
       # so we point directly at localhost where the db container port is mapped.
       - DATABASE_URL=ecto://postgres:postgres@localhost:5433/secant_service_db
+      # System definitions from a directory of your own (README, "System
+      # definitions from a directory"): ./systems/current on the host. The
+      # parent is mounted, read-only and readable by nobody, so a new
+      # `current` swapped in by a rename is seen.
+      # - SECANT_SYSTEMS_DIR=/systems/current
+    # volumes:
+    #   - ./systems:/systems:ro
     depends_on:
       db:
         condition: service_healthy

@@ -5,18 +5,33 @@ defmodule SecantServiceWeb.Systems do
 
   ## Finding them
 
-  A system definition is found when its module sits under
-  `SecantServiceWeb.Systems.` and declares
-  `@behaviour SecantServiceWeb.SystemDefinition`; no registration is needed.
-  They are tried by module name. Two optional settings override that:
+  System definitions come from two places, without registration:
+
+    * the definitions directory (`SECANT_SYSTEMS_DIR`), loaded and reloaded
+      by `SecantServiceWeb.Systems.Loader`: every module there that declares
+      `@behaviour SecantServiceWeb.SystemDefinition`;
+    * the application itself: modules under `SecantServiceWeb.Systems.` that
+      declare that behaviour (`discovered/0`).
+
+  Directory definitions are tried first, then the built-in ones, each by
+  module name, so a deployment can replace a shipped definition. Two optional
+  settings override that:
 
     * `config :secant_service, :systems, [Mod, …]` uses exactly that list,
       in that order (tests register their test systems this way);
-    * `config :secant_service, :disabled_systems, [Mod, …]` leaves those out.
+    * `config :secant_service, :disabled_systems, [Mod, …]` leaves those out,
+      whichever source they come from.
 
-  The module list is the application's, read when it is loaded: a running
-  dev server finds a newly added system module after a restart (edits to an
-  existing one reload as usual).
+  The application's module list is read when it is loaded: a running dev
+  server finds a newly added built-in system module after a restart (edits to
+  an existing one reload as usual).
+
+  ## The registry
+
+  The loaded directory build lives in one `:persistent_term`
+  (`registry_key/0`): `%{generation:, definitions:, modules:, retired:}`.
+  `generation/0` counts successful loads; pages compare it to re-mount after
+  a load (see `SecantService.Topics.system_definitions/0`).
 
   ## Matching
 
@@ -37,18 +52,36 @@ defmodule SecantServiceWeb.Systems do
 
   @namespace "Elixir.SecantServiceWeb.Systems."
 
-  @doc "The system definitions in use: found or listed, without the disabled ones."
+  @doc """
+  The system definitions in use: listed, or the directory's followed by the
+  built-in ones, without the disabled ones.
+  """
   def configured do
     disabled = Application.get_env(:secant_service, :disabled_systems, [])
 
     systems =
       case Application.get_env(:secant_service, :systems) do
         listed when is_list(listed) -> listed
-        _ -> discovered()
+        _ -> loaded().definitions ++ discovered()
       end
 
     Enum.reject(systems, &(&1 in disabled))
   end
+
+  @empty %{generation: 0, definitions: [], modules: %{}, retired: []}
+
+  @doc false
+  def registry_key, do: {__MODULE__, :loaded}
+
+  @doc """
+  The loaded directory build: `%{generation:, definitions:, modules:,
+  retired:}`, with `modules` as `%{module => {file, bytecode}}`. Generation 0
+  and nothing loaded before the first successful load.
+  """
+  def loaded, do: :persistent_term.get(registry_key(), @empty)
+
+  @doc "The number of successful directory loads so far (0 before the first)."
+  def generation, do: loaded().generation
 
   @doc """
   The system definitions under `SecantServiceWeb.Systems.`, by module name:

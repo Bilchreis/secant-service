@@ -120,6 +120,8 @@ config :secant_service, :plot_db,
 #
 #     config :secant_service, :disabled_systems, [SecantServiceWeb.Systems.PowerSupply]
 #
+# Definitions loaded from the directory named by SECANT_SYSTEMS_DIR (see
+# config/runtime.exs) can be switched off the same way.
 # `config :secant_service, :systems, [...]` uses exactly that list instead.
 # See `SecantServiceWeb.Systems`.
 

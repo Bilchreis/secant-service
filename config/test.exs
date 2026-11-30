@@ -55,3 +55,6 @@ config :phoenix_live_view,
 
 # NodeValues batches changed values; publish quickly so tests need not wait
 config :secant_service, values_publish_interval: 10
+
+# Tests drive the loader of runtime system definitions directly: no scanning
+config :secant_service, systems_poll_ms: false
