@@ -137,6 +137,29 @@ defmodule SecantService.SecNodes.Module do
     Util.display_name(module.name)
   end
 
+  @doc """
+  The module a proxy module copies, from its custom property `_origin`:
+  `%{equipment_id: _, module: _}`, or `nil` when the module declares none or
+  a malformed one. It names the module that runs the hardware, so every
+  proxy layer declares the same origin.
+  """
+  @spec origin(map()) :: %{equipment_id: String.t(), module: String.t()} | nil
+  def origin(%{custom_properties: %{} = properties}) do
+    with %{} = origin <- properties["_origin"] || properties[:_origin],
+         equipment_id when is_binary(equipment_id) and equipment_id != "" <-
+           origin["equipment_id"] || origin[:equipment_id],
+         module when is_binary(module) and module != "" <- origin["module"] || origin[:module] do
+      %{equipment_id: equipment_id, module: module}
+    else
+      _ -> nil
+    end
+  end
+
+  def origin(_module), do: nil
+
+  @doc "Whether the module is a proxy of a module on another node (see `origin/1`)."
+  def proxy?(module), do: origin(module) != nil
+
   def has_status?(module) do
     case module.parameters do
       %Ash.NotLoaded{} ->
