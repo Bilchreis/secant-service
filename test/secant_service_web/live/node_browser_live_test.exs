@@ -18,6 +18,33 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
     assert has_element?(view, ~s(#nexus-export[href="/export/node/#{node.uuid}"][download]))
   end
 
+  test "a stored proxy module is marked and names its origin as text" do
+    node = generate(sec_node(equipment_id: "proxy rack"))
+
+    generate(
+      sec_module(
+        sec_node_id: node.uuid,
+        name: "cryo_p",
+        custom_properties: %{"_origin" => %{"equipment_id" => "rack1", "module" => "cryo"}}
+      )
+    )
+
+    generate(sec_module(sec_node_id: node.uuid, name: "heater"))
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}?module=cryo_p")
+
+    assert has_element?(view, "#history-panel #proxy-badge")
+    assert has_element?(view, "#proxy-origin", "cryo")
+    assert has_element?(view, "#proxy-origin", "rack1")
+    refute has_element?(view, "#proxy-origin-link")
+    refute has_element?(view, "#proxy-origin-disconnected")
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}?module=heater")
+
+    refute has_element?(view, "#proxy-badge")
+    refute has_element?(view, "#proxy-origin")
+  end
+
   describe "historical plot envelopes" do
     @double %{"type" => "double", "unit" => "K"}
 

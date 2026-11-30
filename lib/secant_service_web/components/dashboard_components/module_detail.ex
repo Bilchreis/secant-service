@@ -30,6 +30,10 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   attr :bindings, :map, default: %{}, doc: "module name → SECoP system bindings"
   attr :matches, :map, default: %{}, doc: "module name → system match"
 
+  attr :nodes, :map,
+    default: nil,
+    doc: "connected nodes (node id → summary), to link a proxy module's origin; nil for none"
+
   def module_detail(assigns) do
     module = assigns.module
     plot_parameter = assigns.plot_param && Module.get_parameter(module, assigns.plot_param)
@@ -53,6 +57,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       |> assign(:acq_controller, Acquisition.controller_of(module, assigns.node.modules))
       |> assign(:module_bindings, Map.get(assigns.bindings, module.name, []))
       |> assign(:plot_spec, plot_spec(module, plot_parameter, assigns.matches))
+      |> assign(:origin, Module.origin(module))
+      |> assign(:origin_node, origin_node(Module.origin(module), assigns.nodes))
 
     ~H"""
     <div class="flex flex-col gap-4" id={"module-detail-" <> @module.name}>
@@ -62,6 +68,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px] text-muted">
             {class_label(@module.highest_interface_class)}
           </span>
+          <.proxy_badge id="proxy-badge" module={@module} />
           <span class="flex-1"></span>
           <.live_component
             :if={@mode == :live and Module.has_status?(@module)}
@@ -241,6 +248,24 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <.property prop_key="interface classes" value_class="font-mono text-xs">
             {Enum.join(@module.interface_classes || [], ", ")}
           </.property>
+          <.property :if={@origin} prop_key="proxy of">
+            <span id="proxy-origin">
+              <.link
+                :if={is_map(@origin_node)}
+                id="proxy-origin-link"
+                patch={"/dashboard?" <> URI.encode_query(node: node_id_str(@origin_node), module: @origin.module)}
+                class="link font-semibold"
+              >
+                {@origin.module} on {@origin.equipment_id}
+              </.link>
+              <span :if={!is_map(@origin_node)}>
+                <span class="font-semibold">{@origin.module}</span> on {@origin.equipment_id}
+              </span>
+              <span :if={@origin_node == :none} id="proxy-origin-disconnected" class="text-muted">
+                · not connected
+              </span>
+            </span>
+          </.property>
           <.property :if={@module.group} prop_key="group">{@module.group}</.property>
           <.property :if={@module.visibility} prop_key="visibility">{@module.visibility}</.property>
           <.property
@@ -380,6 +405,25 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   end
 
   defp plot_spec(_module, _plot_parameter, _matches), do: nil
+
+  # The connected node a proxy's origin names: its summary when exactly one
+  # has the equipment id, `:none` when none has, `nil` when several have (the
+  # origin can't be told apart) or no node list was given. The list keeps
+  # nodes that lost their connection, which don't count.
+  defp origin_node(%{equipment_id: equipment_id}, %{} = nodes) do
+    connected =
+      Enum.filter(Map.values(nodes), fn node ->
+        node[:equipment_id] == equipment_id and node[:state] == :initialized
+      end)
+
+    case connected do
+      [node] -> node
+      [] -> :none
+      _ -> nil
+    end
+  end
+
+  defp origin_node(_origin, _nodes), do: nil
 
   defp acq_channels(module, modules) do
     if Acquisition.controller?(module), do: Acquisition.channels(module, modules), else: []

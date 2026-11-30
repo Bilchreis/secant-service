@@ -173,6 +173,25 @@ defmodule SecantServiceWeb.SECoPComponents do
     """
   end
 
+  attr :id, :string, required: true
+  attr :module, :map, required: true
+
+  @doc "Marks a proxy module (one with `SecantService.SecNodes.Module.origin/1`); renders nothing for others."
+  def proxy_badge(assigns) do
+    assigns = assign(assigns, :origin, SecantService.SecNodes.Module.origin(assigns.module))
+
+    ~H"""
+    <span
+      :if={@origin}
+      id={@id}
+      class="badge badge-outline badge-xs shrink-0 font-mono text-muted"
+      title={"Proxy of " <> @origin.module <> " on " <> @origin.equipment_id}
+    >
+      proxy
+    </span>
+    """
+  end
+
   attr :id, :string, default: "connect-node", doc: "prefix for the ids, unique per instance"
 
   def connect_node(assigns) do

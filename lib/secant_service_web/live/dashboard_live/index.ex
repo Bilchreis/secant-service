@@ -189,7 +189,10 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign_selected_module(socket, params["module"])}
   end
 
-  defp assign_selected_module(%{assigns: %{current_node: nil}} = socket, _name), do: socket
+  # A node whose services are still starting: keep the requested module, so
+  # `load_node/2` opens it once they are up.
+  defp assign_selected_module(%{assigns: %{current_node: nil}} = socket, name),
+    do: assign(socket, selected_module: name, plot_param: nil)
 
   defp assign_selected_module(socket, name) do
     modules = socket.assigns.current_node.modules

@@ -19,6 +19,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   alias SecantServiceWeb.Systems
 
   import SecantServiceWeb.DashboardComponents
+  import SecantServiceWeb.SECoPComponents, only: [proxy_badge: 1]
 
   @card_commands ["stop", "go"]
 
@@ -157,6 +158,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
                                                                                      else: "channels"}
           </span>
         </button>
+        <.proxy_badge id={"acq-" <> @module.name <> "-proxy"} module={@module} />
         <div :if={Module.has_status?(@module)} class="min-w-0 flex-1 basis-40">
           <.live_component
             module={ModuleIndicator}
@@ -280,6 +282,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             {Util.display_name(@module.name)}
           </span>
         </button>
+        <.proxy_badge id={"acq-channel-" <> @module.name <> "-proxy"} module={@module} />
         <.live_component
           :if={Module.has_status?(@module)}
           module={ModuleIndicator}
@@ -535,6 +538,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             {class_label(@module.highest_interface_class)}
           </span>
         </button>
+        <.proxy_badge id={"card-" <> @module.name <> "-proxy"} module={@module} />
         {render_slot(@badge)}
       </header>
 

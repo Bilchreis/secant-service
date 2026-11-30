@@ -241,5 +241,143 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert render(view) =~ "temp"
   end
 
+  describe "proxy modules" do
+    # a node with the ordinary module `heater` and `proxy`, a proxy of
+    # `cryo` on the node with the equipment id `origin_eq`
+    defp connect_proxy(node_id, origin_eq, proxy \\ "cryo_p") do
+      raw =
+        "proxy-#{elem(node_id, 1)}"
+        |> raw_description(%{proxy => ["value", "status"], "heater" => ["value"]})
+        |> put_in([:modules, String.to_atom(proxy), :_origin], %{
+          equipment_id: origin_eq,
+          module: "cryo"
+        })
+
+      state = connect_node(node_id, raw)
+      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+      state
+    end
+
+    defp connect_origin(origin_eq) do
+      node_id = unique_node_id()
+      state = connect_node(node_id, raw_description(origin_eq, %{"cryo" => ["value", "status"]}))
+      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+      {node_id, state}
+    end
+
+    defp origin_link(node_id),
+      do:
+        ~s(#proxy-origin-link[href="/dashboard?node=#{URI.encode_www_form(topic(node_id))}&module=cryo"])
+
+    setup %{node_id: node_id} do
+      {:ok, origin_eq: "rack-#{elem(node_id, 1)}"}
+    end
+
+    test "only the proxy's card is marked", %{conn: conn, node_id: node_id, path: path} = ctx do
+      connect_proxy(node_id, ctx.origin_eq)
+      view = open_dashboard(conn, path)
+
+      assert has_element?(view, "#card-cryo_p #card-cryo_p-proxy")
+      refute has_element?(view, "#card-heater-proxy")
+    end
+
+    test "an origin that is not connected is named without a link",
+         %{conn: conn, node_id: node_id, path: path} = ctx do
+      connect_proxy(node_id, ctx.origin_eq)
+      view = open_dashboard(conn, path <> "&module=cryo_p")
+
+      assert has_element?(view, "#inspector #proxy-badge")
+      assert has_element?(view, "#proxy-origin", "cryo")
+      assert has_element?(view, "#proxy-origin", ctx.origin_eq)
+      assert has_element?(view, "#proxy-origin-disconnected")
+      refute has_element?(view, "#proxy-origin-link")
+
+      # an ordinary module names no origin
+      render_patch(view, path <> "&module=heater")
+      refute has_element?(view, "#proxy-origin")
+      refute has_element?(view, "#proxy-badge")
+    end
+
+    test "the link follows the origin node connecting and disconnecting, and opens its module",
+         %{conn: conn, node_id: node_id, path: path} = ctx do
+      connect_proxy(node_id, ctx.origin_eq)
+      view = open_dashboard(conn, path <> "&module=cryo_p")
+      refute has_element?(view, "#proxy-origin-link")
+
+      {origin_id, origin} = connect_origin(ctx.origin_eq)
+      rerender(view)
+
+      assert has_element?(view, origin_link(origin_id))
+      refute has_element?(view, "#proxy-origin-disconnected")
+
+      # the origin loses its connection: it stays in the node list
+      lost = %{origin | state: :disconnected}
+      broadcast("state_change", {:state_change, topic(origin_id), lost})
+      rerender(view)
+
+      refute has_element?(view, "#proxy-origin-link")
+      assert has_element?(view, "#proxy-origin-disconnected")
+
+      back = %{lost | state: :initialized}
+      broadcast("state_change", {:state_change, topic(origin_id), back})
+      rerender(view)
+
+      view |> element("#proxy-origin-link") |> render_click()
+      assert_patch(view, "/dashboard?node=#{URI.encode_www_form(topic(origin_id))}&module=cryo")
+      render_async(view)
+
+      assert has_element?(view, "#inspector #module-detail-cryo")
+      assert has_element?(view, "#card-cryo")
+      refute has_element?(view, "#proxy-origin")
+    end
+
+    test "the link opens the origin's module when its services are still starting",
+         %{conn: conn, node_id: node_id, path: path} = ctx do
+      connect_proxy(node_id, ctx.origin_eq)
+      view = open_dashboard(conn, path <> "&module=cryo_p")
+
+      # the origin is known to the page, its services are not up yet; its
+      # first module is not the linked one
+      origin_id = unique_node_id()
+      raw = raw_description(ctx.origin_eq, %{"aaa" => ["value"], "cryo" => ["value", "status"]})
+      seed_node_table(origin_id, raw)
+      origin = node_state(origin_id, raw)
+      start_supervised!({FakeNodeStatem, {origin_id, origin, []}})
+      send(view.pid, {:new_node, topic(origin_id), origin})
+
+      view |> element("#proxy-origin-link") |> render_click()
+      refute has_element?(view, "#inspector")
+
+      broadcast("new_node", {:new_node, topic(origin_id), origin})
+      assert_receive {:node_services_ready, ^origin_id, _}, 5_000
+      rerender(view)
+
+      assert has_element?(view, "#inspector #module-detail-cryo")
+    end
+
+    test "an equipment id two connected nodes share gets no link",
+         %{conn: conn, node_id: node_id, path: path} = ctx do
+      connect_proxy(node_id, ctx.origin_eq)
+      connect_origin(ctx.origin_eq)
+      connect_origin(ctx.origin_eq)
+      view = open_dashboard(conn, path <> "&module=cryo_p")
+
+      assert has_element?(view, "#proxy-origin", ctx.origin_eq)
+      refute has_element?(view, "#proxy-origin-link")
+      refute has_element?(view, "#proxy-origin-disconnected")
+    end
+
+    test "a proxy of a proxy links the origin, not the proxy between",
+         %{conn: conn, node_id: node_id, path: path} = ctx do
+      # cryo_pp on this node copies cryo_p on another, which copies cryo
+      connect_proxy(node_id, ctx.origin_eq, "cryo_pp")
+      connect_proxy(unique_node_id(), ctx.origin_eq, "cryo_p")
+      {origin_id, _state} = connect_origin(ctx.origin_eq)
+      view = open_dashboard(conn, path <> "&module=cryo_pp")
+
+      assert has_element?(view, origin_link(origin_id))
+    end
+  end
+
   defp escape(id), do: String.replace(id, ~r/([.:])/, "\\\\\\1")
 end
