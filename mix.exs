@@ -17,6 +17,8 @@ defmodule SecantService.MixProject do
       deps: deps(),
       compilers: [:phoenix_live_view] ++ Mix.compilers(),
       listeners: [Phoenix.CodeReloader],
+      # sample system definitions for bin/check_systems, not tests
+      test_ignore_filters: [&String.starts_with?(&1, "test/fixtures/")],
       dialyzer: [
         # in _build, which CI caches with the rest of the build
         plt_core_path: "_build/#{Mix.env()}",

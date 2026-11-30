@@ -20,6 +20,16 @@ if System.get_env("PHX_SERVER") do
   config :secant_service, SecantServiceWeb.Endpoint, server: true
 end
 
+# A directory of SECoP system definition sources (`.ex` files), compiled and
+# reloaded by the running service; see `SecantServiceWeb.Systems.Loader` and
+# the README. Tests load their own directories.
+if config_env() != :test do
+  case System.get_env("SECANT_SYSTEMS_DIR") do
+    dir when dir in [nil, ""] -> nil
+    dir -> config :secant_service, :systems_dir, dir
+  end
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||

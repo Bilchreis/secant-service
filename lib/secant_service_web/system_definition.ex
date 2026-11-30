@@ -12,6 +12,14 @@ defmodule SecantServiceWeb.SystemDefinition do
   `SecantServiceWeb.Systems` finds it; no registration is needed (see there
   for the settings that list or disable systems explicitly).
 
+  A deployment can also keep definitions as source files in a directory of
+  its own (`SECANT_SYSTEMS_DIR`), which the running service compiles and
+  reloads (`SecantServiceWeb.Systems.Loader`). They are written the same way,
+  under any namespace the service does not use, and are tried before the
+  built-in ones. A definition there is checked when it loads: every callback
+  of the definition and of its role modules is called for each listed
+  version, and must return the documented shape without raising.
+
       defmodule SecantServiceWeb.Systems.PowerSupply do
         @behaviour SecantServiceWeb.SystemDefinition
 

@@ -15,6 +15,9 @@ defmodule SecantService.Topics do
       starts and ends of recording, `{:recording, :stopped | :resumed, ms, reason}`,
       from `SecantService.PlotCache`
     * `node_services/0`: services started and stopped, from `SecantService.NodeManager`
+    * `system_definitions/0`: `{:system_definitions, generation}` after each
+      successful load of the definitions directory, from
+      `SecantServiceWeb.Systems.Load`
   """
 
   @type node_id :: {charlist() | String.t(), :inet.port_number()}
@@ -33,6 +36,9 @@ defmodule SecantService.Topics do
 
   @spec node_services() :: String.t()
   def node_services, do: "node_services"
+
+  @spec system_definitions() :: String.t()
+  def system_definitions, do: "system_definitions"
 
   @doc """
   `"host:port"`: how secant_client names a node in its broadcasts (the

@@ -84,6 +84,81 @@ defmodule SecantServiceWeb.SystemsTest do
     end
   end
 
+  describe "definitions from the directory" do
+    alias SecantServiceWeb.RuntimeSystems
+    alias SecantServiceWeb.Systems.DiscoveryProbe
+
+    @describetag :tmp_dir
+
+    setup do
+      Application.delete_env(:secant_service, :systems)
+      Application.delete_env(:secant_service, :disabled_systems)
+      RuntimeSystems.setup_cleanup()
+    end
+
+    defp probe_node(role \\ "probe") do
+      sys_node(
+        %{"p" => %{"system" => "DiscoveryProbe:0", "modules" => %{role => "cur"}}},
+        @modules
+      )
+    end
+
+    test "a directory definition is found, ahead of the built-in ones", %{tmp_dir: dir} do
+      %{definition: mfc} = RuntimeSystems.definition(dir, system: "MfcGroup", role: "group")
+      assert {:ok, %{generation: 1}} = RuntimeSystems.load(dir)
+
+      assert Systems.configured() == [mfc | Systems.discovered()]
+      assert Systems.generation() == 1
+
+      node =
+        sys_node(
+          %{"m" => %{"system" => "MfcGroup:0", "modules" => %{"group" => "cur"}}},
+          @modules
+        )
+
+      assert %{system: ^mfc} = Systems.matches(node)["cur"]
+    end
+
+    test "an explicit list leaves an unlisted directory definition out", %{tmp_dir: dir} do
+      %{definition: definition} =
+        RuntimeSystems.definition(dir, system: "MfcGroup", role: "group")
+
+      assert {:ok, _} = RuntimeSystems.load(dir)
+
+      configure([PowerSupply])
+      assert Systems.configured() == [PowerSupply]
+      refute definition in Systems.configured()
+    end
+
+    test "a disabled directory definition is left out", %{tmp_dir: dir} do
+      %{definition: definition} =
+        RuntimeSystems.definition(dir, system: "MfcGroup", role: "group")
+
+      assert {:ok, _} = RuntimeSystems.load(dir)
+
+      Application.put_env(:secant_service, :disabled_systems, [definition])
+      refute definition in Systems.configured()
+    end
+
+    test "a directory definition wins over a built-in one for the same role", %{tmp_dir: dir} do
+      assert %{system: DiscoveryProbe} = Systems.matches(probe_node())["cur"]
+
+      %{definition: definition, role: role} =
+        RuntimeSystems.definition(dir, system: "DiscoveryProbe", role: "probe")
+
+      assert {:ok, _} = RuntimeSystems.load(dir)
+      assert %{system: ^definition, role: ^role} = Systems.matches(probe_node())["cur"]
+    end
+
+    test "a role only the built-in definition has still matches it", %{tmp_dir: dir} do
+      RuntimeSystems.definition(dir, system: "DiscoveryProbe", role: "other")
+      assert {:ok, _} = RuntimeSystems.load(dir)
+
+      assert %{system: DiscoveryProbe, role: PlotOnly} =
+               Systems.matches(probe_node("probe"))["cur"]
+    end
+  end
+
   test "no systems configured gives no matches" do
     configure([])
     assert Systems.matches(sys_node(ps(), @modules)) == %{}

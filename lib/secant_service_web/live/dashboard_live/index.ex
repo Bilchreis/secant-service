@@ -46,6 +46,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     socket =
       socket
+      # before the matches are worked out, so a load in between is not missed
+      |> assign(:systems_generation, follow_system_definitions(socket))
       |> Model.to_socket(model)
       |> assign_systems()
       |> assign(:show_connect_modal, false)
@@ -57,6 +59,14 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> assign(:page_title, "Dashboard")
 
     {:ok, socket}
+  end
+
+  # Subscribe before reading the generation, so a load in between is not missed.
+  defp follow_system_definitions(socket) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
+      SecantServiceWeb.Systems.generation()
+    end
   end
 
   # (Re)load description and values of `node_id` from its running services and
@@ -352,6 +362,24 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   def handle_info(:clear_flash, socket) do
     {:noreply, clear_flash(socket)}
+  end
+
+  # The system definitions directory was loaded again: a node with systems
+  # re-mounts in place, keeping node and module, to show the new definitions.
+  def handle_info({:system_definitions, generation}, socket) do
+    %{systems_generation: seen, systems: systems, current_node: node} = socket.assigns
+
+    if is_integer(seen) and generation > seen and node != nil and systems.bindings != %{} do
+      query =
+        Enum.reject(
+          [node: Topics.node_address(node.node_id), module: socket.assigns.selected_module],
+          &is_nil(elem(&1, 1))
+        )
+
+      {:noreply, push_navigate(socket, to: ~p"/dashboard?#{query}", replace: true)}
+    else
+      {:noreply, socket}
+    end
   end
 
   # a Set or command finished; release its lock even if the widget that

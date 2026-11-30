@@ -1,0 +1,28 @@
+#!/bin/sh
+# Checks a directory of SECoP system definitions the way the running service
+# loads it (SECANT_SYSTEMS_DIR), without starting the service: no database,
+# no nodes. Prints the definitions found or the errors; exits 0 if the
+# directory loads, 1 if not.
+#
+#   check_systems /path/to/definitions
+set -eu
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: $0 <definitions directory>" >&2
+  exit 2
+fi
+
+case "$1" in
+  /*) dir=$1 ;;
+  *) dir=$(pwd)/$1 ;;
+esac
+
+# config/runtime.exs requires these in prod; nothing here uses them
+: "${DATABASE_URL:=ecto://check:check@localhost/check}"
+: "${SECRET_KEY_BASE:=check_systems_placeholder_check_systems_placeholder_check_systems}"
+: "${TOKEN_SIGNING_SECRET:=check_systems_placeholder}"
+export DATABASE_URL SECRET_KEY_BASE TOKEN_SIGNING_SECRET
+
+cd -P -- "$(dirname -- "$0")"
+SECANT_CHECK_SYSTEMS_DIR=$dir exec ./secant_service eval \
+  'SecantService.Release.check_systems(System.fetch_env!("SECANT_CHECK_SYSTEMS_DIR"))'
