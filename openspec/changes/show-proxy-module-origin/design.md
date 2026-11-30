@@ -32,7 +32,7 @@ Current code:
 
 ### 1. `_origin` marks a proxy module
 
-`Module.origin/1` returns `%{equipment_id: _, module: _}` when `custom_properties` holds `_origin` as an object with two non-empty strings under `equipment_id` and `module` (keys read as strings or atoms), else `nil`. `Module.proxy?/1` is `origin/1 != nil`. Both are pure functions on the loaded record: no query, no column, and stored sessions qualify too.
+`Module.origin/1` returns `%{equipment_id: _, module: _}` when `custom_properties` holds `_origin` as an object with two non-empty strings under `equipment_id` and `module` (keys read as strings or atoms), else `nil`. It is a pure function on the loaded record: no query, no column, and stored sessions qualify too.
 
 A malformed `_origin` is treated as absent. It stays visible as a raw custom property in the module detail, which is where a user would look for it; nothing is logged.
 
@@ -40,7 +40,7 @@ Alternative considered: the `frappy.proxy.` prefix of the `implementation` prope
 
 ### 2. Showing it
 
-- The module card gets a `proxy` badge (daisyUI `badge`) when `Module.proxy?/1`. So do an acquisition card and its channel tiles, and the header of the module detail, which is the only place a stored session shows it: the data browser has no cards.
+- The module card gets a `proxy` badge (daisyUI `badge`) when `Module.origin/1` is set. So do an acquisition card and its channel tiles, and the header of the module detail, which is the only place a stored session shows it: the data browser has no cards.
 - The module detail gets a property "proxy of" with `<module> on <equipment_id>`.
 - On the dashboard, "proxy of" is a link to `/dashboard?node=<host>:<port>&module=<module>` when exactly one connected node in `active_nodes` has the declared `equipment_id`. `active_nodes` keeps nodes that lost their connection; they do not count. With none it is plain text marked "not connected"; with several it is plain text, since the origin cannot be told apart. Whether that node really has a module of that name is not checked; the dashboard already handles an unknown module name.
 - The link follows `active_nodes`, so it appears when the origin node connects and goes when it disconnects, without a reload.

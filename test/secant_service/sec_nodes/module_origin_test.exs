@@ -10,7 +10,6 @@ defmodule SecantService.SecNodes.ModuleOriginTest do
     module = module(%{"_origin" => %{"equipment_id" => "rack1", "module" => "cryo"}})
 
     assert Module.origin(module) == %{equipment_id: "rack1", module: "cryo"}
-    assert Module.proxy?(module)
   end
 
   test "atom keys, as before the description is stored, are read too" do
@@ -23,7 +22,6 @@ defmodule SecantService.SecNodes.ModuleOriginTest do
     module = %{implementor: "frappy.proxy.Cryostat_", custom_properties: %{}}
 
     assert Module.origin(module) == nil
-    refute Module.proxy?(module)
   end
 
   test "a malformed origin is not a proxy module" do
@@ -35,10 +33,10 @@ defmodule SecantService.SecNodes.ModuleOriginTest do
           %{"equipment_id" => "rack1", "module" => 3},
           nil
         ] do
-      refute Module.proxy?(module(%{"_origin" => origin})), inspect(origin)
+      assert Module.origin(module(%{"_origin" => origin})) == nil, inspect(origin)
     end
 
-    refute Module.proxy?(module(nil))
+    assert Module.origin(module(nil)) == nil
   end
 
   test "a stored module with a well-formed origin is a proxy module" do

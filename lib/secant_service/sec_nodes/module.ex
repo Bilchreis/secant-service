@@ -157,9 +157,6 @@ defmodule SecantService.SecNodes.Module do
 
   def origin(_module), do: nil
 
-  @doc "Whether the module is a proxy of a module on another node (see `origin/1`)."
-  def proxy?(module), do: origin(module) != nil
-
   def has_status?(module) do
     case module.parameters do
       %Ash.NotLoaded{} ->

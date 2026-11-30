@@ -176,7 +176,7 @@ defmodule SecantServiceWeb.SECoPComponents do
   attr :id, :string, required: true
   attr :module, :map, required: true
 
-  @doc "Marks a proxy module (`SecantService.SecNodes.Module.proxy?/1`); renders nothing for others."
+  @doc "Marks a proxy module (one with `SecantService.SecNodes.Module.origin/1`); renders nothing for others."
   def proxy_badge(assigns) do
     assigns = assign(assigns, :origin, SecantService.SecNodes.Module.origin(assigns.module))
 

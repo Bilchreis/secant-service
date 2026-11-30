@@ -2,7 +2,7 @@
 
 ## 1. Recognising proxy modules
 
-- [x] 1.1 Load the `ash-framework` skill. Add `Module.origin/1` and `Module.proxy?/1` to `SecNodes.Module` as plain functions on the loaded record. Verify with unit tests for the four scenarios of "Proxy modules declare their origin", `_origin` with string keys and with atom keys, and empty strings.
+- [x] 1.1 Load the `ash-framework` skill. Add `Module.origin/1` to `SecNodes.Module` as a plain function on the loaded record. Verify with unit tests for the four scenarios of "Proxy modules declare their origin", `_origin` with string keys and with atom keys, and empty strings.
 
 ## 2. Showing the origin
 

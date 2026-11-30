@@ -331,6 +331,30 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       refute has_element?(view, "#proxy-origin")
     end
 
+    test "the link opens the origin's module when its services are still starting",
+         %{conn: conn, node_id: node_id, path: path} = ctx do
+      connect_proxy(node_id, ctx.origin_eq)
+      view = open_dashboard(conn, path <> "&module=cryo_p")
+
+      # the origin is known to the page, its services are not up yet; its
+      # first module is not the linked one
+      origin_id = unique_node_id()
+      raw = raw_description(ctx.origin_eq, %{"aaa" => ["value"], "cryo" => ["value", "status"]})
+      seed_node_table(origin_id, raw)
+      origin = node_state(origin_id, raw)
+      start_supervised!({FakeNodeStatem, {origin_id, origin, []}})
+      send(view.pid, {:new_node, topic(origin_id), origin})
+
+      view |> element("#proxy-origin-link") |> render_click()
+      refute has_element?(view, "#inspector")
+
+      broadcast("new_node", {:new_node, topic(origin_id), origin})
+      assert_receive {:node_services_ready, ^origin_id, _}, 5_000
+      rerender(view)
+
+      assert has_element?(view, "#inspector #module-detail-cryo")
+    end
+
     test "an equipment id two connected nodes share gets no link",
          %{conn: conn, node_id: node_id, path: path} = ctx do
       connect_proxy(node_id, ctx.origin_eq)
