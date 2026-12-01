@@ -50,6 +50,24 @@ defmodule SecantService.DescribeMessageTransformerTest do
     assert msg =~ "no check rules for SECoP version 9.9"
   end
 
+  # the ophyd class generation logs its own failure on the same input
+  @tag :capture_log
+  test "an exception inside the checker is reported, not crashed on" do
+    raw = NodeFixtures.raw_description("eq", %{"cryo" => ["value"]})
+
+    # a JSON list instead of an object makes the checker raise AttributeError
+    node =
+      {~c"127.0.0.1", 1}
+      |> NodeFixtures.node_state(raw)
+      |> Map.merge(%{idn: idn("v1.0"), raw_description: [raw]})
+      |> DescribeMessageTransformer.transform()
+
+    assert %{"result" => [%{"severity" => "CATASTROPHIC", "message" => msg}]} =
+             node.check_result
+
+    assert msg =~ "the checker failed: AttributeError"
+  end
+
   test "a node without a usable version is checked against 1.0" do
     assert %{secop_version: nil, check_result: %{"version" => "1.0"}} = transform(nil)
     assert %{secop_version: "rc2", check_result: %{"version" => "1.0"}} = transform(idn(" rc2\n"))

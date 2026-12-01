@@ -237,6 +237,11 @@ defmodule SecantService.DescribeMessageTransformer do
                 except Catastrophe:
                     # the diagnostic that stopped the check is already recorded
                     pass
+                except Exception as err:
+                    # a bug in the checker: keep what it found up to there
+                    checker.get_diags().append(
+                        Diagnostic(Severity.CATASTROPHIC, '', Context(path=[]),
+                                   f'the checker failed: {type(err).__name__}: {err}'))
                 diags = checker.get_diags()
 
             diag_list = []
