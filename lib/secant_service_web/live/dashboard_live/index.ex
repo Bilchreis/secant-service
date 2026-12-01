@@ -177,10 +177,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
         if model.current_node == nil, do: unsubscribe_from_node(requested)
 
+        # the selection belongs to the previous node
         socket
         |> Model.to_socket(model)
         |> assign_systems()
         |> assign(:status_map, status_map(model.values))
+        |> assign(selected_module: nil, plot_param: nil)
       else
         socket
       end
@@ -487,15 +489,11 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_event("node-select", %{"pstopic" => new_pubsub_topic}, socket) do
-    # unsubscribe from the current node's pubsub topic
     Logger.info("Switching to node with pubsub topic: #{new_pubsub_topic}")
 
-    current_node = socket.assigns.current_node
-
-    if current_node, do: unsubscribe_from_node(current_node.node_id)
-
-    # Use push_navigate instead of push_patch to force a full re-mount
-    {:noreply, push_navigate(socket, to: ~p"/dashboard?node=#{new_pubsub_topic}")}
+    # A patch, not a navigate: handle_params switches the node, and the page
+    # state that is not per node (the hidden nodes) survives the switch.
+    {:noreply, push_patch(socket, to: ~p"/dashboard?node=#{new_pubsub_topic}")}
   end
 
   @impl true
