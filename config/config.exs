@@ -18,6 +18,8 @@ config :secant_service, Oban,
   queues: [
     default: 10,
     sec_node_cleanup_old_nodes: 10,
+    # checks share one Python interpreter (and its GIL)
+    sec_node_run_secop_check: 2,
     sec_node_purge_trashed_nodes: 10,
     sec_node_recalculate_storage_active: 10,
     sec_node_recalculate_storage_on_archive: 10
@@ -177,7 +179,7 @@ config :pythonx, :uv_init,
   version = "0.0.1"
   requires-python = "==3.13.*"
   dependencies = [
-    "secop_check @ git+https://github.com/Bilchreis/secop_check.git",
+    "secop-check @ git+https://github.com/SampleEnvironment/secop-checker.git@749164ed6d12ba4f749b3dbbf2c5de2f0e21e6c8",
     "secop-ophyd",
     "secop-to-nexus @ git+https://github.com/Bilchreis/secop-to-nexus.git@v0.0.2"
   ]

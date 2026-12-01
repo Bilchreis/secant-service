@@ -18,6 +18,22 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
     assert has_element?(view, ~s(#nexus-export[href="/export/node/#{node.uuid}"][download]))
   end
 
+  test "a node whose SECoP check is still running shows it, then the result" do
+    node = generate(sec_node(equipment_id: "fresh node"))
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+    assert has_element?(view, "#secop-check", "Checking SECoP conformance")
+
+    Phoenix.PubSub.broadcast(
+      SecantService.PubSub,
+      SecantService.Topics.secop_checks(),
+      {:secop_check, node.uuid, %{"version" => "1.0", "result" => []}}
+    )
+
+    assert has_element?(view, "#secop-check", "SECoP check passed")
+  end
+
   test "a stored proxy module is marked and names its origin as text" do
     node = generate(sec_node(equipment_id: "proxy rack"))
 

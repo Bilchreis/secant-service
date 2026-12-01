@@ -26,6 +26,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       |> assign(:node, node)
       # before the matches are worked out, so a load in between is not missed
       |> assign(:systems_generation, follow_system_definitions(socket))
+      |> follow_secop_check(node)
       |> assign(:systems, systems_for(node))
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
@@ -77,9 +78,16 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     {:noreply, assign(socket, :plot_param, plot_param)}
   end
 
+  # The SECoP check of a node stored moments ago is done
+  @impl true
+  def handle_info({:secop_check, uuid, check_result}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
+    {:noreply, assign(socket, :node, %{socket.assigns.node | check_result: check_result})}
+  end
+
+  def handle_info({:secop_check, _uuid, _check_result}, socket), do: {:noreply, socket}
+
   # The system definitions directory was loaded again: a node with systems
   # re-mounts in place, keeping the module, to show the new definitions.
-  @impl true
   def handle_info({:system_definitions, generation}, socket) do
     %{systems_generation: seen, systems: systems, node: node} = socket.assigns
 
@@ -91,6 +99,23 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       {:noreply, socket}
     end
   end
+
+  # A node stored moments ago may still be waiting for its SECoP check.
+  # Subscribe, then read again, so a result in between is not missed.
+  defp follow_secop_check(socket, %{check_result: nil} = node) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.secop_checks())
+
+      case SecNodes.get_sec_node_check(node.uuid) do
+        {:ok, %{check_result: result}} -> assign(socket, :node, %{node | check_result: result})
+        _unreadable -> socket
+      end
+    else
+      socket
+    end
+  end
+
+  defp follow_secop_check(socket, _node), do: socket
 
   # Subscribe before reading the generation, so a load in between is not missed.
   defp follow_system_definitions(socket) do

@@ -11,6 +11,7 @@ defmodule SecantService.SecNodes.SecNode do
     :host,
     :port,
     :description,
+    :secop_version,
     :firmware,
     :implementor,
     :timeout,
@@ -59,6 +60,25 @@ defmodule SecantService.SecNodes.SecNode do
         worker_module_name SecantService.SecNodes.SecNode.AshOban.Worker.RecalculateStorageHourly
 
         scheduler_module_name SecantService.SecNodes.SecNode.AshOban.Scheduler.RecalculateStorageHourly
+      end
+
+      # Checks the description of a newly stored node. :create and :upsert
+      # queue the job; the scheduler only picks up nodes whose job got lost.
+      # A retryable failure (a remote schemata repository that timed out or
+      # answered 429/5xx) fails the attempt; after the last one,
+      # :finish_secop_check stores that failure. A 404 is stored at once.
+      trigger :run_secop_check do
+        action :run_secop_check
+        on_error :finish_secop_check
+        where expr(is_nil(check_result))
+        read_action :read_for_secop_check
+        max_attempts 5
+        scheduler_cron "*/10 * * * *"
+        # each retry logs one line; the outcome is stored and shown
+        log_errors? false
+        log_final_error? false
+        worker_module_name SecantService.SecNodes.SecNode.AshOban.Worker.RunSecopCheck
+        scheduler_module_name SecantService.SecNodes.SecNode.AshOban.Scheduler.RunSecopCheck
       end
 
       trigger :cleanup_old_nodes do
@@ -161,6 +181,11 @@ defmodule SecantService.SecNodes.SecNode do
       pagination keyset?: true, required?: false
     end
 
+    # Read action for the SECoP check trigger with keyset pagination
+    read :read_for_secop_check do
+      pagination keyset?: true, required?: false
+    end
+
     # Read action for purge trigger with keyset pagination
     read :read_trashed do
       pagination keyset?: true, required?: false
@@ -180,6 +205,7 @@ defmodule SecantService.SecNodes.SecNode do
       argument :modules, {:array, :map}
 
       change manage_relationship(:modules, type: :create)
+      change run_oban_trigger(:run_secop_check)
     end
 
     create :upsert do
@@ -195,6 +221,7 @@ defmodule SecantService.SecNodes.SecNode do
         :host,
         :port,
         :description,
+        :secop_version,
         :firmware,
         :implementor,
         :timeout,
@@ -207,6 +234,30 @@ defmodule SecantService.SecNodes.SecNode do
       ]
 
       change manage_relationship(:modules, type: :create)
+      change run_oban_trigger(:run_secop_check)
+    end
+
+    # Fills in check_result, see the :run_secop_check trigger. The check
+    # downloads the description's schemata, so it runs outside a transaction.
+    update :run_secop_check do
+      accept []
+      require_atomic? false
+      transaction? false
+
+      change {SecantService.SecNodes.Changes.RunSecopCheck, final?: false}
+    end
+
+    # After the last attempt of :run_secop_check: stores what the check finds,
+    # a failure to load a remote repository included
+    update :finish_secop_check do
+      accept []
+      require_atomic? false
+      transaction? false
+
+      # the error of the last attempt, passed by AshOban
+      argument :error, :term
+
+      change {SecantService.SecNodes.Changes.RunSecopCheck, final?: true}
     end
 
     update :toggle_favourite do
@@ -282,6 +333,11 @@ defmodule SecantService.SecNodes.SecNode do
     end
 
     attribute :description, :string do
+      public? true
+    end
+
+    # version the node reported in its *IDN? reply, e.g. "v1.0"
+    attribute :secop_version, :string do
       public? true
     end
 

@@ -65,6 +65,12 @@ defmodule SecantService.SecNodes do
         get_by: [:uuid],
         default_options: [load: [:node_id, modules: [:parameters, :commands]]]
 
+      # only the check result, for a process that already holds the node
+      define :get_sec_node_check,
+        action: :read,
+        get_by: [:uuid],
+        default_options: [query: [select: [:uuid, :check_result]]]
+
       define :upsert_sec_node, action: :upsert
       define :active_sec_nodes, action: :active
       define :ended_sec_nodes_among, action: :ended_among, args: [:uuids]

@@ -15,6 +15,8 @@ defmodule SecantService.Topics do
       starts and ends of recording, `{:recording, :stopped | :resumed, ms, reason}`,
       from `SecantService.PlotCache`
     * `node_services/0`: services started and stopped, from `SecantService.NodeManager`
+    * `secop_checks/0`: `{:secop_check, uuid, check_result}` when the SECoP
+      check of a stored node is done, from `SecantService.SecNodes.Changes.RunSecopCheck`
     * `system_definitions/0`: `{:system_definitions, generation}` after each
       successful load of the definitions directory, from
       `SecantServiceWeb.Systems.Load`
@@ -36,6 +38,9 @@ defmodule SecantService.Topics do
 
   @spec node_services() :: String.t()
   def node_services, do: "node_services"
+
+  @spec secop_checks() :: String.t()
+  def secop_checks, do: "secop_checks"
 
   @spec system_definitions() :: String.t()
   def system_definitions, do: "system_definitions"

@@ -43,6 +43,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     Phoenix.PubSub.subscribe(:secant_client_pubsub, "secop_conn_state")
     Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
 
     socket =
       socket
@@ -285,6 +286,16 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         {:noreply, load_node(socket, node_id)}
 
       true ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_info({:secop_check, uuid, check_result}, socket) do
+    case socket.assigns.current_node do
+      %{uuid: ^uuid} = node ->
+        {:noreply, assign(socket, :current_node, %{node | check_result: check_result})}
+
+      _other ->
         {:noreply, socket}
     end
   end

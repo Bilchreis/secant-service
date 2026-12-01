@@ -63,6 +63,8 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         <dl class="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-xs">
           <dt :if={@node.firmware} class="text-muted">Firmware</dt>
           <dd :if={@node.firmware}>{@node.firmware}</dd>
+          <dt :if={@node.secop_version} class="text-muted">SECoP</dt>
+          <dd :if={@node.secop_version}>{@node.secop_version}</dd>
           <dt class="text-muted">{if @state_map, do: "Connected", else: "Recorded"}</dt>
           <dd class="tabular-nums">
             {@node.inserted_at
