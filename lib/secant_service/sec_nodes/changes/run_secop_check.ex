@@ -4,9 +4,10 @@ defmodule SecantService.SecNodes.Changes.RunSecopCheck do
   `check_result`, then broadcasts it on `SecantService.Topics.secop_checks/0`
   as `{:secop_check, uuid, check_result}`.
 
-  When a remote `schemata` repository does not load, the action fails so its
-  job is retried, unless `final?: true` (the attempt after the last retry):
-  then that failure is stored as the result.
+  When the checker marks a failure as retryable (a remote `schemata`
+  repository that timed out or answered 429 or 5xx), the action fails so its
+  job is retried, unless `final?: true` (the last attempt): then that failure
+  is stored as the result. Any other result is stored right away.
   """
 
   use Ash.Resource.Change

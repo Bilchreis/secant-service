@@ -64,8 +64,9 @@ defmodule SecantService.SecNodes.SecNode do
 
       # Checks the description of a newly stored node. :create and :upsert
       # queue the job; the scheduler only picks up nodes whose job got lost.
-      # A remote schemata repository that does not load fails the attempt;
-      # after the last one, :finish_secop_check stores that failure.
+      # A retryable failure (a remote schemata repository that timed out or
+      # answered 429/5xx) fails the attempt; after the last one,
+      # :finish_secop_check stores that failure. A 404 is stored at once.
       trigger :run_secop_check do
         action :run_secop_check
         on_error :finish_secop_check

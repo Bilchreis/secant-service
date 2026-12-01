@@ -50,6 +50,35 @@ defmodule SecantService.SecopCheckTest do
     assert Enum.any?(diags, &(&1["message"] =~ "could not load repository YAML from http://"))
   end
 
+  test "a remote schemata repository that is not there is final, not transient" do
+    port = serve_not_found()
+    describe = describe_str(%{schemata: ["http://127.0.0.1:#{port}/schema/repo.yaml"]})
+
+    assert {:ok, %{"result" => diags}} = SecopCheck.run(describe, "v1.0")
+    assert Enum.any?(diags, &(&1["message"] =~ "404 Client Error"))
+  end
+
+  # an HTTP server on a free port that answers every request with 404
+  defp serve_not_found do
+    {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
+    {:ok, port} = :inet.port(listen)
+    start_supervised!({Task, fn -> answer_not_found(listen) end})
+    port
+  end
+
+  defp answer_not_found(listen) do
+    {:ok, socket} = :gen_tcp.accept(listen)
+    {:ok, _request} = :gen_tcp.recv(socket, 0)
+
+    :gen_tcp.send(
+      socket,
+      "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\nconnection: close\r\n\r\n"
+    )
+
+    :gen_tcp.close(socket)
+    answer_not_found(listen)
+  end
+
   test "check_version/1 strips the prefix and falls back to 1.0" do
     assert SecopCheck.check_version("v1.0") == "1.0"
     assert SecopCheck.check_version("V2.0") == "2.0"

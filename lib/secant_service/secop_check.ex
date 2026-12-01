@@ -19,8 +19,9 @@ defmodule SecantService.SecopCheck do
   Checks `describe_str` against the rules for `secop_version`, the version
   the node reported (e.g. "v1.0").
 
-  Returns `{:transient, result}` when a remote `schemata` repository could not
-  be loaded, which a later attempt may get past.
+  Returns `{:transient, result}` when the checker marks a failure as
+  retryable: a remote `schemata` repository that timed out, refused the
+  connection or answered 408, 429 or 5xx. Any other result is final.
   """
   @spec run(String.t(), String.t() | nil) :: {:ok, result} | {:transient, result}
   def run(describe_str, secop_version) do
@@ -58,13 +59,10 @@ defmodule SecantService.SecopCheck do
                                    f'the checker failed: {type(err).__name__}: {err}'))
                 diags = checker.get_diags()
 
-            # a remote repository that did not load (timeout, connection
-            # error, server error) may load on the next attempt
-            transient = any(
-                d.severity == Severity.CATASTROPHIC
-                and d.msg.startswith('could not load repository YAML from ')
-                and '://' in d.msg
-                for d in diags)
+            # the checker marks failures a later attempt may get past: a
+            # remote repository that timed out, refused the connection or
+            # answered 408, 429 or 5xx (not a 404)
+            transient = any(getattr(d, 'retryable', False) for d in diags)
 
             diag_list = []
 
