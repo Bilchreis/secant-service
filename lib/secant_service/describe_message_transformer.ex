@@ -1,4 +1,5 @@
 defmodule SecantService.DescribeMessageTransformer do
+  alias SecantService.Python
   alias SecantService.Util
   require Logger
 
@@ -29,9 +30,6 @@ defmodule SecantService.DescribeMessageTransformer do
 
     describe_str = Jason.encode!(statem_state[:raw_description])
 
-    secop_version = idn_version(statem_state[:idn])
-    check_result = check_description(describe_str, check_version(secop_version))
-
     ophyd_class =
       case ophyd_class(describe_str) do
         {:ok, class_str} -> class_str
@@ -44,13 +42,12 @@ defmodule SecantService.DescribeMessageTransformer do
       host: to_string(statem_state[:host]),
       port: statem_state[:port],
       description: properties[:description],
-      secop_version: secop_version,
+      secop_version: idn_version(statem_state[:idn]),
       firmware: properties[:firmware],
       implementor: properties[:implementor],
       timeout: properties[:timeout],
       describe_message: statem_state[:raw_description],
       describe_message_raw: describe_str,
-      check_result: check_result,
       ophyd_class: ophyd_class,
       custom_properties: extract_custom_properties(properties),
       modules: transform_modules(description[:modules] || %{})
@@ -67,18 +64,6 @@ defmodule SecantService.DescribeMessageTransformer do
   end
 
   defp idn_version(_idn), do: nil
-
-  # The checker names its rule sets by bare version ("1.0", "2.0"). A node
-  # that reports no usable version is checked against 1.0.
-  @doc false
-  def check_version(secop_version) when is_binary(secop_version) do
-    case Regex.run(~r/^[vV]?(\d+\.\d+)$/, secop_version) do
-      [_, version] -> version
-      nil -> "1.0"
-    end
-  end
-
-  def check_version(_secop_version), do: "1.0"
 
   defp transform_modules(modules_map) when is_map(modules_map) do
     Enum.map(modules_map, fn {module_name, module_data} ->
@@ -182,7 +167,7 @@ defmodule SecantService.DescribeMessageTransformer do
   defp ophyd_class(describe_str) do
     try do
       {result, _globals} =
-        eval_quietly(
+        Python.eval_quietly(
           """
           import json
           from secop_ophyd.GenNodeCode import GenNodeCode
@@ -207,91 +192,6 @@ defmodule SecantService.DescribeMessageTransformer do
       e in Pythonx.Error ->
         Logger.error("Python runtime error in ophyd_class gen: #{inspect(e)}")
         {:error, "could not generate ophyd-async class"}
-    end
-  end
-
-  defp check_description(describe_str, version, output \\ "json") do
-    result =
-      try do
-        {result, _globals} =
-          eval_quietly(
-            """
-            from secop_check import Catastrophe, Context, Diagnostic, Severity
-            from secop_check.checker import Checker
-
-            descr_str = descr.decode('utf-8') if isinstance(descr, bytes) else str(descr)
-            version_str = version.decode('utf-8') if isinstance(version, bytes) else str(version)
-            output_str = output.decode('utf-8') if isinstance(output, bytes) else str(output)
-
-            try:
-                checker = Checker(version_str, [], output_str)
-            except Catastrophe:
-                # the version has no rule set in this checker release
-                checker = None
-                diags = [Diagnostic(Severity.CATASTROPHIC, '', Context(path=[]),
-                                    f'no check rules for SECoP version {version_str}')]
-
-            if checker is not None:
-                try:
-                    checker.check(descr_str)
-                except Catastrophe:
-                    # the diagnostic that stopped the check is already recorded
-                    pass
-                except Exception as err:
-                    # a bug in the checker: keep what it found up to there
-                    checker.get_diags().append(
-                        Diagnostic(Severity.CATASTROPHIC, '', Context(path=[]),
-                                   f'the checker failed: {type(err).__name__}: {err}'))
-                diags = checker.get_diags()
-
-            diag_list = []
-
-            for diag in diags:
-                step = f' [{diag.step}]' if diag.step else ''
-                ctx = ' / '.join(str(item) for item in diag.ctx.path).strip()
-                if ctx:
-                    ctx += ': '
-
-                diag_list.append({"severity": diag.severity.name,
-                "step": diag.step,
-                "message": diag.msg,
-                "ctx": [[type(item).__name__, item.name] for item in diag.ctx.path],
-                "text":f'{diag.severity.name}{step}: {ctx}{diag.msg}'
-                })
-
-            diag_list
-            """,
-            %{"descr" => describe_str, "version" => version, "output" => output}
-          )
-
-        Pythonx.decode(result)
-      rescue
-        e in Pythonx.Error ->
-          Logger.error("Python runtime error in check_description: #{inspect(e)}")
-
-          [
-            %{
-              "severity" => "FATAL",
-              "step" => "undefined",
-              "message" => "SECoP Check Crashed",
-              "ctx" => [],
-              "text" => "SECoP Check Crashed"
-            }
-          ]
-      end
-
-    %{"version" => version, "result" => result}
-  end
-
-  # Python's stdout/stderr go to /dev/null; the handle is closed afterwards so
-  # every stored node does not leak two io processes.
-  defp eval_quietly(code, globals) do
-    null = File.open!("/dev/null", [:write])
-
-    try do
-      Pythonx.eval(code, globals, stdout_device: null, stderr_device: null)
-    after
-      File.close(null)
     end
   end
 end

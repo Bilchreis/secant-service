@@ -78,6 +78,19 @@ defmodule SecantServiceWeb.SECoPComponents do
   attr :id, :string, default: "secop-check"
 
   @doc "SECoP conformance-check badge with the full result list in a dropdown."
+  # A node stored moments ago: its check runs in the background
+  def check_badge(%{check_result: nil} = assigns) do
+    ~H"""
+    <span
+      id={@id}
+      title="The node's self-description is being checked against the SECoP standard"
+      class="inline-flex h-6 items-center gap-1.5 rounded-full border border-line px-2.5 text-[11px] font-medium text-muted"
+    >
+      <span class="loading loading-spinner size-2.5"></span> Checking SECoP conformance…
+    </span>
+    """
+  end
+
   def check_badge(assigns) do
     result_list = Map.get(assigns.check_result || %{}, "result", [])
 

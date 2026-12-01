@@ -32,6 +32,21 @@ defmodule SecantService.NodeValuesTest do
 
   @error ["CommunicationFailed", "sensor unplugged", %{t: 1_700_000_200.0}]
 
+  test "the node's SECoP check result is taken over when the background check is done",
+       %{node_id: node_id, values_pid: pid} do
+    {:ok, {%{uuid: uuid, check_result: nil}, _values}} = NodeValues.get_snapshot(node_id)
+    result = %{"version" => "1.0", "result" => []}
+
+    Phoenix.PubSub.broadcast(
+      SecantService.PubSub,
+      SecantService.Topics.secop_checks(),
+      {:secop_check, uuid, result}
+    )
+
+    _ = :sys.get_state(pid)
+    assert {:ok, {%{check_result: ^result}, _values}} = NodeValues.get_snapshot(node_id)
+  end
+
   test "repeated error reports leave the node services running",
        %{node_id: node_id, values_pid: pid} do
     for _ <- 1..5, do: send_error_update(node_id, "temp", "status", @error)
