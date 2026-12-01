@@ -73,6 +73,102 @@ defmodule SecantService.Systems do
     |> Map.new(fn {module, list} -> {module, Enum.sort_by(list, &{&1.local_name, &1.role})} end)
   end
 
+  @doc """
+  The systems of `node` as a forest, ordered naturally by local name: each
+  system that is no other's subsystem, as
+
+      %{local_name:, system:, version:, description:, repeat?: false,
+        modules: [{role, module_name}], subsystems: [{role, system}]}
+
+  with its subsystems nested the same way, ordered by role. Each entry is
+  expanded once, where it is first reached; a later reference to it (a
+  subsystem shared by two systems, or a cycle) is a leaf with `repeat?:
+  true` and no modules or subsystems, so the tree stays as large as the
+  property. Entries only reachable through a cycle are roots.
+  """
+  def tree(node) do
+    module_names = node |> module_names() |> MapSet.new()
+    entries = node |> entries() |> Enum.sort_by(&natural_key(&1.local_name))
+    by_name = Map.new(entries, &{&1.local_name, &1})
+
+    contained =
+      for entry <- entries,
+          {_role, value} <- entry.roles,
+          not MapSet.member?(module_names, value),
+          value != entry.local_name,
+          is_map_key(by_name, value),
+          into: MapSet.new(),
+          do: value
+
+    {roots, cycles} = Enum.split_with(entries, &(not MapSet.member?(contained, &1.local_name)))
+
+    # `seen` is a map used as a set of the entries expanded so far
+    {trees, seen} = Enum.map_reduce(roots, %{}, &tree_node(&1, by_name, module_names, &2))
+
+    {rest, _seen} =
+      Enum.flat_map_reduce(cycles, seen, fn entry, seen ->
+        if is_map_key(seen, entry.local_name) do
+          {[], seen}
+        else
+          {tree, seen} = tree_node(entry, by_name, module_names, seen)
+          {[tree], seen}
+        end
+      end)
+
+    trees ++ rest
+  end
+
+  defp tree_node(entry, by_name, module_names, seen) do
+    seen = Map.put(seen, entry.local_name, true)
+    roles = Enum.sort_by(entry.roles, &natural_key(elem(&1, 0)))
+
+    modules = for {role, value} <- roles, MapSet.member?(module_names, value), do: {role, value}
+
+    {subsystems, seen} =
+      roles
+      |> Enum.filter(fn {_role, value} ->
+        not MapSet.member?(module_names, value) and is_map_key(by_name, value) and
+          value != entry.local_name
+      end)
+      |> Enum.map_reduce(seen, fn {role, value}, seen ->
+        if is_map_key(seen, value) do
+          {{role, %{tree_leaf(by_name[value]) | repeat?: true}}, seen}
+        else
+          {sub, seen} = tree_node(by_name[value], by_name, module_names, seen)
+          {{role, sub}, seen}
+        end
+      end)
+
+    {%{tree_leaf(entry) | modules: modules, subsystems: subsystems}, seen}
+  end
+
+  defp tree_leaf(entry) do
+    %{
+      local_name: entry.local_name,
+      system: entry.system,
+      version: entry.version,
+      description: entry.description,
+      repeat?: false,
+      modules: [],
+      subsystems: []
+    }
+  end
+
+  # "mfc_10" sorts after "mfc_9"
+  defp natural_key(name) do
+    ~r/(\d+)/
+    |> Regex.split(name, include_captures: true, trim: true)
+    |> Enum.map(fn part ->
+      case Integer.parse(part) do
+        {n, ""} -> {0, n, ""}
+        _ -> {1, 0, part}
+      end
+    end)
+  end
+
+  @doc "The system references (`Name:version`) of `node`'s `systems` property."
+  def references(node), do: node |> entries() |> Enum.map(&"#{&1.system}:#{&1.version}")
+
   @doc "The bindings of the module `module_name` of `node`, `[]` when it has none."
   def bindings_for(node, module_name), do: Map.get(bindings(node), module_name, [])
 

@@ -261,4 +261,91 @@ defmodule SecantServiceWeb.SystemCardTest do
     view |> element("#rail-plain") |> render_click()
     refute has_element?(view, "#system-membership")
   end
+
+  test "the node header lists the node's systems, nested, with their modules", ctx do
+    view = open(ctx)
+
+    # mag5t_x is a subsystem of mag5t, so not on the top line
+    assert has_element?(view, "#system-top-mag5t", "VectorMagnet:0")
+    refute has_element?(view, "#system-top-mag5t_x")
+
+    assert has_element?(
+             view,
+             "#system-tree-mag5t #system-tree-mag5t_x",
+             "PowerSupply:0"
+           )
+
+    view
+    |> element("#system-tree-mag5t_x button[phx-value-module=magcur_x]")
+    |> render_click()
+
+    assert has_element?(view, "#system-membership-mag5t_x", "current")
+  end
+
+  test "system references link to the schema defining them", ctx do
+    Req.Test.set_req_test_to_shared()
+    on_exit(fn -> Req.Test.set_req_test_to_private() end)
+
+    repo = "kind: Repository\nname: Magnets\nfiles: [ps.yaml]\nsystems: [PowerSupply:0]\n"
+    ps = "---\nkind: System\nname: PowerSupply\nversion: 0\n"
+
+    Req.Test.stub(SecantService.Schemata, fn conn ->
+      case Path.basename(conn.request_path) do
+        "magnets.yaml" -> Plug.Conn.send_resp(conn, 200, repo)
+        "ps.yaml" -> Plug.Conn.send_resp(conn, 200, ps)
+      end
+    end)
+
+    # a URL of its own: the cache outlives the test
+    url = "https://git.example.org/magnets/-/raw/main/magnets.yaml?t=#{System.unique_integer()}"
+    raw = ctx.node_id |> description() |> Map.put(:schemata, [url])
+    view = open(ctx, raw)
+
+    # the page fetches nothing: the background job resolves and stores them
+    assert has_element?(view, "#schemata-loading")
+    refute has_element?(view, "#system-tree-mag5t_x a")
+
+    AshOban.Test.schedule_and_run_triggers({SecantService.SecNodes.SecNode, :resolve_schemata})
+
+    refute has_element?(view, "#schemata-loading")
+    assert has_element?(view, "#node-schemata a", "Magnets")
+
+    assert has_element?(
+             view,
+             ~s|#system-tree-mag5t_x a[href="https://git.example.org/magnets/-/blob/main/ps.yaml#L3"]|
+           )
+
+    view |> element("#rail-magcur_x") |> render_click()
+    assert has_element?(view, "#system-membership-mag5t_x a[href$='ps.yaml#L3']", "PowerSupply:0")
+    # in no repository: no link
+    refute has_element?(view, "#system-membership-mag5t_x a", "VectorMagnet:0")
+  end
+
+  test "links stored before the page opens show at once", ctx do
+    Req.Test.set_req_test_to_shared()
+    on_exit(fn -> Req.Test.set_req_test_to_private() end)
+
+    repo = "kind: Repository\nname: Magnets\nfiles: [ps.yaml]\nsystems: [PowerSupply:0]\n"
+    ps = "---\nkind: System\nname: PowerSupply\nversion: 0\n"
+
+    Req.Test.stub(SecantService.Schemata, fn conn ->
+      case Path.basename(conn.request_path) do
+        "magnets.yaml" -> Plug.Conn.send_resp(conn, 200, repo)
+        "ps.yaml" -> Plug.Conn.send_resp(conn, 200, ps)
+      end
+    end)
+
+    url = "https://git.example.org/magnets/-/raw/main/magnets.yaml?t=#{System.unique_integer()}"
+    raw = ctx.node_id |> description() |> Map.put(:schemata, [url])
+    node_id = ctx.node_id
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+
+    AshOban.Test.schedule_and_run_triggers({SecantService.SecNodes.SecNode, :resolve_schemata})
+
+    {:ok, view, _html} = live(ctx.conn, ctx.path)
+
+    refute has_element?(view, "#schemata-loading")
+    assert has_element?(view, "#system-tree-mag5t_x a[href$='ps.yaml#L3']")
+  end
 end

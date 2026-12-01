@@ -145,6 +145,94 @@ defmodule SecantService.SystemsTest do
     end
   end
 
+  describe "tree" do
+    test "nests subsystems under the systems containing them, with their modules" do
+      systems =
+        Map.merge(@power_supply, %{
+          "mag5t" => %{"system" => "VectorMagnet:2", "modules" => %{"X" => "mag5t_x"}},
+          "loose" => %{"system" => "Thermometer", "modules" => %{"t" => "magtemp"}}
+        })
+
+      assert [
+               %{local_name: "loose", system: "Thermometer", version: 0, subsystems: []},
+               %{
+                 local_name: "mag5t",
+                 version: 2,
+                 modules: [],
+                 subsystems: [
+                   {"X",
+                    %{
+                      local_name: "mag5t_x",
+                      description: "X axis",
+                      modules: [{"current", "magcur_x"}, {"voltage", "magvolt_x"}]
+                    }}
+                 ]
+               }
+             ] = Systems.tree(sys_node(systems))
+    end
+
+    test "a cycle ends, and entries only on a cycle still show" do
+      systems = %{
+        "a" => %{"system" => "A", "modules" => %{"b" => "b", "m" => "other"}},
+        "b" => %{"system" => "B", "modules" => %{"a" => "a"}}
+      }
+
+      assert [
+               %{
+                 local_name: "a",
+                 subsystems: [
+                   {"b",
+                    %{
+                      local_name: "b",
+                      subsystems: [{"a", %{local_name: "a", repeat?: true, modules: []}}]
+                    }}
+                 ]
+               }
+             ] = Systems.tree(sys_node(systems))
+    end
+
+    test "a shared subsystem is expanded once, later references are repeats" do
+      # three layers of three, each naming all of the next: a tree of every
+      # path would have 3 + 9 + 27 nodes below each root
+      layer = fn n, next ->
+        for i <- 1..3, into: %{} do
+          {"l#{n}_#{i}", %{"system" => "S", "modules" => Map.new(next, &{&1, &1})}}
+        end
+      end
+
+      systems =
+        Map.merge(layer.(1, ~w(l2_1 l2_2 l2_3)), layer.(2, ~w(l3_1 l3_2 l3_3)))
+        |> Map.merge(layer.(3, ~w(magtemp)))
+
+      tree = Systems.tree(sys_node(systems))
+      expanded = expanded_names(tree)
+
+      assert length(tree) == 3
+      assert Enum.sort(expanded) == Enum.sort(Map.keys(systems))
+    end
+
+    test "orders naturally" do
+      systems =
+        for i <- [10, 9, 2], into: %{} do
+          {"mfc_#{i}", %{"system" => "M", "modules" => %{"flow" => "other"}}}
+        end
+
+      assert Enum.map(Systems.tree(sys_node(systems)), & &1.local_name) ==
+               ~w(mfc_2 mfc_9 mfc_10)
+    end
+
+    test "a node without systems has none" do
+      assert Systems.tree(%{custom_properties: %{}, modules: []}) == []
+    end
+  end
+
+  defp expanded_names(tree) do
+    Enum.flat_map(tree, fn
+      %{repeat?: true} -> []
+      system -> [system.local_name | expanded_names(Enum.map(system.subsystems, &elem(&1, 1)))]
+    end)
+  end
+
   describe "entries that bind nothing" do
     test "a role naming neither a module nor an entry is skipped" do
       systems = put_in(@power_supply, ["mag5t_x", "modules", "power"], "magpow_x")

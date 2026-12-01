@@ -58,3 +58,6 @@ config :secant_service, values_publish_interval: 10
 
 # Tests drive the loader of runtime system definitions directly: no scanning
 config :secant_service, systems_poll_ms: false
+
+# Schema repositories are served by Req.Test stubs, never fetched
+config :secant_service, schemata_req_options: [plug: {Req.Test, SecantService.Schemata}]

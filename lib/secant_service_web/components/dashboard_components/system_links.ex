@@ -1,0 +1,238 @@
+defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
+  @moduledoc """
+  The SECoP systems of a node (RFC-104): a system reference linked to its
+  schema definition (`SecantService.Schemata`), and the node's systems and
+  schema repositories for the node header.
+  """
+  use Phoenix.Component
+
+  alias Phoenix.LiveView.JS
+  alias SecantService.Schemata
+
+  import SecantServiceWeb.CoreComponents
+
+  attr :system, :string, required: true
+  attr :version, :integer, required: true
+  attr :schemata, :map, default: nil, doc: "the node's resolved schemata, nil while loading"
+  attr :link, :boolean, default: true, doc: "false for a plain badge, e.g. inside a `<summary>`"
+
+  @doc "A system reference `Name:version`, linked to its definition when it is known."
+  def system_ref(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :definition,
+        Schemata.definition(assigns.schemata, assigns.system, assigns.version)
+      )
+
+    ~H"""
+    <%= if @link and @definition do %>
+      <a
+        href={@definition.url}
+        target="_blank"
+        rel="noopener noreferrer"
+        class="inline-flex items-center gap-0.5 rounded bg-base-300 px-1.5 py-px font-mono text-[11px] text-base-content transition-colors hover:bg-primary/15 hover:text-primary"
+        title={"Schema of " <> @system <> " in " <> @definition.repository}
+      >
+        {@system}:{@version}<.icon
+          name="hero-arrow-top-right-on-square-micro"
+          class="size-3 opacity-60"
+        /><span class="sr-only"> (schema, opens in a new tab)</span>
+      </a>
+    <% else %>
+      <span
+        class={[
+          "rounded bg-base-300 px-1.5 py-px font-mono text-[11px]",
+          if(@definition, do: "text-base-content", else: "text-muted")
+        ]}
+        title={unlinked_title(@link, @definition, @schemata)}
+      >
+        {@system}:{@version}
+      </span>
+    <% end %>
+    """
+  end
+
+  attr :tree, :list, required: true, doc: "`SecantService.Systems.tree/1` of the node"
+  attr :schemata, :map, default: nil
+  attr :repositories, :list, default: [], doc: "the node's `schemata` URLs"
+
+  @doc """
+  The node's systems: the top level ones in a line, opening to the whole
+  structure with roles, subsystems and modules; then its schema repositories.
+  """
+  def node_systems(assigns) do
+    assigns =
+      assigns
+      |> assign(:count, count(assigns.tree))
+      |> assign(:repository_list, repositories(assigns.schemata, assigns.repositories))
+
+    ~H"""
+    <div
+      :if={@tree != [] or @repository_list != []}
+      id="node-systems"
+      class="flex basis-full flex-col gap-1.5 border-t border-line pt-2.5 text-xs"
+    >
+      <%!-- `open` is the viewer's: patches (schemata arriving, a check
+           result) must not close it --%>
+      <details
+        :if={@tree != []}
+        id="node-systems-tree"
+        class="group"
+        phx-mounted={JS.ignore_attributes(["open"])}
+      >
+        <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 [&::-webkit-details-marker]:hidden">
+          <span class="inline-flex w-[5.5rem] shrink-0 items-center gap-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+            <.icon
+              name="hero-chevron-right-micro"
+              class="size-3.5 transition-transform group-open:rotate-90"
+            /> Systems
+          </span>
+          <%!-- no links in the summary: a click there toggles; the tree
+               below links each system --%>
+          <span
+            :for={system <- @tree}
+            id={"system-top-" <> system.local_name}
+            class="inline-flex items-center gap-1.5"
+            title={system.description}
+          >
+            <span class="font-semibold">{system.local_name}</span>
+            <.system_ref
+              system={system.system}
+              version={system.version}
+              schemata={@schemata}
+              link={false}
+            />
+          </span>
+          <span :if={@count > length(@tree)} class="text-muted">
+            + {@count - length(@tree)} {if @count - length(@tree) == 1,
+              do: "subsystem",
+              else: "subsystems"}
+          </span>
+        </summary>
+        <ul class="mt-2 ml-[6rem] flex flex-col gap-1.5">
+          <.system_node :for={system <- @tree} system={system} schemata={@schemata} />
+        </ul>
+      </details>
+
+      <div
+        :if={@repository_list != []}
+        id="node-schemata"
+        class="flex flex-wrap items-center gap-x-2 gap-y-1"
+      >
+        <span class="w-[5.5rem] shrink-0 pl-[1.125rem] text-[11px] font-semibold tracking-wider text-muted uppercase">
+          Schemata
+        </span>
+        <%= for {repository, index} <- Enum.with_index(@repository_list) do %>
+          <span :if={index > 0} class="text-muted">·</span>
+          <a
+            href={repository.link}
+            target="_blank"
+            rel="noopener noreferrer"
+            class={[
+              "inline-flex items-center gap-0.5 hover:underline",
+              repository.ok? == false && "text-muted line-through decoration-st-error/60"
+            ]}
+            title={repository_title(repository)}
+          >
+            {repository.label}<.icon
+              name="hero-arrow-top-right-on-square-micro"
+              class="size-3 opacity-60"
+            /><span class="sr-only"> (opens in a new tab)</span>
+          </a>
+          <span :if={repository.ok? == false} class="text-st-error/80">(not loaded)</span>
+        <% end %>
+        <%!-- the background job has not stored them yet --%>
+        <span
+          :if={@schemata == nil}
+          id="schemata-loading"
+          class="inline-flex items-center gap-1 text-muted"
+        >
+          <.icon name="hero-arrow-path-micro" class="size-3 animate-spin" /> looking up schemas…
+        </span>
+      </div>
+    </div>
+    """
+  end
+
+  attr :system, :map, required: true
+  attr :role, :string, default: nil
+  attr :schemata, :map, default: nil
+
+  defp system_node(assigns) do
+    ~H"""
+    <%!-- each system is expanded once (`Systems.tree/1`), so the id of
+         an expanded one is unique; a repeat has none --%>
+    <li id={if(!@system.repeat?, do: "system-tree-" <> @system.local_name)}>
+      <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+        <span :if={@role} class="font-mono text-muted">{@role}</span>
+        <span :if={@role} class="text-muted" aria-hidden="true">→</span>
+        <span class="font-semibold">{@system.local_name}</span>
+        <.system_ref system={@system.system} version={@system.version} schemata={@schemata} />
+        <span :if={@system.repeat?} class="text-muted italic">(shown above)</span>
+        <span :if={@system.description && !@system.repeat?} class="truncate text-muted">
+          {@system.description}
+        </span>
+      </div>
+      <ul
+        :if={@system.modules != [] or @system.subsystems != []}
+        class="mt-1 ml-1.5 flex flex-col gap-1 border-l border-line pl-3"
+      >
+        <li :for={{role, module} <- @system.modules} class="flex items-center gap-1.5">
+          <span class="font-mono text-muted">{role}</span>
+          <span class="text-muted" aria-hidden="true">→</span>
+          <button
+            type="button"
+            phx-click="select_module"
+            phx-value-module={module}
+            class="font-mono hover:text-primary hover:underline"
+            title="Show the module"
+          >
+            {module}
+          </button>
+        </li>
+        <.system_node
+          :for={{role, subsystem} <- @system.subsystems}
+          system={subsystem}
+          role={role}
+          schemata={@schemata}
+        />
+      </ul>
+    </li>
+    """
+  end
+
+  defp unlinked_title(false, _definition, _schemata), do: nil
+  defp unlinked_title(true, _definition, nil), do: nil
+  defp unlinked_title(true, _definition, %{repositories: []}), do: nil
+  defp unlinked_title(true, _definition, _schemata), do: "Not found in the node's schemata"
+
+  # the systems in the tree, each once (repeats are not counted)
+  defp count(tree) do
+    Enum.reduce(tree, 0, fn
+      %{repeat?: true}, acc -> acc
+      system, acc -> acc + 1 + count(Enum.map(system.subsystems, &elem(&1, 1)))
+    end)
+  end
+
+  # resolved repositories once loaded, else the bare URLs
+  defp repositories(%{repositories: [_ | _] = repositories}, _urls) do
+    Enum.map(repositories, &Map.put(&1, :label, &1.name || file_name(&1.url)))
+  end
+
+  defp repositories(_schemata, urls) do
+    Enum.map(urls, &%{url: &1, link: &1, ok?: nil, label: file_name(&1)})
+  end
+
+  defp repository_title(%{ok?: false, url: url}), do: url <> " (could not be loaded)"
+  defp repository_title(%{url: url}), do: url
+
+  defp file_name(url) do
+    uri = URI.parse(url)
+
+    case uri.path && Path.basename(uri.path) do
+      name when name in [nil, "", "/"] -> uri.host || url
+      name -> name
+    end
+  end
+end

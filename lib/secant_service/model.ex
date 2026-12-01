@@ -90,7 +90,7 @@ defmodule SecantService.Model do
     case NodeValues.get_snapshot(node_id) do
       {:ok, {db_node, values}} ->
         model
-        |> Map.put(:current_node, with_check_result(db_node))
+        |> Map.put(:current_node, with_background_results(db_node))
         |> Map.put(:values, values)
 
       {:error, _} ->
@@ -99,14 +99,23 @@ defmodule SecantService.Model do
     end
   end
 
-  # The SECoP check runs in the background. NodeValues takes its result from
-  # the broadcast, but misses one that came before it subscribed: read it.
-  defp with_check_result(%{check_result: nil} = db_node) do
-    case SecantService.SecNodes.get_sec_node_check(db_node.uuid) do
-      {:ok, %{check_result: result}} -> %{db_node | check_result: result}
-      {:error, _reason} -> db_node
+  # The SECoP check and the schemata run in the background. NodeValues takes
+  # their results from the broadcasts, but misses one that came before it
+  # subscribed: read them.
+  defp with_background_results(%{check_result: check, schemata: schemata} = db_node)
+       when is_nil(check) or is_nil(schemata) do
+    case SecantService.SecNodes.get_sec_node_background_results(db_node.uuid) do
+      {:ok, stored} ->
+        %{
+          db_node
+          | check_result: check || stored.check_result,
+            schemata: schemata || stored.schemata
+        }
+
+      {:error, _reason} ->
+        db_node
     end
   end
 
-  defp with_check_result(db_node), do: db_node
+  defp with_background_results(db_node), do: db_node
 end

@@ -17,6 +17,9 @@ defmodule SecantService.Topics do
     * `node_services/0`: services started and stopped, from `SecantService.NodeManager`
     * `secop_checks/0`: `{:secop_check, uuid, check_result}` when the SECoP
       check of a stored node is done, from `SecantService.SecNodes.Changes.RunSecopCheck`
+    * `schemata/0`: `{:schemata, uuid, schemata}` when where the systems of a
+      stored node are defined is resolved and stored (`SecantService.Schemata.dump/1`),
+      from `SecantService.SecNodes.Changes.ResolveSchemata`
     * `system_definitions/0`: `{:system_definitions, generation}` after each
       successful load of the definitions directory, from
       `SecantServiceWeb.Systems.Load`
@@ -41,6 +44,9 @@ defmodule SecantService.Topics do
 
   @spec secop_checks() :: String.t()
   def secop_checks, do: "secop_checks"
+
+  @spec schemata() :: String.t()
+  def schemata, do: "schemata"
 
   @spec system_definitions() :: String.t()
   def system_definitions, do: "system_definitions"
