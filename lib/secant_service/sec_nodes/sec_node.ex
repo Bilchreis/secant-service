@@ -11,6 +11,7 @@ defmodule SecantService.SecNodes.SecNode do
     :host,
     :port,
     :description,
+    :secop_version,
     :firmware,
     :implementor,
     :timeout,
@@ -195,6 +196,7 @@ defmodule SecantService.SecNodes.SecNode do
         :host,
         :port,
         :description,
+        :secop_version,
         :firmware,
         :implementor,
         :timeout,
@@ -282,6 +284,11 @@ defmodule SecantService.SecNodes.SecNode do
     end
 
     attribute :description, :string do
+      public? true
+    end
+
+    # version the node reported in its *IDN? reply, e.g. "v1.0"
+    attribute :secop_version, :string do
       public? true
     end
 

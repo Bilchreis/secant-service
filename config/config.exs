@@ -177,7 +177,7 @@ config :pythonx, :uv_init,
   version = "0.0.1"
   requires-python = "==3.13.*"
   dependencies = [
-    "secop_check @ git+https://github.com/Bilchreis/secop_check.git",
+    "secop-check @ git+https://github.com/SampleEnvironment/secop-checker.git@995f5582a08929235bc8e250eebe3866aba1d086",
     "secop-ophyd",
     "secop-to-nexus @ git+https://github.com/Bilchreis/secop-to-nexus.git@v0.0.2"
   ]

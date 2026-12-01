@@ -29,7 +29,8 @@ defmodule SecantService.DescribeMessageTransformer do
 
     describe_str = Jason.encode!(statem_state[:raw_description])
 
-    check_result = check_description(describe_str)
+    secop_version = idn_version(statem_state[:idn])
+    check_result = check_description(describe_str, check_version(secop_version))
 
     ophyd_class =
       case ophyd_class(describe_str) do
@@ -43,6 +44,7 @@ defmodule SecantService.DescribeMessageTransformer do
       host: to_string(statem_state[:host]),
       port: statem_state[:port],
       description: properties[:description],
+      secop_version: secop_version,
       firmware: properties[:firmware],
       implementor: properties[:implementor],
       timeout: properties[:timeout],
@@ -56,6 +58,27 @@ defmodule SecantService.DescribeMessageTransformer do
 
     ret
   end
+
+  defp idn_version(%{version: version}) when is_binary(version) do
+    case String.trim(version) do
+      "" -> nil
+      trimmed -> trimmed
+    end
+  end
+
+  defp idn_version(_idn), do: nil
+
+  # The checker names its rule sets by bare version ("1.0", "2.0"). A node
+  # that reports no usable version is checked against 1.0.
+  @doc false
+  def check_version(secop_version) when is_binary(secop_version) do
+    case Regex.run(~r/^[vV]?(\d+\.\d+)$/, secop_version) do
+      [_, version] -> version
+      nil -> "1.0"
+    end
+  end
+
+  def check_version(_secop_version), do: "1.0"
 
   defp transform_modules(modules_map) when is_map(modules_map) do
     Enum.map(modules_map, fn {module_name, module_data} ->
@@ -187,37 +210,47 @@ defmodule SecantService.DescribeMessageTransformer do
     end
   end
 
-  defp check_description(describe_str, version \\ "1.0", output \\ "json") do
+  defp check_description(describe_str, version, output \\ "json") do
     result =
       try do
         {result, _globals} =
           eval_quietly(
             """
+            from secop_check import Catastrophe, Context, Diagnostic, Severity
             from secop_check.checker import Checker
 
+            descr_str = descr.decode('utf-8') if isinstance(descr, bytes) else str(descr)
             version_str = version.decode('utf-8') if isinstance(version, bytes) else str(version)
             output_str = output.decode('utf-8') if isinstance(output, bytes) else str(output)
 
+            try:
+                checker = Checker(version_str, [], output_str)
+            except Catastrophe:
+                # the version has no rule set in this checker release
+                checker = None
+                diags = [Diagnostic(Severity.CATASTROPHIC, '', Context(path=[]),
+                                    f'no check rules for SECoP version {version_str}')]
 
-
-            checker = Checker(version_str, [], output_str)
-
-            checker.check(descr)
-
+            if checker is not None:
+                try:
+                    checker.check(descr_str)
+                except Catastrophe:
+                    # the diagnostic that stopped the check is already recorded
+                    pass
+                diags = checker.get_diags()
 
             diag_list = []
 
-            for diag in checker.get_diags():
+            for diag in diags:
                 step = f' [{diag.step}]' if diag.step else ''
-                ctx = ' / '.join(f'{ty} {name}'.strip()
-                                for ty, name in diag.ctx.path).strip()
+                ctx = ' / '.join(str(item) for item in diag.ctx.path).strip()
                 if ctx:
                     ctx += ': '
 
                 diag_list.append({"severity": diag.severity.name,
                 "step": diag.step,
                 "message": diag.msg,
-                "ctx": [ list(node) for node in diag.ctx.path],
+                "ctx": [[type(item).__name__, item.name] for item in diag.ctx.path],
                 "text":f'{diag.severity.name}{step}: {ctx}{diag.msg}'
                 })
 
