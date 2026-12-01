@@ -134,8 +134,10 @@ defmodule SecantService.E2E.NodeReconnectTest do
     |> element(~s([id="node-tab-127.0.0.1:#{ctx.tcp_port}"]))
     |> render_click()
 
-    {path, _flash} = assert_redirect(view)
+    path = assert_patch(view)
     assert URI.decode(path) == "/dashboard?node=127.0.0.1:#{ctx.tcp_port}"
+    refute has_element?(view, "#node-unavailable")
+    assert has_element?(view, "#uuid-#{ctx.uuid}")
   end
 
   defp restart_frappy(ctx, opts) do

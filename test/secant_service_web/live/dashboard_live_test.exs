@@ -183,6 +183,29 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert {:ok, _view, _html} = live(conn, path)
   end
 
+  test "hidden nodes stay hidden when switching to another node",
+       %{conn: conn, node_id: node_id, path: path} do
+    other_id = unique_node_id()
+    connect_and_wait(node_id, @desc_a)
+    connect_and_wait(other_id, @desc_b)
+    view = open_dashboard(conn, path)
+
+    view
+    |> element("#node-tabs button[aria-label^='Hide'][phx-value-pstopic='#{topic(node_id)}']")
+    |> render_click()
+
+    refute has_element?(view, "#node-tab-#{escape(topic(node_id))}")
+
+    view |> element("#node-tab-#{escape(topic(other_id))}") |> render_click()
+    assert_patch(view, "/dashboard?node=#{URI.encode_www_form(topic(other_id))}")
+    render_async(view)
+
+    assert has_element?(view, "#node-tab-#{escape(topic(other_id))}.border-primary")
+    assert has_element?(view, "#rail-flow")
+    refute has_element?(view, "#node-tab-#{escape(topic(node_id))}")
+    assert has_element?(view, "#hidden-nodes-btn")
+  end
+
   test "a malformed node link does not crash the page", %{conn: conn, node_id: node_id} do
     connect_and_wait(node_id, @desc_a)
 
