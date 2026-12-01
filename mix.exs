@@ -138,6 +138,8 @@ defmodule SecantService.MixProject do
        depth: 1},
       {:swoosh, "~> 1.5"},
       {:finch, "~> 0.13"},
+      {:req, "~> 0.5"},
+      {:yaml_elixir, "~> 2.11"},
       {:telemetry_metrics, "~> 1.1"},
       {:telemetry_poller, "~> 1.0"},
       {:gettext, "~> 1.0"},

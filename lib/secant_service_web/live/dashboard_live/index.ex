@@ -44,6 +44,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.schemata())
 
     socket =
       socket
@@ -106,11 +107,21 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     case socket.assigns[:systems] do
       %{uuid: ^uuid} -> socket
-      _ -> assign(socket, :systems, systems_for(node))
+      _ -> socket |> assign(:systems, systems_for(node)) |> assign_schemata(node)
     end
   end
 
-  defp systems_for(nil), do: %{uuid: nil, bindings: %{}, matches: %{}, shown: MapSet.new()}
+  # Where the node's systems are defined, as the background job stored it
+  # (`SecantService.SecNodes.Changes.ResolveSchemata`), so the header and the
+  # module panel can link each system to its schema; nil until it is done
+  # (see the `:schemata` broadcast). The page fetches nothing itself.
+  defp assign_schemata(socket, nil), do: assign(socket, :schemata, nil)
+
+  defp assign_schemata(socket, node),
+    do: assign(socket, :schemata, SecantService.Schemata.load(node.schemata))
+
+  defp systems_for(nil),
+    do: %{uuid: nil, bindings: %{}, matches: %{}, shown: MapSet.new(), tree: []}
 
   defp systems_for(node) do
     bindings = SecantService.Systems.bindings(node)
@@ -120,7 +131,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       uuid: node.uuid,
       bindings: bindings,
       matches: matches,
-      shown: SecantServiceWeb.Systems.shown_parameters(matches)
+      shown: SecantServiceWeb.Systems.shown_parameters(matches),
+      tree: SecantService.Systems.tree(node)
     }
   end
 
@@ -296,6 +308,17 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     case socket.assigns.current_node do
       %{uuid: ^uuid} = node ->
         {:noreply, assign(socket, :current_node, %{node | check_result: check_result})}
+
+      _other ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_info({:schemata, uuid, schemata}, socket) do
+    case socket.assigns.current_node do
+      %{uuid: ^uuid} = node ->
+        node = %{node | schemata: schemata}
+        {:noreply, socket |> assign(:current_node, node) |> assign_schemata(node)}
 
       _other ->
         {:noreply, socket}

@@ -20,6 +20,7 @@ config :secant_service, Oban,
     sec_node_cleanup_old_nodes: 10,
     # checks share one Python interpreter (and its GIL)
     sec_node_run_secop_check: 2,
+    sec_node_resolve_schemata: 2,
     sec_node_purge_trashed_nodes: 10,
     sec_node_recalculate_storage_active: 10,
     sec_node_recalculate_storage_on_archive: 10

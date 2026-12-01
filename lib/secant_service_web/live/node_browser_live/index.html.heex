@@ -11,7 +11,7 @@
 
   <%= if @node do %>
     <div class="flex flex-col gap-3">
-      <.node_header node={@node}>
+      <.node_header node={@node} systems_tree={@systems.tree} schemata={@schemata}>
         <:extra>
           <span class="rounded-full border border-line px-2.5 py-0.5 text-[11px] text-muted">
             {@node.state} · recorded data
@@ -46,6 +46,7 @@
             chart_height={520}
             bindings={@systems.bindings}
             matches={@systems.matches}
+            schemata={@schemata}
           />
         </section>
       </div>

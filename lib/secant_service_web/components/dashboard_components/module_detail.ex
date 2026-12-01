@@ -6,7 +6,6 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   use Phoenix.Component
 
   alias SecantService.Acquisition
-  alias SecantService.Systems.Binding
   alias SecantServiceWeb.Systems
   alias SecantService.SecNodes.Module
   alias SecantService.Util
@@ -19,6 +18,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   import SecantServiceWeb.CoreComponents
   import SecantServiceWeb.SECoPComponents
   import SecantServiceWeb.DashboardComponents
+  import SecantServiceWeb.DashboardComponents.SystemLinks
 
   attr :module, :map, required: true
   attr :node, :map, required: true
@@ -29,6 +29,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   attr :node_state, :atom, default: :initialized
   attr :bindings, :map, default: %{}, doc: "module name → SECoP system bindings"
   attr :matches, :map, default: %{}, doc: "module name → system match"
+  attr :schemata, :map, default: nil, doc: "the node's resolved schemata, nil while loading"
 
   attr :nodes, :map,
     default: nil,
@@ -98,27 +99,51 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             {Util.display_name(elem(@acq_controller, 0).name)}
           </button>
         </p>
-        <ul
+        <%!-- the module's roles in SECoP systems, each followed by the
+             systems containing that one, outermost last, to any depth:
+             "flow of x_system [X:0]" / "↳ which is flow_x of setup [Setup:0]" --%>
+        <section
           :if={@module_bindings != []}
           id="system-membership"
-          class="mt-1 flex flex-col gap-0.5 text-xs text-muted"
-          aria-label="Systems"
+          class="mt-2.5 rounded-box border border-line bg-base-200/50 px-2.5 py-2 text-xs text-muted"
+          aria-labelledby="system-membership-title"
         >
-          <li
-            :for={binding <- @module_bindings}
-            id={"system-membership-" <> binding.local_name}
-            title={binding.description}
+          <h3
+            id="system-membership-title"
+            class="mb-1 flex items-center gap-1 text-[11px] font-semibold tracking-wider uppercase"
           >
-            <span class="font-mono font-semibold text-base-content">{binding.role}</span>
-            in <span class="font-semibold text-base-content">{binding.local_name}</span>
-            <span class="font-mono">· {Binding.reference(binding)}</span>
-            <span :for={parent <- binding.parents}>
-              · <span class="font-mono font-semibold text-base-content">{parent.role}</span>
-              of <span class="font-semibold text-base-content">{parent.local_name}</span>
-              <span class="font-mono">· {parent.system}:{parent.version}</span>
-            </span>
-          </li>
-        </ul>
+            <.icon name="hero-squares-2x2-micro" class="size-3.5" />
+            {if length(@module_bindings) == 1, do: "System role", else: "System roles"}
+          </h3>
+          <ul class="flex flex-col gap-1.5">
+            <li
+              :for={binding <- @module_bindings}
+              id={"system-membership-" <> binding.local_name}
+              class="flex flex-col gap-0.5"
+              title={binding.description}
+            >
+              <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
+                <span class="font-mono font-semibold text-base-content">{binding.role}</span>
+                of <span class="font-semibold text-base-content">{binding.local_name}</span>
+                <.system_ref
+                  system={binding.system}
+                  version={binding.version}
+                  schemata={@schemata}
+                />
+              </div>
+              <div
+                :for={{parent, depth} <- Enum.with_index(binding.parents, 1)}
+                class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5"
+                style={"padding-left: #{min(depth, 6) * 0.75}rem"}
+              >
+                <span aria-hidden="true">↳</span>
+                which is <span class="font-mono font-semibold text-base-content">{parent.role}</span>
+                of <span class="font-semibold text-base-content">{parent.local_name}</span>
+                <.system_ref system={parent.system} version={parent.version} schemata={@schemata} />
+              </div>
+            </li>
+          </ul>
+        </section>
       </header>
 
       <section :if={@acq_channels != []} id="acq-channel-links" aria-label="Acquisition channels">

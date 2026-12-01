@@ -22,7 +22,7 @@ defmodule SecantService.SecNodes.SecopCheckTriggerTest do
 
   defp args(node), do: %{"primary_key" => %{"uuid" => node.uuid}}
 
-  defp check_result(node), do: SecNodes.get_sec_node_check!(node.uuid).check_result
+  defp check_result(node), do: SecNodes.get_sec_node_background_results!(node.uuid).check_result
 
   setup do
     Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.secop_checks())

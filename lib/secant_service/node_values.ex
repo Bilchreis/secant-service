@@ -73,9 +73,10 @@ defmodule SecantService.NodeValues do
   def init(state) do
     Phoenix.PubSub.subscribe(@pubsub_name, Topics.value_update(state.node_db.node_id))
     Phoenix.PubSub.subscribe(@pubsub_name, Topics.error_update(state.node_db.node_id))
-    # A check that finished before this subscription is not in node_db;
-    # Model.set_current_node/2 reads it then.
+    # A check (or schemata) that finished before this subscription is not
+    # in node_db; Model.set_current_node/2 reads it then.
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.schemata())
 
     # Remove any stale NodeTable entry before starting, so we always get a fresh table
     :ets.delete(:node_table_lookup, {:service, state.node_db.node_id})
@@ -111,6 +112,13 @@ defmodule SecantService.NodeValues do
   end
 
   def handle_info({:secop_check, _uuid, _check_result}, state), do: {:noreply, state}
+
+  # Where the node's systems are defined is resolved in the background too
+  def handle_info({:schemata, uuid, schemata}, %{node_db: %{uuid: uuid}} = state) do
+    {:noreply, put_in(state.node_db.schemata, schemata)}
+  end
+
+  def handle_info({:schemata, _uuid, _schemata}, state), do: {:noreply, state}
 
   def handle_info(:publish, state) do
     Phoenix.PubSub.broadcast(

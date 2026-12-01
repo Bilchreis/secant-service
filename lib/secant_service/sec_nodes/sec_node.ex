@@ -81,6 +81,28 @@ defmodule SecantService.SecNodes.SecNode do
         scheduler_module_name SecantService.SecNodes.SecNode.AshOban.Scheduler.RunSecopCheck
       end
 
+      # Stores where the node's systems are defined, for the recorded node.
+      # Queued like the check; the scheduler also fills in nodes stored
+      # before there was this field. A repository that does not load is
+      # retried when that may pass (a 429, 5xx, timeout); the last attempt
+      # stores what loaded. Such a failure stays cached for five minutes
+      # (`Schemata.failure_ttl_ms/0`), so the attempts are at least six
+      # minutes apart, each asking the repository again, and double, so a
+      # rate limit of up to about an hour (6 + 12 + 24 + 48 min) is waited out.
+      trigger :resolve_schemata do
+        action :resolve_schemata
+        on_error :finish_resolve_schemata
+        where expr(is_nil(schemata))
+        read_action :read_for_schemata
+        max_attempts 5
+        backoff fn %Oban.Job{attempt: attempt} -> 360 * Integer.pow(2, attempt - 1) end
+        scheduler_cron "*/10 * * * *"
+        log_errors? false
+        log_final_error? false
+        worker_module_name SecantService.SecNodes.SecNode.AshOban.Worker.ResolveSchemata
+        scheduler_module_name SecantService.SecNodes.SecNode.AshOban.Scheduler.ResolveSchemata
+      end
+
       trigger :cleanup_old_nodes do
         scheduler_cron "0 2 * * *"
         action :trash
@@ -186,6 +208,11 @@ defmodule SecantService.SecNodes.SecNode do
       pagination keyset?: true, required?: false
     end
 
+    # Read action for the schemata trigger with keyset pagination
+    read :read_for_schemata do
+      pagination keyset?: true, required?: false
+    end
+
     # Read action for purge trigger with keyset pagination
     read :read_trashed do
       pagination keyset?: true, required?: false
@@ -206,6 +233,7 @@ defmodule SecantService.SecNodes.SecNode do
 
       change manage_relationship(:modules, type: :create)
       change run_oban_trigger(:run_secop_check)
+      change run_oban_trigger(:resolve_schemata)
     end
 
     create :upsert do
@@ -235,6 +263,7 @@ defmodule SecantService.SecNodes.SecNode do
 
       change manage_relationship(:modules, type: :create)
       change run_oban_trigger(:run_secop_check)
+      change run_oban_trigger(:resolve_schemata)
     end
 
     # Fills in check_result, see the :run_secop_check trigger. The check
@@ -258,6 +287,31 @@ defmodule SecantService.SecNodes.SecNode do
       argument :error, :term
 
       change {SecantService.SecNodes.Changes.RunSecopCheck, final?: true}
+    end
+
+    # Fills in schemata, see the :resolve_schemata trigger. Resolving
+    # downloads the repositories, so it runs outside a transaction.
+    update :resolve_schemata do
+      accept []
+      require_atomic? false
+      transaction? false
+
+      change {SecantService.SecNodes.Changes.ResolveSchemata, final?: false}
+      # kept, see the change
+      change atomic_update(:updated_at, expr(updated_at))
+    end
+
+    # After the last attempt of :resolve_schemata: stores what loaded
+    update :finish_resolve_schemata do
+      accept []
+      require_atomic? false
+      transaction? false
+
+      # the error of the last attempt, passed by AshOban
+      argument :error, :term
+
+      change {SecantService.SecNodes.Changes.ResolveSchemata, final?: true}
+      change atomic_update(:updated_at, expr(updated_at))
     end
 
     update :toggle_favourite do
@@ -366,6 +420,12 @@ defmodule SecantService.SecNodes.SecNode do
     end
 
     attribute :check_result, :map do
+      public? true
+    end
+
+    # where the node's systems are defined, as resolved after it was stored
+    # (`SecantService.Schemata.dump/1`); nil until then
+    attribute :schemata, :map do
       public? true
     end
 

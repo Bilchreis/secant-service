@@ -28,6 +28,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       |> assign(:systems_generation, follow_system_definitions(socket))
       |> follow_secop_check(node)
       |> assign(:systems, systems_for(node))
+      |> follow_schemata(node)
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
       |> assign(:page_title, if(node, do: node.equipment_id, else: "Node not found"))
@@ -86,6 +87,16 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   def handle_info({:secop_check, _uuid, _check_result}, socket), do: {:noreply, socket}
 
+  # Where the node's systems are defined, resolved in the background
+  def handle_info({:schemata, uuid, schemata}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
+    node = %{socket.assigns.node | schemata: schemata}
+
+    {:noreply,
+     socket |> assign(:node, node) |> assign(:schemata, SecantService.Schemata.load(schemata))}
+  end
+
+  def handle_info({:schemata, _uuid, _schemata}, socket), do: {:noreply, socket}
+
   # The system definitions directory was loaded again: a node with systems
   # re-mounts in place, keeping the module, to show the new definitions.
   def handle_info({:system_definitions, generation}, socket) do
@@ -106,7 +117,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.secop_checks())
 
-      case SecNodes.get_sec_node_check(node.uuid) do
+      case SecNodes.get_sec_node_background_results(node.uuid) do
         {:ok, %{check_result: result}} -> assign(socket, :node, %{node | check_result: result})
         _unreadable -> socket
       end
@@ -129,12 +140,40 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   # the recorded node's SECoP system bindings and matched role modules, for
   # the module panel's membership and custom module plot
-  defp systems_for(nil), do: %{bindings: %{}, matches: %{}}
+  defp systems_for(nil), do: %{bindings: %{}, matches: %{}, tree: []}
 
   defp systems_for(node) do
     bindings = SecantService.Systems.bindings(node)
-    %{bindings: bindings, matches: SecantServiceWeb.Systems.matches(node, bindings)}
+
+    %{
+      bindings: bindings,
+      matches: SecantServiceWeb.Systems.matches(node, bindings),
+      tree: SecantService.Systems.tree(node)
+    }
   end
+
+  # Where the node's systems are defined, as the background job stored it
+  # (see the dashboard); nil until it is done. A node recorded before there
+  # was this job is queued now, rather than at the scheduler's next run
+  # (the job is unique per node, so this adds none while one is queued).
+  defp follow_schemata(socket, nil), do: assign(socket, :schemata, nil)
+
+  defp follow_schemata(socket, %{schemata: nil} = node) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.schemata())
+
+      case SecNodes.get_sec_node_background_results(node.uuid) do
+        {:ok, %{schemata: nil}} -> AshOban.run_trigger(node, :resolve_schemata)
+        {:ok, %{schemata: stored}} -> send(self(), {:schemata, node.uuid, stored})
+        _unreadable -> :ok
+      end
+    end
+
+    assign(socket, :schemata, nil)
+  end
+
+  defp follow_schemata(socket, node),
+    do: assign(socket, :schemata, SecantService.Schemata.load(node.schemata))
 
   def plot_id(node, module_name, plot_param) do
     "hplot:#{node.uuid}:#{module_name}:#{plot_param || "module"}"

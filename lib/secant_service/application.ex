@@ -12,11 +12,6 @@ defmodule SecantService.Application do
         SecantServiceWeb.Telemetry,
         SecantService.Repo,
         {DNSCluster, query: Application.get_env(:secant_service, :dns_cluster_query) || :ignore},
-        {Oban,
-         AshOban.config(
-           Application.fetch_env!(:secant_service, :ash_domains),
-           Application.fetch_env!(:secant_service, Oban)
-         )},
         # Start the Finch HTTP client for sending emails
         {Phoenix.PubSub, name: SecantService.PubSub},
         {Finch, name: SecantService.Finch},
@@ -25,7 +20,15 @@ defmodule SecantService.Application do
         {Registry, keys: :unique, name: Registry.NodeServices},
         {Registry, keys: :unique, name: Registry.PlotCache},
         # the NodeDBWriters' writes, and loads of the system definitions directory
-        {Task.Supervisor, name: SecantService.TaskSupervisor}
+        {Task.Supervisor, name: SecantService.TaskSupervisor},
+        # cache of the schema repositories that nodes list in `schemata`
+        SecantService.Schemata,
+        # after PubSub and the cache, which jobs due at boot use
+        {Oban,
+         AshOban.config(
+           Application.fetch_env!(:secant_service, :ash_domains),
+           Application.fetch_env!(:secant_service, Oban)
+         )}
       ] ++
         systems_loader() ++
         [

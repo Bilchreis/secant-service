@@ -51,6 +51,8 @@
             node={@current_node}
             state_map={@active_nodes[@current_node.node_id]}
             status_counts={status_counts(@status_map)}
+            systems_tree={@systems.tree}
+            schemata={@schemata}
           >
             <:extra>
               <.link
@@ -95,6 +97,7 @@
             node_state={conn_state(@active_nodes[@current_node.node_id])}
             bindings={@systems.bindings}
             matches={@systems.matches}
+            schemata={@schemata}
             nodes={@active_nodes}
           />
         </.inspector_panel>

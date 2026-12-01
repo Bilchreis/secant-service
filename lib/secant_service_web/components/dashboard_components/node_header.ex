@@ -10,8 +10,11 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   import SecantServiceWeb.CoreComponents
   import SecantServiceWeb.SECoPComponents
   import SecantServiceWeb.DashboardComponents
+  import SecantServiceWeb.DashboardComponents.SystemLinks
 
   attr :node, :map, required: true
+  attr :systems_tree, :list, default: [], doc: "`SecantService.Systems.tree/1` of the node"
+  attr :schemata, :map, default: nil, doc: "the node's resolved schemata, nil while loading"
   attr :state_map, :map, default: nil, doc: "live connection state; nil in the data browser"
   attr :status_counts, :list, default: []
   slot :extra
@@ -120,6 +123,12 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           <span class="font-semibold text-[#7a1192] dark:text-[#cf9be3]">NeXus</span>
         </a>
       </div>
+
+      <.node_systems
+        tree={@systems_tree}
+        schemata={@schemata}
+        repositories={SecantService.Schemata.urls(@node)}
+      />
     </section>
     """
   end
