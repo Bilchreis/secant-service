@@ -580,6 +580,7 @@ export const EChartsChart = {
 
   destroyed() {
     clearTimeout(this._windowTimer);
+    clearTimeout(this._cursorDeadline);
     ThemeWatch.remove(this._onThemeChange);
     ChartFlushDriver.unregister(this);
     ChartVisibilityObserver.unobserve(this.el);

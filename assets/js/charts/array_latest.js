@@ -10,6 +10,8 @@ export const ArrayLatest = {
       // only the reading asked for last (the slider may have moved on)
       if (snapshot.requested === this._wantT) {
         this._wantT = null;
+        // an empty reply: no reading at or before that time
+        this._beforeFirst = snapshot.t == null;
         this._applySnapshot(snapshot);
         this._renderScrub();
       }
@@ -131,7 +133,7 @@ export const ArrayLatest = {
     const times = this._arrayTimes;
     if (!times || times.length === 0) return;
     // the slider, not a system view's cursor, decides now
-    this._cursorWant = null;
+    if (this._releaseCursorReading) this._releaseCursorReading();
     this._beforeFirst = false;
     const last = times.length - 1;
     const idx = Math.max(0, Math.min(last, i));

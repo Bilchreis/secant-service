@@ -151,23 +151,28 @@ export const Cursor = {
 
   // The reading of a long-array plot at or before `at`, loaded from the
   // server (the slider lists only the newest readings); the slider shows it
-  // when it is one of them, and "before the first reading" when there is none.
+  // when it is one of them. Whether there is none at that time ("before the
+  // first reading") is known from the reply (./array_latest.js).
   _showReadingAt(at) {
     if (!Number.isInteger(at)) return;
     const times = this._arrayTimes || [];
     const idx = readingIndex(times, at);
-    this._beforeFirst = idx < 0;
     this._scrubIndex = idx === times.length - 1 ? null : Math.max(idx, 0);
     this._renderScrub();
-    // the reading drawn is already the one at that time
+    // a slider request still waiting for its debounce is outdated
+    clearTimeout(this._scrubTimer);
+    // the reading drawn is already the one at that time: a reply still on its
+    // way is for another time and must not replace it
     if (idx >= 0 && this._arrayLatest && this._arrayLatest.t === times[idx]) {
       this._cursorWant = null;
+      this._wantT = null;
       return;
     }
     const cached = idx >= 0 && this._liveReadings && this._liveReadings.get(times[idx]);
     if (cached) {
       this._cursorWant = null;
       this._wantT = null;
+      this._beforeFirst = false;
       this._applySnapshot(cached);
       return;
     }
@@ -177,23 +182,33 @@ export const Cursor = {
 
   // One request in flight per plot: when its reply arrives, the newest time
   // wanted meanwhile goes out (playback moves faster than a long array
-  // loads). A request unanswered for 5 s no longer holds the next one back.
+  // loads). A request unanswered after 5 s (a failed read sends no reply) is
+  // given up, and the newest wanted time goes out then.
   _requestReading() {
-    const now = Date.now();
-    if (this._cursorSent && now - this._cursorSent.since < 5000) return;
+    if (this._cursorSent != null) return;
     const at = this._cursorWant;
     if (at == null) return;
-    this._cursorSent = { at, since: now };
+    this._cursorSent = at;
     this._wantT = at;
+    clearTimeout(this._cursorDeadline);
+    this._cursorDeadline = setTimeout(() => this._readingArrived(at), 5000);
     this.pushEventTo(this.el, "fetch-array-reading", { t: at });
   },
 
-  // a reply to `fetch-array-reading` arrived (./array_latest.js)
+  // the reply to the request for `requested` arrived, or its time ran out
   _readingArrived(requested) {
-    if (!this._cursorSent || this._cursorSent.at !== requested) return;
+    if (this._cursorSent !== requested) return;
     this._cursorSent = null;
+    clearTimeout(this._cursorDeadline);
     if (this._cursorWant === requested) this._cursorWant = null;
     else this._requestReading();
+  },
+
+  // the plot's own slider takes over from the cursor
+  _releaseCursorReading() {
+    this._cursorWant = null;
+    this._cursorSent = null;
+    clearTimeout(this._cursorDeadline);
   },
 
   _moveCursor(at) {
