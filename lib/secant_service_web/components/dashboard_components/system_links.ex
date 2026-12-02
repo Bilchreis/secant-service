@@ -57,6 +57,10 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
   attr :schemata, :map, default: nil
   attr :repositories, :list, default: [], doc: "the node's `schemata` URLs"
 
+  attr :view_paths, :map,
+    default: %{},
+    doc: "local system name → path of its system view, for the systems that have one"
+
   @doc """
   The node's systems: the top level ones in a line, opening to the whole
   structure with roles, subsystems and modules; then its schema repositories.
@@ -111,7 +115,12 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
           </span>
         </summary>
         <ul class="mt-2 ml-[6rem] flex flex-col gap-1.5">
-          <.system_node :for={system <- @tree} system={system} schemata={@schemata} />
+          <.system_node
+            :for={system <- @tree}
+            system={system}
+            schemata={@schemata}
+            view_paths={@view_paths}
+          />
         </ul>
       </details>
 
@@ -158,6 +167,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
   attr :system, :map, required: true
   attr :role, :string, default: nil
   attr :schemata, :map, default: nil
+  attr :view_paths, :map, default: %{}
 
   defp system_node(assigns) do
     ~H"""
@@ -169,6 +179,15 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
         <span :if={@role} class="text-muted" aria-hidden="true">→</span>
         <span class="font-semibold">{@system.local_name}</span>
         <.system_ref system={@system.system} version={@system.version} schemata={@schemata} />
+        <.link
+          :if={!@system.repeat? and Map.has_key?(@view_paths, @system.local_name)}
+          navigate={@view_paths[@system.local_name]}
+          id={"system-view-link-" <> @system.local_name}
+          class="inline-flex items-center gap-0.5 rounded border border-primary/40 px-1.5 py-px text-[11px] text-primary transition-colors hover:bg-primary/10"
+          title="Open the system view"
+        >
+          <.icon name="hero-squares-2x2-micro" class="size-3" /> view
+        </.link>
         <span :if={@system.repeat?} class="text-muted italic">(shown above)</span>
         <span :if={@system.description && !@system.repeat?} class="truncate text-muted">
           {@system.description}
@@ -196,6 +215,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
           system={subsystem}
           role={role}
           schemata={@schemata}
+          view_paths={@view_paths}
         />
       </ul>
     </li>

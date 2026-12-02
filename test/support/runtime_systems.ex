@@ -109,6 +109,9 @@ defmodule SecantServiceWeb.RuntimeSystems do
     * `:card`: text the card body shows, or nil for no card (nil); the body
       is `<div id="rt-body-<module>">text</div>`
     * `:plot`: whether the role has a lines plot of `value` (false)
+    * `:view`: text a view body shows, or nil for no view (nil); the body is
+      `<div id="rt-view">text</div>`
+    * `:view_required`: the view's required roles (`%{"current" => ["value"]}`)
     * `:file`: the file name without `.ex` (unique)
     * `:definition`, `:role_module`: the module names (unique)
   """
@@ -125,6 +128,30 @@ defmodule SecantServiceWeb.RuntimeSystems do
 
   @doc "The source of a system definition `module` with one role module `role`."
   def definition_source(module, role, opts \\ []) do
+    view =
+      case Keyword.get(opts, :view) do
+        nil ->
+          ""
+
+        text ->
+          required = Keyword.get(opts, :view_required, %{"current" => ["value"]})
+
+          """
+
+            use Phoenix.Component
+
+            def view(_version) do
+              %SecantServiceWeb.SystemView{required: #{inspect(required)}, body: &view_body/1}
+            end
+
+            def view_body(assigns) do
+              ~H\"\"\"
+              <div id="rt-view">#{text}</div>
+              \"\"\"
+            end
+          """
+      end
+
     """
     defmodule #{inspect(module)} do
       @behaviour SecantServiceWeb.SystemDefinition
@@ -132,7 +159,7 @@ defmodule SecantServiceWeb.RuntimeSystems do
       def system, do: #{inspect(Keyword.get(opts, :system, "PowerSupply"))}
       def versions, do: [#{Keyword.get(opts, :version, 0)}]
       def roles(_version), do: %{#{inspect(Keyword.get(opts, :role, "current"))} => #{inspect(role)}}
-    end
+    #{view}end
     """
   end
 

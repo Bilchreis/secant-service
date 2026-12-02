@@ -323,4 +323,91 @@ defmodule SecantService.SystemsTest do
     assert [%Binding{role: "current", parents: [%{local_name: "mag5t", role: "X"}]}] =
              Systems.bindings_for(stored, "magcur_x")
   end
+
+  describe "resolving a role path" do
+    @magnet %{
+      "mag5t" => %{
+        "system" => "VectorMagnet:0",
+        "modules" => %{"X" => "mag5t_x", "main" => "mag5t_x", "T" => "magtemp"}
+      },
+      "mag5t_x" => %{
+        "system" => "PowerSupply:0",
+        "modules" => %{"current" => "magcur_x", "voltage" => "magvolt_x"}
+      }
+    }
+
+    test "a role of the system itself" do
+      assert Systems.resolve(sys_node(@magnet), "mag5t_x", "current") == {:module, "magcur_x"}
+      assert Systems.resolve(sys_node(@magnet), "mag5t", "X") == {:system, "mag5t_x"}
+    end
+
+    test "a role of a subsystem" do
+      assert Systems.resolve(sys_node(@magnet), "mag5t", "X.current") == {:module, "magcur_x"}
+    end
+
+    test "a path through a module is missing" do
+      assert Systems.resolve(sys_node(@magnet), "mag5t", "T.current") == :error
+    end
+
+    test "two roles to one subsystem both resolve" do
+      node = sys_node(@magnet)
+      assert Systems.resolve(node, "mag5t", "X.current") == {:module, "magcur_x"}
+      assert Systems.resolve(node, "mag5t", "main.current") == {:module, "magcur_x"}
+      assert Systems.resolve(node, "mag5t", "main.voltage") == {:module, "magvolt_x"}
+    end
+
+    test "unknown entries and roles are missing" do
+      node = sys_node(@magnet)
+      assert Systems.resolve(node, "nope", "current") == :error
+      assert Systems.resolve(node, "mag5t_x", "resistance") == :error
+      assert Systems.resolve(node, "mag5t_x", "") == :error
+      assert Systems.resolve(node, "mag5t", "X.") == :error
+      assert Systems.resolve(node, "mag5t_x", nil) == :error
+    end
+
+    test "a path that revisits an entry is refused" do
+      systems = %{
+        "a" => %{"system" => "A:0", "modules" => %{"inner" => "b", "x" => "other"}},
+        "b" => %{"system" => "B:0", "modules" => %{"outer" => "a"}},
+        "c" => %{"system" => "C:0", "modules" => %{"y" => "magtemp"}},
+        "d" => %{"system" => "D:0", "modules" => %{"z" => "magcur_x"}}
+      }
+
+      node = sys_node(systems)
+      assert Systems.resolve(node, "a", "x") == {:module, "other"}
+      assert Systems.resolve(node, "a", "inner.outer.x") == :error
+      assert Systems.resolve(node, "a", "inner.outer.inner.x") == :error
+      assert Systems.resolve(node, "a", "inner.outer") == :error
+    end
+
+    test "role names with a dot cannot be addressed" do
+      systems = %{"s" => %{"system" => "S:0", "modules" => %{"a.b" => "magcur_x"}}}
+      assert Systems.resolve(sys_node(systems), "s", "a.b") == :error
+    end
+
+    test "never fails on malformed systems" do
+      for systems <- [["PowerSupply"], 5, nil, %{"s" => 5}, %{"s" => %{"system" => 1}}] do
+        assert Systems.resolve(sys_node(systems), "s", "current") == :error
+      end
+
+      assert Systems.resolve(%{custom_properties: nil, modules: nil}, "s", "current") == :error
+    end
+
+    test "atom-key and string-key descriptions resolve alike" do
+      atom_node = %{
+        custom_properties: %{
+          systems: %{
+            mag5t: %{system: "VectorMagnet:0", modules: %{X: "mag5t_x"}},
+            mag5t_x: %{system: "PowerSupply:0", modules: %{current: "magcur_x"}}
+          }
+        },
+        modules: [%{name: "magcur_x"}]
+      }
+
+      assert Systems.resolve(atom_node, "mag5t", "X.current") == {:module, "magcur_x"}
+
+      assert Systems.resolve(sys_node(@magnet), "mag5t", "X.current") ==
+               Systems.resolve(atom_node, "mag5t", "X.current")
+    end
+  end
 end

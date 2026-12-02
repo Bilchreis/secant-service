@@ -102,7 +102,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   def handle_info({:system_definitions, generation}, socket) do
     %{systems_generation: seen, systems: systems, node: node} = socket.assigns
 
-    if is_integer(seen) and generation > seen and node != nil and systems.bindings != %{} do
+    if is_integer(seen) and generation > seen and node != nil and systems.tree != [] do
       query = if module = socket.assigns.selected_module, do: [module: module], else: []
 
       {:noreply, push_navigate(socket, to: ~p"/browse/node/#{node.uuid}?#{query}", replace: true)}
@@ -140,7 +140,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   # the recorded node's SECoP system bindings and matched role modules, for
   # the module panel's membership and custom module plot
-  defp systems_for(nil), do: %{bindings: %{}, matches: %{}, tree: []}
+  defp systems_for(nil), do: %{bindings: %{}, matches: %{}, tree: [], view_paths: %{}}
 
   defp systems_for(node) do
     bindings = SecantService.Systems.bindings(node)
@@ -148,7 +148,13 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     %{
       bindings: bindings,
       matches: SecantServiceWeb.Systems.matches(node, bindings),
-      tree: SecantService.Systems.tree(node)
+      tree: SecantService.Systems.tree(node),
+      view_paths:
+        for(
+          {local_name, _match} <- SecantServiceWeb.Systems.views(node),
+          into: %{},
+          do: {local_name, ~p"/browse/node/#{node.uuid}/systems/#{local_name}"}
+        )
     }
   end
 

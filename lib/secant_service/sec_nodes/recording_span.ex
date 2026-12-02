@@ -57,6 +57,13 @@ defmodule SecantService.SecNodes.RecordingSpan do
       return_skipped_upsert? true
     end
 
+    read :for_session do
+      description "Every span of a session, oldest first."
+      argument :sec_node_id, :uuid, allow_nil?: false
+      filter expr(sec_node_id == ^arg(:sec_node_id))
+      prepare build(sort: [started_at: :asc])
+    end
+
     read :open_for_session do
       description "The open span of a session, if any."
       argument :sec_node_id, :uuid, allow_nil?: false

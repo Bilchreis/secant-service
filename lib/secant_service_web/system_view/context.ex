@@ -1,0 +1,70 @@
+defmodule SecantServiceWeb.SystemView.Context do
+  @moduledoc """
+  The one assign of a system view's body, `sys`: the matched system, the
+  modules of its roles, every value the view reads, and the page state the
+  widgets (`SecantServiceWeb.SystemView.Widgets`) need.
+
+    * `values`: `%{{role_path, parameter} => processed}` in the shape of
+      `SecantService.NodeValues.process_data_report/3`, live or recorded
+      alike; a missing key is a parameter without a value yet.
+    * `mode`: `:live` or `:historical`; `at` the time of the shown state in
+      a historical view (Unix ms), which its plots mark and follow.
+    * `writable?`: whether writes can be sent now (a live view of a connected,
+      initialised node).
+    * `writes`: the send state per write target, `{:pending, ref}`,
+      `{:ok, summary}` or `{:error, message}`.
+    * `drafts`: text typed per target and its validation error,
+      `%{text: text, error: message | nil}`.
+    * `location`: the prefix of every widget's DOM id on this page.
+  """
+
+  defstruct system: %{},
+            modules: %{},
+            reads: %{},
+            commands: %{},
+            plots: %{},
+            values: %{},
+            mode: :live,
+            writable?: false,
+            node: %{},
+            at: nil,
+            writes: %{},
+            drafts: %{},
+            location: "sv"
+
+  @type t :: %__MODULE__{
+          system: map(),
+          modules: %{String.t() => struct()},
+          reads: %{String.t() => [String.t()]},
+          commands: %{String.t() => [String.t()]},
+          plots: %{String.t() => struct() | nil},
+          values: %{{String.t(), String.t()} => map() | nil},
+          mode: :live | :historical,
+          writable?: boolean(),
+          node: map(),
+          at: integer() | nil,
+          writes: map(),
+          drafts: map(),
+          location: String.t()
+        }
+
+  @doc """
+  The context for a view match (`SecantServiceWeb.Systems.views/1`) of a
+  session `node`, with no values and nothing written yet.
+  """
+  def new(match, node, opts \\ []) do
+    %__MODULE__{
+      system: Map.take(match, [:local_name, :system, :version, :description]),
+      modules: match.modules,
+      reads: match.reads,
+      commands: match.commands,
+      plots: match.plots,
+      mode: Keyword.get(opts, :mode, :live),
+      node: %{host: node.host, port: node.port, uuid: node.uuid},
+      location: location(node.uuid, match.local_name)
+    }
+  end
+
+  @doc "The DOM id prefix of a view: the session and the local system name."
+  def location(uuid, local_name), do: "sv-#{uuid}-#{Base.encode16(local_name, case: :lower)}"
+end

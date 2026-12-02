@@ -14,6 +14,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
 
   attr :node, :map, required: true
   attr :systems_tree, :list, default: [], doc: "`SecantService.Systems.tree/1` of the node"
+  attr :view_paths, :map, default: %{}, doc: "local system name → path of its system view"
   attr :schemata, :map, default: nil, doc: "the node's resolved schemata, nil while loading"
   attr :state_map, :map, default: nil, doc: "live connection state; nil in the data browser"
   attr :status_counts, :list, default: []
@@ -127,6 +128,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
       <.node_systems
         tree={@systems_tree}
         schemata={@schemata}
+        view_paths={@view_paths}
         repositories={SecantService.Schemata.urls(@node)}
       />
     </section>

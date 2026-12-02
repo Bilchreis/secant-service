@@ -166,6 +166,57 @@ defmodule SecantService.Systems do
     end)
   end
 
+  @doc """
+  Resolves a role path of the system entry `local_name` of `node`: a role of
+  the entry (`"current"`) or a path of roles into its subsystems, joined with
+  `.` (`"X.current"`, role `current` of the subsystem in role `X`).
+
+  Returns `{:module, module_name}` when the path ends at a module of the
+  node, `{:system, local_name}` when it ends at another entry, and `:error`
+  otherwise: an unknown entry or role, a module before the last segment, or
+  a path that enters an entry it has already passed through. Only the given
+  path is walked, so two paths to one subsystem resolve independently. Role
+  names containing a `.` cannot be addressed. Like `bindings/1`, a value that
+  names both a module and an entry is read as the module, and the function
+  never raises, whatever the node declares.
+  """
+  def resolve(node, local_name, role_path)
+      when is_binary(local_name) and is_binary(role_path) do
+    by_name = node |> entries() |> Map.new(&{&1.local_name, &1})
+    module_names = node |> module_names() |> MapSet.new()
+
+    walk(
+      by_name,
+      module_names,
+      local_name,
+      String.split(role_path, "."),
+      MapSet.new([local_name])
+    )
+  end
+
+  def resolve(_node, _local_name, _role_path), do: :error
+
+  defp walk(by_name, module_names, entry_name, [role | rest], visited) do
+    with %{roles: roles} <- Map.get(by_name, entry_name),
+         false <- String.contains?(role, "."),
+         {^role, value} <- List.keyfind(roles, role, 0) do
+      cond do
+        MapSet.member?(module_names, value) ->
+          if rest == [], do: {:module, value}, else: :error
+
+        is_map_key(by_name, value) and not MapSet.member?(visited, value) ->
+          if rest == [],
+            do: {:system, value},
+            else: walk(by_name, module_names, value, rest, MapSet.put(visited, value))
+
+        true ->
+          :error
+      end
+    else
+      _ -> :error
+    end
+  end
+
   @doc "The system references (`Name:version`) of `node`'s `systems` property."
   def references(node), do: node |> entries() |> Enum.map(&"#{&1.system}:#{&1.version}")
 
@@ -227,9 +278,12 @@ defmodule SecantService.Systems do
 
   defp module_names(_), do: []
 
-  # The valid entries of the node's `systems` property, as
-  # `%{local_name:, system:, version:, description:, roles: [{role, value}]}`.
-  defp entries(node) do
+  @doc """
+  The valid entries of the node's `systems` property, as
+  `%{local_name:, system:, version:, description:, roles: [{role, value}]}`,
+  subsystems included. Malformed entries are left out.
+  """
+  def entries(node) do
     case systems_property(node) do
       systems when is_map(systems) ->
         for {local_name, entry} <- systems,

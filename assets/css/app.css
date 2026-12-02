@@ -260,3 +260,35 @@ html {
 .gap-hover .sc-chart-tooltip {
   visibility: hidden !important;
 }
+
+/* System views (SecantServiceWeb.SystemView.Widgets.sv_svg_state): shapes
+   with class sv-shape inside a state group are filled by the group's state,
+   so a view body loaded from SECANT_SYSTEMS_DIR needs no classes of its own. */
+.sv-svg-state .sv-shape {
+  fill: var(--color-base-300);
+  stroke: var(--color-line);
+  transition: fill 0.2s ease;
+}
+.sv-svg-state[data-state="on"] .sv-shape,
+.sv-svg-state[data-on="true"] .sv-shape,
+.sv-svg-state[data-state="idle"] .sv-shape {
+  fill: var(--color-st-idle);
+}
+.sv-svg-state[data-state="busy"] .sv-shape {
+  fill: var(--color-st-busy);
+}
+.sv-svg-state[data-state="warning"] .sv-shape {
+  fill: var(--color-st-warn);
+}
+.sv-svg-state[data-state="error"] .sv-shape {
+  fill: var(--color-st-error);
+}
+.sv-svg-state[data-state="missing"] .sv-shape,
+.sv-svg-state[data-state="none"] .sv-shape {
+  fill: transparent;
+  stroke-dasharray: 3 2;
+}
+.sv-svg-state[role="button"]:hover .sv-shape {
+  stroke: var(--color-primary);
+  stroke-width: 2;
+}

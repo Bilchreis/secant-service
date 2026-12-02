@@ -26,7 +26,19 @@ defmodule SecantServiceWeb.SystemDefinition do
         def system, do: "PowerSupply"
         def versions, do: [0]
         def roles(0), do: %{"current" => SecantServiceWeb.Systems.PowerSupply.Current}
+
+        def view(0) do
+          %SecantServiceWeb.SystemView{
+            required: %{"current" => ["value", "target"]},
+            body: &body/1
+          }
+        end
       end
+
+  A definition may also give a view of the whole system per version
+  (`view/1`, optional; see `SecantServiceWeb.SystemView`). A system entry
+  whose required roles and parameters are present then opens in the system
+  views (`/systems`). A definition without `view/1` works as before.
   """
 
   @doc "The system schema's name, as in a node's `systems` entry (`\"PowerSupply\"`)."
@@ -37,4 +49,9 @@ defmodule SecantServiceWeb.SystemDefinition do
 
   @doc "The role modules of `version`, by role name."
   @callback roles(version :: non_neg_integer()) :: %{String.t() => module()}
+
+  @doc "The view of the whole system in `version`, or nil for none."
+  @callback view(version :: non_neg_integer()) :: SecantServiceWeb.SystemView.t() | nil
+
+  @optional_callbacks view: 1
 end

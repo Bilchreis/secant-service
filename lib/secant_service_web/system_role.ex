@@ -17,7 +17,9 @@ defmodule SecantServiceWeb.SystemRole do
       get live updates: a parameter shown but not listed keeps its first
       value.
 
-  A body must not assume the dashboard (system views will reuse it): build
+  A body must not assume the dashboard (it is rendered wherever a page
+  routes values to its displays; system views use their own widget kit,
+  `SecantServiceWeb.SystemView.Widgets`, not card bodies): build
   ids from the `location` assign, e.g. through
   `SecantServiceWeb.Systems.Components`, and show each parameter at most
   once, since two displays of one parameter at one location share an id.

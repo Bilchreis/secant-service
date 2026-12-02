@@ -1,0 +1,498 @@
+defmodule SecantServiceWeb.SystemViewLiveTest do
+  @moduledoc """
+  The live view of a SECoP system: opening it, its live values, following
+  the node and definition loads, its plots, a failing body, and its writes
+  and commands.
+  """
+  use SecantServiceWeb.ConnCase, async: false, node: true
+
+  import SecantServiceWeb.SystemViewFixtures
+
+  alias SecantServiceWeb.SystemsLive.Show
+  alias SecantServiceWeb.TestSystems.PowerSupply
+
+  @t 1_700_000_100.0
+
+  setup %{conn: conn} do
+    for key <- [
+          :systems,
+          :system_view_task_starter,
+          :system_view_reader,
+          :system_view_write_timeout_ms
+        ] do
+      previous = Application.fetch_env(:secant_service, key)
+
+      on_exit(fn ->
+        case previous do
+          {:ok, value} -> Application.put_env(:secant_service, key, value)
+          :error -> Application.delete_env(:secant_service, key)
+        end
+      end)
+    end
+
+    Application.put_env(:secant_service, :systems, [PowerSupply])
+    Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
+    node_id = unique_node_id()
+    {:ok, conn: conn, node_id: node_id, path: ~p"/systems/#{topic(node_id)}/mag5t_x"}
+  end
+
+  defp open(ctx, raw \\ nil) do
+    node_id = ctx.node_id
+    connect_node(node_id, raw || description(node_id))
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    {:ok, view, _html} = live(ctx.conn, ctx.path)
+    render_async(view, 2_000)
+    view
+  end
+
+  defp uuid(node_id) do
+    {:ok, {node, _values}} = SecantService.NodeValues.get_snapshot(node_id)
+    node.uuid
+  end
+
+  describe "apply_batch/3" do
+    @index %{{"cur", "value"} => ["current"], {"cur", "target"} => ["current", "X.current"]}
+
+    defp reading(value, t \\ 1.0), do: %{data_report: [value, %{t: t}], datainfo: %{}}
+
+    test "a parameter the view does not read changes nothing" do
+      values = %{{"current", "value"} => reading(1.0)}
+      assert Show.apply_batch(values, @index, %{{"cur", "status"} => reading(2.0)}) == :unchanged
+      assert Show.apply_batch(values, @index, %{{"other", "value"} => reading(2.0)}) == :unchanged
+    end
+
+    test "a reading that only changes t changes nothing" do
+      values = %{{"current", "value"} => reading(1.0, 1.0)}
+
+      assert Show.apply_batch(values, @index, %{{"cur", "value"} => reading(1.0, 2.0)}) ==
+               :unchanged
+    end
+
+    test "a new value lands in every role of its module" do
+      assert {:changed, values} =
+               Show.apply_batch(%{}, @index, %{{"cur", "target"} => reading(3.0)})
+
+      assert values[{"current", "target"}] == reading(3.0)
+      assert values[{"X.current", "target"}] == reading(3.0)
+    end
+  end
+
+  describe "opening" do
+    test "shows the view's body with the current values", ctx do
+      view = open(ctx)
+
+      assert has_element?(view, "#sv-body #sv-system", "mag5t_x")
+      # seeded current value
+      assert has_element?(view, "#sv-current", "1.0")
+      assert has_element?(view, "#sv-voltage", "1.0")
+      # optional role `power` is not mapped: missing, and its part left out
+      assert has_element?(view, "#sv-power", "missing")
+      assert has_element?(view, "#sv-voltage-part")
+      refute has_element?(view, "#sv-power-part")
+      assert has_element?(view, ~s(#system-connection[data-connected="true"]))
+    end
+
+    test "an unknown node, an undeclared system and an entry without a view", ctx do
+      open(ctx)
+
+      for path <- [
+            ~p"/systems/nonsense/mag5t_x",
+            ~p"/systems/127.0.0.1:1/mag5t_x",
+            ~p"/systems/#{topic(ctx.node_id)}/nope",
+            ~p"/systems/#{topic(ctx.node_id)}/old_ps"
+          ] do
+        {:ok, view, _html} = live(ctx.conn, path)
+        assert has_element?(view, "#system-unavailable"), path
+        refute has_element?(view, "#sv-body")
+      end
+    end
+
+    test "opened while the node's services are starting, shows the view once they are", ctx do
+      node_id = ctx.node_id
+      raw = description(node_id)
+      seed_node_table(node_id, raw)
+      start_supervised!({FakeNodeStatem, {node_id, node_state(node_id, raw), []}})
+
+      {:ok, view, _html} = live(ctx.conn, ctx.path)
+      assert has_element?(view, "#system-unavailable", "starting")
+
+      broadcast("new_node", {:new_node, topic(node_id), node_state(node_id, raw)})
+      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+      eventually(fn -> has_element?(view, "#sv-body") end)
+    end
+
+    test "another node stuck in its handshake does not delay the mount", ctx do
+      stuck = unique_node_id()
+
+      start_supervised!(%{
+        id: :stuck,
+        start:
+          {FakeNodeStatem, :start_link,
+           [{stuck, node_state(stuck, description(stuck)), [delay: 10_000]}]}
+      })
+
+      {time, _view} = :timer.tc(fn -> open(ctx) end)
+      assert time < 5_000_000
+    end
+  end
+
+  test "values update live", ctx do
+    view = open(ctx)
+    send_value_update(ctx.node_id, "magcur_x", "value", [42.5, %{t: @t}])
+    eventually(fn -> has_element?(view, "#sv-current", "42.5") end)
+  end
+
+  test "a new description re-matches the system in place", ctx do
+    view = open(ctx)
+    old = uuid(ctx.node_id)
+
+    change_description(ctx.node_id, description(ctx.node_id))
+    node_id = ctx.node_id
+    assert_receive {:node_services_ready, ^node_id, new}, 5_000
+    assert new != old
+
+    eventually(fn -> render(view) =~ new end)
+    assert has_element?(view, "#sv-body")
+  end
+
+  test "a disconnected node keeps the last values and disables writes", ctx do
+    view = open(ctx)
+    state = node_state(ctx.node_id, description(ctx.node_id), uuid(ctx.node_id))
+
+    broadcast(
+      "state_change",
+      {:state_change, topic(ctx.node_id), %{state | state: :disconnected}}
+    )
+
+    eventually(fn -> has_element?(view, ~s(#system-connection[data-connected="false"])) end)
+    assert has_element?(view, "#sv-current", "1.0")
+    assert has_element?(view, "#sv-body input[name=value][disabled]")
+  end
+
+  test "a definitions load re-mounts the page with the new body", ctx do
+    view = open(ctx)
+
+    Application.put_env(:secant_service, :systems, [
+      SecantServiceWeb.TestSystems.PowerSupplyOtherView
+    ])
+
+    Phoenix.PubSub.broadcast(
+      SecantService.PubSub,
+      SecantService.Topics.system_definitions(),
+      {:system_definitions, 2}
+    )
+
+    {to, _flash} = assert_redirect(view, 2_000)
+    {:ok, fresh, _html} = live(ctx.conn, to)
+    assert has_element?(fresh, "#sv-other-body")
+  end
+
+  test "links to the system's history in the running session", ctx do
+    view = open(ctx)
+    href = view |> element("#open-history") |> render()
+    assert href =~ "/browse/node/#{uuid(ctx.node_id)}/systems/mag5t_x"
+  end
+
+  test "has the role's plot, which takes live data and recording breaks", ctx do
+    view = open(ctx)
+    plot_id = SecantServiceWeb.SystemView.Widgets.plot_id(uuid(ctx.node_id), "current")
+    assert has_element?(view, "##{plot_id}")
+    # a live plot has no time cursor
+    refute has_element?(view, "[data-sv-cursor]")
+
+    send(view.pid, {:plot_data, [{"magcur_x", "value", %{data_report: [2.0, %{t: @t}]}}]})
+    send(view.pid, {:recording, :stopped, 1_700_000_200_000, "disconnected"})
+    assert render(view) =~ plot_id
+  end
+
+  test "a failing view body breaks only its page", ctx do
+    view = open(ctx)
+    Application.put_env(:secant_service, :systems, [SecantServiceWeb.TestSystems.RaisingBody])
+
+    assert_raise RuntimeError, "broken body", fn -> live(ctx.conn, ctx.path) end
+
+    # the dashboard of the same node still renders
+    {:ok, dashboard, _html} = live(ctx.conn, ~p"/dashboard?node=#{topic(ctx.node_id)}")
+    assert has_element?(dashboard, "#card-magcur_x")
+    _ = view
+  end
+
+  describe "writes" do
+    alias SecantServiceWeb.TestSystems.GasManifold
+
+    setup ctx do
+      Application.put_env(:secant_service, :systems, [PowerSupply, GasManifold])
+      %{gas_path: ~p"/systems/#{topic(ctx.node_id)}/gas1"}
+    end
+
+    defp open_gas(ctx, opts \\ []) do
+      node_id = ctx.node_id
+      connect_manifold(node_id, [notify: self()] ++ opts)
+      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+      {:ok, view, _html} = live(ctx.conn, ctx.gas_path)
+      view
+    end
+
+    defp write(view, param, path, value),
+      do:
+        render_click(view, "sv_write", %{
+          "role" => "manifold",
+          "param" => param,
+          "path" => path,
+          "value" => value
+        })
+
+    defp changes(node_id),
+      do: for({:change, _, _, _} = r <- FakeNodeStatem.requests(node_id), do: r)
+
+    defp sent_value({:change, _module, _param, json}), do: Jason.decode!(json)
+
+    defp writes(view), do: :sys.get_state(view.pid).socket.assigns.sys.writes
+
+    defp state_of(view, param, path),
+      do:
+        Map.get(writes(view), SecantServiceWeb.SystemView.Widgets.target("manifold", param, path))
+
+    test "toggling a valve whose siblings are optional sends only that valve", ctx do
+      view = open_gas(ctx)
+      view |> element(~s(g[phx-value-param="valves"][phx-value-path="v3"])) |> render_click()
+
+      assert_receive {:fake_request, _, {:change, "manifold1", "valves", json}}, 2_000
+      assert Jason.decode!(json) == %{"v3" => true}
+      refute Enum.any?(FakeNodeStatem.requests(ctx.node_id), &match?({:read, _, _}, &1))
+    end
+
+    test "a member with required siblings is sent in the value read fresh from the node", ctx do
+      view = open_gas(ctx)
+      fresh = %{"valves" => %{"v1" => true, "v2" => false, "v3" => false}, "pressure" => 2.0}
+
+      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
+        {:reply, m, p, [fresh, %{t: 2.0}]}
+      end)
+
+      view |> element("input[type=checkbox][phx-value-path='valves.v3']") |> render_click()
+
+      assert_receive {:fake_request, _, {:read, "manifold1", "value"}}, 2_000
+      assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = change}, 2_000
+      assert sent_value(change) == put_in(fresh, ["valves", "v3"], true)
+    end
+
+    test "an out-of-range value and an invalid current value send nothing", ctx do
+      view = open_gas(ctx)
+      write(view, "setpoint", "", "120")
+      assert render(view) =~ "100"
+      refute_receive {:fake_request, _, {:change, _, _, _}}, 200
+
+      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
+        {:reply, m, p,
+         [%{"valves" => %{"v1" => true, "v2" => true, "v3" => true}, "pressure" => 250.0}, %{}]}
+      end)
+
+      write(view, "value", "valves.v3", "false")
+      assert_receive {:fake_request, _, {:read, _, _}}, 2_000
+      eventually(fn -> render(view) =~ "current value is invalid" end)
+      assert changes(ctx.node_id) == []
+    end
+
+    test "the node's rejection is shown", ctx do
+      view = open_gas(ctx)
+
+      FakeNodeStatem.set_reply(
+        ctx.node_id,
+        :change,
+        {:error, :change, "manifold1:setpoint", "RangeError", "too big", %{}}
+      )
+
+      write(view, "setpoint", "", "50")
+      eventually(fn -> render(view) =~ "Rejected by node: RangeError" end)
+    end
+
+    test "a double click sends one change", ctx do
+      view = open_gas(ctx)
+      FakeNodeStatem.hold(ctx.node_id, :change)
+      write(view, "setpoint", "", "5")
+      write(view, "setpoint", "", "6")
+      assert_receive {:fake_request, _, {:change, _, _, _}}, 2_000
+      FakeNodeStatem.release(ctx.node_id, :change)
+      eventually(fn -> render(view) =~ "Accepted: 5" end)
+      assert length(changes(ctx.node_id)) == 1
+    end
+
+    test "running a declared command", ctx do
+      view = open(ctx)
+
+      render_click(view, "sv_command", %{
+        "role" => "current",
+        "command" => "stop",
+        "arg" => "x\nchange a:b 1"
+      })
+
+      eventually(fn ->
+        {:do, "magcur_x", "stop", "null"} in FakeNodeStatem.requests(ctx.node_id)
+      end)
+    end
+
+    test "text typed survives live updates", ctx do
+      view = open_gas(ctx)
+
+      render_change(view, "sv_validate", %{
+        "role" => "manifold",
+        "param" => "setpoint",
+        "path" => "",
+        "value" => "4"
+      })
+
+      send_value_update(ctx.node_id, "manifold1", "setpoint", [3.0, %{t: @t}])
+      eventually(fn -> render(view) =~ ~s(value="4") end)
+    end
+
+    test "forged events send nothing", ctx do
+      view = open_gas(ctx)
+
+      for params <- [
+            %{"role" => "manifold", "param" => "status", "path" => "", "value" => "[100, \"x\"]"},
+            %{"role" => "manifold", "param" => "secret", "path" => "", "value" => "1"},
+            %{"role" => "manifold", "param" => "valves", "path" => "v9", "value" => "true"},
+            %{"role" => "other", "param" => "valves", "path" => "v1", "value" => "true"},
+            %{"value" => "1"}
+          ] do
+        render_click(view, "sv_write", params)
+      end
+
+      render_click(view, "sv_command", %{"role" => "manifold", "command" => "go"})
+      render_click(view, "sv_command", %{"role" => "current", "command" => "stop"})
+      Process.sleep(100)
+
+      assert FakeNodeStatem.requests(ctx.node_id) == []
+    end
+
+    test "a page whose session the client has left sends nothing", ctx do
+      view = open_gas(ctx)
+      state = node_state(ctx.node_id, manifold_description(ctx.node_id))
+      FakeNodeStatem.put_state(ctx.node_id, %{state | uuid: Ecto.UUID.generate()})
+
+      write(view, "setpoint", "", "5")
+      eventually(fn -> render(view) =~ "not connected" end)
+      assert changes(ctx.node_id) == []
+    end
+
+    test "a paused node still takes writes", ctx do
+      view = open_gas(ctx)
+      {:ok, state} = SecantService.NodeControl.client_state(ctx.node_id)
+      FakeNodeStatem.put_state(ctx.node_id, %{state | active: false})
+
+      write(view, "setpoint", "", "5")
+      assert_receive {:fake_request, _, {:change, "manifold1", "setpoint", "5"}}, 2_000
+    end
+
+    test "an invalid edit while a write is pending keeps the write's feedback", ctx do
+      view = open_gas(ctx)
+      FakeNodeStatem.hold(ctx.node_id, :change)
+      write(view, "setpoint", "", "5")
+      assert_receive {:fake_request, _, {:change, _, _, _}}, 2_000
+
+      render_change(view, "sv_validate", %{
+        "role" => "manifold",
+        "param" => "setpoint",
+        "path" => "",
+        "value" => "abc"
+      })
+
+      FakeNodeStatem.release(ctx.node_id, :change)
+      eventually(fn -> render(view) =~ "Accepted: 5" end)
+    end
+
+    test "a reply that never comes: the timeout clears the write and a retry is sent", ctx do
+      Application.put_env(:secant_service, :system_view_write_timeout_ms, 50)
+      view = open_gas(ctx)
+      FakeNodeStatem.hold(ctx.node_id, :change)
+      write(view, "setpoint", "", "5")
+      eventually(fn -> render(view) =~ "No answer" end)
+
+      write(view, "setpoint", "", "6")
+      eventually(fn -> length(changes(ctx.node_id)) == 2 end)
+      FakeNodeStatem.release(ctx.node_id, :change)
+    end
+
+    test "a late reply clears neither a newer write's state nor its lock", ctx do
+      test_pid = self()
+
+      Application.put_env(:secant_service, :system_view_task_starter, fn fun ->
+        {:ok, pid} = Task.start(fun)
+        send(test_pid, {:task, pid})
+        {:ok, pid}
+      end)
+
+      Application.put_env(:secant_service, :system_view_write_timeout_ms, 100)
+      view = open_gas(ctx)
+      FakeNodeStatem.hold(ctx.node_id, :change)
+
+      write(view, "valves", "v1", "true")
+      assert_receive {:task, first}, 1_000
+      assert_receive {:fake_request, _, {:change, _, "valves", ~s({"v1":true})}}, 2_000
+      eventually(fn -> match?({:error, "No answer" <> _}, state_of(view, "valves", "v1")) end)
+
+      write(view, "valves", "v3", "true")
+      assert_receive {:task, _second}, 1_000
+      assert_receive {:fake_request, _, {:change, _, "valves", ~s({"v3":true})}}, 2_000
+
+      ref = Process.monitor(first)
+      FakeNodeStatem.release(ctx.node_id, :change, &match?({:change, _, _, ~s({"v1":true})}, &1))
+      assert_receive {:DOWN, ^ref, :process, ^first, _}, 2_000
+      _ = render(view)
+
+      # the first's late reply changed nothing: the second is still pending
+      # and still holds the lock
+      assert {:pending, _} = state_of(view, "valves", "v3")
+      assert {:error, "No answer" <> _} = state_of(view, "valves", "v1")
+      write(view, "valves", "v2", "false")
+      assert {:error, "Another change" <> _} = state_of(view, "valves", "v2")
+      assert length(changes(ctx.node_id)) == 2
+
+      FakeNodeStatem.release(ctx.node_id, :change)
+      eventually(fn -> match?({:ok, "Accepted" <> _}, state_of(view, "valves", "v3")) end)
+    end
+
+    test "a write that expired during its read sends nothing", ctx do
+      Application.put_env(:secant_service, :system_view_write_timeout_ms, 100)
+      view = open_gas(ctx)
+      current = %{"valves" => %{"v1" => false, "v2" => true, "v3" => false}, "pressure" => 1.2}
+
+      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
+        {:reply, m, p, [current, %{}]}
+      end)
+
+      FakeNodeStatem.hold(ctx.node_id, :read)
+
+      write(view, "value", "valves.v3", "true")
+      assert_receive {:fake_request, _, {:read, _, _}}, 2_000
+
+      eventually(fn ->
+        match?({:error, "No answer" <> _}, state_of(view, "value", "valves.v3"))
+      end)
+
+      write(view, "value", "valves.v3", "true")
+      assert_receive {:fake_request, _, {:read, _, _}}, 2_000
+
+      FakeNodeStatem.release(ctx.node_id, :read)
+      eventually(fn -> length(changes(ctx.node_id)) == 1 end)
+      Process.sleep(200)
+      assert length(changes(ctx.node_id)) == 1
+    end
+
+    test "another node stuck in its handshake does not delay a write", ctx do
+      view = open_gas(ctx)
+      stuck = unique_node_id()
+
+      start_supervised!(%{
+        id: :stuck_writer,
+        start:
+          {FakeNodeStatem, :start_link,
+           [{stuck, node_state(stuck, description(stuck)), [delay: 10_000]}]}
+      })
+
+      write(view, "setpoint", "", "5")
+      assert_receive {:fake_request, _, {:change, _, "setpoint", "5"}}, 2_000
+    end
+  end
+end

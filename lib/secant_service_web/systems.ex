@@ -48,6 +48,8 @@ defmodule SecantServiceWeb.Systems do
 
   alias SecantService.Systems
 
+  require Logger
+
   @type match :: %{system: module(), role: module(), binding: SecantService.Systems.Binding.t()}
 
   @namespace "Elixir.SecantServiceWeb.Systems."
@@ -145,6 +147,212 @@ defmodule SecantServiceWeb.Systems do
   @doc "The custom module plot of a match, or nil."
   def plot(nil), do: nil
   def plot(%{role: role}), do: role.plot()
+
+  @typedoc """
+  A system entry of a node matched to a view (`views/1`): the definition and
+  version that give it, the modules of its declared roles, what the view
+  reads and may run on each, and the plot of each role.
+  """
+  @type view_match :: %{
+          local_name: String.t(),
+          system: String.t(),
+          version: non_neg_integer(),
+          description: String.t() | nil,
+          definition: module(),
+          modules: %{String.t() => struct()},
+          reads: %{String.t() => [String.t()]},
+          commands: %{String.t() => [String.t()]},
+          plots: %{String.t() => struct() | nil}
+        }
+
+  @doc """
+  The `systems` entries of `node` (subsystems included) that match a view, as
+  `%{local_name => view_match}`.
+
+  An entry matches the first definition in use (`configured/0` order) that
+  has its system name, handles its version, gives a view for it, and whose
+  required roles all resolve (`SecantService.Systems.resolve/3`) to modules
+  with every required parameter. A match never carries the view's body:
+  pages fetch it at render with `view_body/1`, so they always run the
+  current code after a definitions load.
+
+  Never raises: a definition that raises while matching counts as no match.
+  """
+  def views(node) do
+    case configured() do
+      [] ->
+        %{}
+
+      systems ->
+        modules = Map.new(node.modules || [], &{&1.name, &1})
+
+        for entry <- Systems.entries(node),
+            match = Enum.find_value(systems, &view_match(&1, entry, node, modules, systems)),
+            match != nil,
+            into: %{},
+            do: {entry.local_name, match}
+    end
+  end
+
+  @doc """
+  The body of a view match's view, fetched from its definition now, or nil
+  when the definition no longer gives a view for the version.
+  """
+  def view_body(%{definition: definition, version: version}) do
+    case safely(fn -> definition.view(version) end) do
+      {:ok, %SecantServiceWeb.SystemView{body: body}} when is_function(body, 1) -> body
+      _ -> nil
+    end
+  end
+
+  defp view_match(definition, entry, node, modules, systems) do
+    case safely(fn -> matching_view(definition, entry) end) do
+      {:ok, %SecantServiceWeb.SystemView{} = view} ->
+        case safely(fn -> resolve_view(view, definition, entry, node, modules, systems) end) do
+          {:ok, match} -> match
+          _ -> nil
+        end
+
+      {:ok, nil} ->
+        nil
+
+      {:error, error} ->
+        Logger.warning(
+          "System definition #{inspect(definition)} raised while matching " <>
+            "#{entry.local_name}: #{error}"
+        )
+
+        nil
+    end
+  end
+
+  defp matching_view(definition, entry) do
+    if view?(definition) and definition.system() == entry.system and
+         entry.version in definition.versions(),
+       do: definition.view(entry.version)
+  end
+
+  defp view?(definition),
+    do: Code.ensure_loaded?(definition) and function_exported?(definition, :view, 1)
+
+  # nil unless every required role resolves to a module with every required
+  # parameter
+  defp resolve_view(view, definition, entry, node, modules, systems) do
+    resolve = fn role_path ->
+      case Systems.resolve(node, entry.local_name, role_path) do
+        {:module, name} -> Map.get(modules, name)
+        _ -> nil
+      end
+    end
+
+    required =
+      Enum.reduce_while(view.required, %{}, fn {role_path, params}, acc ->
+        module = resolve.(role_path)
+
+        if module && Enum.all?(params, &(&1 in param_names(module))),
+          do: {:cont, Map.put(acc, role_path, {module, params})},
+          else: {:halt, nil}
+      end)
+
+    if required do
+      optional =
+        for {role_path, params} <- view.optional,
+            {module, _} = Map.get(required, role_path) || {resolve.(role_path), []},
+            module != nil,
+            into: %{},
+            do: {role_path, {module, Enum.filter(params, &(&1 in param_names(module)))}}
+
+      commands =
+        for {role_path, names} <- view.commands,
+            {module, _} =
+              Map.get(required, role_path) || Map.get(optional, role_path) ||
+                {resolve.(role_path), []},
+            module != nil,
+            into: %{},
+            do: {role_path, Enum.filter(names, &(&1 in command_names(module)))}
+
+      roles =
+        Map.merge(optional, required, fn _role, {module, opt}, {_module, req} ->
+          {module, Enum.uniq(req ++ opt)}
+        end)
+
+      modules_by_role =
+        roles
+        |> Map.new(fn {role_path, {module, _}} -> {role_path, module} end)
+        |> Map.merge(
+          for {role_path, _} <- commands,
+              module = resolve.(role_path),
+              module != nil,
+              into: %{},
+              do: {role_path, module}
+        )
+
+      %{
+        local_name: entry.local_name,
+        system: entry.system,
+        version: entry.version,
+        description: entry.description,
+        definition: definition,
+        modules: modules_by_role,
+        reads: Map.new(roles, fn {role_path, {_module, params}} -> {role_path, params} end),
+        commands: commands,
+        plots:
+          Map.new(modules_by_role, fn {role_path, module} ->
+            {role_path, role_plot(node, entry, role_path, module, systems)}
+          end)
+      }
+    end
+  end
+
+  # The plot of the role definition that `role_path` reaches: the last role
+  # of the path, in the entry it belongs to, matched as the dashboard matches
+  # a module (`role_match/3`).
+  defp role_plot(node, entry, role_path, module, systems) do
+    {prefix, [role]} = role_path |> String.split(".") |> Enum.split(-1)
+
+    owner =
+      case prefix do
+        [] ->
+          entry
+
+        _ ->
+          case Systems.resolve(node, entry.local_name, Enum.join(prefix, ".")) do
+            {:system, name} -> Enum.find(Systems.entries(node), &(&1.local_name == name))
+            _ -> nil
+          end
+      end
+
+    with %{system: system, version: version} <- owner do
+      binding = %{system: system, version: version, role: role}
+      params = MapSet.new(param_names(module))
+
+      # the first definition that matches the role decides, as on the
+      # dashboard, even when its role gives no plot
+      with %{role: role_module} <-
+             Enum.find_value(systems, fn definition ->
+               case safely(fn -> role_match(definition, binding, params) end) do
+                 {:ok, match} -> match
+                 _ -> nil
+               end
+             end),
+           {:ok, plot} <- safely(fn -> role_module.plot() end) do
+        plot
+      else
+        _ -> nil
+      end
+    end
+  end
+
+  defp param_names(module), do: Enum.map(module.parameters || [], & &1.name)
+  defp command_names(module), do: Enum.map(module.commands || [], & &1.name)
+
+  defp safely(fun) do
+    {:ok, fun.()}
+  rescue
+    error -> {:error, Exception.message(error)}
+  catch
+    kind, reason -> {:error, Exception.format_banner(kind, reason)}
+  end
 
   defp match(module, bindings, systems) do
     params = MapSet.new(module.parameters || [], & &1.name)

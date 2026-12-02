@@ -8,6 +8,7 @@ defmodule SecantServiceWeb.SystemCardTest do
 
   alias SecantServiceWeb.TestSystems.MfcGroup
   alias SecantServiceWeb.TestSystems.PowerSupply
+  alias SecantServiceWeb.TestSystems.ViewOnly
 
   @t 1_700_000_100.0
 
@@ -72,7 +73,7 @@ defmodule SecantServiceWeb.SystemCardTest do
     connect_node(node_id, raw)
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
     {:ok, view, _html} = live(conn, path)
-    render_async(view)
+    render_async(view, 2_000)
     view
   end
 
@@ -188,7 +189,7 @@ defmodule SecantServiceWeb.SystemCardTest do
 
       # a new page shows the current value on its first render
       {:ok, fresh, _html} = live(ctx.conn, ctx.path)
-      render_async(fresh)
+      render_async(fresh, 2_000)
       assert has_element?(fresh, "#sys-body-magcur_x", "true")
     end
   end
@@ -200,7 +201,7 @@ defmodule SecantServiceWeb.SystemCardTest do
     defp open_module(ctx, module) do
       state_view = open(ctx)
       state_view |> element("#rail-#{module}") |> render_click()
-      render_async(state_view)
+      render_async(state_view, 2_000)
       state_view
     end
 
@@ -240,9 +241,9 @@ defmodule SecantServiceWeb.SystemCardTest do
       assert option_series(option) == ["value"]
 
       view |> element("#rail-magcur_x") |> render_click()
-      render_async(view)
+      render_async(view, 2_000)
       render_click(view, "plot_parameter", %{"param" => "voltage_limit"})
-      render_async(view)
+      render_async(view, 2_000)
 
       id = plot_id(ctx, "magcur_x", "voltage_limit")
       assert_push_event(view, "echarts-data-" <> ^id, %{option: option})
@@ -303,7 +304,7 @@ defmodule SecantServiceWeb.SystemCardTest do
 
     # the page fetches nothing: the background job resolves and stores them
     assert has_element?(view, "#schemata-loading")
-    refute has_element?(view, "#system-tree-mag5t_x a")
+    refute has_element?(view, "#system-tree-mag5t_x a:not([id^=system-view-link])")
 
     AshOban.Test.schedule_and_run_triggers({SecantService.SecNodes.SecNode, :resolve_schemata})
 
@@ -347,5 +348,36 @@ defmodule SecantServiceWeb.SystemCardTest do
 
     refute has_element?(view, "#schemata-loading")
     assert has_element?(view, "#system-tree-mag5t_x a[href$='ps.yaml#L3']")
+  end
+
+  describe "links to system views" do
+    test "the node header links a system with a view to its live view", ctx do
+      view = open(ctx)
+
+      assert view |> element("#system-view-link-mag5t_x") |> render() =~
+               ~s(href="/systems/#{URI.encode_www_form(topic(ctx.node_id))}/mag5t_x")
+
+      # no view: a version the definition does not handle
+      refute has_element?(view, "#system-view-link-old_ps")
+    end
+
+    test "a view-only system gets its link after a definitions load", ctx do
+      gas = %{panel1: %{system: "Panel:0", modules: %{main: "magcur_x"}}}
+      Application.put_env(:secant_service, :systems, [])
+      view = open(ctx, description(ctx.node_id, gas))
+      refute has_element?(view, "#system-view-link-panel1")
+
+      Application.put_env(:secant_service, :systems, [ViewOnly])
+
+      Phoenix.PubSub.broadcast(
+        SecantService.PubSub,
+        SecantService.Topics.system_definitions(),
+        {:system_definitions, SecantServiceWeb.Systems.generation() + 1}
+      )
+
+      {path, _flash} = assert_redirect(view, 1_000)
+      {:ok, fresh, _html} = live(ctx.conn, path)
+      assert has_element?(fresh, "#system-view-link-panel1")
+    end
   end
 end

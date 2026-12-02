@@ -60,7 +60,9 @@ defmodule SecantServiceWeb.Layouts do
     default: nil,
     doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
 
-  attr :active, :atom, default: nil, doc: "highlights a nav entry (:dashboard or :browse)"
+  attr :active, :atom,
+    default: nil,
+    doc: "highlights a nav entry (:dashboard, :browse or :systems)"
 
   slot :inner_block, required: true
   slot :actions, doc: "extra buttons shown on the right of the top bar"
@@ -102,6 +104,19 @@ defmodule SecantServiceWeb.Layouts do
             ]}
           >
             Data browser
+          </.link>
+          <.link
+            id="nav-systems"
+            navigate={~p"/systems"}
+            class={[
+              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+              if(@active == :systems,
+                do: "bg-base-300 text-base-content",
+                else: "text-muted hover:text-base-content hover:bg-base-300/60"
+              )
+            ]}
+          >
+            Systems
           </.link>
         </nav>
         <div class="flex-1"></div>

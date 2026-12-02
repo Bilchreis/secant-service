@@ -23,12 +23,18 @@ defmodule SecantService.ReleaseTest do
 
   test "the sample directory the image build checks loads" do
     on_exit(fn ->
-      for module <- [SampleSystems.PowerSupply, SampleSystems.PowerSupply.Current],
+      for module <- [
+            SampleSystems.PowerSupply,
+            SampleSystems.PowerSupply.Current,
+            SampleSystems.PowerSupply.View,
+            SampleSystems.GasManifold
+          ],
           do: SecantServiceWeb.Systems.Build.remove(module)
     end)
 
     assert {:ok, text} = Release.systems_check("test/fixtures/systems_sample")
     assert text =~ "SampleSystems.PowerSupply: PowerSupply [0]"
+    assert text =~ "SampleSystems.GasManifold: GasManifold [0]"
     refute text =~ "warning"
   end
 

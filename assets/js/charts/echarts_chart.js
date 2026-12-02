@@ -18,6 +18,7 @@ import { ArrayLatest } from "./array_latest";
 import { Live } from "./live";
 import { Setpoints } from "./setpoints";
 import { Gaps, regionMarks } from "./gaps.mjs";
+import { Cursor } from "./cursor.mjs";
 
 // the id of the series that draws the gap regions
 const GAP_REGIONS = "gap-regions";
@@ -34,6 +35,7 @@ export const EChartsChart = {
   ...Setpoints,
   // after Setpoints: its _drawnData breaks the lines, then holds setpoints
   ...Gaps,
+  ...Cursor,
 
   mounted() {
     // seriesIndex → [[ts, val], ...]  — maintained across flushes for windowing
@@ -140,6 +142,7 @@ export const EChartsChart = {
     this._listenLive();
     this._listenWindow();
     this._listenGaps();
+    this._listenCursor();
 
     this._toggleRangeslider = (e) => {
       if (e.target.dataset.chartId !== this.el.id || !this._chart) return;
@@ -180,9 +183,14 @@ export const EChartsChart = {
 
   _initChart() {
     const chart = echarts.init(this.el, isDarkTheme() ? "dark" : null, { renderer: "canvas" });
-    // zooming and panning (wheel, drag, box zoom, slider) and the reset tool
-    chart.on("datazoom", () => this._onWindowMoved());
-    chart.on("restore", () => this._onWindowMoved());
+    // zooming and panning (wheel, drag, box zoom, slider) and the reset tool;
+    // in a system view also the width that follows its cursor (./cursor.mjs)
+    const moved = () => {
+      this._noteZoom();
+      this._onWindowMoved();
+    };
+    chart.on("datazoom", moved);
+    chart.on("restore", moved);
     return chart;
   },
 
@@ -490,23 +498,29 @@ export const EChartsChart = {
     };
   },
 
-  // The option to draw, with envelope bands where they are on, and the gap
-  // regions after every other series (./gaps.mjs).
+  // The option to draw, with envelope bands where they are on, the gap
+  // regions after every other series (./gaps.mjs), and last a system view's
+  // time cursor (./cursor.mjs).
   _composeOption(option) {
     const composed = this._withBands(this._composeBase(option));
-    if (!this._gapsOn) return composed;
+    const extra = [
+      ...(this._gapsOn ? [this._regionSeries()] : []),
+      ...this._cursorSeriesOf(composed),
+    ];
+    if (!extra.length) return composed;
     // the heatmap's colour scale covers its own series only
     const scoped = (vm) => (vm && vm.seriesIndex == null ? { ...vm, seriesIndex: 0 } : vm);
     const visualMap = Array.isArray(composed.visualMap)
       ? composed.visualMap.map(scoped)
       : composed.visualMap && scoped(composed.visualMap);
     // a class to hide the axis tooltip by while the gap readout shows
-    const tooltip = composed.tooltip && { ...composed.tooltip, className: "sc-chart-tooltip" };
+    const tooltip =
+      this._gapsOn && composed.tooltip && { ...composed.tooltip, className: "sc-chart-tooltip" };
     return {
       ...composed,
       ...(visualMap ? { visualMap } : {}),
       ...(tooltip ? { tooltip } : {}),
-      series: [...(composed.series || []), this._regionSeries()],
+      series: [...(composed.series || []), ...extra],
     };
   },
 
@@ -539,6 +553,7 @@ export const EChartsChart = {
     this._lastOption = echartsOption;
     this._gridBottom = null;
     this._rebuild({ fresh: true });
+    this._initCursor();
     this._renderScrub();
     this._renderRangeButtons();
     // the browser's preference differs from the server's default
