@@ -1,7 +1,7 @@
 defmodule SecantServiceWeb.SystemView do
   @moduledoc """
   The view of a whole SECoP system (RFC-104), as a system definition gives it
-  for one schema version (`SecantServiceWeb.SystemDefinition.view/1`).
+  for one schema version (`c:SecantServiceWeb.SystemDefinition.view/1`).
 
   A view declares what it reads and runs, and gives a body:
 
