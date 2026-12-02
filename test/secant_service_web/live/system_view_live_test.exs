@@ -200,7 +200,16 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     # a live plot has no time cursor
     refute has_element?(view, "[data-sv-cursor]")
 
-    send(view.pid, {:plot_data, [{"magcur_x", "value", %{data_report: [2.0, %{t: @t}]}}]})
+    render_async(view, 2_000)
+    assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: _}, 2_000)
+
+    # as PlotCache publishes them: each parameter's reports since the last batch
+    send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
+    render(view)
+
+    assert_push_event(view, "extend-chart-" <> ^plot_id, %{seriesUpdates: [update | _]})
+    assert [[_, 2.0]] = update.data
+
     send(view.pid, {:recording, :stopped, 1_700_000_200_000, "disconnected"})
     assert render(view) =~ plot_id
   end
@@ -307,6 +316,16 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       eventually(fn -> render(view) =~ "Rejected by node: RangeError" end)
     end
 
+    test "a connection lost after sending is not reported as not sent", ctx do
+      view = open_gas(ctx)
+
+      # what the client answers to a request on the wire when the socket drops
+      FakeNodeStatem.set_reply(ctx.node_id, :change, {:error, :disconnected})
+      write(view, "setpoint", "", "50")
+      eventually(fn -> render(view) =~ "may or may not have been applied" end)
+      refute render(view) =~ "Not sent"
+    end
+
     test "a double click sends one change", ctx do
       view = open_gas(ctx)
       FakeNodeStatem.hold(ctx.node_id, :change)
@@ -354,16 +373,32 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
             %{"role" => "manifold", "param" => "secret", "path" => "", "value" => "1"},
             %{"role" => "manifold", "param" => "valves", "path" => "v9", "value" => "true"},
             %{"role" => "other", "param" => "valves", "path" => "v1", "value" => "true"},
-            %{"value" => "1"}
+            %{"value" => "1"},
+            # a path that is no text is not the whole parameter
+            %{"role" => "manifold", "param" => "valves", "path" => ["v1"], "value" => "true"},
+            # values that are no text
+            %{"role" => "manifold", "param" => "setpoint", "path" => "", "value" => ["5"]},
+            %{"role" => "manifold", "param" => "setpoint", "path" => ""}
           ] do
         render_click(view, "sv_write", params)
       end
 
+      render_click(view, "sv_validate", %{
+        "role" => "manifold",
+        "param" => "setpoint",
+        "value" => %{}
+      })
+
       render_click(view, "sv_command", %{"role" => "manifold", "command" => "go"})
       render_click(view, "sv_command", %{"role" => "current", "command" => "stop"})
+      render_click(view, "sv_command", %{"role" => "manifold"})
+      render_click(view, "sv_command", %{"role" => "manifold", "command" => "stop", "arg" => %{}})
+      render_click(view, "no_such_event", %{})
       Process.sleep(100)
 
       assert FakeNodeStatem.requests(ctx.node_id) == []
+      # and the page is still there
+      assert has_element?(view, "#system-view")
     end
 
     test "a page whose session the client has left sends nothing", ctx do

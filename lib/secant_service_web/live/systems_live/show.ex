@@ -371,7 +371,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   # a malformed or forged event: nothing to do
   def handle_event(event, params, socket) do
-    Logger.debug("system view: ignored #{inspect(event)} #{inspect(Map.keys(params))}")
+    Logger.debug("system view: ignored #{inspect(event)} #{inspect(params, limit: 5)}")
     {:noreply, socket}
   end
 
@@ -550,15 +550,18 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       {:error, {:invalid, message}} ->
         {:error, message}
 
-      {:error, reason} when reason in [:not_connected, :disconnected, :uninitialized] ->
+      # refused before sending: this page's session check, or a node not yet
+      # initialised
+      {:error, reason} when reason in [:not_connected, :uninitialized] ->
         {:error, "Not sent: node not connected"}
+
+      # the connection dropped or the node process ended while the request
+      # waited: it may have been sent
+      {:error, reason} when reason in [:disconnected, :not_found] ->
+        {:error, "Connection lost — the value may or may not have been applied"}
 
       {:error, :expired} ->
         {:error, "Not sent: timed out"}
-
-      # no node process to send to
-      {:error, :not_found} ->
-        {:error, "Not sent: node not connected"}
 
       # raised while preparing the value, before anything was sent
       {:exception, banner} ->

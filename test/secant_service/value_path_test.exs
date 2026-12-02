@@ -115,6 +115,9 @@ defmodule SecantService.ValuePathTest do
 
       assert ValuePath.put(%{"pressure" => 1.2}, info, "valve", true) ==
                {:ok, %{"pressure" => 1.2, "valve" => true}}
+
+      # a required member missing: the value does not fit
+      assert ValuePath.put(%{"valve" => true}, info, "pressure", 2.0) == :error
     end
 
     test "fails where the path does not fit" do

@@ -60,7 +60,7 @@ defmodule SecantService.ValuePath do
 
   defp do_put(value, datainfo, [segment | rest], new) do
     with {:ok, member, key} <- member_info(datainfo, segment),
-         {:ok, current} <- current(value, key, rest),
+         {:ok, current} <- current(value, datainfo, key, rest),
          {:ok, updated} <- do_put(current, member, rest, new) do
       store(value, key, updated)
     else
@@ -68,16 +68,20 @@ defmodule SecantService.ValuePath do
     end
   end
 
-  # the member to change; a struct member the value leaves out (an optional
-  # one) can still be set when it is the path's last step
-  defp current(value, {:struct, _name} = key, []) when is_map(value) do
+  # the member to change; an optional struct member the value leaves out can
+  # still be set when it is the path's last step (a required one missing
+  # means the value does not fit)
+  defp current(value, datainfo, {:struct, name} = key, []) when is_map(value) do
     case fetch(value, key) do
-      {:ok, member} -> {:ok, member}
-      :error -> {:ok, nil}
+      {:ok, member} ->
+        {:ok, member}
+
+      :error ->
+        if name in List.wrap(Map.get(datainfo, "optional", [])), do: {:ok, nil}, else: :error
     end
   end
 
-  defp current(value, key, _rest), do: fetch(value, key)
+  defp current(value, _datainfo, key, _rest), do: fetch(value, key)
 
   @doc """
   The value to send to change only the member `path` leads to, when the

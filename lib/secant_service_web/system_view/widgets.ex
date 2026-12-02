@@ -33,6 +33,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   import SecantServiceWeb.CoreComponents, only: [icon: 1]
 
+  alias SecantService.PlotDB
   alias SecantService.SecNodes.Module
   alias SecantService.ValuePath
   alias SecantServiceWeb.ValueFormat
@@ -213,7 +214,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         {:error, node_text(cls) <> ": " <> node_text(msg)}
 
       match?(%{stat_color: _}, status) ->
-        {status.stat_color, Map.get(status, :stat_string) || ""}
+        {status.stat_color, node_text(Map.get(status, :stat_string) || "")}
 
       true ->
         {nil, "—"}
@@ -361,7 +362,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       end)
 
     ~H"""
-    <form id={@id} class={["flex flex-col gap-1", @class]} phx-change="sv_write">
+    <%!-- its change is the write: never re-sent by LiveView's form recovery
+          after a reconnect --%>
+    <form
+      id={@id}
+      class={["flex flex-col gap-1", @class]}
+      phx-change="sv_write"
+      phx-auto-recover="ignore"
+    >
       <input type="hidden" name="role" value={@role} />
       <input type="hidden" name="param" value={@param} />
       <input type="hidden" name="path" value={@path || ""} />
@@ -485,7 +493,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
         %{
           module: module,
-          plottable: module != nil and Module.get_parameter(module, "value") != nil,
+          plottable: plottable?(module, Map.get(a.sys.plots, a.role)),
           plot_spec: Map.get(a.sys.plots, a.role),
           plot_mode: a.sys.mode,
           cursor: if(a.sys.mode == :historical, do: a.sys.at),
@@ -521,6 +529,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     </div>
     """
   end
+
+  # as HistoryDB decides: a module with a value, or one the role's plot can draw
+  defp plottable?(nil, _spec), do: false
+
+  defp plottable?(module, spec),
+    do: PlotDB.plottable?(module) or (spec != nil and PlotDB.drawable?(module, spec))
 
   @doc "The DOM and component id of the plot of `role` in the session `uuid`."
   def plot_id(uuid, role), do: "svplot-#{uuid}-" <> Base.encode16(role, case: :lower)

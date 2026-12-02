@@ -158,6 +158,12 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
           ] do
         {:ok, view, _html} = live(build_conn(), p)
         assert has_element?(view, "#system-unavailable"), p
+
+        # no timeline: timeline events, however sent, change nothing
+        render_click(view, "scrub", %{"at" => 1})
+        render_click(view, "scrub_end", %{"at" => 1})
+        render_click(view, "play", %{})
+        assert has_element?(view, "#system-unavailable"), p
       end
     end
 
@@ -363,6 +369,32 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       assert after_gaps != []
       assert Enum.all?(after_gaps, &(&1 > shown_before))
       assert after_gaps == Enum.sort(after_gaps)
+    end
+
+    test "pausing and playing again runs one chain of ticks" do
+      agent = clock()
+      node = session()
+      view = open(node, at: "2026-03-02T09:00:00Z")
+      wait_shown(view, "2026-03-02T09:00:00.000Z")
+      start = ms("2026-03-02T09:00:00Z")
+      wanted = fn -> :sys.get_state(view.pid).socket.assigns.wanted end
+
+      view |> element("#history-play") |> render_click()
+      %{playing: %{token: old}} = :sys.get_state(view.pid).socket.assigns
+      render_click(view, "pause", %{})
+      view |> element("#history-play") |> render_click()
+      %{playing: %{token: new}} = :sys.get_state(view.pid).socket.assigns
+      assert old != new
+
+      advance_clock(agent, 1_000)
+
+      # the first play's tick, still on its way: ignored
+      send(view.pid, {:tick, old})
+      assert wanted.() == start
+
+      # the current play's tick moves on
+      tick(view)
+      assert wanted.() > start
     end
 
     test "slow reads while playing still move the view forward" do

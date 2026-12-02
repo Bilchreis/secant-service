@@ -190,7 +190,11 @@ export const EChartsChart = {
       this._onWindowMoved();
     };
     chart.on("datazoom", moved);
-    chart.on("restore", moved);
+    chart.on("restore", () => {
+      moved();
+      // the reset tool restores the option as drawn, with the cursor of then
+      this._restoreCursor();
+    });
     return chart;
   },
 

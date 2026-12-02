@@ -82,10 +82,12 @@ export const HistoryWindow = {
     if (!visible || !full) return;
     const [from, to] = visible;
 
-    // zoomed all the way out, or the overview already holds every reading:
-    // it is all there is to show
+    // zoomed all the way out, the overview already holds every reading, or
+    // the window lies beyond the readings (a system view's plot follows its
+    // cursor over the whole session): it is all there is to show
     const raw = this._resolution && !this._resolution.aggregated;
-    if (raw || (from <= full[0] && to >= full[1])) {
+    const outside = to < full[0] || from > full[1];
+    if (raw || outside || (from <= full[0] && to >= full[1])) {
       this._windowReq++; // a reply still on its way is outdated
       this._detail = null;
       this._detailState = null;

@@ -158,6 +158,16 @@ export const Cursor = {
     else this._fetchWindow();
   },
 
+  // puts the line back at the chosen time (after the reset tool)
+  _restoreCursor() {
+    if (!this._cursorOn() || this._cursorAt == null) return;
+    queueMicrotask(() => {
+      if (!this._chart || !this._lastOption) return;
+      const count = Array.isArray(this._lastOption.xAxis) ? this._lastOption.xAxis.length : 1;
+      this._chart.setOption({ series: cursorPatch(count, this._cursorAt) });
+    });
+  },
+
   // A zoom by the user (wheel, slider, box zoom, reset): its width is the
   // width that follows the cursor from now on
   _noteZoom() {

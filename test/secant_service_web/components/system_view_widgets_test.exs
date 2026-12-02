@@ -168,6 +168,9 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       assert options == ["off", "on", "auto"]
       assert text_of(d, "option[selected]") == "auto"
+
+      # its change event is the write: a reconnect must not send it again
+      assert d |> LazyHTML.query(~s(form[phx-auto-recover="ignore"])) |> Enum.count() == 1
     end
 
     test "a command with an argument has a field, one without has none" do
@@ -415,6 +418,18 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
              "invalid"
 
     assert html(&Widgets.sv_status/1, %{sys: sys, role: "manifold"}) =~ "RangeError"
+
+    # a valid status code with an object for its text
+    odd_status =
+      Map.put(values, {"manifold", "status"}, %{
+        data_report: [[100, %{"x" => 1}], %{t: 1.0}],
+        stat_color: :idle,
+        stat_string: %{"x" => 1},
+        datainfo: @status_info
+      })
+
+    assert html(&Widgets.sv_status/1, %{sys: sys(values: odd_status), role: "manifold"}) =~
+             "&quot;x&quot;"
 
     assigns = %{sys: sys}
 

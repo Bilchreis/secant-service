@@ -75,6 +75,10 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           this.track.addEventListener("blur", keyEnd);
         },
 
+        destroyed() {
+          clearTimeout(this.pending);
+        },
+
         updated() {
           this.read();
           this.layoutGaps();

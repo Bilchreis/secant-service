@@ -73,6 +73,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
     {:noreply, assign(socket, :expanded, expanded)}
   end
 
+  def handle_event(_event, _params, socket), do: {:noreply, socket}
+
   # one group per node with systems, by node address
   defp assign_rows(socket) do
     groups =

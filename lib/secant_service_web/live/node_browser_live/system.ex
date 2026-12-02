@@ -217,7 +217,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   def handle_event("pause", _params, socket),
     do: {:noreply, socket |> assign(:playing, nil) |> patch_at()}
 
-  def handle_event("speed", %{"speed" => speed}, socket) do
+  def handle_event("speed", %{"speed" => speed}, socket) when is_binary(speed) do
     case Integer.parse(to_string(speed)) do
       {speed, ""} when speed in @speeds ->
         {:noreply, socket |> rebase(socket.assigns.wanted) |> assign(:speed, speed)}
