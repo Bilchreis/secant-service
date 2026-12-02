@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CURSOR, boundAxes, cursorPatch, cursorSeries, followWindow } from "./cursor.mjs";
+import { CURSOR, boundAxes, cursorPatch, cursorSeries, followWindow, readingIndex } from "./cursor.mjs";
 
 test("the window is centred on the cursor", () => {
   assert.deepEqual(followWindow(500, 100, [0, 1000]), [450, 550]);
@@ -67,4 +67,14 @@ test("time axes are fixed to the session, other axes left alone", () => {
 
   const option = { xAxis: { type: "time" } };
   assert.equal(boundAxes(option, null), option);
+});
+
+test("a long array's reading at a time: the last at or before it", () => {
+  const times = [100, 200, 300];
+  assert.equal(readingIndex(times, 250), 1);
+  assert.equal(readingIndex(times, 200), 1);
+  assert.equal(readingIndex(times, 999), 2);
+  // before the first reading: none
+  assert.equal(readingIndex(times, 50), -1);
+  assert.equal(readingIndex([], 50), -1);
 });

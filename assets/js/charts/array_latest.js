@@ -8,10 +8,13 @@ export const ArrayLatest = {
     // reading picked with the time slider
     this.handleEvent(`array-reading-${this.el.id}`, (snapshot) => {
       // only the reading asked for last (the slider may have moved on)
-      if (snapshot.requested !== this._wantT) return;
-      this._wantT = null;
-      this._applySnapshot(snapshot);
-      this._renderScrub();
+      if (snapshot.requested === this._wantT) {
+        this._wantT = null;
+        this._applySnapshot(snapshot);
+        this._renderScrub();
+      }
+      // a system view's cursor may want a newer one by now (./cursor.mjs)
+      if (this._readingArrived) this._readingArrived(snapshot.requested);
     });
   },
 
@@ -113,7 +116,9 @@ export const ArrayLatest = {
     next.disabled = idx >= last;
     const d = new Date(times[idx]);
     const today = d.toDateString() === new Date().toDateString();
-    label.textContent = `${idx + 1}/${times.length} · ${today ? d.toLocaleTimeString([], { hour12: false }) : d.toLocaleString([], { hour12: false })}`;
+    label.textContent = this._beforeFirst
+      ? "before the first reading"
+      : `${idx + 1}/${times.length} · ${today ? d.toLocaleTimeString([], { hour12: false }) : d.toLocaleString([], { hour12: false })}`;
     const following = this._scrubIndex == null;
     live.textContent = following ? "latest" : "latest ›";
     live.disabled = following;
@@ -125,6 +130,9 @@ export const ArrayLatest = {
   _scrubTo(i, debounce = false) {
     const times = this._arrayTimes;
     if (!times || times.length === 0) return;
+    // the slider, not a system view's cursor, decides now
+    this._cursorWant = null;
+    this._beforeFirst = false;
     const last = times.length - 1;
     const idx = Math.max(0, Math.min(last, i));
     // the right end means "follow new readings"

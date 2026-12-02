@@ -288,7 +288,8 @@ export const EChartsChart = {
     if (!this._chart || !this._lastOption) return;
     const current = fresh ? {} : this._chart.getOption() || {};
     const shown = !fresh && this._windowFetch ? this._visibleWindow() : null;
-    const full = this._overviewExtent();
+    // a system view's plot spans its session, not only its readings
+    const full = (this._cursorOn() && this._cursorBounds()) || this._overviewExtent();
     const legend = (current.legend || [])[0];
     const selected = legend && legend.selected;
     const slider = (current.dataZoom || []).some((dz) => dz && dz.type === "slider");

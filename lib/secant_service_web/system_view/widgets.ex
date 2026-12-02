@@ -351,7 +351,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   def sv_choice(assigns) do
     assigns =
       derive(assigns, fn a ->
-        options = a.sys |> lookup(a.role, a.param, a.path) |> enum_options()
+        options = choice_options(a.sys, a.role, a.param, a.path)
 
         current = current_value(lookup(a.sys, a.role, a.param, a.path))
 
@@ -692,6 +692,23 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   defp other_state(true, {off, _on}), do: Jason.encode!(off)
   defp other_state(_on, {_off, on}), do: Jason.encode!(on)
+
+  # the members to choose from: from the declared datainfo when the node
+  # reported an error, since choosing needs no current value
+  defp choice_options(sys, role, param, path) do
+    case lookup(sys, role, param, path) do
+      {:error, _cls, _msg} ->
+        with %{datainfo: datainfo} <- parameter(sys, role, param),
+             {:ok, info} <- ValuePath.info(datainfo, path) do
+          enum_options({:none, info})
+        else
+          _ -> []
+        end
+
+      shown ->
+        enum_options(shown)
+    end
+  end
 
   defp enum_options({kind, _value, %{"type" => "enum", "members" => members}})
        when kind == :ok and is_map(members),

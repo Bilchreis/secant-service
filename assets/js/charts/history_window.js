@@ -89,9 +89,9 @@ export const HistoryWindow = {
     const outside = to < full[0] || from > full[1];
     if (raw || outside || (from <= full[0] && to >= full[1])) {
       this._windowReq++; // a reply still on its way is outdated
-      // nothing to redraw when there was no detail (a following plot does
-      // this on every cursor move beyond its readings)
-      if (this._detail == null && this._detailState == null) return;
+      // beyond the readings with no detail to drop: nothing to redraw (a
+      // following plot gets here on every cursor move there)
+      if (outside && this._detail == null && this._detailState == null) return;
       this._detail = null;
       this._detailState = null;
       this._bandCache = null;

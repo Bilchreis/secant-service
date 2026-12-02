@@ -32,6 +32,14 @@ export function boundAxes(option, bounds) {
   return xAxis === undefined ? option : { ...option, xAxis };
 }
 
+// The index of the last of the ascending `times` at or before `at`, or -1
+// when all of them are later.
+export function readingIndex(times, at) {
+  let idx = -1;
+  for (let i = 0; i < times.length && times[i] <= at; i++) idx = i;
+  return idx;
+}
+
 // One cursor series per time axis of `option` (the grids of a struct plot
 // each have their own), on the first value axis of that axis's grid, with a
 // line at `at` (none while it is null).
@@ -143,23 +151,49 @@ export const Cursor = {
 
   // The reading of a long-array plot at or before `at`, loaded from the
   // server (the slider lists only the newest readings); the slider shows it
-  // when it is one of them.
+  // when it is one of them, and "before the first reading" when there is none.
   _showReadingAt(at) {
     if (!Number.isInteger(at)) return;
     const times = this._arrayTimes || [];
-    let idx = -1;
-    for (let i = 0; i < times.length && times[i] <= at; i++) idx = i;
+    const idx = readingIndex(times, at);
+    this._beforeFirst = idx < 0;
     this._scrubIndex = idx === times.length - 1 ? null : Math.max(idx, 0);
     this._renderScrub();
-    clearTimeout(this._scrubTimer);
+    // the reading drawn is already the one at that time
+    if (idx >= 0 && this._arrayLatest && this._arrayLatest.t === times[idx]) {
+      this._cursorWant = null;
+      return;
+    }
     const cached = idx >= 0 && this._liveReadings && this._liveReadings.get(times[idx]);
     if (cached) {
+      this._cursorWant = null;
       this._wantT = null;
       this._applySnapshot(cached);
       return;
     }
+    this._cursorWant = at;
+    this._requestReading();
+  },
+
+  // One request in flight per plot: when its reply arrives, the newest time
+  // wanted meanwhile goes out (playback moves faster than a long array
+  // loads). A request unanswered for 5 s no longer holds the next one back.
+  _requestReading() {
+    const now = Date.now();
+    if (this._cursorSent && now - this._cursorSent.since < 5000) return;
+    const at = this._cursorWant;
+    if (at == null) return;
+    this._cursorSent = { at, since: now };
     this._wantT = at;
-    this._scrubTimer = setTimeout(() => this.pushEventTo(this.el, "fetch-array-reading", { t: at }), 120);
+    this.pushEventTo(this.el, "fetch-array-reading", { t: at });
+  },
+
+  // a reply to `fetch-array-reading` arrived (./array_latest.js)
+  _readingArrived(requested) {
+    if (!this._cursorSent || this._cursorSent.at !== requested) return;
+    this._cursorSent = null;
+    if (this._cursorWant === requested) this._cursorWant = null;
+    else this._requestReading();
   },
 
   _moveCursor(at) {
@@ -185,11 +219,10 @@ export const Cursor = {
       this._ownZoom = false;
     }
     clearTimeout(this._windowTimer);
-    // after a failure, or while a fetch is in flight, fetch only once the
-    // cursor rests (the wait after a zoom): playback does not retry a failing
-    // fetch on every tick
-    if (this._detailState === "loading" || this._detailState === "failed") this._scheduleWindowFetch();
-    else this._fetchWindow();
+    // while a fetch is in flight, the next waits for the cursor to rest; a
+    // failed one is retried by the "retry" link or a zoom, not by following
+    if (this._detailState === "loading") this._scheduleWindowFetch();
+    else if (this._detailState !== "failed") this._fetchWindow();
   },
 
   // puts the line back at the chosen time (after the reset tool)

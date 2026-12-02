@@ -280,7 +280,8 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       {:noreply,
        start_async(socket, :array_reading, fn ->
          case ArrayLatest.fetch_at(param, t) do
-           nil -> nil
+           # none yet at that time: an empty plot, not the one shown before
+           nil -> %{requested: t, t: nil, n: 0, shown: 0, data: []}
            reading -> Map.put(ArrayLatest.snapshot(reading), :requested, t)
          end
        end)}

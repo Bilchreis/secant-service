@@ -181,6 +181,17 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       d = doc(&Widgets.sv_choice/1, %{sys: sys(values: odd), role: "manifold", param: "mode"})
       assert text_of(d, "option[selected]") == "—"
       assert d |> LazyHTML.query("option[selected][disabled]") |> Enum.count() == 1
+
+      # an error reported: the members still come from the datainfo
+      errored =
+        Map.put(stored_values(), {"manifold", "mode"}, %{
+          error_report: ["HardwareError", "stuck", %{}],
+          datainfo: @mode_info
+        })
+
+      d = doc(&Widgets.sv_choice/1, %{sys: sys(values: errored), role: "manifold", param: "mode"})
+      assert d |> LazyHTML.query("option") |> Enum.count() == 4
+      assert text_of(d, "option[selected]") == "—"
     end
 
     test "a command with an argument has a field, one without has none" do
