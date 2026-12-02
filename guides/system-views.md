@@ -1,0 +1,252 @@
+# System views
+
+A *system view* shows and operates a whole SECoP system on one page: all
+the modules its roles bind, laid out however suits the system: a table of
+mass flow controllers, a valve manifold drawn in SVG, a synoptic picture of
+a setup. A system definition (see [System definitions](system-definitions.md))
+gives the view; the service then opens it for every system of that schema
+on any node.
+
+Every view comes in two forms, rendered by the same body:
+
+  * **live**, at `/systems/<host:port>/<local name>`: current values, and
+    writes and commands sent to the node;
+  * **historical**, at `/browse/node/<session uuid>/systems/<local name>`:
+    any recorded session, including one still recording, read-only, at a
+    moment chosen on a timeline.
+
+The *Systems* page (`/systems`) lists the systems of all connected nodes,
+subsystems collapsed under the systems containing them, and links each one
+that has a view. The node headers on the dashboard and in the data browser
+link to the views too.
+
+## A first view
+
+A view is the optional callback `c:SecantServiceWeb.SystemDefinition.view/1`
+of a definition. For each schema version it returns a
+`SecantServiceWeb.SystemView`: what the view reads and runs, and a body.
+
+```elixir
+defmodule HZB.Systems.PowerSupply do
+  @behaviour SecantServiceWeb.SystemDefinition
+  use Phoenix.Component
+
+  import SecantServiceWeb.SystemView.Widgets
+
+  def system, do: "PowerSupply"
+  def versions, do: [0]
+  def roles(0), do: %{}
+
+  def view(0) do
+    %SecantServiceWeb.SystemView{
+      required: %{"current" => ["value", "target", "status"]},
+      optional: %{"voltage" => ["value"]},
+      commands: %{"current" => ["stop"]},
+      body: &body/1
+    }
+  end
+
+  def body(assigns) do
+    ~H"""
+    <div class="grid gap-4 md:grid-cols-2">
+      <div class="flex flex-col gap-2">
+        <.sv_status sys={@sys} role="current" />
+        <span class="text-2xl"><.sv_value sys={@sys} role="current" param="value" /></span>
+        <.sv_input sys={@sys} role="current" param="target" label="Set current" />
+        <span>Voltage: <.sv_value sys={@sys} role="voltage" param="value" /></span>
+        <.sv_command sys={@sys} role="current" command="stop" />
+      </div>
+      <.sv_plot sys={@sys} role="current" />
+    </div>
+    """
+  end
+end
+```
+
+Put the file in the definitions directory (`SECANT_SYSTEMS_DIR`); within a
+few seconds every `PowerSupply:0` system opens in this view, and open pages
+pick up later edits by themselves. `test/fixtures/systems_sample` in the
+repository holds complete examples.
+
+### What the declarations mean
+
+  * `required`: `%{role_path => [parameter]}`. A system matches the view
+    only when each of these roles resolves to a module with all of the
+    listed parameters.
+  * `optional`: read when the role resolves and the module has the
+    parameter; otherwise shown as missing.
+  * `commands`: `%{role_path => [command]}`, the commands the body may run.
+  * `body`: a function component. Its only assign is `sys`, a
+    `SecantServiceWeb.SystemView.Context`.
+
+The declarations bound the view: only the declared parameters re-render it,
+the historical view reads only them, and the server accepts writes and
+commands only for what is declared, whatever the browser sends.
+
+### Role paths
+
+A role path is a role of the system (`"current"`) or a path of roles into
+its subsystems joined with `.`: `"X.current"` is role `current` of the
+subsystem bound in role `X`. A path always ends at a module.
+
+```elixir
+# RockitGasDosing binds mfc_1 … mfc_10 to MassFlowController subsystems,
+# each with its module in role "flow"
+required: Map.new(1..10, &{"mfc_#{&1}.flow", ["value", "target", "status"]})
+```
+
+## Widgets
+
+The widgets are in `SecantServiceWeb.SystemView.Widgets`. Every widget takes
+`sys={@sys}` and a `role`; value widgets also a `param` the view declares,
+and optionally a member `path`.
+
+| Widget | Shows | Writes |
+| --- | --- | --- |
+| `sv_value` | a value with its unit, an error the node reported, or `—` before the first value | – |
+| `sv_status` | a module's status colour and text | – |
+| `sv_input` | a field and Set button, validated against the datainfo while typing | the parameter or member |
+| `sv_toggle` | a switch for a bool or a two-member enum | the other state |
+| `sv_choice` | a select of an enum's members | the chosen member |
+| `sv_command` | a button, with a field when the command takes an argument | runs the command |
+| `sv_plot` | the role's module plot, live or recorded | – |
+| `sv_svg_text` | an SVG `<text>` showing what `sv_value` shows | – |
+| `sv_svg_state` | an SVG group whose state follows a value | toggles a bool or two-member enum |
+
+Writing widgets are disabled in a historical view, while the node is
+disconnected and for read-only parameters. They show the write's progress
+and the node's reply. A widget whose role, parameter or path does not
+resolve shows itself as missing and never fails the view. Text from the
+node is always rendered as text.
+
+To show the same target twice on one page, give the second widget a
+`key="…"`: widget ids are built from the role, parameter and path.
+
+### Member paths
+
+`path` addresses a member of a structured value: `path="valves.v3"` is
+member `v3` of struct member `valves`, `path="composition.2"` the third
+element of an array. Members can be shown and written like whole
+parameters.
+
+**Writing a single member.** When every other member of each struct on the
+path is listed in the datainfo's `optional`, only that member is sent
+(`{"v3": true}`). Otherwise the service reads the parameter's current value
+fresh from the node, replaces the member, checks the whole value against the
+datainfo and sends it. A change another client makes between that read and
+the node applying ours is overwritten, so schemas that want safe member
+writes should mark members optional.
+
+### Drawings
+
+`sv_svg_state` and `sv_svg_text` place values in an SVG drawing. A state
+group carries its value's state in `data-state`: `on`/`off` for a bool, the
+member name for an enum, the status colour for a status, and
+`none`/`missing`/`error` otherwise. A bool or two-member enum also gets
+`data-on`. Shapes with the class `sv-shape` are filled by the state, so a
+body from the definitions directory, which Tailwind does not scan, needs no
+classes of its own. Clicking a group toggles a writable bool or two-member
+enum.
+
+```elixir
+<svg viewBox="0 0 240 60" class="w-full max-w-xl">
+  <line x1="10" y1="30" x2="230" y2="30" stroke="currentColor" stroke-width="4" />
+  <.sv_svg_state
+    :for={{valve, x} <- [{"V1", 60}, {"V2", 120}, {"V3", 180}]}
+    sys={@sys} role="valves" param="target" path={valve}
+  >
+    <rect x={x - 10} y="20" width="20" height="20" rx="4" class="sv-shape" />
+    <text x={x} y="56" text-anchor="middle" font-size="9" fill="currentColor">{valve}</text>
+  </.sv_svg_state>
+</svg>
+```
+
+Here the valves are the members of the struct parameter `target`; each
+click writes one member.
+
+## Setups that vary
+
+A view for a setup whose devices change between experiments declares each
+device's roles as `optional`, so it matches with any of them present, or
+none. Leave out the part of an absent device with
+`SecantServiceWeb.SystemView.Widgets.present?/2`; without it, the absent
+device's widgets show as missing.
+
+```elixir
+@parts [
+  {"mass_spectrometer.spectrum", "Mass spectrometer"},
+  {"gas_chromatograph.concentration", "Micro GC"},
+  {"ftir.concentration", "FTIR"}
+]
+
+def view(0) do
+  roles = Enum.map(@parts, &elem(&1, 0))
+
+  %SecantServiceWeb.SystemView{
+    optional: Map.new(roles, &{&1, ["status", "mode"]}),
+    commands: Map.new(roles, &{&1, ["go", "stop"]}),
+    body: &body/1
+  }
+end
+
+def body(assigns) do
+  assigns = assign(assigns, :parts, @parts)
+
+  ~H"""
+  <p :if={not Enum.any?(@parts, fn {role, _} -> present?(@sys, role) end)}>
+    No gas analysis device in this setup.
+  </p>
+  <section :for={{role, title} <- @parts} :if={present?(@sys, role)}>
+    <h2>{title}</h2>
+    <.sv_status sys={@sys} role={role} />
+    <.sv_choice sys={@sys} role={role} param="mode" />
+    <.sv_command sys={@sys} role={role} command="go" />
+  </section>
+  """
+end
+```
+
+A role is absent when the node's `systems` property leaves it out, or names
+a module the node does not have.
+
+## The historical view
+
+The historical view shows a recorded session as it was at a chosen time:
+each parameter's last reading at or before it. Its timeline spans the
+session and marks the stretches that were not recorded.
+
+  * **Scrubbing**: drag the cursor or click the track; arrow keys step by
+    1/200 of the session, Page Up/Down by 1/20, Home/End jump to the ends.
+  * **Playback** at 1×, 10×, 60× or 600×, skipping the gaps.
+  * **The address** keeps the chosen time (`?at=<ISO 8601 time>`) once
+    scrubbing or playback stops, so a moment can be shared as a link.
+  * **Plots** mark the chosen time with a line and follow it: each shows a
+    window centred on the cursor, 20 minutes wide until zoomed to another
+    width, which it then keeps.
+
+The body renders the recorded values exactly as it renders live ones;
+`@sys.mode` is `:historical` there, and `@sys.at` the time shown (Unix ms),
+should a body want to show it.
+
+## Keeping views fast
+
+  * **Don't declare long arrays** (spectra): the historical view reads every
+    declared parameter whole at every chosen time. Show them with
+    `sv_plot`, which loads its plot's own parameters.
+  * **Read values through widgets.** A value update re-renders the body,
+    and each widget sends only what changed for it: a few hundred bytes for
+    a view of a hundred widgets. An expression in the body that reads
+    `@sys` itself, rather than passing it to a widget, is sent again on
+    every update; keep those few, like the `present?/2` checks above.
+
+## Checking a view
+
+A view is checked when its directory loads: `view/1` is called for every
+listed version and must return nil or a well-formed `SystemView`, or the
+load fails and the previous definitions stay in effect. Check a directory
+without a running service, e.g. in the CI of a repository of definitions:
+
+    docker run --rm -v "$PWD/lib:/systems:ro" ghcr.io/bilchreis/secant-service:latest /app/bin/check_systems /systems
+
+A body that raises while rendering breaks only the pages showing that
+view, until the file is fixed.

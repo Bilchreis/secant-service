@@ -28,6 +28,10 @@ defmodule SecantService.MixProject do
       ],
       consolidate_protocols: Mix.env() != :dev,
       usage_rules: usage_rules(),
+      name: "Secant Service",
+      source_url: "https://github.com/Bilchreis/secant-service",
+      homepage_url: "https://bilchreis.github.io/secant-service/",
+      docs: docs(),
       hex: [
         # assent 0.2.x: Sign in with Apple callback claims override
         # (GHSA-9fr5-g44g-9526). We only use the password and API key
@@ -50,6 +54,57 @@ defmodule SecantService.MixProject do
     [
       mod: {SecantService.Application, []},
       extra_applications: [:logger, :runtime_tools, :os_mon]
+    ]
+  end
+
+  # The documentation, built by `mix docs` and published to GitHub Pages by
+  # .github/workflows/docs.yml. The service is not a library and has no Hex
+  # package (no `package:` here, so `mix hex.publish` refuses).
+  defp docs do
+    [
+      main: "readme",
+      source_ref: "main",
+      logo: "priv/static/images/logo.svg",
+      extras: [
+        "README.md": [title: "Overview"],
+        "guides/system-definitions.md": [title: "System definitions"],
+        "guides/system-views.md": [title: "System views"]
+      ],
+      groups_for_extras: [Guides: ~r"guides/"],
+      # built in the test environment in CI (to reuse its build): leave out
+      # the test support modules compiled there, and AshOban's generated
+      # schedulers and workers
+      filter_modules: fn module, %{source_path: path} ->
+        not String.contains?(to_string(path), "/test/") and
+          not String.contains?(inspect(module), ".AshOban.")
+      end,
+      groups_for_modules: [
+        "System definitions": [
+          SecantServiceWeb.SystemDefinition,
+          SecantServiceWeb.SystemRole,
+          ~r/^SecantServiceWeb\.Systems(\.|$)/,
+          SecantService.Systems
+        ],
+        "System views": [
+          SecantServiceWeb.SystemView,
+          ~r/^SecantServiceWeb\.SystemView\./,
+          SecantService.ValuePath
+        ],
+        Plots: [SecantService.PlotDB, ~r/^SecantService\.PlotDB\./],
+        "Nodes and recording": [
+          SecantService.NodeManager,
+          SecantService.NodeServices,
+          SecantService.NodeValues,
+          SecantService.NodeControl,
+          SecantService.NodeDBWriter,
+          SecantService.RecordingTracker,
+          SecantService.Acquisition,
+          SecantService.SecNodes,
+          ~r/^SecantService\.SecNodes\./
+        ],
+        "Web interface": [~r/^SecantServiceWeb\./],
+        Accounts: [SecantService.Accounts, ~r/^SecantService\.Accounts\./]
+      ]
     ]
   end
 
@@ -104,6 +159,8 @@ defmodule SecantService.MixProject do
   # Type `mix help deps` for examples and options.
   defp deps do
     [
+      # `mix docs`; ash_pagify also needs it at runtime, so not dev-only
+      {:ex_doc, "~> 0.40", runtime: false},
       {:oban, "~> 2.0"},
       {:ash_oban, "~> 0.7"},
       {:picosat_elixir, "~> 0.2"},
