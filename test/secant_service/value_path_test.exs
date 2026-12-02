@@ -106,6 +106,17 @@ defmodule SecantService.ValuePathTest do
       assert {:ok, %{"pos" => [4, "left"]}} = ValuePath.put(live, @value, "pos.f0", 4)
     end
 
+    test "sets an optional member the value leaves out" do
+      info = %{
+        "type" => "struct",
+        "members" => %{"pressure" => @mbar, "valve" => @bool},
+        "optional" => ["valve"]
+      }
+
+      assert ValuePath.put(%{"pressure" => 1.2}, info, "valve", true) ==
+               {:ok, %{"pressure" => 1.2, "valve" => true}}
+    end
+
     test "fails where the path does not fit" do
       assert ValuePath.put(@stored, @value, "composition.7", 1) == :error
       assert ValuePath.put(@stored, @value, "valves.v9", true) == :error

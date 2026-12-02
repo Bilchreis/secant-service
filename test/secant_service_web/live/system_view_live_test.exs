@@ -270,7 +270,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
         {:reply, m, p, [fresh, %{t: 2.0}]}
       end)
 
-      view |> element("input[type=checkbox][phx-value-path='valves.v3']") |> render_click()
+      view |> element("button[role=switch][phx-value-path='valves.v3']") |> render_click()
 
       assert_receive {:fake_request, _, {:read, "manifold1", "value"}}, 2_000
       assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = change}, 2_000

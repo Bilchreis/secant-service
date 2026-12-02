@@ -8,7 +8,8 @@ defmodule SecantServiceWeb.SystemView.Context do
       `SecantService.NodeValues.process_data_report/3`, live or recorded
       alike; a missing key is a parameter without a value yet.
     * `mode`: `:live` or `:historical`; `at` the time of the shown state in
-      a historical view (Unix ms), which its plots mark and follow.
+      a historical view (Unix ms), which its plots mark and follow, and
+      `span` the session's `{start, end}` there, which bounds their time axes.
     * `writable?`: whether writes can be sent now (a live view of a connected,
       initialised node).
     * `writes`: the send state per write target, `{:pending, ref}`,
@@ -28,6 +29,7 @@ defmodule SecantServiceWeb.SystemView.Context do
             writable?: false,
             node: %{},
             at: nil,
+            span: nil,
             writes: %{},
             drafts: %{},
             location: "sv"
@@ -43,6 +45,7 @@ defmodule SecantServiceWeb.SystemView.Context do
           writable?: boolean(),
           node: map(),
           at: integer() | nil,
+          span: {integer(), integer()} | nil,
           writes: map(),
           drafts: map(),
           location: String.t()

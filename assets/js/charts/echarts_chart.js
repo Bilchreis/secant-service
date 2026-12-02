@@ -503,25 +503,20 @@ export const EChartsChart = {
   // time cursor (./cursor.mjs).
   _composeOption(option) {
     const composed = this._withBands(this._composeBase(option));
-    const extra = [
-      ...(this._gapsOn ? [this._regionSeries()] : []),
-      ...this._cursorSeriesOf(composed),
-    ];
-    if (!extra.length) return composed;
+    if (!this._gapsOn) return this._withCursor(composed);
     // the heatmap's colour scale covers its own series only
     const scoped = (vm) => (vm && vm.seriesIndex == null ? { ...vm, seriesIndex: 0 } : vm);
     const visualMap = Array.isArray(composed.visualMap)
       ? composed.visualMap.map(scoped)
       : composed.visualMap && scoped(composed.visualMap);
     // a class to hide the axis tooltip by while the gap readout shows
-    const tooltip =
-      this._gapsOn && composed.tooltip && { ...composed.tooltip, className: "sc-chart-tooltip" };
-    return {
+    const tooltip = composed.tooltip && { ...composed.tooltip, className: "sc-chart-tooltip" };
+    return this._withCursor({
       ...composed,
       ...(visualMap ? { visualMap } : {}),
       ...(tooltip ? { tooltip } : {}),
-      series: [...(composed.series || []), ...extra],
-    };
+      series: [...(composed.series || []), this._regionSeries()],
+    });
   },
 
   // The data of each drawn series, from the buffers: as buffered, or one

@@ -83,7 +83,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       sys = %{
         Context.new(match, node, mode: :historical)
         | values: History.values(last, slots),
-          at: range != :nothing && range.end
+          at: if(range != :nothing, do: range.end),
+          span: if(range != :nothing, do: {range.start, range.end})
       }
 
       socket
@@ -94,8 +95,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:ids, ids)
       |> assign(:range, range)
       |> assign(:sys, sys)
-      |> assign(:wanted, range != :nothing && range.end)
-      |> assign(:shown, range != :nothing && range.end)
+      |> assign(:wanted, if(range != :nothing, do: range.end))
+      |> assign(:shown, if(range != :nothing, do: range.end))
     else
       {:node, nil} ->
         socket |> assign(:status, :no_view) |> assign(:node, nil) |> assign(:match, nil)
@@ -180,7 +181,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   ## Timeline and playback
 
+  # a page without a timeline (no view, nothing recorded) takes no timeline
+  # events, whatever a browser sends
   @impl true
+  def handle_event(_event, _params, %{assigns: %{status: status}} = socket) when status != :ok,
+    do: {:noreply, socket}
+
   def handle_event("scrub", %{"at" => at}, socket) when is_integer(at) do
     t = History.clamp(at, socket.assigns.range)
     {:noreply, socket |> rebase(t) |> request(t)}
@@ -195,8 +201,16 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   def handle_event("play", _params, socket) do
     %{range: range, wanted: wanted} = socket.assigns
     at0 = if wanted >= range.end, do: range.start, else: wanted
-    socket = socket |> assign(:playing, %{at0: at0, t0: clock().()}) |> request(at0)
-    schedule_tick()
+    # a new token per play: ticks of an earlier play still on their way are
+    # ignored, so pausing and playing again runs one chain of ticks
+    token = make_ref()
+
+    socket =
+      socket
+      |> assign(:playing, %{at0: at0, t0: clock().(), token: token})
+      |> request(at0)
+
+    schedule_tick(token)
     {:noreply, socket}
   end
 
@@ -218,22 +232,24 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   # playing on from a new time keeps the speed
   defp rebase(%{assigns: %{playing: nil}} = socket, _t), do: socket
 
-  defp rebase(socket, t), do: assign(socket, :playing, %{at0: t, t0: clock().()})
+  defp rebase(socket, t),
+    do: assign(socket, :playing, %{socket.assigns.playing | at0: t, t0: clock().()})
 
   @impl true
-  def handle_info(:tick, %{assigns: %{playing: nil}} = socket), do: {:noreply, socket}
-
-  def handle_info(:tick, socket) do
+  def handle_info({:tick, token}, %{assigns: %{playing: %{token: token}}} = socket) do
     %{playing: %{at0: at0, t0: t0}, speed: speed, range: range} = socket.assigns
     target = History.advance(at0, speed * (clock().() - t0), range.gaps)
 
     if target >= range.end do
       {:noreply, socket |> assign(:playing, nil) |> request(range.end) |> patch_at()}
     else
-      schedule_tick()
+      schedule_tick(token)
       {:noreply, request(socket, target)}
     end
   end
+
+  # a tick of a play that was paused or replaced
+  def handle_info({:tick, _token}, socket), do: {:noreply, socket}
 
   # new system definitions: re-mount in place, at the current time
   def handle_info({:system_definitions, _generation}, socket) do
@@ -260,7 +276,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     )
   end
 
-  defp schedule_tick, do: Process.send_after(self(), :tick, tick_ms())
+  defp schedule_tick(token), do: Process.send_after(self(), {:tick, token}, tick_ms())
 
   defp reader do
     Application.get_env(:secant_service, :system_view_history_reader, fn ids, at ->

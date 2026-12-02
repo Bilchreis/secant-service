@@ -216,6 +216,16 @@ defmodule SecantServiceWeb.Systems do
       {:ok, nil} ->
         nil
 
+      # not a view: the directory's checks refuse this, but a load can run
+      # the candidate code before they do
+      {:ok, other} ->
+        Logger.warning(
+          "System definition #{inspect(definition)} returned #{inspect(other, limit: 5)} " <>
+            "from view/1 for #{entry.local_name}"
+        )
+
+        nil
+
       {:error, error} ->
         Logger.warning(
           "System definition #{inspect(definition)} raised while matching " <>

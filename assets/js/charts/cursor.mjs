@@ -21,6 +21,17 @@ export function followWindow(at, width, full) {
   return [from, from + width];
 }
 
+// `option` with every time axis fixed to `bounds` ([start, end] of the
+// session): a plot's readings can end long before the session does (values
+// are recorded when they change), and the cursor must stay inside the axis.
+export function boundAxes(option, bounds) {
+  if (!bounds) return option;
+  const [min, max] = bounds;
+  const bound = (ax) => (ax && ax.type === "time" ? { ...ax, min, max } : ax);
+  const xAxis = Array.isArray(option.xAxis) ? option.xAxis.map(bound) : bound(option.xAxis);
+  return xAxis === undefined ? option : { ...option, xAxis };
+}
+
 // One cursor series per time axis of `option` (the grids of a struct plot
 // each have their own), on the first value axis of that axis's grid, with a
 // line at `at` (none while it is null).
@@ -78,6 +89,33 @@ export const Cursor = {
     return !!(this._windowFetch && this.el.closest("[data-sv-cursor]"));
   },
 
+  // [start, end] of the session the view shows, or null
+  _cursorBounds() {
+    const host = this.el.closest("[data-sv-cursor]");
+    const start = Number(host?.dataset.svStart);
+    const end = Number(host?.dataset.svEnd);
+    return host && host.dataset.svStart && Number.isFinite(start) && Number.isFinite(end) && start < end
+      ? [start, end]
+      : null;
+  },
+
+  // A system view's plot: its time axes fixed to the session, and its cursor
+  // series (both nothing outside a system view)
+  _withCursor(option) {
+    if (!this._cursorOn()) return option;
+    const bounded = boundAxes(option, this._cursorBounds());
+    // a heatmap's colour scale covers its own series, not the cursor's
+    const scoped = (vm) => (vm && vm.seriesIndex == null ? { ...vm, seriesIndex: 0 } : vm);
+    const visualMap = Array.isArray(bounded.visualMap)
+      ? bounded.visualMap.map(scoped)
+      : bounded.visualMap && scoped(bounded.visualMap);
+    return {
+      ...bounded,
+      ...(visualMap ? { visualMap } : {}),
+      series: [...(bounded.series || []), ...this._cursorSeriesOf(bounded)],
+    };
+  },
+
   // The cursor series to draw with the chart (none outside a system view)
   _cursorSeriesOf(option) {
     if (!this._cursorOn()) return [];
@@ -107,7 +145,7 @@ export const Cursor = {
   // the new window at once when it is not loaded yet: during playback the
   // window moves more often than the wait after a zoom lets a fetch go out.
   _follow(at) {
-    const win = followWindow(at, this._followWidth, this._overviewExtent());
+    const win = followWindow(at, this._followWidth, this._cursorBounds() || this._overviewExtent());
     if (!win) return;
     this._ownZoom = true;
     try {

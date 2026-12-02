@@ -214,10 +214,12 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
           path: "valves.v3"
         })
 
-      [input] = d |> LazyHTML.query("input[type=checkbox]") |> Enum.to_list()
-      assert LazyHTML.attribute(input, "phx-value-value") == ["false"]
-      assert LazyHTML.attribute(input, "phx-value-path") == ["valves.v3"]
-      assert LazyHTML.attribute(input, "checked") == [""]
+      # the button's own value is what LiveView sends with the click
+      [switch] = d |> LazyHTML.query("button[role=switch]") |> Enum.to_list()
+      assert LazyHTML.attribute(switch, "value") == ["false"]
+      assert LazyHTML.attribute(switch, "phx-value-path") == ["valves.v3"]
+      assert LazyHTML.attribute(switch, "aria-checked") == ["true"]
+      assert d |> LazyHTML.query("input[type=checkbox]") |> Enum.count() == 0
     end
 
     test "pending, accepted and error feedback" do
@@ -375,6 +377,50 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
                  body: nil
                })
     end
+  end
+
+  test "values and errors that do not fit their datainfo are shown, never raised" do
+    values =
+      stored_values()
+      # an object where a double belongs, as a node can send and a recording keeps
+      |> Map.put({"manifold", "value"}, %{
+        data_report: [%{"valves" => %{"v1" => false}, "pressure" => %{"x" => 1}}, %{t: 1.0}],
+        datainfo: @value_info
+      })
+      |> Map.put({"manifold", "mode"}, %{
+        data_report: [%{"x" => 1}, %{t: 1.0}],
+        datainfo: @mode_info
+      })
+      |> Map.put({"manifold", "status"}, %{
+        error_report: ["RangeError", %{"x" => 1}, %{}],
+        datainfo: @status_info
+      })
+
+    sys = sys(values: values)
+
+    assert html(&Widgets.sv_value/1, %{
+             sys: sys,
+             role: "manifold",
+             param: "value",
+             path: "pressure"
+           }) =~
+             "invalid"
+
+    assert html(&Widgets.sv_input/1, %{
+             sys: sys,
+             role: "manifold",
+             param: "value",
+             path: "pressure"
+           }) =~
+             "invalid"
+
+    assert html(&Widgets.sv_status/1, %{sys: sys, role: "manifold"}) =~ "RangeError"
+
+    assigns = %{sys: sys}
+
+    assert rendered_to_string(~H"""
+           <Widgets.sv_svg_state sys={@sys} role="manifold" param="mode"><rect /></Widgets.sv_svg_state>
+           """) =~ ~s(data-state="invalid")
   end
 
   test "text from the node is never markup, in HTML and SVG" do

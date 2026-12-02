@@ -8,10 +8,10 @@ defmodule SecantServiceWeb.SystemView.Timeline do
   attributes (Unix ms; gaps as JSON pairs); the colocated hook draws the
   track from them and keeps them up to date, since LiveView still patches
   `data-*` attributes of an element it otherwise leaves alone. While the
-  cursor is dragged the hook pushes `"scrub"` at most every 100 ms with
-  `%{"at" => ms}`, then one `"scrub_end"`; a key press pushes both. It
-  ignores the server's cursor while dragging, and formats times in the
-  browser's locale. Its pure parts are in `assets/js/system_timeline.mjs`.
+  cursor is dragged or moved with keys the hook pushes `"scrub"` at most
+  every 100 ms with `%{"at" => ms}`, then one `"scrub_end"` when the pointer
+  or key is released. It ignores the server's cursor meanwhile, and formats
+  times in the browser's locale. Its pure parts are in `assets/js/system_timeline.mjs`.
   """
   use Phoenix.Component
 
@@ -34,6 +34,7 @@ defmodule SecantServiceWeb.SystemView.Timeline do
       export default {
         mounted() {
           this.dragging = false;
+          this.keying = false;
           this.lastPush = 0;
           this.pending = null;
           this.read();
@@ -54,21 +55,30 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           };
           this.track.addEventListener("pointerup", end);
           this.track.addEventListener("pointercancel", end);
+          // a held key repeats: throttled like a drag, ended on release
           this.track.addEventListener("keydown", (e) => {
             const t = keyStep(e.key, this.local ?? this.at, this.start, this.end);
             if (t === null) return;
             e.preventDefault();
-            this.local = t;
+            this.keying = true;
             this.draw(t);
-            this.pushEvent("scrub", { at: t });
-            this.pushEvent("scrub_end", { at: t });
+            this.local = t;
+            this.scrub(t);
           });
+          const keyEnd = () => {
+            if (!this.keying) return;
+            this.keying = false;
+            clearTimeout(this.pending);
+            this.pushEvent("scrub_end", { at: this.local });
+          };
+          this.track.addEventListener("keyup", keyEnd);
+          this.track.addEventListener("blur", keyEnd);
         },
 
         updated() {
           this.read();
           this.layoutGaps();
-          if (!this.dragging) this.draw(this.at);
+          if (!this.dragging && !this.keying) this.draw(this.at);
         },
 
         read() {
@@ -142,7 +152,7 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           this.atLabel.textContent = fmt(t);
           this.track.setAttribute("aria-valuenow", t);
           this.track.setAttribute("aria-valuetext", fmt(t));
-          if (!this.dragging) this.local = t;
+          if (!this.dragging && !this.keying) this.local = t;
         },
 
         move(clientX) {
@@ -150,6 +160,11 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           const t = timeAtPointer(clientX, box.left, box.width, this.start, this.end);
           this.draw(t);
           this.local = t;
+          this.scrub(t);
+        },
+
+        // "scrub" at most every 100 ms, the last time always sent
+        scrub(t) {
           const now = Date.now();
           clearTimeout(this.pending);
           if (now - this.lastPush >= 100) {

@@ -397,6 +397,15 @@ defmodule SecantServiceWeb.SystemsTest do
       assert views == %{}
       assert log =~ "raised while matching"
 
+      # a view/1 that returns no view: no match, the next definition decides
+      configure([SecantServiceWeb.TestSystems.BadView, PowerSupply])
+
+      {views, log} =
+        ExUnit.CaptureLog.with_log(fn -> Systems.views(sys_node(ps(), @ps_modules)) end)
+
+      assert %{"ps" => %{definition: PowerSupply}} = views
+      assert log =~ "from view/1"
+
       configure([PowerSupply])
 
       for systems <- [["PowerSupply"], 5, nil, %{"ps" => 5}] do

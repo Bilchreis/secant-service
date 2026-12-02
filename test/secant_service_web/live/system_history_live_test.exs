@@ -99,6 +99,12 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
     node
   end
 
+  # one playback tick, as the page's timer sends it
+  defp tick(view) do
+    %{playing: %{token: token}} = :sys.get_state(view.pid).socket.assigns
+    send(view.pid, {:tick, token})
+  end
+
   defp pad(h), do: h |> Integer.to_string() |> String.pad_leading(2, "0")
 
   defp history_path(node, []), do: "/browse/node/#{node.uuid}/systems/mag5t_x"
@@ -320,7 +326,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       view |> element("#history-play") |> render_click()
       advance_clock(agent, 10_000)
-      send(view.pid, :tick)
+      tick(view)
       wait_shown(view, "2026-03-02T10:10:00.000Z")
       assert has_element?(view, "#history-pause")
     end
@@ -338,22 +344,25 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       # 62 min of recorded time: 1 min to the first gap (10–11), the whole
       # second span (11–12), the second gap (12–13), then 1 min of the third
       advance_clock(agent, div(62 * 60_000, 600))
-      send(view.pid, :tick)
+      tick(view)
       wait_shown(view, "2026-03-02T13:01:00.000Z")
 
       shown_before = ms("2026-03-02T13:01:00Z")
+      # the reads up to here
+      _ = reads()
 
+      # three more minutes of recorded time, one per tick
       for _ <- 1..3 do
         advance_clock(agent, 100)
-        send(view.pid, :tick)
-        Process.sleep(20)
+        tick(view)
       end
 
-      SecantService.NodeFixtures.eventually(fn ->
-        reads()
-        |> Enum.map(&DateTime.to_unix(&1, :millisecond))
-        |> Enum.all?(&(&1 >= shown_before - 1_000))
-      end)
+      wait_shown(view, "2026-03-02T13:04:00.000Z")
+      after_gaps = Enum.map(reads(), &DateTime.to_unix(&1, :millisecond))
+
+      assert after_gaps != []
+      assert Enum.all?(after_gaps, &(&1 > shown_before))
+      assert after_gaps == Enum.sort(after_gaps)
     end
 
     test "slow reads while playing still move the view forward" do
@@ -367,7 +376,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       for _ <- 1..5 do
         advance_clock(agent, 30_000)
-        send(view.pid, :tick)
+        tick(view)
         Process.sleep(60)
       end
 
@@ -383,7 +392,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       view |> element("#history-play") |> render_click()
       advance_clock(agent, 3_600_000)
-      send(view.pid, :tick)
+      tick(view)
 
       wait_shown(view, "2026-03-02T17:00:00.000Z")
       assert has_element?(view, "#history-play")

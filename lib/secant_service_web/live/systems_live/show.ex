@@ -85,7 +85,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       {:ok, {node, values}} ->
         case Map.get(Systems.views(node), socket.assigns.local_name) do
           nil ->
-            socket |> assign(:node, node) |> assign(:match, nil) |> assign(:status, :no_view)
+            socket
+            |> assign(:node, node)
+            |> assign(:match, nil)
+            |> assign(:sys, nil)
+            |> assign(:status, :no_view)
 
           match ->
             connected = connected?(node_id, node.uuid)
@@ -245,8 +249,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     {:noreply, socket}
   end
 
+  # feedback is formatted only for the pending write: a late reply may
+  # belong to an earlier session whose parameter had another type
   def handle_info({:sv_write_result, target, key, ref, result}, socket) do
-    {:noreply, settle(socket, target, key, ref, feedback(target, result, socket.assigns.sys))}
+    state =
+      if pending?(socket, target, ref), do: feedback(target, result, socket.assigns.sys)
+
+    {:noreply, settle(socket, target, key, ref, state)}
   end
 
   def handle_info({:sv_write_timeout, target, key, ref}, socket) do
@@ -265,7 +274,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   ## Events
 
   @impl true
-  def handle_event("sv_validate", params, socket) do
+  def handle_event("sv_validate", %{"value" => raw} = params, socket) when is_binary(raw) do
     with %{sys: sys} when sys != nil <- socket.assigns,
          {:ok, target, _module, _param, info} <- write_target(sys, params) do
       {:noreply, put_draft(socket, target, params["value"], validate(params["value"], info))}
@@ -274,13 +283,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  def handle_event("sv_write", params, socket) do
+  def handle_event("sv_write", %{"value" => raw} = params, socket) when is_binary(raw) do
     sys = socket.assigns.sys
 
     with true <- sys != nil and sys.writable?,
          {:ok, target, module, parameter, info} <- write_target(sys, params),
          false <- parameter.readonly do
-      raw = params["value"]
+      {_role, _param, path} = target
 
       case decode(raw, info) do
         {:ok, value} ->
@@ -300,7 +309,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                sys.node.uuid,
                module,
                parameter,
-               params["path"],
+               blank_to_nil(path),
                value
              )
            end)}
@@ -318,7 +327,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  def handle_event("sv_command", %{"role" => role, "command" => name} = params, socket) do
+  def handle_event("sv_command", %{"role" => role, "command" => name} = params, socket)
+      when is_binary(role) and is_binary(name) and
+             (not is_map_key(params, "arg") or is_binary(:erlang.map_get("arg", params))) do
     sys = socket.assigns.sys
 
     with true <- sys != nil and sys.writable?,
@@ -358,13 +369,21 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
+  # a malformed or forged event: nothing to do
+  def handle_event(event, params, socket) do
+    Logger.debug("system view: ignored #{inspect(event)} #{inspect(Map.keys(params))}")
+    {:noreply, socket}
+  end
+
   # The declared write target an event names: `{:ok, target, module,
   # parameter, member_datainfo}` or :error.
   defp write_target(sys, %{"role" => role, "param" => param} = params)
        when is_binary(role) and is_binary(param) do
-    path = blank_to_nil(params["path"])
+    path = params["path"]
 
-    with true <- param in Map.get(sys.reads, role, []),
+    with true <- is_nil(path) or is_binary(path),
+         path = blank_to_nil(path),
+         true <- param in Map.get(sys.reads, role, []),
          %{} = module <- Map.get(sys.modules, role),
          %{datainfo: datainfo} = parameter <- Widgets.parameter(sys, role, param),
          {:ok, info} <- ValuePath.info(datainfo, path) do
@@ -378,7 +397,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp blank_to_nil(path) when path in [nil, ""], do: nil
   defp blank_to_nil(path) when is_binary(path), do: path
-  defp blank_to_nil(_path), do: nil
 
   defp decode(raw, info) do
     with {:ok, value} <- NodeControl.decode_input(raw, info),
@@ -448,10 +466,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   # the result of a write is applied, and its lock released, only while it
   # is still the pending one
   defp settle(socket, target, key, ref, state) do
-    sys = socket.assigns.sys
-
     socket =
-      if sys && Map.get(sys.writes, target) == {:pending, ref},
+      if pending?(socket, target, ref),
         do: put_write(socket, target, state),
         else: socket
 
@@ -461,6 +477,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     else
       socket
     end
+  end
+
+  defp pending?(socket, target, ref) do
+    sys = socket.assigns.sys
+    sys != nil and Map.get(sys.writes, target) == {:pending, ref}
   end
 
   defp put_write(socket, target, state) do
@@ -475,7 +496,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
     with :ok <- session(node_id, uuid),
          {:ok, payload} <-
-           NodeControl.member_payload(parameter.datainfo, blank_to_nil(path), value, read),
+           NodeControl.member_payload(parameter.datainfo, path, value, read),
          :ok <- session(node_id, uuid),
          :ok <- owns(page, key, ref) do
       NodeStatem.change(node_id, module.name, parameter.name, Jason.encode!(payload))
@@ -516,7 +537,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         {:ok, "Done"}
 
       {:error, _type, _specifier, error_class, error_message, _} ->
-        {:error, "Rejected by node: #{error_class} #{error_message}"}
+        {:error,
+         "Rejected by node: " <>
+           Widgets.node_text(error_class) <> " " <> Widgets.node_text(error_message)}
 
       {:error, :unknown_current} ->
         {:error, "Not sent: the current value is unknown"}
@@ -533,6 +556,15 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       {:error, :expired} ->
         {:error, "Not sent: timed out"}
 
+      # no node process to send to
+      {:error, :not_found} ->
+        {:error, "Not sent: node not connected"}
+
+      # raised while preparing the value, before anything was sent
+      {:exception, banner} ->
+        Logger.error("system view: write failed before sending: #{banner}")
+        {:error, "Not sent: internal error"}
+
       other ->
         Logger.error("system view: write failed: #{inspect(other)}")
         {:error, "No answer from node — the value may or may not have been applied"}
@@ -543,8 +575,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     case Widgets.parameter(sys, role, param) do
       %{datainfo: datainfo} ->
         case ValuePath.get(value, datainfo, blank_to_nil(path)) do
-          {:ok, member, info} -> ValueFormat.short(member, info)
-          :error -> ValueFormat.short(value, datainfo)
+          {:ok, member, info} -> Widgets.format(member, info)
+          :error -> Widgets.format(value, datainfo)
         end
 
       _ ->

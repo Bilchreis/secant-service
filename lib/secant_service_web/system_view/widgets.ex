@@ -52,7 +52,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
          %{datainfo: datainfo} <- parameter(sys, role, param) do
       case Map.get(sys.values, {role, param}) do
         %{error_report: [cls, msg | _]} ->
-          {:error, to_string(cls), to_string(msg)}
+          {:error, node_text(cls), node_text(msg)}
 
         %{data_report: [value, _qualifiers]} ->
           case ValuePath.get(value, datainfo, path) do
@@ -210,7 +210,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
       match?(%{error_report: [_, _ | _]}, status) ->
         [cls, msg | _] = status.error_report
-        {:error, "#{cls}: #{msg}"}
+        {:error, node_text(cls) <> ": " <> node_text(msg)}
 
       match?(%{stat_color: _}, status) ->
         {status.stat_color, Map.get(status, :stat_string) || ""}
@@ -310,24 +310,29 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         }
       end)
 
+    # A button, not a checkbox: LiveView sends an element's own value with a
+    # click, which for a checkbox is "on" or nothing; this one carries the
+    # state to write. It shows the node's state only, never one of its own.
     ~H"""
     <span class={["inline-flex flex-col gap-1", @class]}>
-      <label class="inline-flex cursor-pointer items-center gap-2">
-        <input
-          type="checkbox"
+      <span class="inline-flex items-center gap-2">
+        <button
+          type="button"
           id={@id}
+          role="switch"
+          aria-checked={to_string(@on)}
+          aria-label={@label}
           class="toggle toggle-sm toggle-primary"
-          checked={@on}
           disabled={not @enabled or match?({:pending, _}, @write)}
           phx-click={@enabled && "sv_write"}
           phx-value-role={@role}
           phx-value-param={@param}
           phx-value-path={@path || ""}
-          phx-value-value={@states && other_state(@on, @states)}
-        />
-        <span :if={@label} class="text-sm">{@label}</span>
+          value={@states && other_state(@on, @states)}
+        ></button>
+        <label :if={@label} for={@id} class="cursor-pointer text-sm">{@label}</label>
         <span :if={!@label} class={["text-sm", state_class(@shown)]}>{text(@shown)}</span>
-      </label>
+      </span>
       <.feedback id={@id <> "-feedback"} draft={%{error: nil}} write={@write} />
     </span>
     """
@@ -469,7 +474,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   time window is centred on the cursor, 20 minutes wide until it is zoomed
   to another width, which it then keeps. The page tells the plots each new
   time with the `"sv-cursor"` event; `data-sv-cursor` holds the time a plot
-  starts from.
+  starts from, and `data-sv-start`/`data-sv-end` the session, to which its
+  time axes are fixed, so the cursor stays in view where the plot's own
+  readings end earlier.
   """
   def sv_plot(assigns) do
     assigns =
@@ -482,12 +489,19 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           plot_spec: Map.get(a.sys.plots, a.role),
           plot_mode: a.sys.mode,
           cursor: if(a.sys.mode == :historical, do: a.sys.at),
+          span: if(a.sys.mode == :historical, do: a.sys.span),
           id: plot_id(a.sys.node.uuid, a.role)
         }
       end)
 
     ~H"""
-    <div :if={@plottable} class="contents" data-sv-cursor={@cursor}>
+    <div
+      :if={@plottable}
+      class="contents"
+      data-sv-cursor={@cursor}
+      data-sv-start={@span && elem(@span, 0)}
+      data-sv-end={@span && elem(@span, 1)}
+    >
       <.live_component
         module={SecantServiceWeb.Components.HistoryDB}
         id={@id}
@@ -596,7 +610,28 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   ## Helpers
 
-  defp text({:ok, value, info}), do: ValueFormat.short(value, info)
+  @doc """
+  A value as short text for its datainfo, never raising: a value that does
+  not fit its datainfo (a node can send one, and a recording keeps it) is
+  shown as such.
+  """
+  def format(value, info) do
+    ValueFormat.short(value, info)
+  rescue
+    _ -> "invalid: " <> node_text(value)
+  end
+
+  @doc "Text the node sent where a string belongs, as text whatever it is."
+  def node_text(text) when is_binary(text), do: text
+  def node_text(other), do: inspect(other, limit: 10, printable_limit: 200)
+
+  defp format_enum(value, info) do
+    ValueFormat.enum_name(value, info)
+  rescue
+    _ -> "invalid"
+  end
+
+  defp text({:ok, value, info}), do: format(value, info)
   defp text({:error, cls, msg}), do: "#{cls}: #{msg}"
   defp text({:none, _info}), do: "—"
   defp text(:missing), do: "missing"
@@ -610,7 +645,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp state_class(:missing), do: "text-muted italic"
   defp state_class(_shown), do: nil
 
-  defp placeholder({:ok, value, info}), do: ValueFormat.short(value, info)
+  defp placeholder({:ok, value, info}), do: format(value, info)
   defp placeholder({:none, info}), do: "new value (#{ValueFormat.type_label(info)})"
   defp placeholder(_shown), do: ""
 
@@ -650,7 +685,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     do: if(value, do: "on", else: "off")
 
   defp svg_state({:ok, value, %{"type" => "enum"} = info}, _sys, _role, _param),
-    do: ValueFormat.enum_name(value, info)
+    do: format_enum(value, info)
 
   defp svg_state({:ok, _value, _info}, sys, role, param) do
     case Map.get(sys.values, {role, param}) do

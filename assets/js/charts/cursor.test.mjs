@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { CURSOR, cursorPatch, cursorSeries, followWindow } from "./cursor.mjs";
+import { CURSOR, boundAxes, cursorPatch, cursorSeries, followWindow } from "./cursor.mjs";
 
 test("the window is centred on the cursor", () => {
   assert.deepEqual(followWindow(500, 100, [0, 1000]), [450, 550]);
@@ -56,4 +56,15 @@ test("no line while no time is chosen; a patch moves every line", () => {
     { id: `${CURSOR}-0`, markLine: { data: [{ xAxis: 9 }] } },
     { id: `${CURSOR}-1`, markLine: { data: [{ xAxis: 9 }] } },
   ]);
+});
+
+test("time axes are fixed to the session, other axes left alone", () => {
+  const single = boundAxes({ xAxis: { type: "time" }, yAxis: { type: "value" } }, [10, 90]);
+  assert.deepEqual(single.xAxis, { type: "time", min: 10, max: 90 });
+
+  const grids = boundAxes({ xAxis: [{ type: "time" }, { type: "category" }] }, [10, 90]);
+  assert.deepEqual(grids.xAxis, [{ type: "time", min: 10, max: 90 }, { type: "category" }]);
+
+  const option = { xAxis: { type: "time" } };
+  assert.equal(boundAxes(option, null), option);
 });
