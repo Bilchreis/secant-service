@@ -280,7 +280,9 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       {:noreply,
        start_async(socket, :array_reading, fn ->
          case ArrayLatest.fetch_at(param, t) do
-           nil -> nil
+           # none at that time (or none readable): an empty plot, not the one
+           # shown before
+           nil -> %{requested: t, t: nil, n: 0, shown: 0, data: []}
            reading -> Map.put(ArrayLatest.snapshot(reading), :requested, t)
          end
        end)}
@@ -534,8 +536,20 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   end
 
   @impl true
+  # no table for a module without a `value`, which a role plot can still draw
+  def handle_event("set-display-mode", %{"mode" => "table"} = params, socket) do
+    if tabular?(socket.assigns.secop_obj),
+      do: set_display_mode(params["mode"], socket),
+      else: {:noreply, socket}
+  end
+
   def handle_event("set-display-mode", %{"mode" => mode}, socket)
-      when mode in ["graph", "table", "calibration"] do
+      when mode in ["graph", "calibration"],
+      do: set_display_mode(mode, socket)
+
+  def handle_event("set-display-mode", _params, socket), do: {:noreply, socket}
+
+  defp set_display_mode(mode, socket) do
     display_mode = String.to_existing_atom(mode)
     secop_obj = socket.assigns.secop_obj
 
@@ -594,8 +608,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
     {:noreply, assign(socket, :display_mode, display_mode)}
   end
-
-  def handle_event("set-display-mode", _params, socket), do: {:noreply, socket}
 
   @impl true
   # nothing to plot after all (a custom plot whose traces all dropped, on a
@@ -772,7 +784,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             :for={
               {mode, label, shown} <- [
                 {:graph, "Graph", @plottable},
-                {:table, "Table", true},
+                {:table, "Table", tabular?(@secop_obj)},
                 {:calibration, "Calibration", @interface_class == "calibratable"}
               ]
             }

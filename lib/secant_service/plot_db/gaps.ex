@@ -56,6 +56,41 @@ defmodule SecantService.PlotDB.Gaps do
     |> gaps(now_ms(), from_ms, to_ms)
   end
 
+  @doc """
+  The recorded time and the gaps of a session from its `spans`
+  (`RecordingSpan` records or `{started_at, alive_until, ended_at,
+  end_reason}`, oldest first), with `now` in Unix ms for spans still open:
+  `{{first_start_ms, last_end_ms}, [[g0, g1]]}`, or `{nil, []}` without
+  spans. The last end follows the rules above (an open span alive recently
+  ends `now`, a stale one at its `alive_until`). Only the closed gaps between
+  spans are given, as pairs without a reason; the time after the last span
+  is left to the caller.
+  """
+  def from_spans(spans, now) do
+    tuples =
+      Enum.map(spans, fn
+        %{started_at: s, alive_until: a, ended_at: e, end_reason: r} -> {s, a, e, r}
+        {_, _, _, _} = tuple -> tuple
+      end)
+
+    case gaps(tuples, now, nil, nil) do
+      :no_spans ->
+        {nil, []}
+
+      {:spans, gaps} ->
+        {started, _alive, _ended, _reason} = hd(tuples)
+
+        covered_end =
+          tuples
+          |> Enum.map(fn {_s, alive, ended, reason} ->
+            elem(span_end(ms(alive), ms(ended), now, reason), 0)
+          end)
+          |> Enum.max()
+
+        {{ms(started), covered_end}, for([g0, g1 | _] <- gaps, g1 != nil, do: [g0, g1])}
+    end
+  end
+
   @doc false
   # The gaps between `spans` (`{started_at, alive_until, ended_at,
   # end_reason}`, oldest first) that overlap the window.

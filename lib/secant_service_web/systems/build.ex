@@ -371,7 +371,10 @@ defmodule SecantServiceWeb.Systems.Build do
     with {:ok, system} when is_binary(system) and system != "" <- call(definition, :system),
          {:ok, versions} <- call(definition, :versions),
          true <- is_list(versions) and Enum.all?(versions, &(is_integer(&1) and &1 >= 0)) do
-      Enum.flat_map(versions, &check_version(definition, &1, modules, breach))
+      Enum.flat_map(versions, fn version ->
+        check_version(definition, version, modules, breach) ++
+          check_view(definition, version, breach)
+      end)
     else
       {:error, message} -> [breach.(message)]
       {:ok, _system} -> [breach.("system/0 must return a non-empty string")]
@@ -395,6 +398,47 @@ defmodule SecantServiceWeb.Systems.Build do
         [breach.(message)]
     end
   end
+
+  # `view/1` is optional; when a definition gives it, it is checked per
+  # version like the other callbacks
+  defp check_view(definition, version, breach) do
+    if function_exported?(definition, :view, 1) do
+      case call(definition, :view, [version]) do
+        {:ok, view} ->
+          if view?(view),
+            do: [],
+            else: [
+              breach.(
+                "view(#{version}) must return nil or a %SecantServiceWeb.SystemView{} " <>
+                  "with role paths mapped to lists of strings and a 1-arity function body"
+              )
+            ]
+
+        {:error, message} ->
+          [breach.(message)]
+      end
+    else
+      []
+    end
+  end
+
+  defp view?(nil), do: true
+
+  defp view?(%SecantServiceWeb.SystemView{} = view) do
+    is_function(view.body, 1) and
+      Enum.all?([view.required, view.optional, view.commands], &role_paths?/1)
+  end
+
+  defp view?(_view), do: false
+
+  defp role_paths?(map) when is_map(map) do
+    Enum.all?(map, fn {role_path, names} ->
+      is_binary(role_path) and role_path |> String.split(".") |> Enum.all?(&(&1 != "")) and
+        strings?(names)
+    end)
+  end
+
+  defp role_paths?(_map), do: false
 
   @role_callbacks [required_parameters: 0, card: 0, plot: 0]
 

@@ -1,6 +1,7 @@
 defmodule SecantService.NodeControl do
   require Logger
   alias SecantClient.NodeStatem
+  alias SecantService.ValuePath
 
   def change(unsigned_params) do
     nodeid =
@@ -202,15 +203,141 @@ defmodule SecantService.NodeControl do
     end
   end
 
-  # Plain text typed into a string parameter does not need JSON quotes.
-  defp decode_input(raw, %{"type" => "string"}) when is_binary(raw) and raw != "" do
+  @doc """
+  Decodes text typed for a value of `datainfo`: JSON, except that plain text
+  typed for a string needs no JSON quotes.
+  """
+  def decode_input(raw, %{"type" => "string"}) when is_binary(raw) and raw != "" do
     case Jason.decode(raw) do
       {:ok, value} when is_binary(value) -> {:ok, value}
       _ -> {:ok, raw}
     end
   end
 
-  defp decode_input(raw, _datainfo), do: Jason.decode(raw || "")
+  def decode_input(raw, _datainfo) when is_binary(raw) or is_nil(raw), do: Jason.decode(raw || "")
+  def decode_input(_raw, _datainfo), do: {:error, :not_text}
+
+  @doc """
+  The value to send to change the member `path` of a parameter with
+  `datainfo` to `new` (already decoded), for the system views' member
+  writes (`SecantService.ValuePath` paths; an empty path is the whole value).
+
+    * The member is validated against its own datainfo first:
+      `{:error, {:invalid, message}}` when it does not fit, or when the path
+      is not declared by the datainfo.
+    * When every struct on the path lists all the other members as
+      `optional`, only the branch to the member is sent.
+    * Otherwise the whole value is sent: `read_fun` (0-arity, `{:ok, value}`
+      or anything else) reads the parameter's current value, the member is
+      replaced in it, and the whole value is validated.
+      `{:error, :unknown_current}` when the read fails,
+      `{:error, {:invalid_current, message}}` when the result does not fit.
+
+  Returns `{:ok, value}`, still to be encoded with `Jason`.
+  """
+  def member_payload(datainfo, path, new, read_fun) do
+    with {:info, {:ok, member_info}} <- {:info, ValuePath.info(datainfo, path)},
+         {:member, {:ok, _}} <- {:member, validate_against_datainfo(member_info, new)} do
+      case ValuePath.partial(datainfo, path, new) do
+        {:ok, branch} -> {:ok, branch}
+        :full -> whole_value(datainfo, path, new, read_fun)
+      end
+    else
+      {:info, :error} -> {:error, {:invalid, "Not a member of this parameter"}}
+      {:member, {:error, message}} -> {:error, {:invalid, message}}
+    end
+  end
+
+  defp whole_value(datainfo, path, new, read_fun) do
+    with {:ok, current} <- safe_read(read_fun),
+         {:ok, updated} <- ValuePath.put(ValuePath.stringify(current), datainfo, path, new) do
+      case validate_against_datainfo(datainfo, updated) do
+        {:ok, _} -> {:ok, updated}
+        {:error, message} -> {:error, {:invalid_current, message}}
+      end
+    else
+      :error -> {:error, {:invalid_current, "The current value does not have this member"}}
+      _ -> {:error, :unknown_current}
+    end
+  end
+
+  defp safe_read(read_fun) do
+    case read_fun.() do
+      {:ok, value} -> {:ok, value}
+      _ -> :unknown
+    end
+  catch
+    _kind, _reason -> :unknown
+  end
+
+  @doc """
+  The client state of the node `node_id`, read from its own state machine
+  only, with a bounded wait (as `SecantService.NodeManager` reads it):
+  `{:ok, state}` or `:error` when it is not running or does not answer in
+  `timeout` ms. Never `SecantClient.NodeSupervisor.get_active_nodes/0`, which
+  calls every node and can hang on one stuck in its handshake.
+  """
+  def client_state(node_id, timeout \\ 2_000) do
+    case Registry.lookup(SecantClient.Registry.NodeStatem, node_id) do
+      [{pid, _}] ->
+        case :gen_statem.call(pid, :get_state, timeout) do
+          {:ok, state} when is_map(state) -> {:ok, state}
+          _ -> :error
+        end
+
+      [] ->
+        :error
+    end
+  catch
+    :exit, _reason -> :error
+  end
+
+  @doc """
+  Whether a write may go to the session `uuid` of `node_id` now: the node's
+  services run from that session, and its client is initialised on it. The
+  client takes a new description's uuid before the services restart, so both
+  are checked.
+  """
+  def session_ok?(node_id, uuid) do
+    SecantService.NodeSupervisor.running_uuid(node_id) == uuid and
+      match?({:ok, %{uuid: ^uuid, state: :initialized}}, client_state(node_id))
+  end
+
+  @doc """
+  Reads the current value of `module:parameter` fresh from the node (a SECoP
+  `read`): `{:ok, value}`, or `{:error, reason}` when the node does not
+  answer with a value.
+  """
+  def read_current(node_id, module, parameter) do
+    case NodeStatem.read(node_id, module, parameter) do
+      {:reply, _module, _parameter, [value, _qualifiers]} -> {:ok, value}
+      other -> {:error, other}
+    end
+  end
+
+  @doc """
+  The argument to send with a command whose datainfo is `command_datainfo`,
+  from the text `raw` typed for it, as JSON text: `{:ok, json}` or
+  `{:error, message}`. A command without an argument sends `null`, whatever
+  was typed. The argument is decoded, validated and encoded again, so the
+  text sent never contains a raw line break or anything else that is not
+  the JSON of a valid argument.
+  """
+  def command_payload(command_datainfo, raw) do
+    case command_datainfo do
+      %{"argument" => argument} when is_map(argument) ->
+        with {:ok, value} <- decode_input(raw, argument),
+             {:ok, _} <- validate_against_datainfo(argument, value) do
+          {:ok, Jason.encode!(value)}
+        else
+          {:error, message} when is_binary(message) -> {:error, message}
+          _ -> {:error, "Invalid argument"}
+        end
+
+      _ ->
+        {:ok, "null"}
+    end
+  end
 
   # Messages for input that is not valid JSON, phrased for the person typing
   # rather than in terms of JSON. An empty field is not an error while typing.

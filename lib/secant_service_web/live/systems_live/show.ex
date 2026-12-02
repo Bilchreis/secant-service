@@ -1,0 +1,687 @@
+defmodule SecantServiceWeb.SystemsLive.Show do
+  @moduledoc """
+  The live view of one SECoP system: the matched view's body with the current
+  values of everything the view reads, updated as the node reports them, and
+  its writes and commands.
+
+  ## Values
+
+  The page keeps one value map (`SecantServiceWeb.SystemView.Context`) and
+  applies each `{:value_updates, …}` batch to it with `apply_batch/3`, which
+  touches only the parameters the view reads; a batch that changes nothing
+  the view shows causes no render.
+
+  ## Writes
+
+  Widgets send `sv_validate`, `sv_write` and `sv_command`. The page decides
+  everything from its own state: the module comes from the match, never from
+  the event, and a write is refused unless the view declares the parameter
+  (or command), the path fits its datainfo, it is not read-only and the node
+  is connected. Validated writes are sent from a task, which checks the
+  session before and after a fresh read of the current value (whole-value
+  member writes, see `SecantService.NodeControl.member_payload/4`), asks the
+  page whether it still owns the write, and only then sends. Writes of one
+  parameter are serialised per page with `SecantServiceWeb.InFlight`, using
+  the dashboard's keys.
+
+  The task starter, the reader of current values and the write timeout can
+  be replaced for tests (`:system_view_task_starter`, `:system_view_reader`,
+  `:system_view_write_timeout_ms`).
+  """
+  use SecantServiceWeb, :live_view
+
+  require Logger
+
+  alias SecantClient.NodeStatem
+  alias SecantService.NodeControl
+  alias SecantService.NodeValues
+  alias SecantService.Topics
+  alias SecantService.ValuePath
+  alias SecantServiceWeb.InFlight
+  alias SecantServiceWeb.Systems
+  alias SecantServiceWeb.SystemView
+  alias SecantServiceWeb.SystemView.Context
+  alias SecantServiceWeb.SystemView.Widgets
+  alias SecantServiceWeb.ValueFormat
+
+  @impl true
+  def mount(%{"node" => address, "local_name" => local_name}, _session, socket) do
+    socket =
+      socket
+      |> assign(:page_title, local_name)
+      |> assign(:address, address)
+      |> assign(:local_name, local_name)
+      |> assign(:node, nil)
+      |> assign(:match, nil)
+      |> assign(:sys, nil)
+      |> assign(:index, %{})
+      |> assign(:locks, %{})
+      |> assign(:connected, false)
+
+    case Topics.parse_node_address(address) do
+      {:ok, node_id} ->
+        if connected?(socket), do: subscribe(node_id)
+        {:ok, socket |> assign(:node_id, node_id) |> load()}
+
+      :error ->
+        {:ok, socket |> assign(:node_id, nil) |> assign(:status, :unknown_node)}
+    end
+  end
+
+  # Subscribe before taking the snapshot so no update falls in between.
+  defp subscribe(node_id) do
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
+    Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
+  end
+
+  # The node's description and current values, matched to the view
+  defp load(socket) do
+    node_id = socket.assigns.node_id
+
+    case NodeValues.get_snapshot(node_id) do
+      {:ok, {node, values}} ->
+        case Map.get(Systems.views(node), socket.assigns.local_name) do
+          nil ->
+            socket
+            |> assign(:node, node)
+            |> assign(:match, nil)
+            |> assign(:sys, nil)
+            |> assign(:status, :no_view)
+
+          match ->
+            connected = connected?(node_id, node.uuid)
+
+            sys =
+              match
+              |> Context.new(node)
+              |> Map.put(:values, initial_values(match, values))
+              |> Map.put(:writable?, connected)
+
+            socket
+            |> assign(:node, node)
+            |> assign(:match, match)
+            |> assign(:sys, sys)
+            |> assign(:index, index(match))
+            |> assign(:connected, connected)
+            |> assign(:status, :ok)
+        end
+
+      {:error, _} ->
+        status =
+          if NodeControl.client_state(node_id, 500) == :error, do: :unknown_node, else: :starting
+
+        assign(socket, :status, status)
+    end
+  end
+
+  defp connected?(node_id, uuid),
+    do: match?({:ok, %{uuid: ^uuid, state: :initialized}}, NodeControl.client_state(node_id))
+
+  defp initial_values(match, values) do
+    for {role, params} <- match.reads,
+        %{name: module} = Map.fetch!(match.modules, role),
+        param <- params,
+        processed = get_in(values, [module, param]),
+        processed != nil,
+        into: %{},
+        do: {{role, param}, processed}
+  end
+
+  @doc """
+  `%{{module_name, parameter} => [role_path]}`: where a reading of the node
+  lands in the view's value map. A module can play several roles.
+  """
+  def index(match) do
+    Enum.reduce(match.reads, %{}, fn {role, params}, acc ->
+      %{name: module} = Map.fetch!(match.modules, role)
+
+      Enum.reduce(params, acc, fn param, acc ->
+        Map.update(acc, {module, param}, [role], &[role | &1])
+      end)
+    end)
+  end
+
+  @doc """
+  Applies a batch of processed readings (`%{{module, parameter} =>
+  processed}`) to the view's `values`: `{:changed, values}` when a parameter
+  the view reads got a different value, `:unchanged` otherwise. Values are
+  compared without the `t` qualifier, so a reading that repeats the value
+  changes nothing.
+  """
+  def apply_batch(values, index, batch) do
+    {values, changed?} =
+      Enum.reduce(batch, {values, false}, fn {key, processed}, {values, changed?} ->
+        Enum.reduce(Map.get(index, key, []), {values, changed?}, fn role, {values, changed?} ->
+          slot = {role, elem(key, 1)}
+
+          if without_t(Map.get(values, slot)) == without_t(processed),
+            do: {values, changed?},
+            else: {Map.put(values, slot, processed), true}
+        end)
+      end)
+
+    if changed?, do: {:changed, values}, else: :unchanged
+  end
+
+  defp without_t(%{data_report: [value, qualifiers]} = processed) when is_map(qualifiers),
+    do: %{processed | data_report: [value, Map.drop(qualifiers, [:t, "t"])]}
+
+  defp without_t(%{error_report: [cls, msg, qualifiers]} = processed) when is_map(qualifiers),
+    do: %{processed | error_report: [cls, msg, Map.drop(qualifiers, [:t, "t"])]}
+
+  defp without_t(processed), do: processed
+
+  ## Messages
+
+  @impl true
+  def handle_info(
+        {:value_updates, node_id, batch},
+        %{assigns: %{node_id: node_id, sys: sys}} = socket
+      )
+      when sys != nil do
+    case apply_batch(sys.values, socket.assigns.index, batch) do
+      {:changed, values} -> {:noreply, assign(socket, :sys, %{sys | values: values})}
+      :unchanged -> {:noreply, socket}
+    end
+  end
+
+  def handle_info({:plot_data, batch}, %{assigns: %{sys: sys}} = socket) when sys != nil do
+    roles = roles_by_module(sys)
+
+    for {module, param, report} <- batch, role <- Map.get(roles, module, []) do
+      send_update(SecantServiceWeb.Components.HistoryDB,
+        id: Widgets.plot_id(sys.node.uuid, role),
+        value_update: report,
+        parameter: param
+      )
+    end
+
+    {:noreply, socket}
+  end
+
+  # recording of the node stopped or resumed: the open plots break their lines
+  def handle_info({:recording, kind, ms, reason}, %{assigns: %{sys: sys}} = socket)
+      when sys != nil do
+    for role <- Map.keys(sys.modules) do
+      send_update(SecantServiceWeb.Components.HistoryDB,
+        id: Widgets.plot_id(sys.node.uuid, role),
+        recording: {kind, ms, reason}
+      )
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_info({:node_services_ready, node_id, uuid}, %{assigns: %{node_id: node_id}} = socket) do
+    current = socket.assigns.node && socket.assigns.node.uuid
+    {:noreply, if(uuid != current, do: load(socket), else: socket)}
+  end
+
+  def handle_info({:state_change, pubsub_topic, state}, %{assigns: %{node_id: node_id}} = socket)
+      when node_id != nil do
+    if pubsub_topic == Topics.node_address(node_id) and socket.assigns.sys do
+      %{sys: sys, node: node} = socket.assigns
+      connected = Map.get(state, :state) == :initialized and Map.get(state, :uuid) == node.uuid
+
+      {:noreply,
+       socket
+       |> assign(:connected, connected)
+       |> assign(:sys, %{sys | writable?: connected})}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  # new system definitions: re-mount in place to render with them
+  def handle_info({:system_definitions, _generation}, socket) do
+    {:noreply,
+     push_navigate(socket,
+       to: ~p"/systems/#{socket.assigns.address}/#{socket.assigns.local_name}",
+       replace: true
+     )}
+  end
+
+  def handle_info({:sv_may_send, key, ref, from}, socket) do
+    send(from, {:sv_may_send, ref, Map.get(socket.assigns.locks, key) == ref})
+    {:noreply, socket}
+  end
+
+  # feedback is formatted only for the pending write: a late reply may
+  # belong to an earlier session whose parameter had another type
+  def handle_info({:sv_write_result, target, key, ref, result}, socket) do
+    state =
+      if pending?(socket, target, ref), do: feedback(target, result, socket.assigns.sys)
+
+    {:noreply, settle(socket, target, key, ref, state)}
+  end
+
+  def handle_info({:sv_write_timeout, target, key, ref}, socket) do
+    {:noreply,
+     settle(socket, target, key, ref, {:error, "No answer — the value may or may not be applied"})}
+  end
+
+  def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp roles_by_module(sys) do
+    Enum.reduce(sys.modules, %{}, fn {role, %{name: name}}, acc ->
+      Map.update(acc, name, [role], &[role | &1])
+    end)
+  end
+
+  ## Events
+
+  @impl true
+  def handle_event("sv_validate", %{"value" => raw} = params, socket) when is_binary(raw) do
+    with %{sys: sys} when sys != nil <- socket.assigns,
+         {:ok, target, _module, _param, info} <- write_target(sys, params) do
+      {:noreply, put_draft(socket, target, params["value"], validate(params["value"], info))}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("sv_write", %{"value" => raw} = params, socket) when is_binary(raw) do
+    sys = socket.assigns.sys
+
+    with true <- sys != nil and sys.writable?,
+         {:ok, target, module, parameter, info} <- write_target(sys, params),
+         false <- parameter.readonly do
+      {_role, _param, path} = target
+
+      case decode(raw, info) do
+        {:ok, value} ->
+          socket = put_draft(socket, target, raw, nil)
+
+          key =
+            {:set, to_string(sys.node.host), to_string(sys.node.port), module.name,
+             parameter.name}
+
+          {:noreply,
+           start_write(socket, target, key, fn page, ref ->
+             write(
+               page,
+               key,
+               ref,
+               socket.assigns.node_id,
+               sys.node.uuid,
+               module,
+               parameter,
+               blank_to_nil(path),
+               value
+             )
+           end)}
+
+        {:error, message} ->
+          {:noreply, put_draft(socket, target, raw, message)}
+      end
+    else
+      _ ->
+        Logger.debug(
+          "system view: write refused: #{inspect(Map.take(params, ~w(role param path)))}"
+        )
+
+        {:noreply, socket}
+    end
+  end
+
+  def handle_event("sv_command", %{"role" => role, "command" => name} = params, socket)
+      when is_binary(role) and is_binary(name) and
+             (not is_map_key(params, "arg") or is_binary(:erlang.map_get("arg", params))) do
+    sys = socket.assigns.sys
+
+    with true <- sys != nil and sys.writable?,
+         %{} = command <- Widgets.command(sys, role, name),
+         %{} = module <- Map.get(sys.modules, role) do
+      target = Widgets.command_target(role, name)
+
+      case NodeControl.command_payload(%{"argument" => command.argument}, params["arg"]) do
+        {:ok, json} ->
+          socket = put_draft(socket, target, params["arg"], nil)
+          key = {:cmd, to_string(sys.node.host), to_string(sys.node.port), module.name, name}
+
+          {:noreply,
+           start_write(socket, target, key, fn page, ref ->
+             run_command(
+               page,
+               key,
+               ref,
+               socket.assigns.node_id,
+               sys.node.uuid,
+               module,
+               name,
+               json
+             )
+           end)}
+
+        {:error, message} ->
+          {:noreply, put_draft(socket, target, params["arg"], message)}
+      end
+    else
+      _ ->
+        Logger.debug(
+          "system view: command refused: #{inspect(Map.take(params, ~w(role command)))}"
+        )
+
+        {:noreply, socket}
+    end
+  end
+
+  # a malformed or forged event: nothing to do
+  def handle_event(event, params, socket) do
+    Logger.debug("system view: ignored #{inspect(event)} #{inspect(params, limit: 5)}")
+    {:noreply, socket}
+  end
+
+  # The declared write target an event names: `{:ok, target, module,
+  # parameter, member_datainfo}` or :error.
+  defp write_target(sys, %{"role" => role, "param" => param} = params)
+       when is_binary(role) and is_binary(param) do
+    path = params["path"]
+
+    with true <- is_nil(path) or is_binary(path),
+         path = blank_to_nil(path),
+         true <- param in Map.get(sys.reads, role, []),
+         %{} = module <- Map.get(sys.modules, role),
+         %{datainfo: datainfo} = parameter <- Widgets.parameter(sys, role, param),
+         {:ok, info} <- ValuePath.info(datainfo, path) do
+      {:ok, Widgets.target(role, param, path), module, parameter, info}
+    else
+      _ -> :error
+    end
+  end
+
+  defp write_target(_sys, _params), do: :error
+
+  defp blank_to_nil(path) when path in [nil, ""], do: nil
+  defp blank_to_nil(path) when is_binary(path), do: path
+
+  defp decode(raw, info) do
+    with {:ok, value} <- NodeControl.decode_input(raw, info),
+         {:ok, _} <- NodeControl.validate_against_datainfo(info, value) do
+      {:ok, value}
+    else
+      {:error, message} when is_binary(message) -> {:error, message}
+      _ -> {:error, "Not a valid #{ValueFormat.type_label(info)}"}
+    end
+  end
+
+  defp validate(raw, info) do
+    if raw in [nil, ""] do
+      nil
+    else
+      case decode(raw, info) do
+        {:ok, _} -> nil
+        {:error, message} -> message
+      end
+    end
+  end
+
+  defp put_draft(socket, target, text, error) do
+    sys = socket.assigns.sys
+
+    assign(socket, :sys, %{sys | drafts: Map.put(sys.drafts, target, %{text: text, error: error})})
+  end
+
+  ## Sending
+
+  defp start_write(socket, target, key, job) do
+    sys = socket.assigns.sys
+    stop? = match?({:cmd, _, _, _, "stop"}, key)
+
+    cond do
+      match?({:pending, _}, Map.get(sys.writes, target)) and not stop? ->
+        socket
+
+      not stop? and not InFlight.claim(key) ->
+        put_write(socket, target, {:error, "Another change of this is still being sent"})
+
+      true ->
+        ref = make_ref()
+        page = self()
+        Process.send_after(page, {:sv_write_timeout, target, key, ref}, write_timeout())
+
+        starter().(fn ->
+          result =
+            try do
+              job.(page, ref)
+            catch
+              kind, reason -> {:exception, Exception.format_banner(kind, reason)}
+            end
+
+          send(page, {:sv_write_result, target, key, ref, result})
+        end)
+
+        socket
+        |> put_write(target, {:pending, ref})
+        |> assign(
+          :locks,
+          if(stop?, do: socket.assigns.locks, else: Map.put(socket.assigns.locks, key, ref))
+        )
+    end
+  end
+
+  # the result of a write is applied, and its lock released, only while it
+  # is still the pending one
+  defp settle(socket, target, key, ref, state) do
+    socket =
+      if pending?(socket, target, ref),
+        do: put_write(socket, target, state),
+        else: socket
+
+    if Map.get(socket.assigns.locks, key) == ref do
+      InFlight.release(key)
+      assign(socket, :locks, Map.delete(socket.assigns.locks, key))
+    else
+      socket
+    end
+  end
+
+  defp pending?(socket, target, ref) do
+    sys = socket.assigns.sys
+    sys != nil and Map.get(sys.writes, target) == {:pending, ref}
+  end
+
+  defp put_write(socket, target, state) do
+    sys = socket.assigns.sys
+    assign(socket, :sys, %{sys | writes: Map.put(sys.writes, target, state)})
+  end
+
+  @doc false
+  # runs in the write task
+  def write(page, key, ref, node_id, uuid, module, parameter, path, value) do
+    read = fn -> reader().(node_id, module.name, parameter.name) end
+
+    with :ok <- session(node_id, uuid),
+         {:ok, payload} <-
+           NodeControl.member_payload(parameter.datainfo, path, value, read),
+         :ok <- session(node_id, uuid),
+         :ok <- owns(page, key, ref) do
+      NodeStatem.change(node_id, module.name, parameter.name, Jason.encode!(payload))
+    end
+  end
+
+  @doc false
+  def run_command(page, key, ref, node_id, uuid, module, command, json) do
+    with :ok <- session(node_id, uuid),
+         :ok <- owns(page, key, ref) do
+      NodeStatem.execute_command(node_id, module.name, command, json)
+    end
+  end
+
+  defp session(node_id, uuid),
+    do: if(NodeControl.session_ok?(node_id, uuid), do: :ok, else: {:error, :not_connected})
+
+  # stop is never locked, so it always owns its send
+  defp owns(_page, {:cmd, _, _, _, "stop"}, _ref), do: :ok
+
+  defp owns(page, key, ref) do
+    send(page, {:sv_may_send, key, ref, self()})
+
+    receive do
+      {:sv_may_send, ^ref, true} -> :ok
+      {:sv_may_send, ^ref, false} -> {:error, :expired}
+    after
+      1_000 -> {:error, :expired}
+    end
+  end
+
+  defp feedback(target, result, sys) do
+    case result do
+      {:changed, _module, _parameter, [value, _qualifiers]} ->
+        {:ok, "Accepted: " <> accepted_text(target, value, sys)}
+
+      {:done, _module, _command, _report} ->
+        {:ok, "Done"}
+
+      {:error, _type, _specifier, error_class, error_message, _} ->
+        {:error,
+         "Rejected by node: " <>
+           Widgets.node_text(error_class) <> " " <> Widgets.node_text(error_message)}
+
+      {:error, :unknown_current} ->
+        {:error, "Not sent: the current value is unknown"}
+
+      {:error, {:invalid_current, message}} ->
+        {:error, "Not sent: the current value is invalid (#{message})"}
+
+      {:error, {:invalid, message}} ->
+        {:error, message}
+
+      # refused before sending: this page's session check, or a node not yet
+      # initialised
+      {:error, reason} when reason in [:not_connected, :uninitialized] ->
+        {:error, "Not sent: node not connected"}
+
+      # the connection dropped or the node process ended while the request
+      # waited: it may have been sent
+      {:error, reason} when reason in [:disconnected, :not_found] ->
+        {:error, "Connection lost — the value may or may not have been applied"}
+
+      {:error, :expired} ->
+        {:error, "Not sent: timed out"}
+
+      # raised while preparing the value, before anything was sent
+      {:exception, banner} ->
+        Logger.error("system view: write failed before sending: #{banner}")
+        {:error, "Not sent: internal error"}
+
+      other ->
+        Logger.error("system view: write failed: #{inspect(other)}")
+        {:error, "No answer from node — the value may or may not have been applied"}
+    end
+  end
+
+  defp accepted_text({role, param, path}, value, sys) when is_binary(param) do
+    case Widgets.parameter(sys, role, param) do
+      %{datainfo: datainfo} ->
+        case ValuePath.get(value, datainfo, blank_to_nil(path)) do
+          {:ok, member, info} -> Widgets.format(member, info)
+          :error -> Widgets.format(value, datainfo)
+        end
+
+      _ ->
+        "ok"
+    end
+  end
+
+  defp accepted_text(_target, _value, _sys), do: "ok"
+
+  defp starter, do: Application.get_env(:secant_service, :system_view_task_starter, &Task.start/1)
+
+  defp reader,
+    do: Application.get_env(:secant_service, :system_view_reader, &NodeControl.read_current/3)
+
+  defp write_timeout,
+    do: Application.get_env(:secant_service, :system_view_write_timeout_ms, 30_000)
+
+  ## Rendering
+
+  attr :body, :any, required: true
+  attr :sys, :map, required: true
+
+  # a view body, fetched from its definition at render, with the context
+  defp view_body(assigns) do
+    ~H"""
+    {@body.(SystemView.body_assigns(assigns))}
+    """
+  end
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, :body, assigns.match && Systems.view_body(assigns.match))
+
+    ~H"""
+    <Layouts.app flash={@flash} active={:systems}>
+      <:actions>
+        <.link
+          navigate={~p"/systems"}
+          class="btn btn-sm border-line bg-transparent font-normal"
+          id="back-to-systems"
+        >
+          <.icon name="hero-arrow-left-micro" class="size-4" /> Systems
+        </.link>
+      </:actions>
+
+      <%= if @status == :ok and @body do %>
+        <div class="flex flex-col gap-4" id="system-view">
+          <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-4 py-3">
+            <h1 class="text-lg font-bold tracking-tight">{@match.local_name}</h1>
+            <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]">
+              {@match.system}:{@match.version}
+            </span>
+            <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
+            <span class="flex-1"></span>
+            <span class="font-mono text-xs text-muted">{@node.equipment_id} · {@address}</span>
+            <span
+              id="system-connection"
+              data-connected={to_string(@connected)}
+              class={[
+                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px]",
+                if(@connected, do: "border-st-idle/40 text-st-idle", else: "border-line text-muted")
+              ]}
+            >
+              <span class={[
+                "size-2 rounded-full",
+                if(@connected, do: "bg-st-idle", else: "bg-st-off")
+              ]}></span>
+              {if @connected, do: "live", else: "disconnected"}
+            </span>
+            <.link
+              id="open-history"
+              navigate={~p"/browse/node/#{@node.uuid}/systems/#{@match.local_name}"}
+              class="btn btn-xs btn-ghost"
+            >
+              <.icon name="hero-clock-micro" class="size-4" /> History
+            </.link>
+          </header>
+          <section class="rounded-box border border-line bg-base-100 p-4">
+            <.view_body body={@body} sys={@sys} />
+          </section>
+        </div>
+      <% else %>
+        <div
+          id="system-unavailable"
+          class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"
+        >
+          <p class="font-semibold">{unavailable_title(@status, @local_name)}</p>
+          <p class="mt-1 text-sm text-muted">{unavailable_text(@status)}</p>
+          <.link navigate={~p"/systems"} class="btn btn-sm btn-ghost mt-3">All systems</.link>
+        </div>
+      <% end %>
+    </Layouts.app>
+    """
+  end
+
+  defp unavailable_title(:starting, _name), do: "The node is starting"
+  defp unavailable_title(:unknown_node, _name), do: "Node not connected"
+  defp unavailable_title(_status, name), do: "No view for #{name}"
+
+  defp unavailable_text(:starting), do: "The view opens once the node's services are ready."
+  defp unavailable_text(:unknown_node), do: "No connected node has this address."
+
+  defp unavailable_text(_status),
+    do: "The node does not declare this system, or no system definition gives it a view."
+end

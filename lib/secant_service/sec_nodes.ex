@@ -42,6 +42,8 @@ defmodule SecantService.SecNodes do
       # writes a span whole, by id; see SecantService.RecordingTracker
       define :record_span, action: :record
       define :open_span, action: :open_for_session, args: [:sec_node_id], not_found_error?: false
+      # every span of a session, oldest first (the system views' timeline)
+      define :spans_of_session, action: :for_session, args: [:sec_node_id]
     end
 
     resource SecantService.SecNodes.Parameter do
@@ -126,30 +128,78 @@ defmodule SecantService.SecNodes do
   `%{parameter_id => reading}`; ties on the timestamp go to the last one
   stored.
 
+  With `at: datetime` (option), the newest reading at or before that time.
+  There is deliberately no lower bound: parameter ids belong to one session,
+  and a node stamps a rarely changing parameter with the time of its last
+  change, which can lie before the session started.
+
   One query, a `LIMIT 1` per parameter (lateral join), so Postgres walks the
   `(parameter_id, timestamp)` index backwards and TimescaleDB decompresses
   only that parameter's segment, however long the history is. Plain Ecto on
   the resource's schema, because Ash queries can't express a lateral join.
   """
-  def latest_readings([]), do: %{}
+  def latest_readings(parameter_ids, opts \\ [])
 
-  def latest_readings(parameter_ids) do
+  def latest_readings([], _opts), do: %{}
+
+  def latest_readings(parameter_ids, opts),
+    do: parameter_ids |> latest_readings_query(opts) |> run_lateral()
+
+  @doc false
+  # the query of `latest_readings/2`, for EXPLAIN in the performance test
+  def latest_readings_query(parameter_ids, opts \\ []) do
     newest =
+      case Keyword.get(opts, :at) do
+        nil ->
+          from(r in Reading,
+            where: r.parameter_id == parent_as(:param).id,
+            order_by: [desc: r.timestamp, desc: r.id],
+            limit: 1
+          )
+
+        %DateTime{} = at ->
+          from(r in Reading,
+            where: r.parameter_id == parent_as(:param).id and r.timestamp <= ^at,
+            order_by: [desc: r.timestamp, desc: r.id],
+            limit: 1
+          )
+      end
+
+    lateral(parameter_ids, newest)
+  end
+
+  @doc """
+  The oldest stored reading of each of the given parameters, as
+  `%{parameter_id => reading}`, the counterpart of `latest_readings/1` (one
+  query, a `LIMIT 1` per parameter on the `(parameter_id, timestamp)` index).
+  """
+  def first_readings([]), do: %{}
+
+  def first_readings(parameter_ids), do: parameter_ids |> first_readings_query() |> run_lateral()
+
+  @doc false
+  def first_readings_query(parameter_ids) do
+    oldest =
       from(r in Reading,
         where: r.parameter_id == parent_as(:param).id,
-        order_by: [desc: r.timestamp, desc: r.id],
+        order_by: [asc: r.timestamp, asc: r.id],
         limit: 1
       )
 
+    lateral(parameter_ids, oldest)
+  end
+
+  defp lateral(parameter_ids, per_parameter) do
     from(p in fragment("SELECT unnest(?::bigint[]) AS id", ^parameter_ids),
       as: :param,
-      inner_lateral_join: r in subquery(newest),
+      inner_lateral_join: r in subquery(per_parameter),
       on: true,
       select: r
     )
-    |> SecantService.Repo.all()
-    |> Map.new(&{&1.parameter_id, &1})
   end
+
+  defp run_lateral(query),
+    do: query |> SecantService.Repo.all() |> Map.new(&{&1.parameter_id, &1})
 
   @doc """
   Inserts readings (rows from `Reading.Storage.to_row/4`) in one statement.

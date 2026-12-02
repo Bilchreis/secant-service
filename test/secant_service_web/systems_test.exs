@@ -233,4 +233,191 @@ defmodule SecantServiceWeb.SystemsTest do
     assert shown ==
              MapSet.new([{"cur", "value"}, {"cur", "control_active"}, {"volt", "value"}])
   end
+
+  describe "matching systems to views" do
+    alias SecantServiceWeb.TestSystems.GasManifold
+    alias SecantServiceWeb.TestSystems.RaisingView
+    alias SecantServiceWeb.TestSystems.VectorMagnet
+
+    defp full(name, params, commands \\ []) do
+      %{
+        name: name,
+        parameters: Enum.map(params, &%{name: &1}),
+        commands: Enum.map(commands, &%{name: &1})
+      }
+    end
+
+    @ps_modules [
+      %{
+        name: "cur",
+        parameters: Enum.map(~w(value target status control_active), &%{name: &1}),
+        commands: [%{name: "stop"}, %{name: "go"}]
+      },
+      %{name: "volt", parameters: [%{name: "value"}], commands: []}
+    ]
+
+    test "a definition without a view gives no view" do
+      configure([MfcGroup, PowerSupplyAlt])
+      assert Systems.views(sys_node(ps(), @ps_modules)) == %{}
+    end
+
+    test "a system whose required roles and parameters are present matches" do
+      configure([PowerSupply])
+
+      assert %{
+               "ps" => %{
+                 local_name: "ps",
+                 system: "PowerSupply",
+                 version: 0,
+                 definition: PowerSupply,
+                 modules: %{"current" => %{name: "cur"}, "voltage" => %{name: "volt"}},
+                 reads: reads,
+                 commands: %{"current" => ["stop"]},
+                 plots: plots
+               }
+             } = Systems.views(sys_node(ps(), @ps_modules))
+
+      assert Enum.sort(reads["current"]) == ~w(status target value)
+      assert reads["voltage"] == ["value"]
+      # the optional role `power` is not mapped: it is not read
+      refute Map.has_key?(reads, "power")
+      # each role's plot is its own role definition's
+      assert %SecantService.PlotDB.LinesPlot{} = plots["current"]
+      assert plots["voltage"] == nil
+    end
+
+    test "a missing required parameter means no view" do
+      configure([PowerSupply])
+      modules = [full("cur", ~w(value status)), full("volt", ~w(value))]
+      assert Systems.views(sys_node(ps(), modules)) == %{}
+    end
+
+    test "an unhandled version means no view" do
+      configure([PowerSupply])
+      assert Systems.views(sys_node(ps("PowerSupply:1"), @ps_modules)) == %{}
+    end
+
+    test "an optional parameter the module lacks is not read" do
+      configure([PowerSupply])
+      modules = [hd(@ps_modules), full("volt", ~w(status))]
+
+      assert %{"ps" => %{reads: reads, modules: %{"voltage" => %{name: "volt"}}}} =
+               Systems.views(sys_node(ps(), modules))
+
+      assert reads["voltage"] == []
+    end
+
+    test "a subsystem matches its own view, its parent none" do
+      configure([PowerSupply])
+
+      systems =
+        Map.merge(ps(), %{"mag5t" => %{"system" => "VectorMagnet:0", "modules" => %{"X" => "ps"}}})
+
+      views = Systems.views(sys_node(systems, @ps_modules))
+      assert Map.keys(views) == ["ps"]
+    end
+
+    test "a view reads roles of subsystems, through two aliases" do
+      configure([VectorMagnet])
+
+      systems =
+        Map.merge(ps(), %{
+          "mag5t" => %{"system" => "VectorMagnet:0", "modules" => %{"X" => "ps", "main" => "ps"}}
+        })
+
+      assert %{"mag5t" => %{modules: modules, reads: reads}} =
+               Systems.views(sys_node(systems, @ps_modules))
+
+      assert %{name: "cur"} = modules["X.current"]
+      assert %{name: "cur"} = modules["main.current"]
+      assert reads["main.current"] == ["value"]
+    end
+
+    test "a view with no role definitions matches by its own declarations" do
+      configure([GasManifold])
+
+      systems = %{
+        "gas1" => %{"system" => "GasManifold:0", "modules" => %{"manifold" => "manifold1"}}
+      }
+
+      assert %{"gas1" => %{definition: GasManifold, plots: %{"manifold" => nil}}} =
+               Systems.views(sys_node(systems, [full("manifold1", ~w(valves value))]))
+
+      # no module matches a role definition, so the dashboard keeps its card
+      assert Systems.matches(sys_node(systems, [full("manifold1", ~w(valves value))])) == %{}
+    end
+
+    test "a view of optional devices matches with all, some or none of them" do
+      configure([SecantServiceWeb.TestSystems.GasAnalysis])
+
+      # the gas analysis `ga`, with a subsystem per device: {role, device role, module}
+      analysis = fn devices ->
+        for {role, inner, module} <- devices,
+            into: %{
+              "ga" => %{
+                "system" => "GasAnalysis:0",
+                "modules" => Map.new(devices, fn {role, _, _} -> {role, role <> "_sys"} end)
+              }
+            },
+            do: {role <> "_sys", %{"system" => "Device", "modules" => %{inner => module}}}
+      end
+
+      # the FTIR's entry names a module the node does not have
+      systems =
+        analysis.([
+          {"ms", "spectrum", "ms1"},
+          {"gc", "concentration", "gc1"},
+          {"ftir", "concentration", "ftir1"}
+        ])
+
+      modules = [full("ms1", ~w(status)), full("gc1", ~w(status))]
+
+      assert %{"ga" => %{modules: modules_by_role}} = Systems.views(sys_node(systems, modules))
+      assert Enum.sort(Map.keys(modules_by_role)) == ["gc.concentration", "ms.spectrum"]
+
+      # no device at all: still a view
+      assert %{"ga" => %{modules: none}} = Systems.views(sys_node(analysis.([]), []))
+      assert none == %{}
+    end
+
+    test "the first matching definition in configuration order is used" do
+      configure([RaisingView, PowerSupplyAlt, PowerSupply])
+
+      assert %{"ps" => %{definition: PowerSupply}} =
+               ExUnit.CaptureLog.with_log(fn -> Systems.views(sys_node(ps(), @ps_modules)) end)
+               |> elem(0)
+    end
+
+    test "a definition that raises counts as no match, and matching never fails" do
+      configure([RaisingView])
+
+      {views, log} =
+        ExUnit.CaptureLog.with_log(fn -> Systems.views(sys_node(ps(), @ps_modules)) end)
+
+      assert views == %{}
+      assert log =~ "raised while matching"
+
+      # a view/1 that returns no view: no match, the next definition decides
+      configure([SecantServiceWeb.TestSystems.BadView, PowerSupply])
+
+      {views, log} =
+        ExUnit.CaptureLog.with_log(fn -> Systems.views(sys_node(ps(), @ps_modules)) end)
+
+      assert %{"ps" => %{definition: PowerSupply}} = views
+      assert log =~ "from view/1"
+
+      configure([PowerSupply])
+
+      for systems <- [["PowerSupply"], 5, nil, %{"ps" => 5}] do
+        assert Systems.views(sys_node(systems, @ps_modules)) == %{}
+      end
+    end
+
+    test "view_body fetches the body from the definition" do
+      configure([PowerSupply])
+      match = Systems.views(sys_node(ps(), @ps_modules))["ps"]
+      assert is_function(Systems.view_body(match), 1)
+      assert Systems.view_body(%{definition: RaisingView, version: 0}) == nil
+    end
+  end
 end

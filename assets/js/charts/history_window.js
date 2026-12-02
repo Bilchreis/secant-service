@@ -82,20 +82,27 @@ export const HistoryWindow = {
     if (!visible || !full) return;
     const [from, to] = visible;
 
-    // zoomed all the way out, or the overview already holds every reading:
-    // it is all there is to show
+    // zoomed all the way out, the overview already holds every reading, or
+    // the window lies beyond the readings (a system view's plot follows its
+    // cursor over the whole session): it is all there is to show
     const raw = this._resolution && !this._resolution.aggregated;
-    if (raw || (from <= full[0] && to >= full[1])) {
+    const outside = to < full[0] || from > full[1];
+    if (raw || outside || (from <= full[0] && to >= full[1])) {
       this._windowReq++; // a reply still on its way is outdated
+      // beyond the readings with no detail to drop: nothing to redraw (a
+      // following plot gets here on every cursor move there)
+      if (outside && this._detail == null && this._detailState == null) return;
       this._detail = null;
       this._detailState = null;
       this._bandCache = null;
       this._drawWindowData();
       return;
     }
-    // every reading of this window is already loaded
+    // every reading of this window is already loaded (only the part with
+    // readings counts: a following plot's window can reach past them)
     const d = this._detail;
-    if (d && !d.aggregated && from >= d.from && to <= d.to) {
+    const [lo, hi] = [Math.max(from, full[0]), Math.min(to, full[1])];
+    if (d && !d.aggregated && lo >= d.from && hi <= d.to) {
       // a reply still on its way is for a window the chart has left
       this._windowReq++;
       this._detailState = null;
@@ -242,7 +249,10 @@ export const HistoryWindow = {
     // the detail, while the chart shows (part of) its window
     const d = this._detail;
     const visible = this._visibleWindow();
-    const inDetail = d && visible && visible[0] >= d.from && visible[1] <= d.to;
+    const full = this._overviewExtent();
+    const lo = visible && full ? Math.max(visible[0], full[0]) : visible?.[0];
+    const hi = visible && full ? Math.min(visible[1], full[1]) : visible?.[1];
+    const inDetail = d && visible && lo >= d.from && hi <= d.to;
     const r = inDetail ? d : this._resolution;
     if (r.envelope_bucket_ms && this._envActive()) {
       el.textContent = `min/mean/max · ${formatBucket(r.envelope_bucket_ms)} intervals`;

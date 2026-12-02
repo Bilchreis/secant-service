@@ -374,4 +374,23 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
       assert has_element?(view, ~s([id="#{id}-table-wrap"]))
     end
   end
+
+  test "the node header links a system with a view to its history" do
+    previous = Application.get_env(:secant_service, :systems)
+    on_exit(fn -> Application.put_env(:secant_service, :systems, previous) end)
+    Application.put_env(:secant_service, :systems, [SecantServiceWeb.TestSystems.ViewOnly])
+
+    systems = %{"panel1" => %{"system" => "Panel:0", "modules" => %{"main" => "m1"}}}
+    node = generate(sec_node(custom_properties: %{"systems" => systems}))
+
+    module =
+      generate(sec_module(sec_node_id: node.uuid, name: "m1", interface_classes: ["Readable"]))
+
+    generate(parameter(name: "value", module_id: module.id))
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+    assert view |> element("#system-view-link-panel1") |> render() =~
+             ~s(href="/browse/node/#{node.uuid}/systems/panel1")
+  end
 end

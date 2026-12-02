@@ -121,7 +121,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     do: assign(socket, :schemata, SecantService.Schemata.load(node.schemata))
 
   defp systems_for(nil),
-    do: %{uuid: nil, bindings: %{}, matches: %{}, shown: MapSet.new(), tree: []}
+    do: %{uuid: nil, bindings: %{}, matches: %{}, shown: MapSet.new(), tree: [], view_paths: %{}}
 
   defp systems_for(node) do
     bindings = SecantService.Systems.bindings(node)
@@ -132,7 +132,13 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       bindings: bindings,
       matches: matches,
       shown: SecantServiceWeb.Systems.shown_parameters(matches),
-      tree: SecantService.Systems.tree(node)
+      tree: SecantService.Systems.tree(node),
+      view_paths:
+        for(
+          {local_name, _match} <- SecantServiceWeb.Systems.views(node),
+          into: %{},
+          do: {local_name, ~p"/systems/#{"#{node.host}:#{node.port}"}/#{local_name}"}
+        )
     }
   end
 
@@ -151,16 +157,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     if exists?, do: socket, else: assign(socket, :plot_param, nil)
   end
 
-  # "host:port"; the port is after the last colon so IPv6 hosts work too.
-  defp parse_node_param(node_param) do
-    with [_, host, port] <- Regex.run(~r/^(.+):(\d{1,5})$/, node_param),
-         port = String.to_integer(port),
-         true <- port in 1..65_535 do
-      {:ok, {String.to_charlist(host), port}}
-    else
-      _ -> :error
-    end
-  end
+  defp parse_node_param(node_param), do: Topics.parse_node_address(node_param)
 
   @impl true
   def handle_params(params, _uri, socket) do
@@ -408,7 +405,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_info({:system_definitions, generation}, socket) do
     %{systems_generation: seen, systems: systems, current_node: node} = socket.assigns
 
-    if is_integer(seen) and generation > seen and node != nil and systems.bindings != %{} do
+    if is_integer(seen) and generation > seen and node != nil and systems.tree != [] do
       query =
         Enum.reject(
           [node: Topics.node_address(node.node_id), module: socket.assigns.selected_module],

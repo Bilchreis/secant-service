@@ -343,7 +343,22 @@ defmodule SecantServiceWeb.Systems.BuildTest do
            )
          end},
         {"plot/0 must return", nil,
-         fn r -> String.replace(role_source(r), "def plot, do: nil", "def plot, do: %{}") end}
+         fn r -> String.replace(role_source(r), "def plot, do: nil", "def plot, do: %{}") end},
+        {"view(0) must return",
+         fn d, r -> view_definition(d, r, "%{body: &Function.identity/1}") end, nil},
+        {"view(0) must return",
+         fn d, r ->
+           view_definition(
+             d,
+             r,
+             "%SecantServiceWeb.SystemView{required: %{\"current\" => [1, 2]}, body: &Function.identity/1}"
+           )
+         end, nil},
+        {"view(0) must return",
+         fn d, r ->
+           view_definition(d, r, "%SecantServiceWeb.SystemView{required: %{}, body: nil}")
+         end, nil},
+        {"view(0) failed", fn d, r -> view_definition(d, r, "raise(\"boom\")") end, nil}
       ]
 
       for {expected, definition_fun, role_fun} <- breaches do
@@ -369,6 +384,25 @@ defmodule SecantServiceWeb.Systems.BuildTest do
         write(dir, "def/role.ex", role_source(role))
         assert {:ok, %{definitions: [^definition]}} = load(dir)
       end
+    end
+  end
+
+  defp view_definition(definition, role, view) do
+    String.replace(
+      definition_source(definition, role),
+      "def roles(_version)",
+      "def view(_version), do: #{view}\n  def roles(_version)"
+    )
+  end
+
+  describe "views" do
+    test "a definition with a valid view loads, and one without views as before",
+         %{tmp_dir: dir} do
+      %{definition: with_view} = definition(dir, view: "hi")
+      %{definition: without} = definition(dir)
+
+      assert {:ok, %{definitions: definitions}} = load(dir)
+      assert Enum.sort(definitions) == Enum.sort([with_view, without])
     end
   end
 
