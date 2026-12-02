@@ -210,8 +210,15 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert_push_event(view, "extend-chart-" <> ^plot_id, %{seriesUpdates: [update | _]})
     assert [[_, 2.0]] = update.data
 
+    # a recording break reaches the plot, which opens a gap there
     send(view.pid, {:recording, :stopped, 1_700_000_200_000, "disconnected"})
-    assert render(view) =~ plot_id
+    render(view)
+
+    assert_push_event(view, "gap-chart-" <> ^plot_id, %{
+      kind: "open",
+      ms: 1_700_000_200_000,
+      reason: "disconnected"
+    })
   end
 
   test "a failing view body breaks only its page", ctx do

@@ -81,6 +81,7 @@ export const Cursor = {
     // the page's chosen time; every plot of the page listens
     this.handleEvent("sv-cursor", ({ at }) => {
       if (this._cursorOn()) this._moveCursor(at);
+      else if (this._arrayCursorOn()) this._showReadingAt(at);
     });
   },
 
@@ -124,11 +125,41 @@ export const Cursor = {
     return cursorSeries(option, this._cursorAt, { color, width: 2, type: "solid" });
   },
 
-  // A new chart: the time it starts from, and the window around it
+  // a long-array plot (one reading at a time, on an index axis) inside a
+  // system view's `sv_plot`: it shows the reading at the chosen time
+  _arrayCursorOn() {
+    return !!(this._arrayTimes && this.el.closest("[data-sv-cursor]"));
+  },
+
+  // A new chart: the time it starts from, and the window around it (or, for
+  // a long array, the reading then)
   _initCursor() {
-    if (!this._cursorOn()) return;
+    if (!this._cursorOn() && !this._arrayCursorOn()) return;
     const at = Number(this.el.closest("[data-sv-cursor]").dataset.svCursor);
-    if (Number.isFinite(at)) this._moveCursor(at);
+    if (!Number.isFinite(at)) return;
+    if (this._cursorOn()) this._moveCursor(at);
+    else this._showReadingAt(at);
+  },
+
+  // The reading of a long-array plot at or before `at`, loaded from the
+  // server (the slider lists only the newest readings); the slider shows it
+  // when it is one of them.
+  _showReadingAt(at) {
+    if (!Number.isInteger(at)) return;
+    const times = this._arrayTimes || [];
+    let idx = -1;
+    for (let i = 0; i < times.length && times[i] <= at; i++) idx = i;
+    this._scrubIndex = idx === times.length - 1 ? null : Math.max(idx, 0);
+    this._renderScrub();
+    clearTimeout(this._scrubTimer);
+    const cached = idx >= 0 && this._liveReadings && this._liveReadings.get(times[idx]);
+    if (cached) {
+      this._wantT = null;
+      this._applySnapshot(cached);
+      return;
+    }
+    this._wantT = at;
+    this._scrubTimer = setTimeout(() => this.pushEventTo(this.el, "fetch-array-reading", { t: at }), 120);
   },
 
   _moveCursor(at) {
@@ -154,7 +185,10 @@ export const Cursor = {
       this._ownZoom = false;
     }
     clearTimeout(this._windowTimer);
-    if (this._detailState === "loading") this._scheduleWindowFetch();
+    // after a failure, or while a fetch is in flight, fetch only once the
+    // cursor rests (the wait after a zoom): playback does not retry a failing
+    // fetch on every tick
+    if (this._detailState === "loading" || this._detailState === "failed") this._scheduleWindowFetch();
     else this._fetchWindow();
   },
 

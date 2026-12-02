@@ -171,6 +171,16 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       # its change event is the write: a reconnect must not send it again
       assert d |> LazyHTML.query(~s(form[phx-auto-recover="ignore"])) |> Enum.count() == 1
+      # a value the enum lacks: no member shown as chosen
+      odd =
+        Map.put(stored_values(), {"manifold", "mode"}, %{
+          data_report: [7, %{t: 1.0}],
+          datainfo: @mode_info
+        })
+
+      d = doc(&Widgets.sv_choice/1, %{sys: sys(values: odd), role: "manifold", param: "mode"})
+      assert text_of(d, "option[selected]") == "—"
+      assert d |> LazyHTML.query("option[selected][disabled]") |> Enum.count() == 1
     end
 
     test "a command with an argument has a field, one without has none" do

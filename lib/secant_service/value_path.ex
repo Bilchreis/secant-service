@@ -127,10 +127,13 @@ defmodule SecantService.ValuePath do
     end
   end
 
-  defp member_info(%{"type" => "array", "members" => member}, segment) when is_map(member) do
-    case index(segment) do
-      {:ok, index} -> {:ok, member, {:index, index}}
-      :error -> :error
+  defp member_info(%{"type" => "array", "members" => member} = info, segment)
+       when is_map(member) do
+    with {:ok, index} <- index(segment),
+         true <- not is_integer(info["maxlen"]) or index < info["maxlen"] do
+      {:ok, member, {:index, index}}
+    else
+      _ -> :error
     end
   end
 
@@ -139,8 +142,9 @@ defmodule SecantService.ValuePath do
   defp tuple_index("f" <> digits), do: index(digits)
   defp tuple_index(segment), do: index(segment)
 
+  # a plain index, one way to write each: no leading zeros, at most 9 digits
   defp index(segment) when is_binary(segment) do
-    if Regex.match?(~r/\A\d+\z/, segment),
+    if Regex.match?(~r/\A(0|[1-9]\d{0,8})\z/, segment),
       do: {:ok, String.to_integer(segment)},
       else: :error
   end

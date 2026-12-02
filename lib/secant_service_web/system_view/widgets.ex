@@ -329,6 +329,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           phx-value-role={@role}
           phx-value-param={@param}
           phx-value-path={@path || ""}
+          phx-value-value={@states && other_state(@on, @states)}
           value={@states && other_state(@on, @states)}
         ></button>
         <label :if={@label} for={@id} class="cursor-pointer text-sm">{@label}</label>
@@ -352,9 +353,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       derive(assigns, fn a ->
         options = a.sys |> lookup(a.role, a.param, a.path) |> enum_options()
 
+        current = current_value(lookup(a.sys, a.role, a.param, a.path))
+
         %{
           options: options,
-          current: current_value(lookup(a.sys, a.role, a.param, a.path)),
+          current: current,
+          # no member to show as chosen: no value yet, or one the enum lacks
+          unknown:
+            options != [] and not Enum.any?(options, fn {_name, code} -> code == current end),
           write: Map.get(a.sys.writes, target(a.role, a.param, a.path)),
           enabled: options != [] and writable?(a.sys, a.role, a.param),
           id: dom_id(a.sys, [:c, a.role, a.param, a.path], a.key)
@@ -380,6 +386,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
         <option :if={@options == []} value="">missing</option>
+        <option :if={@unknown} value="" disabled selected>—</option>
         <option :for={{name, code} <- @options} value={code} selected={code == @current}>
           {name}
         </option>

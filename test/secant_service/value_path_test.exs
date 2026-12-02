@@ -84,7 +84,11 @@ defmodule SecantService.ValuePathTest do
 
   test "info reads the datainfo alone" do
     assert ValuePath.info(@value, "valves.v3") == {:ok, @bool}
-    assert ValuePath.info(@value, "composition.99") == {:ok, %{"type" => "double"}}
+    assert ValuePath.info(@value, "composition.3") == {:ok, %{"type" => "double"}}
+    # past maxlen, and indices written more than one way, address nothing
+    assert ValuePath.info(@value, "composition.4") == :error
+    assert ValuePath.info(@value, "composition.01") == :error
+    assert ValuePath.info(@value, "composition." <> String.duplicate("9", 12)) == :error
     assert ValuePath.info(@value, "pos.f1") == {:ok, %{"type" => "string"}}
     assert ValuePath.info(@value, "") == {:ok, @value}
     assert ValuePath.info(@value, "valves.v9") == :error
