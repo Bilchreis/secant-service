@@ -1,6 +1,7 @@
 import { mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { CURSOR, Cursor, boundAxes, cursorPatch, cursorSeries, followWindow, readingIndex } from "./cursor.mjs";
+import { ArrayLatest } from "./array_latest.js";
 
 test("the window is centred on the cursor", () => {
   assert.deepEqual(followWindow(500, 100, [0, 1000]), [450, 550]);
@@ -84,6 +85,7 @@ test("a long array's reading at a time: the last at or before it", () => {
 function arrayHook(drawn) {
   const sent = [];
   const hook = {
+    ...ArrayLatest,
     ...Cursor,
     el: {},
     _arrayTimes: [100, 200, 300],
@@ -127,6 +129,11 @@ test("back on the reading shown: a reply still on its way does not replace it", 
     assert.deepEqual(sent, [250]);
     // the listener applies a reply only when it was asked for last
     assert.equal(hook._wantT, null);
+
+    // the late reply arrives: dropped, and nothing more is asked
+    hook._readingArrived(250);
+    assert.deepEqual(sent, [250]);
+    assert.equal(hook._cursorSent, null);
   } finally {
     mock.timers.reset();
   }
@@ -151,10 +158,11 @@ test("the plot's own slider takes over from the cursor", () => {
   try {
     const { hook, sent } = arrayHook(100);
     hook._showReadingAt(250);
-    hook._releaseCursorReading();
+    // the slider moves to the reading at 200 (its own request)
+    hook._scrubTo(1);
     // the next cursor move is not held back by the request the slider replaced
     hook._showReadingAt(260);
-    assert.deepEqual(sent, [250, 260]);
+    assert.deepEqual(sent, [250, 200, 260]);
   } finally {
     mock.timers.reset();
   }

@@ -174,6 +174,7 @@ export const Cursor = {
       this._wantT = null;
       this._beforeFirst = false;
       this._applySnapshot(cached);
+      this._renderScrub();
       return;
     }
     this._cursorWant = at;

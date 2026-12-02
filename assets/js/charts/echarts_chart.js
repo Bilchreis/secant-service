@@ -90,6 +90,9 @@ export const EChartsChart = {
       this._arrayTimes = Array.isArray(_arrayTimes) ? _arrayTimes : null;
       this._scrubIndex = null; // null = follow the latest reading
       this._wantT = null;
+      // a request for a system view's cursor belongs to the chart replaced
+      if (this._releaseCursorReading) this._releaseCursorReading();
+      this._beforeFirst = false;
       // the starting reading may not be in the database yet either: cache it
       // like a live one so "latest" on the slider finds it
       this._liveReadings = new Map();
