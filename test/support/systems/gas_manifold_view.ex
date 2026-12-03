@@ -1,5 +1,5 @@
 defmodule SecantServiceWeb.TestSystems.GasManifold.View do
-  @moduledoc "Test view body of the `GasManifold` test system: the valves as an SVG diagram."
+  @moduledoc "Test view body of the `GasManifold` test system: the valves as an SVG diagram, a toggle, an input and a form."
   use Phoenix.Component
 
   import SecantServiceWeb.SystemView.Widgets
@@ -29,6 +29,10 @@ defmodule SecantServiceWeb.TestSystems.GasManifold.View do
       </div>
       <.sv_toggle sys={@sys} role="manifold" param="value" path="valves.v3" label="v3 (whole value)" />
       <.sv_input sys={@sys} role="manifold" param="setpoint" />
+      <.sv_form sys={@sys} role="manifold" param="value" label="Set all">
+        <.sv_field sys={@sys} role="manifold" param="value" path="pressure" />
+        <.sv_field sys={@sys} role="manifold" param="value" path="valves.v1" />
+      </.sv_form>
     </div>
     """
   end

@@ -456,6 +456,188 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
+  attr :sys, :map, required: true
+  attr :role, :string, required: true
+  attr :param, :string, required: true
+  attr :path, :string, default: nil, doc: "the member the fields are in; nil: the whole value"
+  attr :key, :string, default: nil
+  attr :label, :string, default: "Set"
+  attr :class, :any, default: nil
+  slot :inner_block, required: true, doc: "the layout with the form's `sv_field`s"
+
+  @doc """
+  A form that writes several members of one parameter in one change, with
+  one Set button: its `sv_field`s, anywhere in its content, are sent
+  together. A field left empty keeps the member's current value; the
+  members are validated each while typing and, unless they can be sent as
+  branches alone, together in the whole value before it is sent (see
+  `SecantService.NodeControl.members_payload/3`). For a struct whose
+  members are only valid together: a gas composition and its total flow.
+  Edits not yet sent do not survive a reconnect: the form shows the node's
+  values again.
+  """
+  def sv_form(assigns) do
+    assigns =
+      derive(assigns, fn a ->
+        target = form_target(a.role, a.param, a.path)
+
+        %{
+          enabled: writable?(a.sys, a.role, a.param),
+          draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
+          write: Map.get(a.sys.writes, target),
+          id: dom_id(a.sys, [:f, a.role, a.param, a.path], a.key)
+        }
+      end)
+
+    ~H"""
+    <%!-- not replayed after a reconnect: a replayed select would look like an
+          edit of the user's --%>
+    <form
+      id={@id}
+      class={["flex flex-col gap-2", @class]}
+      phx-submit="sv_write"
+      phx-change="sv_validate"
+      phx-auto-recover="ignore"
+    >
+      <input type="hidden" name="role" value={@role} />
+      <input type="hidden" name="param" value={@param} />
+      <input type="hidden" name="path" value={@path || ""} />
+      {render_slot(@inner_block)}
+      <span class="flex flex-col items-end gap-1">
+        <button
+          type="submit"
+          id={@id <> "-set"}
+          disabled={not @enabled or match?({:pending, _}, @write)}
+          class="btn btn-sm btn-primary"
+        >
+          <span :if={match?({:pending, _}, @write)} class="loading loading-spinner loading-xs"></span>
+          {@label}
+        </button>
+        <.feedback id={@id <> "-feedback"} draft={@draft} write={@write} />
+      </span>
+    </form>
+    """
+  end
+
+  attr :sys, :map, required: true
+  attr :role, :string, required: true
+  attr :param, :string, required: true
+  attr :path, :string, required: true, doc: "the member, from the parameter (as for `sv_input`)"
+  attr :key, :string, default: nil
+  attr :class, :any, default: nil
+
+  @doc """
+  One member of an `sv_form`, inside it: a select for an enum or a bool, a
+  text field otherwise, showing the current value until something is chosen
+  or typed. `role` and `param` must be the form's, and `path` a member under
+  the form's `path`.
+  """
+  def sv_field(assigns) do
+    assigns =
+      derive(assigns, fn a ->
+        shown = lookup(a.sys, a.role, a.param, a.path)
+        options = field_options(a.sys, a.role, a.param, a.path, shown)
+
+        draft =
+          Map.get(a.sys.drafts, field_target(a.role, a.param, a.path), %{text: nil, error: nil})
+
+        # the select's choice: the one made, else the member's current value
+        chosen =
+          if draft.text not in [nil, ""],
+            do: draft.text,
+            else: encoded(current_value(shown))
+
+        %{
+          shown: shown,
+          options: options,
+          chosen: chosen,
+          # no option to show as chosen: a select must not fall back to its first
+          unknown: options != nil and not Enum.any?(options, &(elem(&1, 1) == chosen)),
+          resolves: declared_info(a.sys, a.role, a.param, a.path) != nil,
+          enabled:
+            declared_info(a.sys, a.role, a.param, a.path) != nil and
+              writable?(a.sys, a.role, a.param),
+          draft: draft,
+          id: dom_id(a.sys, [:ff, a.role, a.param, a.path], a.key)
+        }
+      end)
+
+    ~H"""
+    <span class={["flex flex-col gap-1", @class]}>
+      <select
+        :if={@options != nil}
+        name={"members[#{@path}]"}
+        id={@id}
+        disabled={not @enabled}
+        class={["select select-sm", @draft.error && "select-error"]}
+      >
+        <option :if={@unknown} value="" selected>—</option>
+        <option :for={{name, code} <- @options} value={code} selected={code == @chosen}>
+          {name}
+        </option>
+      </select>
+      <%!-- a member that does not resolve is disabled, so never submitted --%>
+      <input
+        :if={@options == nil}
+        type="text"
+        name={"members[#{@path}]"}
+        id={@id}
+        value={@draft.text}
+        placeholder={if @resolves, do: placeholder(@shown), else: "missing"}
+        title={if not @resolves, do: "Not available on this node"}
+        disabled={not @enabled}
+        autocomplete="off"
+        class={["input input-sm min-w-0 font-mono", @draft.error && "input-error"]}
+      />
+      <span :if={@draft.error} id={@id <> "-feedback-draft"} class="text-xs text-error">
+        {@draft.error}
+      </span>
+    </span>
+    """
+  end
+
+  @doc "The key of a form's draft and write state in `sys.drafts` and `sys.writes`."
+  def form_target(role, param, path), do: {:form, role, param, path || ""}
+
+  @doc "The key of a form field's draft in `sys.drafts`."
+  def field_target(role, param, path), do: {:field, role, param, path || ""}
+
+  # the choices of a form field: an enum's members or a bool's states, nil
+  # for a text field
+  defp field_options(sys, role, param, path, shown) do
+    info =
+      case shown do
+        {:ok, _value, info} -> info
+        {:none, info} -> info
+        _ -> declared_info(sys, role, param, path)
+      end
+
+    case info do
+      %{"type" => "enum", "members" => members} when is_map(members) ->
+        members
+        |> Enum.sort_by(&elem(&1, 1))
+        |> Enum.map(fn {name, code} -> {name, encoded(code)} end)
+
+      %{"type" => "bool"} ->
+        [{"false", "false"}, {"true", "true"}]
+
+      _ ->
+        nil
+    end
+  end
+
+  defp encoded(nil), do: nil
+  defp encoded(value), do: Jason.encode!(value)
+
+  defp declared_info(sys, role, param, path) do
+    with %{datainfo: datainfo} <- parameter(sys, role, param),
+         {:ok, info} <- ValuePath.info(datainfo, path) do
+      info
+    else
+      _ -> nil
+    end
+  end
+
   attr :id, :string, required: true
   attr :draft, :map, required: true
   attr :write, :any, required: true

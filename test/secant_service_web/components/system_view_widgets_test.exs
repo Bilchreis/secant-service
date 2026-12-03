@@ -98,6 +98,89 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
   defp text_of(doc, selector),
     do: doc |> LazyHTML.query(selector) |> LazyHTML.text() |> String.trim()
 
+  describe "form fields" do
+    defp field(sys, path),
+      do: doc(&Widgets.sv_field/1, %{sys: sys, role: "manifold", param: "value", path: path})
+
+    defp selected(d), do: text_of(d, "option[selected]")
+
+    test "a bool member is a select at its current value; a number a text field" do
+      assert selected(field(sys(), "valves.v1")) == "false"
+
+      d = field(sys(), "pressure")
+      assert LazyHTML.attribute(LazyHTML.query(d, "input"), "placeholder") == ["1.2 mbar"]
+    end
+
+    test "a select with nothing to show as chosen shows —, never its first option" do
+      no_value = Map.delete(stored_values(), {"manifold", "value"})
+      assert selected(field(sys(values: no_value), "valves.v1")) == "—"
+
+      # a draft left empty by a change of another field
+      drafts = %{
+        Widgets.field_target("manifold", "value", "valves.v1") => %{text: "", error: nil}
+      }
+
+      assert selected(field(sys(values: no_value, drafts: drafts), "valves.v1")) == "—"
+
+      odd =
+        put_in(stored_values(), [{"manifold", "value"}, :data_report], [
+          %{"valves" => %{"v1" => 7, "v3" => true}, "pressure" => 1.2},
+          %{t: 1.0}
+        ])
+
+      assert selected(field(sys(values: odd), "valves.v1")) == "—"
+    end
+
+    test "a member the datainfo does not have is disabled, so never sent" do
+      d = field(sys(), "valves.v9")
+      assert LazyHTML.attribute(LazyHTML.query(d, "input"), "disabled") == [""]
+      assert LazyHTML.attribute(LazyHTML.query(d, "input"), "placeholder") == ["missing"]
+    end
+
+    test "a member the datainfo does not have is disabled while the value is an error, too" do
+      errored =
+        Map.put(stored_values(), {"manifold", "value"}, %{
+          error_report: ["HardwareError", "broken", %{}],
+          datainfo: @value_info
+        })
+
+      d = field(sys(values: errored), "valves.v9")
+      assert LazyHTML.attribute(LazyHTML.query(d, "input"), "disabled") == [""]
+
+      # a member it has stays writable
+      assert LazyHTML.attribute(
+               LazyHTML.query(field(sys(values: errored), "pressure"), "input"),
+               "disabled"
+             ) == []
+    end
+
+    test "disabled in a historical view" do
+      d = field(sys(mode: :historical), "valves.v1")
+      assert LazyHTML.attribute(LazyHTML.query(d, "select"), "disabled") == [""]
+    end
+
+    test "a form's state is its own, not that of a widget writing the same value" do
+      writes = %{Widgets.target("manifold", "value", nil) => {:ok, "Accepted: input"}}
+
+      out =
+        html(
+          fn assigns ->
+            ~H"""
+            <Widgets.sv_form sys={@sys} role="manifold" param="value">
+              <Widgets.sv_field sys={@sys} role="manifold" param="value" path="pressure" />
+            </Widgets.sv_form>
+            """
+          end,
+          %{sys: sys(writes: writes)}
+        )
+
+      refute out =~ "Accepted: input"
+      assert out =~ ~s(name="members[pressure]")
+      # not replayed after a reconnect
+      assert out =~ ~s(phx-auto-recover="ignore")
+    end
+  end
+
   describe "value" do
     test "a member with its unit" do
       out =

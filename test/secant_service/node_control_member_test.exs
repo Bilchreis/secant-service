@@ -30,6 +30,52 @@ defmodule SecantService.NodeControlMemberTest do
   defp never_read, do: fn -> flunk("the current value must not be read") end
   defp reads(value), do: fn -> {:ok, value} end
 
+  describe "members_payload" do
+    test "branches alone: merged, nothing is read" do
+      assert NodeControl.members_payload(@valves, [{"v1", true}, {"v3", false}], never_read()) ==
+               {:ok, %{"v1" => true, "v3" => false}}
+    end
+
+    test "otherwise every member is replaced in the current value" do
+      current = %{
+        "valves" => %{"v1" => false, "v2" => true, "v3" => false},
+        "pressure" => 1.2,
+        "setpoint" => 5.0
+      }
+
+      assert {:ok, sent} =
+               NodeControl.members_payload(
+                 @value,
+                 [{"valves.v1", true}, {"setpoint", 7.0}],
+                 reads(current)
+               )
+
+      assert sent == %{current | "setpoint" => 7.0} |> put_in(["valves", "v1"], true)
+    end
+
+    test "an invalid member, an unknown one and none send nothing" do
+      assert {:error, {:invalid, "setpoint: " <> _}} =
+               NodeControl.members_payload(@value, [{"setpoint", 700.0}], never_read())
+
+      assert NodeControl.members_payload(@value, [{"nope", 1}], never_read()) ==
+               {:error, {:invalid, "Not a member of this parameter"}}
+
+      assert NodeControl.members_payload(@value, [], never_read()) ==
+               {:error, {:invalid, "Nothing to set"}}
+
+      assert NodeControl.members_payload(
+               @value,
+               [{"valves", %{"v1" => true, "v2" => true, "v3" => true}}, {"valves.v1", false}],
+               never_read()
+             ) == {:error, {:invalid, "Members overlap"}}
+    end
+
+    test "an unreadable current value sends nothing" do
+      assert NodeControl.members_payload(@value, [{"setpoint", 7.0}], fn -> :error end) ==
+               {:error, :unknown_current}
+    end
+  end
+
   describe "member_payload" do
     test "all other members optional: only the member is sent, nothing is read" do
       assert NodeControl.member_payload(@valves, "v3", true, never_read()) ==
