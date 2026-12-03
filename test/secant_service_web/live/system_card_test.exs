@@ -94,7 +94,12 @@ defmodule SecantServiceWeb.SystemCardTest do
              ~s(#card-magcur_x[data-system="PowerSupply:0"][data-role="current"] #sys-body-magcur_x)
            )
 
-    assert has_element?(view, "#card-magcur_x-system", "PowerSupply:0 · current")
+    # an icon on the card, the system and role in its tooltip
+    assert has_element?(
+             view,
+             ~s(#card-magcur_x-system[data-tip^="PowerSupply:0 · current of "])
+           )
+
     assert has_element?(view, ~s(#card-magcur_x [id$=":magcur_x:control_active"]))
     # the role's body replaces the generic target and sparkline
     refute has_element?(view, ~s(#card-magcur_x [id$=":magcur_x:target"]))

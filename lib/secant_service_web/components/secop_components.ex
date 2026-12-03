@@ -188,22 +188,41 @@ defmodule SecantServiceWeb.SECoPComponents do
 
   attr :id, :string, required: true
   attr :module, :map, required: true
+  attr :compact, :boolean, default: false, doc: "an icon with a tooltip instead of the word"
 
-  @doc "Marks a proxy module (one with `SecantService.SecNodes.Module.origin/1`); renders nothing for others."
+  @doc """
+  Marks a proxy module (one with `SecantService.SecNodes.Module.origin/1`);
+  renders nothing for others. `compact` shows an icon with the origin in a
+  tooltip, for card headers where the module name needs the room.
+  """
   def proxy_badge(assigns) do
-    assigns = assign(assigns, :origin, SecantService.SecNodes.Module.origin(assigns.module))
+    assigns =
+      assigns
+      |> assign(:origin, SecantService.SecNodes.Module.origin(assigns.module))
+      |> then(&assign(&1, :tip, &1.origin && proxy_tip(&1.origin)))
 
     ~H"""
     <span
-      :if={@origin}
+      :if={@origin && @compact}
+      id={@id}
+      class="tooltip tooltip-left shrink-0 text-muted"
+      data-tip={@tip}
+      aria-label={@tip}
+    >
+      <.icon name="hero-arrows-right-left-micro" class="size-3.5" />
+    </span>
+    <span
+      :if={@origin && !@compact}
       id={@id}
       class="badge badge-outline badge-xs shrink-0 font-mono text-muted"
-      title={"Proxy of " <> @origin.module <> " on " <> @origin.equipment_id}
+      title={@tip}
     >
       proxy
     </span>
     """
   end
+
+  defp proxy_tip(origin), do: "Proxy of " <> origin.module <> " on " <> origin.equipment_id
 
   attr :id, :string, default: "connect-node", doc: "prefix for the ids, unique per instance"
 
