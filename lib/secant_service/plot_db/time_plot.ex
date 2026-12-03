@@ -284,14 +284,14 @@ defmodule SecantService.PlotDB.TimePlot do
     Map.merge(series, %{xAxisIndex: i, yAxisIndex: i})
   end
 
-  # An axis with a stack starts at 0 (`scale` would cut off the lowest
-  # area), unless its spec sets a least value.
+  # An axis with a stack includes 0 (`scale` would cut off the lowest
+  # area); a least or greatest value the spec sets still wins.
   defp stacked_from_zero(%{yAxis: axis} = option, entries, index) when is_map(axis),
     do: %{option | yAxis: from_zero(axis, entries, &(&1.axis == index))}
 
   defp from_zero(axis, entries, on_axis?) do
-    if Map.get(axis, :min) == nil and Enum.any?(entries, &(on_axis?.(&1) and stacked?(&1))),
-      do: Map.put(axis, :min, 0),
+    if Enum.any?(entries, &(on_axis?.(&1) and stacked?(&1))),
+      do: Map.put(axis, :scale, false),
       else: axis
   end
 
@@ -363,7 +363,7 @@ defmodule SecantService.PlotDB.TimePlot do
 
         option.yAxis
         |> Map.merge(%{gridIndex: i, name: axis_label(spec, first_unit) || ""})
-        |> Map.delete(:min)
+        |> Map.put(:scale, true)
         |> put_limit(:min, spec[:min])
         |> put_limit(:max, spec[:max])
         |> from_zero(entries, &(&1.panel == panel))

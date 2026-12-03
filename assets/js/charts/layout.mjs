@@ -25,11 +25,15 @@ export function sliderGrids(grids, height, room) {
 
 // The time extent [min, max] the time axes of a live multi-grid plot share
 // while it shows every reading ("all"): from the first reading in any of
-// `buffers` to `now`. null without readings.
+// `buffers` to `now`, or to the latest reading when the node's clock is
+// ahead. null without readings.
 export function sharedExtent(buffers, pointTs, now) {
   let first = Infinity;
+  let last = -Infinity;
   buffers.forEach((d) => {
-    if (d && d.length) first = Math.min(first, pointTs(d[0]));
+    if (!d || !d.length) return;
+    first = Math.min(first, pointTs(d[0]));
+    last = Math.max(last, pointTs(d[d.length - 1]));
   });
-  return first === Infinity ? null : [first, Math.max(first, now)];
+  return first === Infinity ? null : [first, Math.max(last, now)];
 }

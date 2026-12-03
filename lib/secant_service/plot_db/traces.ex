@@ -87,8 +87,9 @@ defmodule SecantService.PlotDB.Traces do
 
     candidates
     |> Enum.flat_map(fn {trace, param} -> expand(trace, param, latest) end)
-    |> Enum.uniq_by(& &1.series)
+    |> Enum.uniq_by(&{&1.series, &1.panel})
     |> Enum.take(@max_traces)
+    |> panel_series()
     |> case do
       [] -> :no_traces
       entries -> entries
@@ -318,6 +319,23 @@ defmodule SecantService.PlotDB.Traces do
           do: trace.stack
         )
     }
+  end
+
+  # The same number on several panels: a series each, named apart from
+  # the first by its panel (`value.total_flow@1`), labelled as the first
+  defp panel_series(entries) do
+    first_panel =
+      Enum.reduce(entries, %{}, fn e, acc -> Map.put_new(acc, e.series, e.panel) end)
+
+    Enum.map(entries, fn entry ->
+      if Map.fetch!(first_panel, entry.series) == entry.panel,
+        do: entry,
+        else: %{
+          entry
+          | series: "#{entry.series}@#{entry.panel}",
+            label: entry.label || entry.series
+        }
+    end)
   end
 
   @doc """

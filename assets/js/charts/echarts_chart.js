@@ -103,6 +103,8 @@ export const EChartsChart = {
       this._visualMapMin = null;
       this._visualMapMax = null;
       this._xAxisCount = Array.isArray(echartsOption.xAxis) ? echartsOption.xAxis.length : 1;
+      // a custom plot on panels (grids placed by top and height)
+      this._panelsPlot = !!echartsOption._panels;
       (echartsOption.series || []).forEach((s, i) => {
         this._seriesData[i] = s.data || [];
       });
@@ -326,8 +328,10 @@ export const EChartsChart = {
       dataZoom: on ? [...zooms, { type: "slider", xAxisIndex: axes, bottom: 8, filterMode }] : zooms,
     };
     // make room below the time axis so the slider doesn't cover its labels:
-    // on several grids, all of them move up (./layout.mjs), and back
-    if (this._xAxisCount > 1) {
+    // a custom plot's panels (placed by top and height, one or several) all
+    // move up (./layout.mjs), and back; a struct plot's titles and colour
+    // scales sit by their grids, which stay
+    if (this._panelsPlot) {
       if (on) {
         const grids = current.grid || [];
         const squeezed = sliderGrids(grids, this._chart.getHeight(), 40);
@@ -339,7 +343,7 @@ export const EChartsChart = {
         update.grid = this._sliderSaved;
         this._sliderSaved = null;
       }
-    } else {
+    } else if (this._xAxisCount === 1) {
       const grid = (current.grid || [])[0] || {};
       if (on && this._gridBottom == null) this._gridBottom = typeof grid.bottom === "number" ? grid.bottom : 40;
       update.grid = { bottom: on ? this._gridBottom + 40 : (this._gridBottom ?? 40) };
@@ -461,7 +465,8 @@ export const EChartsChart = {
       if (p.seriesName == null || seen.has(p.seriesName) || !Array.isArray(p.value)) return;
       seen.add(p.seriesName);
       const v = p.value[1];
-      const text = typeof v === "number" ? formatAxisNumber(v) : escHtml(String(v));
+      // a stacked area's reading without a number there
+      const text = v == null ? "—" : typeof v === "number" ? formatAxisNumber(v) : escHtml(String(v));
       rows.push(`<span style="color:${p.color}">●</span> ${escHtml(labelOf(this._labels, p.seriesName))} ${text}`);
     });
     return `<div>${escHtml(formatTime(t))}</div>${rows.join("<br>")}`;

@@ -13,8 +13,8 @@ defmodule SecantService.PlotDB.Trace do
       `panels` (see `SecantService.PlotDB.LinesPlot`).
     * `stack` names a stack: the traces of one panel with the same `stack`
       are drawn as filled areas on top of each other, in trace order (a gas
-      mixture's fractions add up to its whole), on an axis from 0 unless
-      the panel sets `min`. A setpoint is never stacked. ECharts stacks
+      mixture's fractions add up to its whole), on an axis that includes 0
+      (unless the panel sets `min` or `max`). A setpoint is never stacked. ECharts stacks
       points by their position, not their time, so the traces of a stack
       must read the same parameter (e.g. the elements of one array): a
       stack over several parameters, on one panel and axis, is drawn as

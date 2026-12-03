@@ -288,22 +288,27 @@ defmodule SecantService.PlotDB.CustomPlotTest do
       refute Map.has_key?(a, :stack) or Map.has_key?(b, :stack)
       assert %{stack: "0:1:s", yAxisIndex: 1} = c0
       assert %{stack: "0:1:s"} = c1
-      assert [left, %{min: 0}] = plot.option.yAxis
-      refute Map.has_key?(left, :min)
+      assert [%{scale: true}, %{scale: false}] = plot.option.yAxis
       assert Enum.all?(plot.traces["a"], &(&1.stack == nil))
     end
 
-    test "a stacked axis starts at 0, unless its panel sets a min" do
+    test "a stacked axis includes 0, and a panel's min still wins" do
       {_node, module} = module_with([{"value", @mfc}])
       insert(param(module, "value"), [mfc([40.0, 60.0, 0.0, 0.0], ["N2", "H2", "CO", "O2"])])
 
       stacked = %Trace{param: "value", path: ["composition"], pick: :each, stack: "gases"}
 
       one = PlotDB.init(module, :live, %LinesPlot{traces: [stacked]})
-      assert %{min: 0} = one.option.yAxis
+      assert %{scale: false} = one.option.yAxis
+      refute Map.has_key?(one.option.yAxis, :min)
 
       set = PlotDB.init(module, :live, %LinesPlot{panels: [%{min: 20}], traces: [stacked]})
       assert [%{min: 20}] = set.option.yAxis
+
+      # an unstacked panel scales to its readings
+      flow = %Trace{param: "value", path: ["total_flow"], panel: 1}
+      two = PlotDB.init(module, :live, %LinesPlot{panels: [%{}, %{}], traces: [stacked, flow]})
+      assert [%{scale: false}, %{scale: true}] = two.option.yAxis
     end
 
     test "one declared panel; odd panels and traces beyond them don't raise" do
@@ -352,6 +357,26 @@ defmodule SecantService.PlotDB.CustomPlotTest do
 
       assert [%{stacked?: false, series: "pressure"}, %{stacked?: true, series: "value"}] =
                Enum.sort_by(plot.resolved, & &1.series)
+    end
+
+    test "the same number on two panels is a series on each, named apart" do
+      {_node, module} = module_with([{"value", @mfc}])
+      flow = %Trace{param: "value", path: ["total_flow"]}
+
+      spec = %LinesPlot{
+        panels: [%{}, %{}],
+        traces: [flow, %{flow | panel: 1}, %{flow | label: "again"}]
+      }
+
+      plot = PlotDB.init(module, :live, spec)
+
+      assert series(plot) == ["value.total_flow", "value.total_flow@1"]
+      assert [%{xAxisIndex: 0}, %{xAxisIndex: 1, _label: "value.total_flow"}] = plot.option.series
+
+      %{seriesUpdates: updates} =
+        PlotDB.trace_updates(plot, [{%{total_flow: 5.0}, 1000}], "value")
+
+      assert Enum.map(updates, & &1.seriesIndex) == [0, 1]
     end
 
     test "a panel without a trace to draw is left out" do

@@ -19,6 +19,11 @@ test("sliderGrids: panels in pixels move up together, keeping their shares", () 
   assert.ok(out[1].top > out[0].top + out[0].height);
 });
 
+test("sliderGrids: one panel moves its bottom up, its top stays", () => {
+  const [g] = sliderGrids([{ top: 44, height: 256 }], 340, 40);
+  assert.deepEqual([g.top, g.height], [44, 216]);
+});
+
 test("sliderGrids: struct grids in percent of the height", () => {
   const out = sliderGrids([{ top: "10%", height: "30%" }, { top: "50%", height: "30%" }], 400, 40);
   // 40..160 and 200..320 → 40..280 squeezed by 40 px
@@ -35,5 +40,7 @@ test("sliderGrids: grids placed otherwise, or too little room, are left alone", 
 test("sharedExtent: from the first reading of any buffer to now", () => {
   const ts = (p) => p[0];
   assert.deepEqual(sharedExtent([[[500, 1]], [], [[200, 1], [900, 2]]], ts, 1000), [200, 1000]);
+  // a node clock ahead of the browser: to its latest reading
+  assert.deepEqual(sharedExtent([[[500, 1], [1500, 2]], [[200, 1]]], ts, 1000), [200, 1500]);
   assert.equal(sharedExtent([[], undefined], ts, 1000), null);
 });
