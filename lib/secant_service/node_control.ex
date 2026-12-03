@@ -248,9 +248,61 @@ defmodule SecantService.NodeControl do
     end
   end
 
-  defp whole_value(datainfo, path, new, read_fun) do
+  @doc """
+  The value to send to change several members of a parameter with
+  `datainfo` at once, for the system views' forms (`sv_form`): `members` is
+  a list of `{path, new}` (already decoded), each as for `member_payload/4`.
+
+  Each member is validated against its own datainfo first. When every one
+  of them could be sent as a branch alone, the branches are merged and sent
+  without reading anything; otherwise all members are replaced in the
+  current value read with `read_fun`, and the whole value is validated, so
+  members that are only valid together (fractions that must add up) are
+  checked together. Errors as for `member_payload/4`; an empty `members` is
+  `{:error, {:invalid, "Nothing to set"}}`.
+  """
+  def members_payload(_datainfo, [], _read_fun), do: {:error, {:invalid, "Nothing to set"}}
+
+  def members_payload(datainfo, members, read_fun) when is_list(members) do
+    with :ok <- validate_members(datainfo, members) do
+      branches = Enum.map(members, fn {path, new} -> ValuePath.partial(datainfo, path, new) end)
+
+      if Enum.all?(branches, &match?({:ok, %{}}, &1)) do
+        {:ok, Enum.reduce(branches, %{}, fn {:ok, branch}, acc -> deep_merge(acc, branch) end)}
+      else
+        whole_value(datainfo, members, read_fun)
+      end
+    end
+  end
+
+  defp validate_members(datainfo, members) do
+    Enum.reduce_while(members, :ok, fn {path, new}, :ok ->
+      case ValuePath.info(datainfo, path) do
+        {:ok, info} ->
+          case validate_against_datainfo(info, new) do
+            {:ok, _} -> {:cont, :ok}
+            {:error, message} -> {:halt, {:error, {:invalid, "#{path}: #{message}"}}}
+          end
+
+        :error ->
+          {:halt, {:error, {:invalid, "Not a member of this parameter"}}}
+      end
+    end)
+  end
+
+  defp deep_merge(a, b),
+    do:
+      Map.merge(a, b, fn
+        _key, %{} = x, %{} = y -> deep_merge(x, y)
+        _key, _x, y -> y
+      end)
+
+  defp whole_value(datainfo, path, new, read_fun),
+    do: whole_value(datainfo, [{path, new}], read_fun)
+
+  defp whole_value(datainfo, members, read_fun) do
     with {:ok, current} <- safe_read(read_fun),
-         {:ok, updated} <- ValuePath.put(ValuePath.stringify(current), datainfo, path, new) do
+         {:ok, updated} <- put_all(ValuePath.stringify(current), datainfo, members) do
       case validate_against_datainfo(datainfo, updated) do
         {:ok, _} -> {:ok, updated}
         {:error, message} -> {:error, {:invalid_current, message}}
@@ -259,6 +311,15 @@ defmodule SecantService.NodeControl do
       :error -> {:error, {:invalid_current, "The current value does not have this member"}}
       _ -> {:error, :unknown_current}
     end
+  end
+
+  defp put_all(value, datainfo, members) do
+    Enum.reduce_while(members, {:ok, value}, fn {path, new}, {:ok, acc} ->
+      case ValuePath.put(acc, datainfo, path, new) do
+        {:ok, updated} -> {:cont, {:ok, updated}}
+        :error -> {:halt, :error}
+      end
+    end)
   end
 
   defp safe_read(read_fun) do

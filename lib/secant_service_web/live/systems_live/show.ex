@@ -283,6 +283,78 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
+  def handle_event("sv_validate", %{"members" => members} = params, socket)
+      when is_map(members) do
+    with %{sys: sys} when sys != nil <- socket.assigns,
+         {:ok, {role, param, _path} = target, _module, _parameter, _info} <-
+           write_target(sys, params),
+         {:ok, fields} <- form_fields(sys, role, param, params["path"], members) do
+      {:noreply,
+       Enum.reduce(fields, put_draft(socket, target, nil, nil), fn {path, raw, info}, acc ->
+         put_draft(acc, Widgets.field_target(role, param, path), raw, validate(raw, info))
+       end)}
+    else
+      _ -> {:noreply, socket}
+    end
+  end
+
+  def handle_event("sv_write", %{"members" => members} = params, socket) when is_map(members) do
+    sys = socket.assigns.sys
+
+    with true <- sys != nil and sys.writable?,
+         {:ok, target, module, parameter, _info} <- write_target(sys, params),
+         false <- parameter.readonly,
+         {role, param, _path} = target,
+         {:ok, fields} <- form_fields(sys, role, param, params["path"], members) do
+      decoded =
+        for {path, raw, info} <- fields, raw != "" do
+          {path, raw, decode(raw, info)}
+        end
+
+      socket =
+        Enum.reduce(fields, socket, fn {path, raw, info}, acc ->
+          put_draft(acc, Widgets.field_target(role, param, path), raw, validate(raw, info))
+        end)
+
+      cond do
+        Enum.any?(decoded, &match?({_, _, {:error, _}}, &1)) ->
+          {:noreply, put_draft(socket, target, nil, "Some fields are not valid")}
+
+        decoded == [] ->
+          {:noreply, put_draft(socket, target, nil, "Nothing to set")}
+
+        true ->
+          values = for {path, _raw, {:ok, value}} <- decoded, do: {path, value}
+          socket = put_draft(socket, target, nil, nil)
+
+          key =
+            {:set, to_string(sys.node.host), to_string(sys.node.port), module.name,
+             parameter.name}
+
+          {:noreply,
+           start_write(socket, target, key, fn page, ref ->
+             write_members(
+               page,
+               key,
+               ref,
+               socket.assigns.node_id,
+               sys.node.uuid,
+               module,
+               parameter,
+               values
+             )
+           end)}
+      end
+    else
+      _ ->
+        Logger.debug(
+          "system view: form write refused: #{inspect(Map.take(params, ~w(role param path)))}"
+        )
+
+        {:noreply, socket}
+    end
+  end
+
   def handle_event("sv_write", %{"value" => raw} = params, socket) when is_binary(raw) do
     sys = socket.assigns.sys
 
@@ -395,6 +467,32 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp write_target(_sys, _params), do: :error
 
+  # The fields of a form event: `{:ok, [{path, raw, member_datainfo}]}`, each
+  # a member the view may write under the form's `path`, or :error.
+  defp form_fields(sys, role, param, form_path, members) do
+    prefix = blank_to_nil(form_path)
+
+    with %{datainfo: datainfo} <- Widgets.parameter(sys, role, param) do
+      Enum.reduce_while(members, {:ok, []}, fn
+        {path, raw}, {:ok, acc} when is_binary(path) and path != "" and is_binary(raw) ->
+          with true <- under?(path, prefix),
+               {:ok, info} <- ValuePath.info(datainfo, path) do
+            {:cont, {:ok, [{path, raw, info} | acc]}}
+          else
+            _ -> {:halt, :error}
+          end
+
+        _field, _acc ->
+          {:halt, :error}
+      end)
+    else
+      _ -> :error
+    end
+  end
+
+  defp under?(_path, nil), do: true
+  defp under?(path, prefix), do: String.starts_with?(path, prefix <> ".")
+
   defp blank_to_nil(path) when path in [nil, ""], do: nil
   defp blank_to_nil(path) when is_binary(path), do: path
 
@@ -497,6 +595,19 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     with :ok <- session(node_id, uuid),
          {:ok, payload} <-
            NodeControl.member_payload(parameter.datainfo, path, value, read),
+         :ok <- session(node_id, uuid),
+         :ok <- owns(page, key, ref) do
+      NodeStatem.change(node_id, module.name, parameter.name, Jason.encode!(payload))
+    end
+  end
+
+  @doc false
+  # runs in the write task: several members of one parameter (`sv_form`)
+  def write_members(page, key, ref, node_id, uuid, module, parameter, members) do
+    read = fn -> reader().(node_id, module.name, parameter.name) end
+
+    with :ok <- session(node_id, uuid),
+         {:ok, payload} <- NodeControl.members_payload(parameter.datainfo, members, read),
          :ok <- session(node_id, uuid),
          :ok <- owns(page, key, ref) do
       NodeStatem.change(node_id, module.name, parameter.name, Jason.encode!(payload))

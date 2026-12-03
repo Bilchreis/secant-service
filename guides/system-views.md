@@ -108,6 +108,8 @@ and optionally a member `path`.
 | `sv_input` | a field and Set button, validated against the datainfo while typing | the parameter or member |
 | `sv_toggle` | a switch for a bool or a two-member enum | the other state |
 | `sv_choice` | a select of an enum's members | the chosen member |
+| `sv_form` | a form around `sv_field`s with one Set button | the fields' members together, in one change |
+| `sv_field` | a member's field in an `sv_form`: a select for an enum or bool, a text field otherwise | – (its form) |
 | `sv_command` | a button, with a field when the command takes an argument | runs the command |
 | `sv_plot` | the role's module plot, live or recorded | – |
 | `sv_svg_text` | an SVG `<text>` showing what `sv_value` shows | – |
@@ -128,6 +130,24 @@ To show the same target twice on one page, give the second widget a
 member `v3` of struct member `valves`, `path="composition.2"` the third
 element of an array. Members can be shown and written like whole
 parameters.
+
+### Members written together
+
+Where a node checks members only together (fractions that must add up, a
+total flow with them), write them with one form: `sv_field`s inside an
+`sv_form` of the same parameter are sent in one change. A text field left
+empty keeps the member's current value; each field is validated while
+typing, the whole value before it is sent (it is read fresh from the node
+unless the struct lets the members go alone).
+
+```heex
+<.sv_form sys={@sys} role="composition" param="target">
+  <.sv_field :for={i <- 0..3} sys={@sys} role="composition" param="target" path={"composition.#{i}"} />
+  <.sv_field sys={@sys} role="composition" param="target" path="total_flow" />
+</.sv_form>
+```
+
+The fields can sit anywhere inside the form, e.g. in the rows of a table.
 
 **Writing a single member.** When every other member of each struct on the
 path is listed in the datainfo's `optional`, only that member is sent

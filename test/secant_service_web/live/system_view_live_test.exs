@@ -358,6 +358,99 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       end)
     end
 
+    @form "form:has(input[name='members[pressure]'])"
+
+    test "a form sends its members in one change of the value read fresh", ctx do
+      view = open_gas(ctx)
+      fresh = %{"valves" => %{"v1" => false, "v2" => true, "v3" => false}, "pressure" => 2.0}
+
+      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
+        {:reply, m, p, [fresh, %{t: 2.0}]}
+      end)
+
+      # the select shows the current member
+      assert has_element?(view, "select[name='members[valves.v1]'] option[selected]", "false")
+
+      view
+      |> form(@form, %{"members" => %{"pressure" => "7.5", "valves.v1" => "true"}})
+      |> render_submit()
+
+      assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = change}, 2_000
+
+      assert sent_value(change) ==
+               fresh |> Map.put("pressure", 7.5) |> put_in(["valves", "v1"], true)
+
+      assert [_] = changes(ctx.node_id)
+    end
+
+    test "a form field left empty keeps the member's current value", ctx do
+      view = open_gas(ctx)
+      fresh = %{"valves" => %{"v1" => true, "v2" => true, "v3" => false}, "pressure" => 2.0}
+
+      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
+        {:reply, m, p, [fresh, %{t: 2.0}]}
+      end)
+
+      view
+      |> form(@form, %{"members" => %{"pressure" => "", "valves.v1" => "false"}})
+      |> render_submit()
+
+      assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = change}, 2_000
+      assert sent_value(change) == put_in(fresh, ["valves", "v1"], false)
+    end
+
+    test "an invalid form field is shown and sends nothing", ctx do
+      view = open_gas(ctx)
+
+      html =
+        view
+        |> form(@form, %{"members" => %{"pressure" => "500"}})
+        |> render_change()
+
+      assert html =~ "input-error"
+
+      html = view |> form(@form, %{"members" => %{"pressure" => "500"}}) |> render_submit()
+      assert html =~ "Some fields are not valid"
+      refute_receive {:fake_request, _, {:change, _, _, _}}, 200
+
+      # fixed: the form's error goes
+      refute view |> form(@form, %{"members" => %{"pressure" => "5"}}) |> render_change() =~
+               "Some fields are not valid"
+    end
+
+    test "forged form events send nothing", ctx do
+      view = open_gas(ctx)
+
+      for members <- [
+            # outside the form's member
+            {"valves.v1", %{"pressure" => "5"}},
+            # not declared by the datainfo, or no text
+            {"", %{"nope" => "5"}},
+            {"", %{"pressure" => ["5"]}},
+            {"", %{"" => "5"}}
+          ] do
+        {path, fields} = members
+
+        render_click(view, "sv_write", %{
+          "role" => "manifold",
+          "param" => "value",
+          "path" => path,
+          "members" => fields
+        })
+      end
+
+      # a read-only parameter
+      render_click(view, "sv_write", %{
+        "role" => "manifold",
+        "param" => "status",
+        "members" => %{"0" => "100"}
+      })
+
+      Process.sleep(100)
+      assert changes(ctx.node_id) == []
+      assert has_element?(view, "#system-view")
+    end
+
     test "text typed survives live updates", ctx do
       view = open_gas(ctx)
 
