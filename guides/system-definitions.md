@@ -59,8 +59,9 @@ A definition from the directory is written exactly like a built-in one
   * the two behaviours, and the assigns a card body receives;
   * the card helpers in `SecantServiceWeb.Systems.Components`, which also
     bring the existing chart and sparkline hooks;
-  * the plot structs `SecantService.PlotDB.LinesPlot`, `ArrayPlot`, `Trace`
-    and `LabelSource`;
+  * the plot structs `SecantService.PlotDB.LinesPlot` (lines on one panel
+    or on several stacked panels, optionally as stacked areas), `ArrayPlot`,
+    `Trace` and `LabelSource`;
   * for styling: those helpers, classes the application already uses, inline
     styles and the theme's CSS variables. No stylesheet is loaded from the
     directory, so other Tailwind classes may not exist.

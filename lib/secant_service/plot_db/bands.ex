@@ -11,7 +11,13 @@ defmodule SecantService.PlotDB.Bands do
 
   alias SecantService.PlotDB.DTypes.Scalar
 
-  @doc "Whether a line (see `SecantService.PlotDB.lines/1`) may carry a band."
+  @doc """
+  Whether a line (see `SecantService.PlotDB.lines/1`) may carry a band: not
+  a setpoint, and not a stacked area (`stacked?: true`), whose band would
+  not sit on the drawn stack.
+  """
+  def eligible?(%{stacked?: true}), do: false
+
   def eligible?(%{setpoint?: false, param: %{datainfo: datainfo}}),
     do: Scalar.supported_type?(datainfo)
 

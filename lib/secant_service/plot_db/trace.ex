@@ -9,6 +9,16 @@ defmodule SecantService.PlotDB.Trace do
       `{:match, %LabelSource{}, x}` (the element whose label value equals
       `x`, e.g. the mass 28).
     * `label` is fixed text or a `SecantService.PlotDB.LabelSource`.
+    * `panel` is the index of the panel it is drawn on, when the plot has
+      `panels` (see `SecantService.PlotDB.LinesPlot`).
+    * `stack` names a stack: the traces of one panel with the same `stack`
+      are drawn as filled areas on top of each other, in trace order (a gas
+      mixture's fractions add up to its whole), on an axis that includes 0
+      (unless the panel sets a `min`). A setpoint is never stacked. ECharts stacks
+      points by their position, not their time, so the traces of a stack
+      must read the same parameter (e.g. the elements of one array): a
+      stack over several parameters, on one panel and axis, is drawn as
+      plain lines.
   """
 
   alias SecantService.PlotDB.LabelSource
@@ -20,7 +30,9 @@ defmodule SecantService.PlotDB.Trace do
             label: nil,
             setpoint?: false,
             hidden?: false,
-            axis: 0
+            axis: 0,
+            panel: 0,
+            stack: nil
 
   @type pick ::
           nil | {:index, non_neg_integer()} | :each | {:match, LabelSource.t(), number()}
@@ -32,7 +44,9 @@ defmodule SecantService.PlotDB.Trace do
           label: nil | String.t() | LabelSource.t(),
           setpoint?: boolean(),
           hidden?: boolean(),
-          axis: 0 | 1
+          axis: 0 | 1,
+          panel: non_neg_integer(),
+          stack: String.t() | nil
         }
 
   @doc """

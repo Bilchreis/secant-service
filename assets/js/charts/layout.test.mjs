@@ -1,0 +1,46 @@
+// node --test assets/js/charts/layout.test.mjs
+import { test } from "node:test";
+import assert from "node:assert/strict";
+
+import { sharedExtent, sliderGrids } from "./layout.mjs";
+
+test("sliderGrids: panels in pixels move up together, keeping their shares", () => {
+  // two panels of a 340 px chart: 44..142 and 174..272 (bottom margin 68)
+  const grids = [
+    { top: 44, height: 98, left: 60 },
+    { top: 174, height: 98, left: 60 },
+  ];
+  const out = sliderGrids(grids, 340, 40);
+  assert.equal(out[0].top, 44);
+  assert.equal(out[0].left, 60);
+  const bottom = out[1].top + out[1].height;
+  // the lowest time axis is 40 px higher
+  assert.ok(Math.abs(bottom - (272 - 40)) <= 1);
+  assert.ok(out[1].top > out[0].top + out[0].height);
+});
+
+test("sliderGrids: one panel moves its bottom up, its top stays", () => {
+  const [g] = sliderGrids([{ top: 44, height: 256 }], 340, 40);
+  assert.deepEqual([g.top, g.height], [44, 216]);
+});
+
+test("sliderGrids: struct grids in percent of the height", () => {
+  const out = sliderGrids([{ top: "10%", height: "30%" }, { top: "50%", height: "30%" }], 400, 40);
+  // 40..160 and 200..320 → 40..280 squeezed by 40 px
+  assert.equal(out[0].top, 40);
+  assert.equal(out[1].top + out[1].height, 280);
+});
+
+test("sliderGrids: grids placed otherwise, or too little room, are left alone", () => {
+  assert.equal(sliderGrids([{ bottom: 40 }], 300, 40), null);
+  assert.equal(sliderGrids([{ top: 10, height: 30 }], 300, 40), null);
+  assert.equal(sliderGrids([], 300, 40), null);
+});
+
+test("sharedExtent: from the first reading of any buffer to now", () => {
+  const ts = (p) => p[0];
+  assert.deepEqual(sharedExtent([[[500, 1]], [], [[200, 1], [900, 2]]], ts, 1000), [200, 1000]);
+  // a node clock ahead of the browser: to its latest reading
+  assert.deepEqual(sharedExtent([[[500, 1], [1500, 2]], [[200, 1]]], ts, 1000), [200, 1500]);
+  assert.equal(sharedExtent([[], undefined], ts, 1000), null);
+});

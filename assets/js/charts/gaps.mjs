@@ -272,6 +272,63 @@ export function regionMarks(regions) {
   };
 }
 
+// the id of the series that draws the gap regions on time axis `i`
+export const regionId = (i) => `gap-regions-${i}`;
+
+// The time axes of `option`: for each, its index, its grid and the first
+// value axis of that grid (a multi-grid plot's panels each have their own)
+export function timeAxes(option) {
+  const xAxes = Array.isArray(option.xAxis) ? option.xAxis : [option.xAxis || {}];
+  const yAxes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis || {}];
+  return xAxes.map((x, i) => {
+    const grid = (x && x.gridIndex) || 0;
+    const y = yAxes.findIndex((ax) => ((ax && ax.gridIndex) || 0) === grid);
+    return { xAxisIndex: i, yAxisIndex: y < 0 ? 0 : y, gridIndex: grid };
+  });
+}
+
+// One series per time axis that draws the gap regions on its grid: no data
+// of its own, no name (no legend entry), its marks behind every line and
+// heatmap cell. `area` and `line` are the marks' item and line styles.
+export function regionSeries(option, regions, { area, line }) {
+  const { areas, lines } = regionMarks(regions);
+  return timeAxes(option).map(({ xAxisIndex, yAxisIndex }) => ({
+    id: regionId(xAxisIndex),
+    type: "line",
+    data: [],
+    silent: true,
+    animation: false,
+    xAxisIndex,
+    yAxisIndex,
+    markArea: { silent: true, z: 0, animation: false, label: { show: false }, ...area, data: areas },
+    markLine: { silent: true, z: 1, animation: false, symbol: "none", label: { show: false }, ...line, data: lines },
+  }));
+}
+
+// The patches that move the regions of `count` time axes (by id)
+export function regionPatches(count, regions) {
+  const { areas, lines } = regionMarks(regions);
+  return Array.from({ length: count }, (_, i) => ({
+    id: regionId(i),
+    markArea: { data: areas },
+    markLine: { data: lines },
+  }));
+}
+
+// Each drawn series' own marker, for the data patches: null for series
+// that draw no reading as a point (band helpers are stacked, heatmaps and
+// state bands are no lines), but a custom plot's stacked areas (`_stacked`)
+// are lines with readings (undefined: the theme's default)
+export function seriesSymbols(series) {
+  return (series || []).map((s) => (s && s.type === "line" && (!s.stack || s._stacked) ? s.symbol : null));
+}
+
+// The indexes of a custom plot's stacked areas: ECharts stacks their points
+// by position, so they are never sampled (`_gapPatch`)
+export function stackedSeries(series) {
+  return new Set((series || []).flatMap((s, j) => (s && s._stacked ? [j] : [])));
+}
+
 export const hasNull = (data) => data.some((p) => Array.isArray(p) && p[1] == null);
 
 // Indexes of readings a break left on their own (nulls, or the ends of the
@@ -479,7 +536,8 @@ export const Gaps = {
     if (m && m.band) return null;
     if (this._gapArray() && (!m || m.elem == null || this._gapList().length === 0)) return null;
     const symbol = this._symbols ? this._symbols[j] : undefined;
-    return { ...this._gapDataPatch(data, symbol), sampling: this._sampling(data, false) };
+    const stacked = this._stacked && this._stacked.has(j);
+    return { ...this._gapDataPatch(data, symbol), sampling: this._sampling(data, stacked) };
   },
 
   // A line's data patch: a reading a break left on its own gets a marker
@@ -504,7 +562,8 @@ export const Gaps = {
   },
 
   // sampling of a drawn line: LTTB keeps one null per frame, so a line with
-  // breaks (or a band) is not sampled
+  // breaks (or a band, or a stacked area: its points must stay in line with
+  // the others of its stack) is not sampled
   _sampling(data, banded) {
     return banded || hasNull(data) ? "none" : "lttb";
   },

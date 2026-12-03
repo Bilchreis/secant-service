@@ -29,6 +29,12 @@ defmodule SecantServiceWeb.SystemRole do
   `plot/0` returns a `SecantService.PlotDB.LinesPlot`, a
   `SecantService.PlotDB.ArrayPlot` or nil. It replaces the generic module
   plot of a matched module that has a `value`.
+
+  A lines plot draws number traces on one panel with up to two y-axes, or on
+  `panels` stacked vertically that share the time axis; traces with the same
+  `stack` are drawn as filled areas on top of each other, e.g. a gas
+  mixture's fractions over its total flow (see
+  `SecantService.PlotDB.LinesPlot`).
   """
 
   @type card :: %{

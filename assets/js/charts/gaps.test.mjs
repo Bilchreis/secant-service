@@ -13,7 +13,12 @@ import {
   isolatedPoints,
   mergeGaps,
   regionMarks,
+  regionPatches,
+  regionSeries,
+  seriesSymbols,
   spacingGaps,
+  stackedSeries,
+  timeAxes,
 } from "./gaps.mjs";
 
 const s = (n) => n * 1000;
@@ -505,4 +510,53 @@ test("a heatmap marks the gaps its rows end at", () => {
   hook._markBegin();
   hook._markEnd();
   assert.deepEqual(hook._gapRegions(), [gap]);
+});
+
+test("regionSeries: the gap regions on every grid, each on its own grid's value axis", () => {
+  const option = {
+    xAxis: [{ gridIndex: 0 }, { gridIndex: 1 }, { gridIndex: 2 }],
+    yAxis: [{ gridIndex: 0 }, { gridIndex: 1 }, { gridIndex: 1 }, { gridIndex: 2 }],
+  };
+  const regions = [[s(10), s(20)]];
+  const series = regionSeries(option, regions, { area: {}, line: {} });
+
+  assert.deepEqual(
+    series.map((r) => [r.id, r.xAxisIndex, r.yAxisIndex]),
+    [["gap-regions-0", 0, 0], ["gap-regions-1", 1, 1], ["gap-regions-2", 2, 3]],
+  );
+  series.forEach((r) => assert.deepEqual(r.markArea.data, [[{ xAxis: s(10) }, { xAxis: s(20) }]]));
+  assert.deepEqual(
+    regionPatches(3, regions).map((p) => [p.id, p.markLine.data.length]),
+    [["gap-regions-0", 2], ["gap-regions-1", 2], ["gap-regions-2", 2]],
+  );
+  // a plot on one grid: one region series, as before
+  assert.deepEqual(regionSeries({ xAxis: { type: "time" }, yAxis: {} }, regions, { area: {}, line: {} }).map((r) => r.id), [
+    "gap-regions-0",
+  ]);
+  assert.deepEqual(timeAxes(option)[2], { xAxisIndex: 2, yAxisIndex: 3, gridIndex: 2 });
+});
+
+test("stacked areas keep their markers and are never sampled; band helpers draw no points", () => {
+  const series = [
+    { type: "line", symbol: "circle" },
+    { type: "line", symbol: "circle", stack: "0:0:gases", _stacked: true },
+    { type: "line", stack: "env-0" },
+    { type: "custom" },
+  ];
+  assert.deepEqual(seriesSymbols(series), ["circle", "circle", null, null]);
+  assert.deepEqual([...stackedSeries(series)], [1]);
+
+  // a hook with gaps on and no breaks in these lines
+  const hook = {
+    ...Gaps,
+    _gapsOn: true,
+    _seriesMap: null,
+    _symbols: seriesSymbols(series),
+    _stacked: stackedSeries(series),
+    _lone: () => false,
+    _dataPatchOf: (data, symbol) => ({ data, showSymbol: false, symbol }),
+  };
+  const data = every(0, 10);
+  assert.equal(hook._gapPatch(data, 0).sampling, "lttb");
+  assert.equal(hook._gapPatch(data, 1).sampling, "none");
 });

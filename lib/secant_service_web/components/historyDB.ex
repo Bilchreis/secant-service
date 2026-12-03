@@ -42,7 +42,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     max(map_size(fields) * 80, base)
   end
 
-  defp chart_height(_, base), do: base
+  defp chart_height(plot, base), do: max(SecantService.PlotDB.TimePlot.min_height(plot), base)
 
   defp get_parameter(secop_obj) do
     case secop_obj do
@@ -635,7 +635,11 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   def handle_async(:load_plot, {:ok, plot}, socket) do
     height = chart_height(plot, socket.assigns.base_height)
-    plot = SecantService.PlotDB.DTypes.Struct.fit_height(plot, height)
+
+    plot =
+      plot
+      |> SecantService.PlotDB.DTypes.Struct.fit_height(height)
+      |> SecantService.PlotDB.TimePlot.fit_height(height)
 
     socket =
       socket

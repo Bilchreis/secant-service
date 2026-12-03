@@ -40,16 +40,23 @@ defmodule SecantService.PlotDB.Traces do
           unit: String.t() | nil,
           setpoint?: boolean(),
           hidden?: boolean(),
-          axis: 0 | 1
+          axis: 0 | 1,
+          panel: non_neg_integer(),
+          stack: String.t() | nil
         }
 
   @doc """
   Whether `spec` can draw anything on `module`, from the description alone.
   Never raises: malformed datainfo gives false.
   """
-  def drawable?(module, %LinesPlot{traces: traces}) when is_list(traces) do
+  def drawable?(module, %LinesPlot{traces: traces} = spec) when is_list(traces) do
     params = params(module)
-    Enum.any?(traces, &drawable_trace?(Map.get(params, trace_param(&1)), &1))
+    panels = panel_count(spec)
+
+    Enum.any?(
+      traces,
+      &(on_panel?(&1, panels) and drawable_trace?(Map.get(params, trace_param(&1)), &1))
+    )
   end
 
   def drawable?(module, %ArrayPlot{}) do
@@ -65,21 +72,24 @@ defmodule SecantService.PlotDB.Traces do
   The traces of a lines plot on `module`, as entries (see `t:entry/0`), at
   most #{@max_traces}, or `:no_traces`.
   """
-  def resolve(module, %LinesPlot{traces: traces}) when is_list(traces) do
+  def resolve(module, %LinesPlot{traces: traces} = spec) when is_list(traces) do
     params = params(module)
+    panels = panel_count(spec)
 
     candidates =
       for %Trace{} = trace <- traces,
+          on_panel?(trace, panels),
           param = Map.get(params, trace.param),
           drawable_trace?(param, trace),
-          do: {trace, param}
+          do: {%{trace | panel: if(panels == 0, do: 0, else: trace.panel)}, param}
 
     latest = latest_values(candidates, params)
 
     candidates
     |> Enum.flat_map(fn {trace, param} -> expand(trace, param, latest) end)
-    |> Enum.uniq_by(& &1.series)
+    |> Enum.uniq_by(&{&1.series, &1.panel})
     |> Enum.take(@max_traces)
+    |> panel_series()
     |> case do
       [] -> :no_traces
       entries -> entries
@@ -129,8 +139,23 @@ defmodule SecantService.PlotDB.Traces do
 
   defp params(_module), do: %{}
 
+  @doc """
+  The number of panels a lines plot declares: 0 for a plot on one panel
+  (no `panels`, or anything but a list).
+  """
+  def panel_count(%LinesPlot{panels: panels}) when is_list(panels), do: length(panels)
+  def panel_count(_spec), do: 0
+
+  # a trace goes on a declared panel; without panels, every trace is on the
+  # one panel
+  defp on_panel?(%Trace{}, 0), do: true
+
+  defp on_panel?(%Trace{panel: panel}, count),
+    do: is_integer(panel) and panel >= 0 and panel < count
+
+  defp on_panel?(_trace, _count), do: false
+
   defp trace_param(%Trace{param: param}), do: param
-  defp trace_param(_), do: nil
 
   # the declared type gives a number at the trace's path (an element of a
   # numeric array of at most 100 elements when it picks one), and History
@@ -286,8 +311,31 @@ defmodule SecantService.PlotDB.Traces do
       unit: unit(param.datainfo, trace.path, index),
       setpoint?: trace.setpoint? == true,
       hidden?: trace.hidden? == true,
-      axis: if(trace.axis == 1, do: 1, else: 0)
+      axis: if(trace.axis == 1, do: 1, else: 0),
+      panel: trace.panel,
+      # a setpoint holds its readings: it is never stacked
+      stack:
+        if(is_binary(trace.stack) and trace.stack != "" and trace.setpoint? != true,
+          do: trace.stack
+        )
     }
+  end
+
+  # The same number on several panels: a series each, named apart from
+  # the first by its panel (`value.total_flow@1`), labelled as the first
+  defp panel_series(entries) do
+    first_panel =
+      Enum.reduce(entries, %{}, fn e, acc -> Map.put_new(acc, e.series, e.panel) end)
+
+    Enum.map(entries, fn entry ->
+      if Map.fetch!(first_panel, entry.series) == entry.panel,
+        do: entry,
+        else: %{
+          entry
+          | series: "#{entry.series}@#{entry.panel}",
+            label: entry.label || entry.series
+        }
+    end)
   end
 
   @doc """
