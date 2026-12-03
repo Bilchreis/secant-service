@@ -477,7 +477,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   def sv_form(assigns) do
     assigns =
       derive(assigns, fn a ->
-        target = target(a.role, a.param, a.path)
+        target = form_target(a.role, a.param, a.path)
 
         %{
           enabled: writable?(a.sys, a.role, a.param),
@@ -531,14 +531,26 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     assigns =
       derive(assigns, fn a ->
         shown = lookup(a.sys, a.role, a.param, a.path)
+        options = field_options(a.sys, a.role, a.param, a.path, shown)
+
+        draft =
+          Map.get(a.sys.drafts, field_target(a.role, a.param, a.path), %{text: nil, error: nil})
+
+        # the select's choice: the one made, else the member's current value
+        chosen =
+          if draft.text not in [nil, ""],
+            do: draft.text,
+            else: encoded(current_value(shown))
 
         %{
           shown: shown,
-          options: field_options(a.sys, a.role, a.param, a.path, shown),
-          current: current_value(shown),
-          enabled: writable?(a.sys, a.role, a.param),
-          draft:
-            Map.get(a.sys.drafts, field_target(a.role, a.param, a.path), %{text: nil, error: nil}),
+          options: options,
+          chosen: chosen,
+          # no option to show as chosen: a select must not fall back to its first
+          unknown: options != nil and not Enum.any?(options, &(elem(&1, 1) == chosen)),
+          resolves: shown != :missing,
+          enabled: shown != :missing and writable?(a.sys, a.role, a.param),
+          draft: draft,
           id: dom_id(a.sys, [:ff, a.role, a.param, a.path], a.key)
         }
       end)
@@ -552,22 +564,20 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         disabled={not @enabled}
         class={["select select-sm", @draft.error && "select-error"]}
       >
-        <option :if={@draft.text == nil and @current == nil} value="" selected>—</option>
-        <option
-          :for={{name, code} <- @options}
-          value={Jason.encode!(code)}
-          selected={if @draft.text, do: @draft.text == Jason.encode!(code), else: code == @current}
-        >
+        <option :if={@unknown} value="" selected>—</option>
+        <option :for={{name, code} <- @options} value={code} selected={code == @chosen}>
           {name}
         </option>
       </select>
+      <%!-- a member that does not resolve is disabled, so never submitted --%>
       <input
         :if={@options == nil}
         type="text"
         name={"members[#{@path}]"}
         id={@id}
         value={@draft.text}
-        placeholder={placeholder(@shown)}
+        placeholder={if @resolves, do: placeholder(@shown), else: "missing"}
+        title={if not @resolves, do: "Not available on this node"}
         disabled={not @enabled}
         autocomplete="off"
         class={["input input-sm min-w-0 font-mono", @draft.error && "input-error"]}
@@ -578,6 +588,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     </span>
     """
   end
+
+  @doc "The key of a form's draft and write state in `sys.drafts` and `sys.writes`."
+  def form_target(role, param, path), do: {:form, role, param, path || ""}
 
   @doc "The key of a form field's draft in `sys.drafts`."
   def field_target(role, param, path), do: {:field, role, param, path || ""}
@@ -594,15 +607,20 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
     case info do
       %{"type" => "enum", "members" => members} when is_map(members) ->
-        Enum.sort_by(members, &elem(&1, 1))
+        members
+        |> Enum.sort_by(&elem(&1, 1))
+        |> Enum.map(fn {name, code} -> {name, encoded(code)} end)
 
       %{"type" => "bool"} ->
-        [{"false", false}, {"true", true}]
+        [{"false", "false"}, {"true", "true"}]
 
       _ ->
         nil
     end
   end
+
+  defp encoded(nil), do: nil
+  defp encoded(value), do: Jason.encode!(value)
 
   defp declared_info(sys, role, param, path) do
     with %{datainfo: datainfo} <- parameter(sys, role, param),

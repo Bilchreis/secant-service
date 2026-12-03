@@ -264,7 +264,8 @@ defmodule SecantService.NodeControl do
   def members_payload(_datainfo, [], _read_fun), do: {:error, {:invalid, "Nothing to set"}}
 
   def members_payload(datainfo, members, read_fun) when is_list(members) do
-    with :ok <- validate_members(datainfo, members) do
+    with :ok <- distinct_members(members),
+         :ok <- validate_members(datainfo, members) do
       branches = Enum.map(members, fn {path, new} -> ValuePath.partial(datainfo, path, new) end)
 
       if Enum.all?(branches, &match?({:ok, %{}}, &1)) do
@@ -274,6 +275,25 @@ defmodule SecantService.NodeControl do
       end
     end
   end
+
+  # no member twice, and none inside another (`valves` and `valves.v1`)
+  defp distinct_members(members) do
+    paths =
+      Enum.map(members, fn {path, _new} -> path |> ValuePath.parse() |> Enum.map(&index/1) end)
+
+    overlap? =
+      Enum.any?(Enum.with_index(paths), fn {a, i} ->
+        Enum.any?(Enum.with_index(paths), fn {b, j} -> i != j and List.starts_with?(b, a) end)
+      end)
+
+    if overlap?, do: {:error, {:invalid, "Members overlap"}}, else: :ok
+  end
+
+  # a tuple element can be written `f1` or `1`
+  defp index("f" <> digits = segment),
+    do: if(digits =~ ~r/\A\d+\z/, do: digits, else: segment)
+
+  defp index(segment), do: segment
 
   defp validate_members(datainfo, members) do
     Enum.reduce_while(members, :ok, fn {path, new}, :ok ->

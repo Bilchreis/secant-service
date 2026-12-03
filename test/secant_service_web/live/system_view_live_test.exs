@@ -265,6 +265,11 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     defp writes(view), do: :sys.get_state(view.pid).socket.assigns.sys.writes
 
+    defp drafts(view), do: :sys.get_state(view.pid).socket.assigns.sys.drafts
+
+    defp field(path),
+      do: SecantServiceWeb.SystemView.Widgets.field_target("manifold", "value", path)
+
     defp state_of(view, param, path),
       do:
         Map.get(writes(view), SecantServiceWeb.SystemView.Widgets.target("manifold", param, path))
@@ -385,18 +390,49 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     test "a form field left empty keeps the member's current value", ctx do
       view = open_gas(ctx)
-      fresh = %{"valves" => %{"v1" => true, "v2" => true, "v3" => false}, "pressure" => 2.0}
+      fresh = %{"valves" => %{"v1" => false, "v2" => true, "v3" => false}, "pressure" => 2.0}
 
       FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
         {:reply, m, p, [fresh, %{t: 2.0}]}
       end)
 
       view
-      |> form(@form, %{"members" => %{"pressure" => "", "valves.v1" => "false"}})
+      |> form(@form, %{"members" => %{"pressure" => "", "valves.v1" => "true"}})
       |> render_submit()
 
       assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = change}, 2_000
-      assert sent_value(change) == put_in(fresh, ["valves", "v1"], false)
+      assert sent_value(change) == put_in(fresh, ["valves", "v1"], true)
+    end
+
+    test "a select left at the member's value does not write it back over a newer one", ctx do
+      view = open_gas(ctx)
+      # the node's v1 changed since the page showed false
+      fresh = %{"valves" => %{"v1" => true, "v2" => true, "v3" => false}, "pressure" => 2.0}
+
+      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
+        {:reply, m, p, [fresh, %{t: 2.0}]}
+      end)
+
+      # typing in one field drafts only that field
+      view
+      |> form(@form)
+      |> render_change(%{
+        "_target" => ["members", "pressure"],
+        "members" => %{"pressure" => "7.5"}
+      })
+
+      assert Map.has_key?(drafts(view), field("pressure"))
+      refute Map.has_key?(drafts(view), field("valves.v1"))
+
+      view
+      |> form(@form, %{"members" => %{"pressure" => "7.5", "valves.v1" => "false"}})
+      |> render_submit()
+
+      assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = change}, 2_000
+      assert sent_value(change) == Map.put(fresh, "pressure", 7.5)
+
+      # accepted: the field follows the node again
+      eventually(fn -> not Map.has_key?(drafts(view), field("pressure")) end)
     end
 
     test "an invalid form field is shown and sends nothing", ctx do
@@ -404,8 +440,11 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
       html =
         view
-        |> form(@form, %{"members" => %{"pressure" => "500"}})
-        |> render_change()
+        |> form(@form)
+        |> render_change(%{
+          "_target" => ["members", "pressure"],
+          "members" => %{"pressure" => "500"}
+        })
 
       assert html =~ "input-error"
 
@@ -414,7 +453,12 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       refute_receive {:fake_request, _, {:change, _, _, _}}, 200
 
       # fixed: the form's error goes
-      refute view |> form(@form, %{"members" => %{"pressure" => "5"}}) |> render_change() =~
+      refute view
+             |> form(@form)
+             |> render_change(%{
+               "_target" => ["members", "pressure"],
+               "members" => %{"pressure" => "5"}
+             }) =~
                "Some fields are not valid"
     end
 

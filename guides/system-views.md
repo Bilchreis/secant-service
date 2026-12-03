@@ -147,7 +147,11 @@ unless the struct lets the members go alone).
 </.sv_form>
 ```
 
-The fields can sit anywhere inside the form, e.g. in the rows of a table.
+The fields can sit anywhere inside the form, e.g. in the rows of a table,
+but not other writing widgets: they are forms of their own, which cannot
+nest. A select left at the member's current value is not sent, and a field
+whose member the node does not have shows as missing and is not sent
+either; once the write is accepted, the fields show the node's values again.
 
 **Writing a single member.** When every other member of each struct on the
 path is listed in the datainfo's `optional`, only that member is sent

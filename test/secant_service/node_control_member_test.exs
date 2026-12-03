@@ -62,6 +62,12 @@ defmodule SecantService.NodeControlMemberTest do
 
       assert NodeControl.members_payload(@value, [], never_read()) ==
                {:error, {:invalid, "Nothing to set"}}
+
+      assert NodeControl.members_payload(
+               @value,
+               [{"valves", %{"v1" => true, "v2" => true, "v3" => true}}, {"valves.v1", false}],
+               never_read()
+             ) == {:error, {:invalid, "Members overlap"}}
     end
 
     test "an unreadable current value sends nothing" do

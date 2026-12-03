@@ -56,6 +56,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:sys, nil)
       |> assign(:index, %{})
       |> assign(:locks, %{})
+      |> assign(:form_sent, %{})
       |> assign(:connected, false)
 
     case Topics.parse_node_address(address) do
@@ -252,10 +253,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   # feedback is formatted only for the pending write: a late reply may
   # belong to an earlier session whose parameter had another type
   def handle_info({:sv_write_result, target, key, ref, result}, socket) do
-    state =
-      if pending?(socket, target, ref), do: feedback(target, result, socket.assigns.sys)
-
-    {:noreply, settle(socket, target, key, ref, state)}
+    pending = pending?(socket, target, ref)
+    state = if pending, do: feedback(target, result, socket.assigns.sys)
+    socket = settle(socket, target, key, ref, state)
+    {:noreply, if(pending, do: settle_form(socket, target, state), else: socket)}
   end
 
   def handle_info({:sv_write_timeout, target, key, ref}, socket) do
@@ -283,38 +284,47 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
+  # a form's change: only the field changed gets a draft, so the others keep
+  # following the node's value
   def handle_event("sv_validate", %{"members" => members} = params, socket)
       when is_map(members) do
     with %{sys: sys} when sys != nil <- socket.assigns,
-         {:ok, {role, param, _path} = target, _module, _parameter, _info} <-
-           write_target(sys, params),
+         {:ok, {role, param, path}, _module, _parameter, _info} <- write_target(sys, params),
          {:ok, fields} <- form_fields(sys, role, param, params["path"], members) do
+      changed = changed_field(params["_target"])
+      socket = put_draft(socket, Widgets.form_target(role, param, path), nil, nil)
+
       {:noreply,
-       Enum.reduce(fields, put_draft(socket, target, nil, nil), fn {path, raw, info}, acc ->
-         put_draft(acc, Widgets.field_target(role, param, path), raw, validate(raw, info))
+       Enum.reduce(fields, socket, fn
+         {^changed, raw, info}, acc ->
+           put_draft(acc, Widgets.field_target(role, param, changed), raw, validate(raw, info))
+
+         _field, acc ->
+           acc
        end)}
     else
       _ -> {:noreply, socket}
     end
   end
 
+  # A form's Set: sends the members it changes, an empty text field and a
+  # select at the member's current value change nothing.
   def handle_event("sv_write", %{"members" => members} = params, socket) when is_map(members) do
     sys = socket.assigns.sys
 
     with true <- sys != nil and sys.writable?,
-         {:ok, target, module, parameter, _info} <- write_target(sys, params),
+         {:ok, {role, param, path}, module, parameter, _info} <- write_target(sys, params),
          false <- parameter.readonly,
-         {role, param, _path} = target,
          {:ok, fields} <- form_fields(sys, role, param, params["path"], members) do
-      decoded =
-        for {path, raw, info} <- fields, raw != "" do
-          {path, raw, decode(raw, info)}
-        end
+      target = Widgets.form_target(role, param, path)
+      changes = Enum.filter(fields, &changes?(sys, role, param, &1))
 
       socket =
-        Enum.reduce(fields, socket, fn {path, raw, info}, acc ->
-          put_draft(acc, Widgets.field_target(role, param, path), raw, validate(raw, info))
+        Enum.reduce(changes, socket, fn {member, raw, info}, acc ->
+          put_draft(acc, Widgets.field_target(role, param, member), raw, validate(raw, info))
         end)
+
+      decoded = for {member, raw, info} <- changes, do: {member, raw, decode(raw, info)}
 
       cond do
         Enum.any?(decoded, &match?({_, _, {:error, _}}, &1)) ->
@@ -324,8 +334,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           {:noreply, put_draft(socket, target, nil, "Nothing to set")}
 
         true ->
-          values = for {path, _raw, {:ok, value}} <- decoded, do: {path, value}
-          socket = put_draft(socket, target, nil, nil)
+          values = for {member, _raw, {:ok, value}} <- decoded, do: {member, value}
+          sent = for {member, raw, _} <- decoded, do: {member, raw}
+
+          socket =
+            socket
+            |> put_draft(target, nil, nil)
+            |> assign(:form_sent, Map.put(form_sent(socket), target, sent))
 
           key =
             {:set, to_string(sys.node.host), to_string(sys.node.port), module.name,
@@ -489,6 +504,51 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       _ -> :error
     end
   end
+
+  # the member a form's change event names (`_target`: ["members", path])
+  defp changed_field(["members", path]) when is_binary(path), do: path
+  defp changed_field(_target), do: nil
+
+  # whether a submitted field changes its member: text typed, or a select
+  # moved off the member's current value
+  defp changes?(_sys, _role, _param, {_member, "", _info}), do: false
+
+  defp changes?(sys, role, param, {member, raw, %{"type" => type}}) when type in ~w(enum bool) do
+    case Widgets.lookup(sys, role, param, member) do
+      {:ok, current, _info} -> raw != Jason.encode!(current)
+      _ -> true
+    end
+  end
+
+  defp changes?(_sys, _role, _param, _field), do: true
+
+  defp form_sent(socket), do: socket.assigns.form_sent
+
+  # once a form's write is accepted, its fields follow the node again, but
+  # for those edited again since it was sent
+  defp settle_form(socket, {:form, role, param, _path} = target, state) do
+    {sent, rest} = Map.pop(form_sent(socket), target, [])
+    socket = assign(socket, :form_sent, rest)
+    sys = socket.assigns.sys
+
+    if match?({:ok, _}, state) and sys != nil do
+      drafts =
+        Enum.reduce(sent, sys.drafts, fn {member, raw}, drafts ->
+          key = Widgets.field_target(role, param, member)
+
+          case drafts do
+            %{^key => %{text: ^raw}} -> Map.delete(drafts, key)
+            _ -> drafts
+          end
+        end)
+
+      assign(socket, :sys, %{sys | drafts: drafts})
+    else
+      socket
+    end
+  end
+
+  defp settle_form(socket, _target, _state), do: socket
 
   defp under?(_path, nil), do: true
   defp under?(path, prefix), do: String.starts_with?(path, prefix <> ".")
@@ -697,6 +757,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         "ok"
     end
   end
+
+  defp accepted_text({:form, role, param, path}, value, sys),
+    do: accepted_text({role, param, path}, value, sys)
 
   defp accepted_text(_target, _value, _sys), do: "ok"
 
