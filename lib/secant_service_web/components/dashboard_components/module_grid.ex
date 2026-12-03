@@ -129,7 +129,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     <article
       id={"acq-" <> @module.name}
       class={[
-        "relative flex min-w-0 flex-col gap-3 overflow-hidden rounded-box border p-3 transition-[color,background-color,border-color,opacity]",
+        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-3 overflow-hidden rounded-box border p-3 transition-[color,background-color,border-color,opacity]",
         if(@module.name == @selected, do: "border-primary", else: "border-line"),
         card_tint(@status),
         @node_state != :initialized && "border-dashed opacity-75"
@@ -258,7 +258,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     <div
       id={"acq-channel-" <> @module.name}
       class={[
-        "relative flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-box border bg-base-100 p-2.5 transition-colors",
+        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-box border bg-base-100 p-2.5 transition-colors",
         if(@selected, do: "border-primary", else: "border-line"),
         card_tint(@status)
       ]}
@@ -468,7 +468,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       <:badge>
         <span
           id={"card-" <> @module.name <> "-system"}
-          class="tooltip tooltip-left shrink-0 text-muted"
+          class="tooltip tooltip-left shrink-0 text-muted before:max-w-[var(--tip-max,20rem)]"
           data-tip={@reference <> " · " <> @binding.role <> " of " <> @binding.local_name}
           aria-label={"Role " <> @binding.role <> " of " <> @binding.local_name <> " (" <> @reference <> ")"}
         >
@@ -512,7 +512,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     <article
       id={"card-" <> @module.name}
       class={[
-        "relative flex min-w-0 flex-col gap-2 overflow-hidden rounded-box border p-3 transition-[color,background-color,border-color,opacity]",
+        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-2 overflow-hidden rounded-box border p-3 transition-[color,background-color,border-color,opacity]",
         if(@selected, do: "border-primary", else: "border-line"),
         card_tint(@node_state == :initialized && @status),
         @node_state != :initialized && "border-dashed opacity-75"

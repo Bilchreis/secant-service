@@ -193,7 +193,9 @@ defmodule SecantServiceWeb.SECoPComponents do
   @doc """
   Marks a proxy module (one with `SecantService.SecNodes.Module.origin/1`);
   renders nothing for others. `compact` shows an icon with the origin in a
-  tooltip, for card headers where the module name needs the room.
+  tooltip, for card headers where the module name needs the room. The
+  tooltip wraps at `--tip-max` (default 20rem), which a card that clips its
+  overflow sets to the room it has.
   """
   def proxy_badge(assigns) do
     assigns =
@@ -205,7 +207,7 @@ defmodule SecantServiceWeb.SECoPComponents do
     <span
       :if={@origin && @compact}
       id={@id}
-      class="tooltip tooltip-left shrink-0 text-muted"
+      class="tooltip tooltip-left shrink-0 text-muted before:max-w-[var(--tip-max,20rem)]"
       data-tip={@tip}
       aria-label={@tip}
     >
