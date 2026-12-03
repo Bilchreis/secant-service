@@ -32,6 +32,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   use Phoenix.Component
 
   import SecantServiceWeb.CoreComponents, only: [icon: 1]
+  import SecantServiceWeb.SystemView, only: [role_path: 2]
 
   alias SecantService.PlotDB
   alias SecantService.SecNodes.Module
@@ -128,8 +129,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   through these values.
   """
   def derive(assigns, fun) do
-    new = fun.(assigns)
-
     old =
       case assigns do
         %{__changed__: %{sys: %{} = old_sys} = changed} when map_size(changed) == 1 ->
@@ -139,6 +138,42 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           %{}
       end
 
+    put_derived(assigns, fun.(assigns), old)
+  end
+
+  @doc """
+  As `derive/2`, for a `fun` that reads only `sys` and the assigns `keys`:
+  other assigns changing (a label, a class, slot content) then no longer
+  mark the derived values changed, and when neither `sys` nor any of `keys`
+  changed nothing derived is re-sent. Name every assign `fun` reads besides
+  `sys`, or a change of it is missed.
+
+      assigns =
+        derive(assigns, [:at, :role], fn a ->
+          %{shown: lookup(a.sys, SystemView.role_path(a.at, a.role), "value")}
+        end)
+  """
+  def derive(assigns, keys, fun) when is_list(keys) do
+    new = fun.(assigns)
+
+    old =
+      case assigns do
+        %{__changed__: changed} when is_map(changed) ->
+          cond do
+            Enum.any?(keys, &is_map_key(changed, &1)) -> %{}
+            not is_map_key(changed, :sys) -> new
+            is_map(changed.sys) -> fun.(%{assigns | sys: changed.sys})
+            true -> %{}
+          end
+
+        _ ->
+          %{}
+      end
+
+    put_derived(assigns, new, old)
+  end
+
+  defp put_derived(assigns, new, old) do
     Enum.reduce(new, assigns, fn {key, value}, acc ->
       case old do
         %{^key => ^value} -> Map.put(acc, key, value)
@@ -150,54 +185,133 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   ## Values
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :param, :string, required: true
   attr :path, :string, default: nil
   attr :key, :string, default: nil
+
+  attr :digits, :integer,
+    default: nil,
+    doc: "decimals of a number, always this many; nil: as the node sends it"
+
+  attr :unit, :boolean, default: true, doc: "show the unit after a number"
+
+  attr :width, :integer,
+    default: nil,
+    doc: "the least width in characters, so a changing value moves nothing around it"
+
+  attr :align, :atom, default: :right, values: [:left, :right], doc: "within `width`"
+  attr :blank, :string, default: nil, doc: "shown for an empty string"
   attr :class, :any, default: nil
 
-  @doc "A value with its unit, an error the node reported, or `—` before the first value."
+  @doc """
+  A value with its unit, an error the node reported, or `—` before the
+  first value. With `digits`, a number shows that many decimals (exponent
+  notation outside 0.001…100000); with `width`, it keeps a least width, so
+  a live value does not shift the layout around it as it changes.
+  """
   def sv_value(assigns) do
     assigns =
-      derive(assigns, fn a ->
+      derive(assigns, [:at, :role, :param, :path, :key, :digits, :unit, :blank], fn a ->
+        role = role_path(a.at, a.role)
+        shown = lookup(a.sys, role, a.param, a.path)
+
         %{
-          shown: lookup(a.sys, a.role, a.param, a.path),
-          id: dom_id(a.sys, [:v, a.role, a.param, a.path], a.key)
+          shown: shown,
+          text: value_text(shown, a.digits, a.unit, a.blank),
+          id: dom_id(a.sys, [:v, role, a.param, a.path], a.key)
         }
       end)
 
     ~H"""
     <span
       id={@id}
-      class={["font-mono tabular-nums", state_class(@shown), @class]}
+      class={[
+        "font-mono tabular-nums",
+        @width && "inline-block whitespace-nowrap",
+        @width && @align == :right && "text-right",
+        state_class(@shown),
+        @class
+      ]}
+      style={@width && "min-width: #{@width}ch"}
       title={title(@shown)}
     >
-      {text(@shown)}
+      {@text}
     </span>
     """
   end
 
+  defp value_text({:ok, "", _info}, _digits, _unit?, blank) when is_binary(blank), do: blank
+
+  defp value_text({:ok, value, info}, digits, unit?, _blank)
+       when is_number(value) and (is_integer(digits) or not unit?) do
+    number = if digits, do: format_number(value, digits), else: ValueFormat.number(value)
+
+    case info do
+      %{"unit" => unit} when unit? and is_binary(unit) and unit != "" -> number <> " " <> unit
+      _ -> number
+    end
+  end
+
+  defp value_text(shown, _digits, _unit?, _blank), do: text(shown)
+
+  @doc """
+  A number with `digits` decimals, in exponent notation outside
+  0.001…100000; an integer as it is.
+  """
+  def format_number(value, digits) when is_float(value) and is_integer(digits) and digits >= 0 do
+    magnitude = abs(value)
+
+    if magnitude != 0.0 and (magnitude >= 100_000 or magnitude < 0.001),
+      do: :io_lib.format(~c"~.*e", [max(digits, 1) + 1, value]) |> to_string(),
+      else: :erlang.float_to_binary(value, decimals: digits)
+  end
+
+  def format_number(value, _digits) when is_integer(value), do: Integer.to_string(value)
+
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :param, :string, default: "status"
   attr :key, :string, default: nil
+
+  attr :width, :integer,
+    default: nil,
+    doc: "a fixed width in characters, the text cut off to fit (its whole text is the tooltip)"
+
   attr :class, :any, default: nil
 
-  @doc "A module's status: its state colour and text (`status` must be declared)."
+  @doc """
+  A module's status: its state colour and text (`status` must be declared).
+  The whole text is also its tooltip; with `width` the status keeps that
+  width, so a text that changes length moves nothing around it.
+  """
   def sv_status(assigns) do
     assigns =
-      derive(assigns, fn a ->
-        {color, text} = status_of(a.sys, a.role, a.param)
-        %{color: color, text: text, id: dom_id(a.sys, [:s, a.role, a.param], a.key)}
+      derive(assigns, [:at, :role, :param, :key], fn a ->
+        role = role_path(a.at, a.role)
+        {color, text} = status_of(a.sys, role, a.param)
+        %{color: color, text: text, id: dom_id(a.sys, [:s, role, a.param], a.key)}
       end)
 
     ~H"""
-    <span id={@id} class={["inline-flex items-center gap-1.5 text-sm", @class]} data-status={@color}>
+    <span
+      id={@id}
+      class={[
+        "inline-flex items-center gap-1.5 text-sm",
+        @width && "justify-end align-middle",
+        @class
+      ]}
+      style={@width && "width: #{@width}ch"}
+      data-status={@color}
+      title={@text}
+    >
       <span class={[
         "size-2.5 shrink-0 rounded-full transition-colors",
         SecantServiceWeb.SECoPComponents.status_to_color(@color)
       ]}></span>
-      <span class={if(@color == nil, do: "text-muted")}>{@text}</span>
+      <span class={["min-w-0 truncate", @color == nil && "text-muted"]}>{@text}</span>
     </span>
     """
   end
@@ -224,6 +338,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   ## Writing
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :param, :string, required: true
   attr :path, :string, default: nil
@@ -234,15 +349,18 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   @doc "A field and Set button that write the parameter or member."
   def sv_input(assigns) do
     assigns =
-      derive(assigns, fn a ->
-        target = target(a.role, a.param, a.path)
+      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+        role = role_path(a.at, a.role)
+
+        target = target(role, a.param, a.path)
 
         %{
-          shown: lookup(a.sys, a.role, a.param, a.path),
-          enabled: writable?(a.sys, a.role, a.param),
+          role_path: role,
+          shown: lookup(a.sys, role, a.param, a.path),
+          enabled: writable?(a.sys, role, a.param),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
           write: Map.get(a.sys.writes, target),
-          id: dom_id(a.sys, [:i, a.role, a.param, a.path], a.key)
+          id: dom_id(a.sys, [:i, role, a.param, a.path], a.key)
         }
       end)
 
@@ -253,7 +371,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       phx-submit="sv_write"
       phx-change="sv_validate"
     >
-      <input type="hidden" name="role" value={@role} />
+      <input type="hidden" name="role" value={@role_path} />
       <input type="hidden" name="param" value={@param} />
       <input type="hidden" name="path" value={@path || ""} />
       <div class="join w-full">
@@ -286,6 +404,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :param, :string, required: true
   attr :path, :string, default: nil
@@ -296,18 +415,21 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   @doc "A switch for a bool or a two-member enum; clicking it writes the other state."
   def sv_toggle(assigns) do
     assigns =
-      derive(assigns, fn a ->
-        shown = lookup(a.sys, a.role, a.param, a.path)
+      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+        role = role_path(a.at, a.role)
+
+        shown = lookup(a.sys, role, a.param, a.path)
         states = two_states(shown)
 
         %{
+          role_path: role,
           shown: shown,
           states: states,
           on: on?(shown, states),
-          write: Map.get(a.sys.writes, target(a.role, a.param, a.path)),
+          write: Map.get(a.sys.writes, target(role, a.param, a.path)),
           enabled:
-            states != nil and match?({:ok, _, _}, shown) and writable?(a.sys, a.role, a.param),
-          id: dom_id(a.sys, [:t, a.role, a.param, a.path], a.key)
+            states != nil and match?({:ok, _, _}, shown) and writable?(a.sys, role, a.param),
+          id: dom_id(a.sys, [:t, role, a.param, a.path], a.key)
         }
       end)
 
@@ -326,7 +448,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           class="toggle toggle-sm toggle-primary"
           disabled={not @enabled or match?({:pending, _}, @write)}
           phx-click={@enabled && "sv_write"}
-          phx-value-role={@role}
+          phx-value-role={@role_path}
           phx-value-param={@param}
           phx-value-path={@path || ""}
           phx-value-value={@states && other_state(@on, @states)}
@@ -341,6 +463,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :param, :string, required: true
   attr :path, :string, default: nil
@@ -350,20 +473,23 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   @doc "A select of an enum's members; choosing one writes it."
   def sv_choice(assigns) do
     assigns =
-      derive(assigns, fn a ->
-        options = choice_options(a.sys, a.role, a.param, a.path)
+      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+        role = role_path(a.at, a.role)
 
-        current = current_value(lookup(a.sys, a.role, a.param, a.path))
+        options = choice_options(a.sys, role, a.param, a.path)
+
+        current = current_value(lookup(a.sys, role, a.param, a.path))
 
         %{
+          role_path: role,
           options: options,
           current: current,
           # no member to show as chosen: no value yet, or one the enum lacks
           unknown:
             options != [] and not Enum.any?(options, fn {_name, code} -> code == current end),
-          write: Map.get(a.sys.writes, target(a.role, a.param, a.path)),
-          enabled: options != [] and writable?(a.sys, a.role, a.param),
-          id: dom_id(a.sys, [:c, a.role, a.param, a.path], a.key)
+          write: Map.get(a.sys.writes, target(role, a.param, a.path)),
+          enabled: options != [] and writable?(a.sys, role, a.param),
+          id: dom_id(a.sys, [:c, role, a.param, a.path], a.key)
         }
       end)
 
@@ -376,7 +502,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       phx-change="sv_write"
       phx-auto-recover="ignore"
     >
-      <input type="hidden" name="role" value={@role} />
+      <input type="hidden" name="role" value={@role_path} />
       <input type="hidden" name="param" value={@param} />
       <input type="hidden" name="path" value={@path || ""} />
       <select
@@ -397,6 +523,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :command, :string, required: true
   attr :key, :string, default: nil
@@ -409,23 +536,26 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   """
   def sv_command(assigns) do
     assigns =
-      derive(assigns, fn a ->
-        command = command(a.sys, a.role, a.command)
-        target = command_target(a.role, a.command)
+      derive(assigns, [:at, :role, :command, :key], fn a ->
+        role = role_path(a.at, a.role)
+
+        command = command(a.sys, role, a.command)
+        target = command_target(role, a.command)
 
         %{
+          role_path: role,
           found: command != nil,
           has_arg: command != nil and is_map(command.argument),
           enabled: command != nil and a.sys.mode == :live and a.sys.writable?,
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
           write: Map.get(a.sys.writes, target),
-          id: dom_id(a.sys, [:x, a.role, a.command], a.key)
+          id: dom_id(a.sys, [:x, role, a.command], a.key)
         }
       end)
 
     ~H"""
     <form id={@id} class={["flex flex-col gap-1", @class]} phx-submit="sv_command">
-      <input type="hidden" name="role" value={@role} />
+      <input type="hidden" name="role" value={@role_path} />
       <input type="hidden" name="command" value={@command} />
       <div class="join">
         <input
@@ -457,6 +587,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :param, :string, required: true
   attr :path, :string, default: nil, doc: "the member the fields are in; nil: the whole value"
@@ -478,14 +609,17 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   """
   def sv_form(assigns) do
     assigns =
-      derive(assigns, fn a ->
-        target = form_target(a.role, a.param, a.path)
+      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+        role = role_path(a.at, a.role)
+
+        target = form_target(role, a.param, a.path)
 
         %{
-          enabled: writable?(a.sys, a.role, a.param),
+          role_path: role,
+          enabled: writable?(a.sys, role, a.param),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
           write: Map.get(a.sys.writes, target),
-          id: dom_id(a.sys, [:f, a.role, a.param, a.path], a.key)
+          id: dom_id(a.sys, [:f, role, a.param, a.path], a.key)
         }
       end)
 
@@ -499,7 +633,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       phx-change="sv_validate"
       phx-auto-recover="ignore"
     >
-      <input type="hidden" name="role" value={@role} />
+      <input type="hidden" name="role" value={@role_path} />
       <input type="hidden" name="param" value={@param} />
       <input type="hidden" name="path" value={@path || ""} />
       {render_slot(@inner_block)}
@@ -520,6 +654,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :param, :string, required: true
   attr :path, :string, required: true, doc: "the member, from the parameter (as for `sv_input`)"
@@ -534,12 +669,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   """
   def sv_field(assigns) do
     assigns =
-      derive(assigns, fn a ->
-        shown = lookup(a.sys, a.role, a.param, a.path)
-        options = field_options(a.sys, a.role, a.param, a.path, shown)
+      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+        role = role_path(a.at, a.role)
+
+        shown = lookup(a.sys, role, a.param, a.path)
+        options = field_options(a.sys, role, a.param, a.path, shown)
 
         draft =
-          Map.get(a.sys.drafts, field_target(a.role, a.param, a.path), %{text: nil, error: nil})
+          Map.get(a.sys.drafts, field_target(role, a.param, a.path), %{text: nil, error: nil})
 
         # the select's choice: the one made, else the member's current value
         chosen =
@@ -548,17 +685,18 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             else: encoded(current_value(shown))
 
         %{
+          role_path: role,
           shown: shown,
           options: options,
           chosen: chosen,
           # no option to show as chosen: a select must not fall back to its first
           unknown: options != nil and not Enum.any?(options, &(elem(&1, 1) == chosen)),
-          resolves: declared_info(a.sys, a.role, a.param, a.path) != nil,
+          resolves: declared_info(a.sys, role, a.param, a.path) != nil,
           enabled:
-            declared_info(a.sys, a.role, a.param, a.path) != nil and
-              writable?(a.sys, a.role, a.param),
+            declared_info(a.sys, role, a.param, a.path) != nil and
+              writable?(a.sys, role, a.param),
           draft: draft,
-          id: dom_id(a.sys, [:ff, a.role, a.param, a.path], a.key)
+          id: dom_id(a.sys, [:ff, role, a.param, a.path], a.key)
         }
       end)
 
@@ -658,6 +796,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   ## Plots
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :height, :integer, default: 260
   attr :class, :string, default: ""
@@ -677,17 +816,20 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   """
   def sv_plot(assigns) do
     assigns =
-      derive(assigns, fn a ->
-        module = Map.get(a.sys.modules, a.role)
+      derive(assigns, [:at, :role], fn a ->
+        role = role_path(a.at, a.role)
+
+        module = Map.get(a.sys.modules, role)
 
         %{
+          role_path: role,
           module: module,
-          plottable: plottable?(module, Map.get(a.sys.plots, a.role)),
-          plot_spec: Map.get(a.sys.plots, a.role),
+          plottable: plottable?(module, Map.get(a.sys.plots, role)),
+          plot_spec: Map.get(a.sys.plots, role),
           plot_mode: a.sys.mode,
           cursor: if(a.sys.mode == :historical, do: a.sys.at),
           span: if(a.sys.mode == :historical, do: a.sys.span),
-          id: plot_id(a.sys.node.uuid, a.role)
+          id: plot_id(a.sys.node.uuid, role)
         }
       end)
 
@@ -731,30 +873,36 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   ## SVG
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :param, :string, required: true
   attr :path, :string, default: nil
   attr :key, :string, default: nil
+  attr :class, :any, default: nil
   attr :rest, :global, include: ~w(x y dx dy text-anchor dominant-baseline font-size)
 
   @doc "An SVG `<text>` showing what `sv_value` shows."
   def sv_svg_text(assigns) do
     assigns =
-      derive(assigns, fn a ->
+      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+        role = role_path(a.at, a.role)
+
         %{
-          shown: lookup(a.sys, a.role, a.param, a.path),
-          id: dom_id(a.sys, [:vt, a.role, a.param, a.path], a.key)
+          role_path: role,
+          shown: lookup(a.sys, role, a.param, a.path),
+          id: dom_id(a.sys, [:vt, role, a.param, a.path], a.key)
         }
       end)
 
     ~H"""
-    <text id={@id} class={["fill-current font-mono", state_class(@shown)]} {@rest}>
+    <text id={@id} class={["fill-current font-mono", state_class(@shown), @class]} {@rest}>
       {text(@shown)}
     </text>
     """
   end
 
   attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
   attr :param, :string, required: true
   attr :path, :string, default: nil
@@ -777,39 +925,56 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   """
   def sv_svg_state(assigns) do
     assigns =
-      derive(assigns, fn a ->
-        shown = lookup(a.sys, a.role, a.param, a.path)
+      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+        role = role_path(a.at, a.role)
+
+        shown = lookup(a.sys, role, a.param, a.path)
         states = two_states(shown)
         on = on?(shown, states)
 
         %{
-          state: svg_state(shown, a.sys, a.role, a.param),
+          role_path: role,
+          state: svg_state(shown, a.sys, role, a.param),
           enabled:
-            states != nil and match?({:ok, _, _}, shown) and writable?(a.sys, a.role, a.param),
+            states != nil and match?({:ok, _, _}, shown) and writable?(a.sys, role, a.param),
           on: states && match?({:ok, _, _}, shown) && to_string(on),
           next: states && other_state(on, states),
-          id: dom_id(a.sys, [:g, a.role, a.param, a.path], a.key)
+          write: Map.get(a.sys.writes, target(role, a.param, a.path)),
+          id: dom_id(a.sys, [:g, role, a.param, a.path], a.key)
         }
       end)
 
+    # data-write shows a write's progress and outcome (styled in app.css);
+    # a rejected one also becomes the group's tooltip. Enter on a focused
+    # group toggles it, as a click does.
     ~H"""
     <g
       id={@id}
       data-state={@state}
       data-on={@on}
+      data-write={write_state(@write)}
       role={@enabled && "button"}
+      tabindex={@enabled && "0"}
+      aria-pressed={@enabled && @on}
+      aria-busy={match?({:pending, _}, @write) && "true"}
       class={["sv-svg-state group transition-colors", @enabled && "cursor-pointer", @class]}
-      phx-click={@enabled && "sv_write"}
-      phx-value-role={@role}
+      phx-click={@enabled && not match?({:pending, _}, @write) && "sv_write"}
+      phx-keydown={@enabled && not match?({:pending, _}, @write) && "sv_write"}
+      phx-key="Enter"
+      phx-value-role={@role_path}
       phx-value-param={@param}
       phx-value-path={@path || ""}
       phx-value-value={@next}
       {@rest}
     >
+      <title :if={match?({:error, _}, @write)} id={@id <> "-feedback"}>{elem(@write, 1)}</title>
       {render_slot(@inner_block)}
     </g>
     """
   end
+
+  defp write_state({tag, _}) when tag in [:pending, :ok, :error], do: Atom.to_string(tag)
+  defp write_state(_write), do: nil
 
   ## Helpers
 

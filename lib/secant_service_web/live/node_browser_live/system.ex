@@ -64,12 +64,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     %{uuid: uuid, local_name: local_name} = socket.assigns
 
     with {:ok, node} <- SecNodes.get_sec_node(uuid),
-         {:node, match} when match != nil <- {:node, Map.get(Systems.views(node), local_name)} do
+         {:node, match} when match != nil <- {:node, Systems.view(node, local_name)},
+         {:ok, spans} <- SecNodes.spans_of_session(uuid) do
       slots = slots(match)
       ids = Enum.map(slots, fn {_role, parameter} -> parameter.id end) |> Enum.uniq()
       last = SecNodes.latest_readings(ids)
 
-      {:ok, spans} = SecNodes.spans_of_session(uuid)
       covered = Gaps.from_spans(spans, System.os_time(:millisecond))
 
       first_ms =

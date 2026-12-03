@@ -292,3 +292,22 @@ html {
   stroke: var(--color-primary);
   stroke-width: 2;
 }
+.sv-svg-state[role="button"]:focus-visible {
+  outline: none;
+}
+.sv-svg-state[role="button"]:focus-visible .sv-shape {
+  stroke: var(--color-primary);
+  stroke-width: 2.5;
+}
+.sv-svg-state[data-write="pending"] .sv-shape {
+  animation: sv-pending 1s ease-in-out infinite alternate;
+}
+.sv-svg-state[data-write="error"] .sv-shape {
+  stroke: var(--color-st-error);
+  stroke-width: 2.5;
+}
+@keyframes sv-pending {
+  to {
+    opacity: 0.45;
+  }
+}

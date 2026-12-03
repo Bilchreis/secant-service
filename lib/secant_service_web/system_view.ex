@@ -73,6 +73,57 @@ defmodule SecantServiceWeb.SystemView do
   def split_role_path(role_path) when is_binary(role_path), do: String.split(role_path, ".")
 
   @doc """
+  The role path of `role` under the subsystem role path `at`; `at` nil is
+  the system itself (`role_path("mfc_1", "flow")` → `"mfc_1.flow"`). Every
+  widget takes `at` and does this itself, so a subsystem's panel can pass
+  its `at` on as it is.
+  """
+  def role_path(nil, role), do: role
+  def role_path(at, role) when is_binary(at) and is_binary(role), do: at <> "." <> role
+
+  @doc """
+  Declarations (a view, or a map with `required`, `optional` and
+  `commands`) with every role path moved under the subsystem role path `at`,
+  for a system that shows a subsystem with that subsystem's own panel.
+  """
+  def at(declarations, nil), do: declarations
+
+  def at(declarations, at) when is_binary(at) do
+    Enum.reduce([:required, :optional, :commands], declarations, fn kind, acc ->
+      Map.update(acc, kind, %{}, fn paths ->
+        Map.new(paths, fn {path, names} -> {role_path(at, path), names} end)
+      end)
+    end)
+  end
+
+  @doc """
+  Declarations for a part that may be missing: everything required becomes
+  optional, so the system matches without it.
+  """
+  def optional(declarations) do
+    declarations
+    |> Map.put(
+      :optional,
+      merge_names(Map.get(declarations, :optional, %{}), Map.get(declarations, :required, %{}))
+    )
+    |> Map.put(:required, %{})
+  end
+
+  @doc """
+  Merges declarations into one map with `required`, `optional` and
+  `commands`, joining the names declared for a role path.
+  """
+  def merge(list) do
+    Enum.reduce(list, %{required: %{}, optional: %{}, commands: %{}}, fn declarations, acc ->
+      Map.new(acc, fn {kind, paths} ->
+        {kind, merge_names(paths, Map.get(declarations, kind, %{}))}
+      end)
+    end)
+  end
+
+  defp merge_names(a, b), do: Map.merge(a, b, fn _path, x, y -> Enum.uniq(x ++ y) end)
+
+  @doc """
   The assigns a page calls a view body with: the context `sys`, and the
   change tracking of the page's component that renders the body, so a value
   update re-sends only the widgets whose values changed. Pages re-mount when
