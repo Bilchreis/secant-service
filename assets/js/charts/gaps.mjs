@@ -479,7 +479,8 @@ export const Gaps = {
     if (m && m.band) return null;
     if (this._gapArray() && (!m || m.elem == null || this._gapList().length === 0)) return null;
     const symbol = this._symbols ? this._symbols[j] : undefined;
-    return { ...this._gapDataPatch(data, symbol), sampling: this._sampling(data, false) };
+    const stacked = this._stacked && this._stacked.has(j);
+    return { ...this._gapDataPatch(data, symbol), sampling: this._sampling(data, stacked) };
   },
 
   // A line's data patch: a reading a break left on its own gets a marker
@@ -504,7 +505,8 @@ export const Gaps = {
   },
 
   // sampling of a drawn line: LTTB keeps one null per frame, so a line with
-  // breaks (or a band) is not sampled
+  // breaks (or a band, or a stacked area: its points must stay in line with
+  // the others of its stack) is not sampled
   _sampling(data, banded) {
     return banded || hasNull(data) ? "none" : "lttb";
   },

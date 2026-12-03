@@ -312,7 +312,12 @@ export const EChartsChart = {
     // draw no reading as a point (band helpers are stacked, heatmaps and
     // state bands are no lines)
     // (undefined: the theme's default)
-    this._symbols = (option.series || []).map((s) => (s && s.type === "line" && !s.stack ? s.symbol : null));
+    this._symbols = (option.series || []).map((s) =>
+      s && s.type === "line" && (!s.stack || s._stacked) ? s.symbol : null,
+    );
+    // stacked areas (a custom plot's `stack`): ECharts stacks their points
+    // by position, so they are never sampled (./gaps.mjs)
+    this._stacked = new Set((option.series || []).flatMap((s, j) => (s && s._stacked ? [j] : [])));
     if (slider) this._setSlider(true);
     if (shown && full && (shown[0] > full[0] || shown[1] < full[1])) {
       this._chart.dispatchAction({ type: "dataZoom", startValue: shown[0], endValue: shown[1] });

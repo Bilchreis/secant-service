@@ -245,16 +245,21 @@ defmodule SecantService.PlotDB do
 
   # a custom lines plot: the readings of `name` fan out to its traces, each
   # taking the number at its path; readings without one give no point
+  # (a stacked trace's a point without a number)
   def trace_updates(%{traces: traces, option: option}, datapoints, name) do
     updates =
       for entry <- Map.get(traces, name, []),
           index = series_index(option, entry.series),
           index != nil do
+        # a stacked trace keeps a point for every reading (see
+        # `TimePlot.build_lines/3`)
+        keep_nil? = Map.get(entry, :stack) != nil
+
         data =
           for {value, ts} <- datapoints,
-              x = Trace.extract(value, entry.path, entry.index),
-              x != nil,
-              do: [ts, x]
+              point = [ts, Trace.extract(value, entry.path, entry.index)],
+              keep_nil? or List.last(point) != nil,
+              do: point
 
         %{seriesIndex: index, data: data}
       end

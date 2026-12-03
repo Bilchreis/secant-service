@@ -35,6 +35,10 @@ defmodule SecantService.PlotDB.TimePlot do
 
   def max_array_len, do: @max_array_len
 
+  # the height a plot on panels is laid out for until `fit_height/2` knows
+  # the real one
+  @panel_height 340
+
   @doc "The plot of `lines` (value first), or `:not_plottable`."
   def build([%{param: value} | _] = lines, mode) do
     case DTypePlot.for_datainfo(value.datainfo) do
@@ -133,16 +137,24 @@ defmodule SecantService.PlotDB.TimePlot do
   A custom lines plot (`SecantService.PlotDB.LinesPlot`) of resolved trace
   entries (`SecantService.PlotDB.Traces.resolve/2`): one window per distinct
   parameter, each trace's numbers extracted from it, drawn as number lines on
-  one or two y-axes, with recording gaps and, in the data browser, bands on
-  whole number parameters.
+  one or two y-axes, or on panels stacked vertically (`panels`), with
+  recording gaps and, in the data browser, bands on whole number parameters.
+
+  Stacked traces (`stack`) are filled areas on top of each other. ECharts
+  stacks the points of a time plot by their position, so a stacked trace
+  keeps a point for every reading, without a number where it has none, and
+  is never thinned out by sampling; the traces of one stack read the same
+  parameter, so their points line up.
 
   Besides `option` the plot carries `lines` (by series name, as plots do),
   `resolved` (one line per distinct parameter, `%{param:, series:,
-  setpoint?:, hidden?:}`, which the window handlers fetch and gaps and bands
-  read) and `traces` (parameter name → its trace entries, which live
-  readings fan out to, see `SecantService.PlotDB.trace_updates/3`).
+  setpoint?:, hidden?:, stacked?:}`, which the window handlers fetch and gaps
+  and bands read) and `traces` (parameter name → its trace entries, which
+  live readings fan out to, see `SecantService.PlotDB.trace_updates/3`).
+  A plot on panels carries `_panels` on its option, the number of panels,
+  for `fit_height/2`.
   """
-  def build_lines(entries, %{axes: axes}, mode) do
+  def build_lines(entries, %{axes: axes} = spec, mode) do
     fetch_lines =
       entries
       |> Enum.group_by(& &1.param.name)
@@ -151,12 +163,14 @@ defmodule SecantService.PlotDB.TimePlot do
           param: first.param,
           series: first.param.name,
           setpoint?: Enum.any?(group, & &1.setpoint?),
-          hidden?: false
+          hidden?: false,
+          stacked?: Enum.any?(group, &stacked?/1)
         }
       end)
 
     fetched = Enum.map(fetch_lines, &{&1, fetch(&1, mode)})
     windows = Map.new(fetched, fn {line, window} -> {line.param.name, window} end)
+    panels = panels(entries, spec)
 
     series =
       for entry <- entries do
@@ -169,27 +183,39 @@ defmodule SecantService.PlotDB.TimePlot do
           setpoint: entry.series == "target"
         )
         |> put_label(entry.label)
-        |> put_axis(entry.axis)
+        |> put_axis(if(panels, do: 0, else: entry.axis))
+        |> put_stack(entry)
       end
 
     legend_selected = for e <- entries, e.hidden?, into: %{}, do: {e.series, false}
 
-    series
-    |> Scalar.timeseries_option(axis_unit(entries, axes, 0), mode, legend_selected)
-    |> put_second_axis(entries, axes)
+    option = Scalar.timeseries_option(series, axis_unit(entries, axes, 0), mode, legend_selected)
+
+    option =
+      if panels,
+        do: put_panels(option, entries, panels, mode),
+        else: put_second_axis(option, entries, axes)
+
+    option
     |> custom_plot(entries, fetch_lines, fetched)
     |> Bands.put(fetched, mode)
     |> Gaps.put(fetch_lines, gap_window(mode))
   end
 
+  defp stacked?(entry), do: Map.get(entry, :stack) != nil
+
   # a reading without a number where the trace reads gives no point (not a
-  # break): a transient error reading doesn't cut the line
+  # break): a transient error reading doesn't cut the line. A stacked trace
+  # keeps it, without a number, so its points stay in line with the others
+  # of its stack.
   defp extract_points(ts, vals, entry) do
+    keep_nil? = stacked?(entry)
+
     ts
     |> Enum.zip(vals)
     |> Enum.flat_map(fn {t, v} ->
       case Trace.extract(v, entry.path, entry.index) do
-        nil -> []
+        nil -> if keep_nil?, do: [{t, nil}], else: []
         x -> [{t, x}]
       end
     end)
@@ -202,12 +228,50 @@ defmodule SecantService.PlotDB.TimePlot do
   defp put_axis(series, 1), do: Map.put(series, :yAxisIndex, 1)
   defp put_axis(series, _axis), do: series
 
+  # a filled area on the ones before it in its stack (stacks are per panel);
+  # never sampled, which would drop different points from each trace
+  defp put_stack(series, %{stack: stack, panel: panel}) when is_binary(stack) do
+    series
+    |> Map.delete(:sampling)
+    |> Map.merge(%{
+      stack: "#{panel}:#{stack}",
+      areaStyle: %{opacity: 0.45},
+      lineStyle: %{width: 1},
+      _stacked: true
+    })
+  end
+
+  defp put_stack(series, _entry), do: series
+
+  # The panels drawn, in order: `{panel index, its spec}` for each panel
+  # with a trace, or nil for a plot on one panel.
+  defp panels(entries, spec) do
+    specs = Map.get(spec, :panels) || []
+
+    if specs == [] and Enum.all?(entries, &(&1.panel == 0)) do
+      nil
+    else
+      entries
+      |> Enum.map(& &1.panel)
+      |> Enum.uniq()
+      |> Enum.sort()
+      |> Enum.map(&{&1, panel_spec(Enum.at(specs, &1))})
+    end
+  end
+
+  defp panel_spec(%{} = spec), do: spec
+  defp panel_spec(_spec), do: %{}
+
   # an axis's label: the plot's name and unit for it, else the unit of its
   # first trace
   defp axis_unit(entries, axes, index) do
     spec = Enum.at(axes || [], index) || %{}
+    axis_label(spec, Enum.find_value(entries, &(&1.axis == index && &1.unit)))
+  end
+
+  defp axis_label(spec, first_unit) do
     name = spec[:name]
-    unit = spec[:unit] || Enum.find_value(entries, &(&1.axis == index && &1.unit))
+    unit = spec[:unit] || first_unit
 
     case {name, unit} do
       {nil, unit} -> unit
@@ -215,6 +279,84 @@ defmodule SecantService.PlotDB.TimePlot do
       {name, unit} -> "#{name} (#{unit})"
     end
   end
+
+  # One grid, time axis and y-axis per panel, the time axes zoomed and moved
+  # together; only the lowest panel labels its time axis.
+  defp put_panels(option, entries, panels, mode) do
+    n = length(panels)
+    position = panels |> Enum.with_index() |> Map.new(fn {{panel, _}, i} -> {panel, i} end)
+
+    series =
+      Enum.zip_with(option.series, entries, fn series, entry ->
+        i = Map.fetch!(position, entry.panel)
+        Map.merge(series, %{xAxisIndex: i, yAxisIndex: i})
+      end)
+
+    x_axes =
+      for i <- 0..(n - 1) do
+        axis = Map.put(option.xAxis, :gridIndex, i)
+
+        if i < n - 1,
+          do: Map.merge(axis, %{axisLabel: %{show: false}, axisTick: %{show: false}}),
+          else: axis
+      end
+
+    y_axes =
+      panels
+      |> Enum.with_index()
+      |> Enum.map(fn {{panel, spec}, i} ->
+        first_unit = Enum.find_value(entries, &(&1.panel == panel && &1.unit))
+
+        option.yAxis
+        |> Map.merge(%{gridIndex: i, name: axis_label(spec, first_unit) || ""})
+        |> put_limit(:min, spec[:min])
+        |> put_limit(:max, spec[:max])
+      end)
+
+    option =
+      option
+      |> Map.merge(%{
+        series: series,
+        xAxis: x_axes,
+        yAxis: y_axes,
+        grid: panel_grids(n, @panel_height),
+        axisPointer: %{link: [%{xAxisIndex: "all"}]},
+        _panels: n
+      })
+
+    if mode == :historical, do: Builders.history_zoom(option, x_axes: n), else: option
+  end
+
+  defp put_limit(axis, _key, nil), do: axis
+  defp put_limit(axis, key, value) when is_number(value), do: Map.put(axis, key, value)
+  defp put_limit(axis, _key, _value), do: axis
+
+  # Panels in pixels: the legend and the first axis name above the first
+  # panel, an axis name between panels, the time axis under the last.
+  defp panel_grids(n, height) do
+    {top, gap, bottom} = {44, 32, 40}
+    row = max((height - top - bottom - (n - 1) * gap) / n, 24)
+
+    for i <- 0..(n - 1) do
+      %{top: round(top + i * (row + gap)), height: round(row), left: 60, right: 24}
+    end
+  end
+
+  @doc "The least height of a chart of `plot`: room for each of its panels."
+  def min_height(%{option: %{_panels: n}}) when is_integer(n), do: 90 * n + 80
+  def min_height(_plot), do: 0
+
+  @doc """
+  Lays a plot on panels out for a chart `height` pixels high, so the axis
+  names and the time axis keep their room on short and tall charts alike.
+  Other plots are returned as they are.
+  """
+  def fit_height(%{option: %{_panels: n} = option} = plot, height)
+      when is_integer(n) and is_number(height) do
+    %{plot | option: %{option | grid: panel_grids(n, height)}}
+  end
+
+  def fit_height(plot, _height), do: plot
 
   defp put_second_axis(option, entries, axes) do
     if Enum.any?(entries, &(&1.axis == 1)) do

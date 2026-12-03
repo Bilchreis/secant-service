@@ -40,7 +40,9 @@ defmodule SecantService.PlotDB.Traces do
           unit: String.t() | nil,
           setpoint?: boolean(),
           hidden?: boolean(),
-          axis: 0 | 1
+          axis: 0 | 1,
+          panel: non_neg_integer(),
+          stack: String.t() | nil
         }
 
   @doc """
@@ -286,7 +288,13 @@ defmodule SecantService.PlotDB.Traces do
       unit: unit(param.datainfo, trace.path, index),
       setpoint?: trace.setpoint? == true,
       hidden?: trace.hidden? == true,
-      axis: if(trace.axis == 1, do: 1, else: 0)
+      axis: if(trace.axis == 1, do: 1, else: 0),
+      panel: if(is_integer(trace.panel) and trace.panel >= 0, do: trace.panel, else: 0),
+      # a setpoint holds its readings: it is never stacked
+      stack:
+        if(is_binary(trace.stack) and trace.stack != "" and trace.setpoint? != true,
+          do: trace.stack
+        )
     }
   end
 
