@@ -92,3 +92,13 @@ config :phoenix_live_view,
 
 # Disable swoosh api client as it is only required for production adapters.
 config :swoosh, :api_client, false
+
+# Load the SECoP system definitions of a secant-systems checkout next to this
+# one (https://github.com/Bilchreis/secant-systems), reloaded within seconds of
+# a change there. SECANT_SYSTEMS_DIR points elsewhere, or turns it off when
+# set empty (config/runtime.exs).
+secant_systems_lib = Path.expand("../../secant-systems/lib", __DIR__)
+
+if File.dir?(secant_systems_lib) do
+  config :secant_service, :systems_dir, secant_systems_lib
+end
