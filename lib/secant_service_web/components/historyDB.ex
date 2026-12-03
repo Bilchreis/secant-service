@@ -635,6 +635,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   def handle_async(:load_plot, {:ok, plot}, socket) do
     height = chart_height(plot, socket.assigns.base_height)
+
     plot =
       plot
       |> SecantService.PlotDB.DTypes.Struct.fit_height(height)
