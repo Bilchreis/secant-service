@@ -184,7 +184,7 @@ defmodule SecantService.PlotDB.TimePlot do
         entry.series
         |> Scalar.scalar_line_series(ts, vals,
           held: entry.setpoint?,
-          setpoint: entry.series |> String.split("@") |> hd() == "target"
+          setpoint: entry.param.name == "target" and entry.path == [] and entry.index == nil
         )
         |> put_label(entry.label)
         |> put_axis(entry.axis)
