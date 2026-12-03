@@ -109,9 +109,12 @@ A card body that raises while rendering breaks the dashboard of the nodes
 bound to that system until the file is fixed or removed; that is picked up
 within seconds like any change.
 
-In development, Phoenix's code reloader recompiles the application but not
-the directory. After changing application code that definitions use at
-compile time (macros, structs), `touch` a definition file.
+In development, the `lib/` of a secant-systems checkout next to this one
+(`../secant-systems/lib`) is loaded by default; `SECANT_SYSTEMS_DIR` names
+another directory, or turns loading off when set empty. Phoenix's code
+reloader recompiles the application but not the directory. After changing
+application code that definitions use at compile time (macros, structs),
+`touch` a definition file.
 
 ## Checking a directory
 

@@ -22,10 +22,12 @@ end
 
 # A directory of SECoP system definition sources (`.ex` files), compiled and
 # reloaded by the running service; see `SecantServiceWeb.Systems.Loader` and
-# the README. Tests load their own directories.
+# the README. Tests load their own directories. In dev, an empty value turns
+# off the default from config/dev.exs.
 if config_env() != :test do
   case System.get_env("SECANT_SYSTEMS_DIR") do
-    dir when dir in [nil, ""] -> nil
+    nil -> nil
+    "" -> config :secant_service, :systems_dir, nil
     dir -> config :secant_service, :systems_dir, dir
   end
 end
