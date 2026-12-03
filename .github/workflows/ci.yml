@@ -90,4 +90,4 @@ jobs:
       # The pure parts of the chart hook (where lines break at recording
       # gaps, how system plots' display labels show); no npm packages needed.
       - name: Test chart hook
-        run: node --test assets/js/charts/gaps.test.mjs assets/js/charts/labels.test.mjs assets/js/charts/cursor.test.mjs assets/js/system_timeline.test.mjs
+        run: node --test assets/js/charts/gaps.test.mjs assets/js/charts/labels.test.mjs assets/js/charts/layout.test.mjs assets/js/charts/cursor.test.mjs assets/js/system_timeline.test.mjs

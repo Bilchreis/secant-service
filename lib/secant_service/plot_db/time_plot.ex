@@ -155,6 +155,10 @@ defmodule SecantService.PlotDB.TimePlot do
   for `fit_height/2`.
   """
   def build_lines(entries, %{axes: axes} = spec, mode) do
+    panels = panels(entries, spec)
+    entries = Enum.map(entries, &put_effective_axis(&1, panels))
+    entries = drop_mixed_stacks(entries)
+
     fetch_lines =
       entries
       |> Enum.group_by(& &1.param.name)
@@ -170,7 +174,7 @@ defmodule SecantService.PlotDB.TimePlot do
 
     fetched = Enum.map(fetch_lines, &{&1, fetch(&1, mode)})
     windows = Map.new(fetched, fn {line, window} -> {line.param.name, window} end)
-    panels = panels(entries, spec)
+    position = panel_positions(panels)
 
     series =
       for entry <- entries do
@@ -183,13 +187,17 @@ defmodule SecantService.PlotDB.TimePlot do
           setpoint: entry.series == "target"
         )
         |> put_label(entry.label)
-        |> put_axis(if(panels, do: 0, else: entry.axis))
+        |> put_axis(entry.axis)
+        |> put_panel(position, entry)
         |> put_stack(entry)
       end
 
     legend_selected = for e <- entries, e.hidden?, into: %{}, do: {e.series, false}
 
-    option = Scalar.timeseries_option(series, axis_unit(entries, axes, 0), mode, legend_selected)
+    option =
+      series
+      |> Scalar.timeseries_option(axis_unit(entries, axes, 0), mode, legend_selected)
+      |> stacked_from_zero(entries, 0)
 
     option =
       if panels,
@@ -201,6 +209,30 @@ defmodule SecantService.PlotDB.TimePlot do
     |> Bands.put(fetched, mode)
     |> Gaps.put(fetch_lines, gap_window(mode))
   end
+
+  # on panels a trace's axis is its panel's only one
+  defp put_effective_axis(entry, nil), do: entry
+  defp put_effective_axis(entry, _panels), do: %{entry | axis: 0}
+
+  # ECharts stacks the points of a time plot by their position: the traces
+  # of one stack line up only when they read the same parameter. A stack
+  # (per panel and axis) over several parameters is drawn as plain lines.
+  defp drop_mixed_stacks(entries) do
+    mixed =
+      entries
+      |> Enum.filter(&stacked?/1)
+      |> Enum.group_by(&stack_key/1, & &1.param.name)
+      |> Enum.filter(fn {_key, names} -> length(Enum.uniq(names)) > 1 end)
+      |> MapSet.new(fn {key, _names} -> key end)
+
+    Enum.map(entries, fn entry ->
+      if stacked?(entry) and MapSet.member?(mixed, stack_key(entry)),
+        do: %{entry | stack: nil},
+        else: entry
+    end)
+  end
+
+  defp stack_key(entry), do: "#{entry.panel}:#{entry.axis}:#{entry.stack}"
 
   defp stacked?(entry), do: Map.get(entry, :stack) != nil
 
@@ -228,27 +260,47 @@ defmodule SecantService.PlotDB.TimePlot do
   defp put_axis(series, 1), do: Map.put(series, :yAxisIndex, 1)
   defp put_axis(series, _axis), do: series
 
-  # a filled area on the ones before it in its stack (stacks are per panel);
-  # never sampled, which would drop different points from each trace
-  defp put_stack(series, %{stack: stack, panel: panel}) when is_binary(stack) do
+  # a filled area on the ones before it in its stack (stacks are per panel
+  # and axis); never sampled, which would drop different points from each
+  # trace, and not in large mode, which draws no areas reliably
+  defp put_stack(series, %{stack: stack} = entry) when is_binary(stack) do
     series
     |> Map.delete(:sampling)
     |> Map.merge(%{
-      stack: "#{panel}:#{stack}",
+      stack: stack_key(entry),
       areaStyle: %{opacity: 0.45},
       lineStyle: %{width: 1},
+      large: false,
       _stacked: true
     })
   end
 
   defp put_stack(series, _entry), do: series
 
+  defp put_panel(series, nil, _entry), do: series
+
+  defp put_panel(series, position, entry) do
+    i = Map.fetch!(position, entry.panel)
+    Map.merge(series, %{xAxisIndex: i, yAxisIndex: i})
+  end
+
+  # An axis with a stack starts at 0 (`scale` would cut off the lowest
+  # area), unless its spec sets a least value.
+  defp stacked_from_zero(%{yAxis: axis} = option, entries, index) when is_map(axis),
+    do: %{option | yAxis: from_zero(axis, entries, &(&1.axis == index))}
+
+  defp from_zero(axis, entries, on_axis?) do
+    if Map.get(axis, :min) == nil and Enum.any?(entries, &(on_axis?.(&1) and stacked?(&1))),
+      do: Map.put(axis, :min, 0),
+      else: axis
+  end
+
   # The panels drawn, in order: `{panel index, its spec}` for each panel
   # with a trace, or nil for a plot on one panel.
   defp panels(entries, spec) do
-    specs = Map.get(spec, :panels) || []
+    specs = panel_specs(spec)
 
-    if specs == [] and Enum.all?(entries, &(&1.panel == 0)) do
+    if specs == [] do
       nil
     else
       entries
@@ -259,8 +311,16 @@ defmodule SecantService.PlotDB.TimePlot do
     end
   end
 
+  defp panel_specs(%{panels: specs}) when is_list(specs), do: specs
+  defp panel_specs(_spec), do: []
+
   defp panel_spec(%{} = spec), do: spec
   defp panel_spec(_spec), do: %{}
+
+  defp panel_positions(nil), do: nil
+
+  defp panel_positions(panels),
+    do: panels |> Enum.with_index() |> Map.new(fn {{panel, _}, i} -> {panel, i} end)
 
   # an axis's label: the plot's name and unit for it, else the unit of its
   # first trace
@@ -270,8 +330,8 @@ defmodule SecantService.PlotDB.TimePlot do
   end
 
   defp axis_label(spec, first_unit) do
-    name = spec[:name]
-    unit = spec[:unit] || first_unit
+    name = text(spec[:name])
+    unit = text(spec[:unit]) || first_unit
 
     case {name, unit} do
       {nil, unit} -> unit
@@ -280,21 +340,17 @@ defmodule SecantService.PlotDB.TimePlot do
     end
   end
 
+  defp text(value) when is_binary(value) and value != "", do: value
+  defp text(_value), do: nil
+
   # One grid, time axis and y-axis per panel, the time axes zoomed and moved
   # together; only the lowest panel labels its time axis.
   defp put_panels(option, entries, panels, mode) do
     n = length(panels)
-    position = panels |> Enum.with_index() |> Map.new(fn {{panel, _}, i} -> {panel, i} end)
-
-    series =
-      Enum.zip_with(option.series, entries, fn series, entry ->
-        i = Map.fetch!(position, entry.panel)
-        Map.merge(series, %{xAxisIndex: i, yAxisIndex: i})
-      end)
 
     x_axes =
       for i <- 0..(n - 1) do
-        axis = Map.put(option.xAxis, :gridIndex, i)
+        axis = option.xAxis |> Map.put(:gridIndex, i) |> shared_extent(option.series, mode)
 
         if i < n - 1,
           do: Map.merge(axis, %{axisLabel: %{show: false}, axisTick: %{show: false}}),
@@ -302,21 +358,20 @@ defmodule SecantService.PlotDB.TimePlot do
       end
 
     y_axes =
-      panels
-      |> Enum.with_index()
-      |> Enum.map(fn {{panel, spec}, i} ->
+      for {{panel, spec}, i} <- Enum.with_index(panels) do
         first_unit = Enum.find_value(entries, &(&1.panel == panel && &1.unit))
 
         option.yAxis
         |> Map.merge(%{gridIndex: i, name: axis_label(spec, first_unit) || ""})
+        |> Map.delete(:min)
         |> put_limit(:min, spec[:min])
         |> put_limit(:max, spec[:max])
-      end)
+        |> from_zero(entries, &(&1.panel == panel))
+      end
 
     option =
       option
       |> Map.merge(%{
-        series: series,
         xAxis: x_axes,
         yAxis: y_axes,
         grid: panel_grids(n, @panel_height),
@@ -326,6 +381,26 @@ defmodule SecantService.PlotDB.TimePlot do
 
     if mode == :historical, do: Builders.history_zoom(option, x_axes: n), else: option
   end
+
+  # Every panel's time axis spans the readings of all of them: ECharts would
+  # fit each to its own, and zoom them apart. A live plot's axes have their
+  # range already (the chart keeps "all" in line itself).
+  defp shared_extent(axis, series, :historical) do
+    times =
+      Enum.flat_map(series, fn s ->
+        case s.data do
+          [] -> []
+          [[first | _] | _] = data -> [first, data |> List.last() |> hd()]
+        end
+      end)
+
+    case times do
+      [] -> axis
+      times -> Map.merge(axis, %{min: Enum.min(times), max: Enum.max(times)})
+    end
+  end
+
+  defp shared_extent(axis, _series, _mode), do: axis
 
   defp put_limit(axis, _key, nil), do: axis
   defp put_limit(axis, key, value) when is_number(value), do: Map.put(axis, key, value)
@@ -370,6 +445,8 @@ defmodule SecantService.PlotDB.TimePlot do
         scale: true,
         splitLine: %{show: false}
       }
+
+      right = from_zero(right, entries, &(&1.axis == 1))
 
       # the right axis's name sits in the top right corner, where the zoom
       # tools are: the plot starts lower, so both axis names clear them

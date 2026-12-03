@@ -17,11 +17,9 @@ import { Arrays } from "./arrays";
 import { ArrayLatest } from "./array_latest";
 import { Live } from "./live";
 import { Setpoints } from "./setpoints";
-import { Gaps, regionMarks } from "./gaps.mjs";
+import { Gaps, regionPatches, regionSeries, seriesSymbols, stackedSeries, timeAxes } from "./gaps.mjs";
+import { sliderGrids } from "./layout.mjs";
 import { Cursor } from "./cursor.mjs";
-
-// the id of the series that draws the gap regions
-const GAP_REGIONS = "gap-regions";
 
 // The chart hook of every plot (live and history; numbers, enums, arrays,
 // structs). Its methods are split by concern over the modules imported
@@ -216,16 +214,15 @@ export const EChartsChart = {
     );
   },
 
-  // A series patch with the gap regions' patch after it (by id)
+  // A series patch with the gap regions' patches after it (by id), one per
+  // time axis
   _withRegions(patches) {
     if (!this._gapsOn) return patches;
-    const { areas, lines } = regionMarks(this._gapRegions());
-    return [...patches, { id: GAP_REGIONS, markArea: { data: areas }, markLine: { data: lines } }];
+    return [...patches, ...regionPatches(this._xAxisCount, this._gapRegions())];
   },
 
-  // The series that holds the gap regions: no data of its own, no name (no
-  // legend entry), its marks behind every line and heatmap cell
-  _regionSeries() {
+  // The series that draw the gap regions, one per time axis (./gaps.mjs)
+  _regionSeries(option) {
     const css = getComputedStyle(document.documentElement);
     const muted = css.getPropertyValue("--sc-muted").trim() || "#888";
     const fill = { color: muted, opacity: isDarkTheme() ? 0.12 : 0.08 };
@@ -233,26 +230,7 @@ export const EChartsChart = {
     // the same in every state: a blurred series' marks would fade
     const area = { itemStyle: fill, emphasis: { itemStyle: fill }, blur: { itemStyle: fill } };
     const line = { lineStyle: edge, emphasis: { lineStyle: edge }, blur: { lineStyle: edge } };
-    const { areas, lines } = regionMarks(this._gapRegions());
-    return {
-      id: GAP_REGIONS,
-      type: "line",
-      data: [],
-      silent: true,
-      animation: false,
-      xAxisIndex: 0,
-      yAxisIndex: 0,
-      markArea: { silent: true, z: 0, animation: false, label: { show: false }, ...area, data: areas },
-      markLine: {
-        silent: true,
-        z: 1,
-        animation: false,
-        symbol: "none",
-        label: { show: false },
-        ...line,
-        data: lines,
-      },
-    };
+    return regionSeries(option, this._gapRegions(), { area, line });
   },
 
   // exactly one reading with a value (a gap in an array is a null)
@@ -308,16 +286,10 @@ export const EChartsChart = {
       option = { ...option, legend: { ...option.legend, selected } };
     }
     this._chart.setOption(option, { notMerge: true });
-    // each drawn line's own marker, for _dataPatch; null for series that
-    // draw no reading as a point (band helpers are stacked, heatmaps and
-    // state bands are no lines)
-    // (undefined: the theme's default)
-    this._symbols = (option.series || []).map((s) =>
-      s && s.type === "line" && (!s.stack || s._stacked) ? s.symbol : null,
-    );
-    // stacked areas (a custom plot's `stack`): ECharts stacks their points
-    // by position, so they are never sampled (./gaps.mjs)
-    this._stacked = new Set((option.series || []).flatMap((s, j) => (s && s._stacked ? [j] : [])));
+    // each drawn line's own marker, for _dataPatch, and which are stacked
+    // areas (./gaps.mjs)
+    this._symbols = seriesSymbols(option.series);
+    this._stacked = stackedSeries(option.series);
     if (slider) this._setSlider(true);
     if (shown && full && (shown[0] > full[0] || shown[1] < full[1])) {
       this._chart.dispatchAction({ type: "dataZoom", startValue: shown[0], endValue: shown[1] });
@@ -353,8 +325,21 @@ export const EChartsChart = {
     const update = {
       dataZoom: on ? [...zooms, { type: "slider", xAxisIndex: axes, bottom: 8, filterMode }] : zooms,
     };
-    // make room below the time axis so the slider doesn't cover its labels
-    if (this._xAxisCount === 1) {
+    // make room below the time axis so the slider doesn't cover its labels:
+    // on several grids, all of them move up (./layout.mjs), and back
+    if (this._xAxisCount > 1) {
+      if (on) {
+        const grids = current.grid || [];
+        const squeezed = sliderGrids(grids, this._chart.getHeight(), 40);
+        if (squeezed) {
+          this._sliderSaved = grids.map((g) => ({ top: g.top, height: g.height }));
+          update.grid = squeezed.map((g) => ({ top: g.top, height: g.height }));
+        }
+      } else if (this._sliderSaved) {
+        update.grid = this._sliderSaved;
+        this._sliderSaved = null;
+      }
+    } else {
       const grid = (current.grid || [])[0] || {};
       if (on && this._gridBottom == null) this._gridBottom = typeof grid.bottom === "number" ? grid.bottom : 40;
       update.grid = { bottom: on ? this._gridBottom + 40 : (this._gridBottom ?? 40) };
@@ -516,6 +501,8 @@ export const EChartsChart = {
   // time cursor (./cursor.mjs).
   _composeOption(option) {
     const composed = this._withBands(this._composeBase(option));
+    // where the pointer finds a gap (./arrays.js)
+    this._timeAxes = timeAxes(composed);
     if (!this._gapsOn) return this._withCursor(composed);
     // the heatmap's colour scale covers its own series only
     const scoped = (vm) => (vm && vm.seriesIndex == null ? { ...vm, seriesIndex: 0 } : vm);
@@ -528,7 +515,7 @@ export const EChartsChart = {
       ...composed,
       ...(visualMap ? { visualMap } : {}),
       ...(tooltip ? { tooltip } : {}),
-      series: [...(composed.series || []), this._regionSeries()],
+      series: [...(composed.series || []), ...this._regionSeries(composed)],
     });
   },
 
@@ -560,6 +547,7 @@ export const EChartsChart = {
   _applyInitialOption(echartsOption) {
     this._lastOption = echartsOption;
     this._gridBottom = null;
+    this._sliderSaved = null;
     this._rebuild({ fresh: true });
     this._initCursor();
     this._renderScrub();

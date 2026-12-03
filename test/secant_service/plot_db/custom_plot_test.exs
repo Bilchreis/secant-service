@@ -178,7 +178,15 @@ defmodule SecantService.PlotDB.CustomPlotTest do
 
       # every reading keeps its place in the stack, a missing fraction too
       assert values(n2) == [10.0, nil, 15.0]
-      assert %{stack: "0:gases", _stacked: true, areaStyle: %{}, xAxisIndex: 0} = n2
+
+      assert %{
+               stack: "0:0:gases",
+               _stacked: true,
+               large: false,
+               areaStyle: %{},
+               xAxisIndex: 0
+             } = n2
+
       refute Map.has_key?(n2, :sampling)
 
       assert [%{xAxisIndex: 1, yAxisIndex: 1}, %{xAxisIndex: 1, _held: true} = target] =
@@ -229,6 +237,121 @@ defmodule SecantService.PlotDB.CustomPlotTest do
                [[1000, nil]],
                [[1000, 9.0]]
              ]
+    end
+
+    test "panels share one time extent, staggered readings and all" do
+      {_node, module} = module_with([{"value", @double}, {"pressure", @double}])
+      # value from second 0 to 1, pressure from second 5 to 9
+      insert(param(module, "value"), [1.0, 2.0])
+
+      rows =
+        for i <- 5..9,
+            do: Storage.to_row(1.0 * i, param(module, "pressure"), at(i), %{})
+
+      %Ash.BulkResult{status: :success} = SecNodes.insert_readings(rows)
+
+      spec = %LinesPlot{
+        panels: [%{name: "value"}, %{name: "pressure"}],
+        traces: [%Trace{param: "value"}, %Trace{param: "pressure", panel: 1}]
+      }
+
+      plot = PlotDB.init(module, :historical, spec)
+
+      assert [%{min: min, max: max}, %{min: min, max: max}] = plot.option.xAxis
+      # from the first panel's first reading to the second's last
+      assert min < ms(5) and max == ms(9)
+
+      # a live plot's axes keep their range
+      live = PlotDB.init(module, :live, spec)
+      assert [%{min: lmin}, %{min: lmin}] = live.option.xAxis
+    end
+
+    test "a stack over several parameters is drawn as plain lines" do
+      pair = %{"type" => "array", "maxlen" => 2, "members" => %{"type" => "double"}}
+      {_node, module} = module_with([{"a", @double}, {"b", @double}, {"c", pair}])
+      insert(param(module, "a"), [1.0])
+      insert(param(module, "b"), [2.0])
+      insert(param(module, "c"), [[1.0, 2.0]])
+
+      spec = %LinesPlot{
+        traces: [
+          %Trace{param: "a", stack: "s"},
+          %Trace{param: "b", stack: "s"},
+          %Trace{param: "c", pick: :each, stack: "s", axis: 1}
+        ]
+      }
+
+      plot = PlotDB.init(module, :live, spec)
+      [a, b, c0, c1] = plot.option.series
+
+      # a and b read different parameters; c's elements sit on the other axis
+      refute Map.has_key?(a, :stack) or Map.has_key?(b, :stack)
+      assert %{stack: "0:1:s", yAxisIndex: 1} = c0
+      assert %{stack: "0:1:s"} = c1
+      assert [left, %{min: 0}] = plot.option.yAxis
+      refute Map.has_key?(left, :min)
+      assert Enum.all?(plot.traces["a"], &(&1.stack == nil))
+    end
+
+    test "a stacked axis starts at 0, unless its panel sets a min" do
+      {_node, module} = module_with([{"value", @mfc}])
+      insert(param(module, "value"), [mfc([40.0, 60.0, 0.0, 0.0], ["N2", "H2", "CO", "O2"])])
+
+      stacked = %Trace{param: "value", path: ["composition"], pick: :each, stack: "gases"}
+
+      one = PlotDB.init(module, :live, %LinesPlot{traces: [stacked]})
+      assert %{min: 0} = one.option.yAxis
+
+      set = PlotDB.init(module, :live, %LinesPlot{panels: [%{min: 20}], traces: [stacked]})
+      assert [%{min: 20}] = set.option.yAxis
+    end
+
+    test "one declared panel; odd panels and traces beyond them don't raise" do
+      {_node, module} = module_with([{"value", @mfc}])
+      insert(param(module, "value"), [mfc([1.0, 2.0, 3.0, 4.0], ["N2", "H2", "CO", "O2"])])
+      flow = %Trace{param: "value", path: ["total_flow"]}
+
+      one = PlotDB.init(module, :live, %LinesPlot{panels: [:odd], traces: [flow]})
+      assert [%{gridIndex: 0, name: "ml/min"}] = one.option.yAxis
+      assert one.option._panels == 1
+
+      beyond = %LinesPlot{
+        panels: [%{}],
+        traces: [flow, %{flow | path: ["composition"], pick: {:index, 0}, panel: 3}]
+      }
+
+      assert series(PlotDB.init(module, :live, beyond)) == ["value.total_flow"]
+
+      # a trace on no declared panel only: the generic plot
+      assert PlotDB.init(module, :live, %LinesPlot{panels: [%{}], traces: [%{flow | panel: 1}]}).option[
+               :_panels
+             ] == nil
+
+      # panels that aren't a list: one panel
+      not_list =
+        PlotDB.init(module, :live, %LinesPlot{panels: :nope, traces: [%{flow | panel: 2}]})
+
+      assert series(not_list) == ["value.total_flow"]
+      refute Map.has_key?(not_list.option, :_panels)
+    end
+
+    test "a stacked number trace has no band; an unstacked one on another panel keeps its own" do
+      {_node, module} = module_with([{"value", @double}, {"pressure", @double}])
+      insert(param(module, "value"), [1.0, 2.0])
+      insert(param(module, "pressure"), [3.0, 4.0])
+
+      spec = %LinesPlot{
+        panels: [%{}, %{}],
+        traces: [%Trace{param: "value", stack: "s"}, %Trace{param: "pressure", panel: 1}]
+      }
+
+      plot = PlotDB.init(module, :historical, spec)
+
+      assert plot.option._envelope.series == [1]
+      assert %{xAxisIndex: 1, yAxisIndex: 1} = Enum.at(plot.option.series, 1)
+
+      assert [%{stacked?: false, series: "pressure"}, %{stacked?: true, series: "value"}] =
+               Enum.sort_by(plot.resolved, & &1.series)
     end
 
     test "a panel without a trace to draw is left out" do

@@ -11,7 +11,9 @@ defmodule SecantService.PlotDB.LinesPlot do
   the panel its `panel` index names, and `axes` and a trace's `axis` are
   ignored. A panel names its axis like `axes` (`name`, `unit`) and may fix
   its range (`min`, `max`, e.g. 0 to 100 for percentages stacked as areas).
-  A panel without a trace to draw is left out.
+  A panel without a trace to draw is left out, and a trace whose `panel`
+  is not one of `panels` is not drawn. Every panel's time axis spans the
+  readings of all of them.
 
       %LinesPlot{
         panels: [%{name: "composition", unit: "%", min: 0, max: 100}, %{name: "total flow"}],

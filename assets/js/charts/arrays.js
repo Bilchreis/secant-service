@@ -169,11 +169,15 @@ export const Arrays = {
     this._heatTip.style.top = `${Math.max(0, top)}px`;
   },
 
-  // The marked gap at a pixel inside the plot area, if any (./gaps.mjs)
+  // The marked gap at a pixel inside the plot area of any grid, if any
+  // (./gaps.mjs)
   _gapAtPixel(x, y) {
     const regions = this._gapsOn ? this._gapRegions() : [];
-    if (regions.length === 0 || !this._chart.containPixel({ gridIndex: 0 }, [x, y])) return null;
-    const t = this._chart.convertFromPixel({ xAxisIndex: 0 }, x);
+    if (regions.length === 0) return null;
+    const axes = this._timeAxes || [{ xAxisIndex: 0, gridIndex: 0 }];
+    const axis = axes.find(({ gridIndex }) => this._chart.containPixel({ gridIndex }, [x, y]));
+    if (!axis) return null;
+    const t = this._chart.convertFromPixel({ xAxisIndex: axis.xAxisIndex }, x);
     return Number.isFinite(t) ? gapAt(t, regions) : null;
   },
 

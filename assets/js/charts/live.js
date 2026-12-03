@@ -6,6 +6,7 @@ import {
   maxArrayPoints,
   maxPoints,
 } from "./common";
+import { sharedExtent } from "./layout.mjs";
 
 export const Live = {
   // Server events of a live plot: new readings, and older ones for a
@@ -159,9 +160,17 @@ export const Live = {
     return { xMin: now - windowMs, xMax: now };
   },
 
+  // The patch of every time axis. Several of them showing every reading
+  // ("all") share the extent of all readings: ECharts would fit each to its
+  // own grid's (./layout.mjs).
   _xAxisPatch(update) {
     if (this._xAxisCount <= 1) return update;
-    return Array.from({ length: this._xAxisCount }, () => update);
+    let shared = update;
+    if (update.min == null && update.max == null) {
+      const extent = sharedExtent(Object.values(this._seriesData || {}), (p) => this._pointTs(p), Date.now());
+      if (extent) shared = { min: extent[0], max: extent[1] };
+    }
+    return Array.from({ length: this._xAxisCount }, () => shared);
   },
 
   // Drops what left a live chart's window (`xMin`, or nil for "all": the
@@ -200,6 +209,7 @@ export const Live = {
     // makes a live chart visibly advance with wall-clock time while idle.
     const patch = {};
     if (range.xMin !== null) patch.xAxis = this._xAxisPatch({ min: range.xMin, max: range.xMax });
+    else if (this._xAxisCount > 1) patch.xAxis = this._xAxisPatch({ min: null, max: null });
 
     // The rest (rebuilding series + heatmap extras) is the expensive part —
     // an ECharts re-diff over up to maxPoints per series — so only do it
