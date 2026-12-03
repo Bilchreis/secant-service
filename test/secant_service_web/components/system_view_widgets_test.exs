@@ -137,6 +137,23 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert LazyHTML.attribute(LazyHTML.query(d, "input"), "placeholder") == ["missing"]
     end
 
+    test "a member the datainfo does not have is disabled while the value is an error, too" do
+      errored =
+        Map.put(stored_values(), {"manifold", "value"}, %{
+          error_report: ["HardwareError", "broken", %{}],
+          datainfo: @value_info
+        })
+
+      d = field(sys(values: errored), "valves.v9")
+      assert LazyHTML.attribute(LazyHTML.query(d, "input"), "disabled") == [""]
+
+      # a member it has stays writable
+      assert LazyHTML.attribute(
+               LazyHTML.query(field(sys(values: errored), "pressure"), "input"),
+               "disabled"
+             ) == []
+    end
+
     test "disabled in a historical view" do
       d = field(sys(mode: :historical), "valves.v1")
       assert LazyHTML.attribute(LazyHTML.query(d, "select"), "disabled") == [""]

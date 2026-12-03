@@ -260,8 +260,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   def handle_info({:sv_write_timeout, target, key, ref}, socket) do
-    {:noreply,
-     settle(socket, target, key, ref, {:error, "No answer — the value may or may not be applied"})}
+    pending = pending?(socket, target, ref)
+    state = {:error, "No answer — the value may or may not be applied"}
+    socket = settle(socket, target, key, ref, state)
+    {:noreply, if(pending, do: settle_form(socket, target, state), else: socket)}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -284,8 +286,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # a form's change: only the field changed gets a draft, so the others keep
-  # following the node's value
+  # a form's change: only the field changed gets a draft, and only while it
+  # differs from the member's value, so the others keep following the node
   def handle_event("sv_validate", %{"members" => members} = params, socket)
       when is_map(members) do
     with %{sys: sys} when sys != nil <- socket.assigns,
@@ -296,8 +298,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
       {:noreply,
        Enum.reduce(fields, socket, fn
-         {^changed, raw, info}, acc ->
-           put_draft(acc, Widgets.field_target(role, param, changed), raw, validate(raw, info))
+         {^changed, raw, info} = field, acc ->
+           key = Widgets.field_target(role, param, changed)
+
+           if changes?(sys, role, param, field),
+             do: put_draft(acc, key, raw, validate(raw, info)),
+             else: delete_draft(acc, key)
 
          _field, acc ->
            acc
@@ -307,8 +313,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # A form's Set: sends the members it changes, an empty text field and a
-  # select at the member's current value change nothing.
+  # A form's Set: sends the members edited: text typed, and selects the user
+  # moved off the member's value (a draft). A select the browser shows at an
+  # older value than the page now has is not an edit, and is not sent.
   def handle_event("sv_write", %{"members" => members} = params, socket) when is_map(members) do
     sys = socket.assigns.sys
 
@@ -317,7 +324,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
          false <- parameter.readonly,
          {:ok, fields} <- form_fields(sys, role, param, params["path"], members) do
       target = Widgets.form_target(role, param, path)
-      changes = Enum.filter(fields, &changes?(sys, role, param, &1))
+      changes = Enum.filter(fields, &edited?(sys, role, param, &1))
 
       socket =
         Enum.reduce(changes, socket, fn {member, raw, info}, acc ->
@@ -337,28 +344,36 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           values = for {member, _raw, {:ok, value}} <- decoded, do: {member, value}
           sent = for {member, raw, _} <- decoded, do: {member, raw}
 
-          socket =
-            socket
-            |> put_draft(target, nil, nil)
-            |> assign(:form_sent, Map.put(form_sent(socket), target, sent))
+          socket = put_draft(socket, target, nil, nil)
+          before = Map.get(socket.assigns.sys.writes, target)
 
           key =
             {:set, to_string(sys.node.host), to_string(sys.node.port), module.name,
              parameter.name}
 
+          socket =
+            start_write(socket, target, key, fn page, ref ->
+              write_members(
+                page,
+                key,
+                ref,
+                socket.assigns.node_id,
+                sys.node.uuid,
+                module,
+                parameter,
+                values
+              )
+            end)
+
+          # what was sent, for when it is accepted: only for a write started now
           {:noreply,
-           start_write(socket, target, key, fn page, ref ->
-             write_members(
-               page,
-               key,
-               ref,
-               socket.assigns.node_id,
-               sys.node.uuid,
-               module,
-               parameter,
-               values
-             )
-           end)}
+           case Map.get(socket.assigns.sys.writes, target) do
+             {:pending, _} = pending when pending != before ->
+               assign(socket, :form_sent, Map.put(form_sent(socket), target, sent))
+
+             _ ->
+               socket
+           end}
       end
     else
       _ ->
@@ -487,6 +502,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp form_fields(sys, role, param, form_path, members) do
     prefix = blank_to_nil(form_path)
 
+    # LiveView marks the fields not yet touched with `_unused_<name>` keys
+    members =
+      Map.reject(members, fn {key, _} ->
+        is_binary(key) and String.starts_with?(key, "_unused_")
+      end)
+
     with %{datainfo: datainfo} <- Widgets.parameter(sys, role, param) do
       Enum.reduce_while(members, {:ok, []}, fn
         {path, raw}, {:ok, acc} when is_binary(path) and path != "" and is_binary(raw) ->
@@ -521,6 +542,19 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   defp changes?(_sys, _role, _param, _field), do: true
+
+  defp edited?(sys, role, param, {member, raw, %{"type" => type}} = field)
+       when type in ~w(enum bool) do
+    match?(%{text: ^raw}, Map.get(sys.drafts, Widgets.field_target(role, param, member))) and
+      changes?(sys, role, param, field)
+  end
+
+  defp edited?(sys, role, param, field), do: changes?(sys, role, param, field)
+
+  defp delete_draft(socket, key) do
+    sys = socket.assigns.sys
+    assign(socket, :sys, %{sys | drafts: Map.delete(sys.drafts, key)})
+  end
 
   defp form_sent(socket), do: socket.assigns.form_sent
 

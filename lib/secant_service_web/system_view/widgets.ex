@@ -548,8 +548,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           chosen: chosen,
           # no option to show as chosen: a select must not fall back to its first
           unknown: options != nil and not Enum.any?(options, &(elem(&1, 1) == chosen)),
-          resolves: shown != :missing,
-          enabled: shown != :missing and writable?(a.sys, a.role, a.param),
+          resolves: declared_info(a.sys, a.role, a.param, a.path) != nil,
+          enabled:
+            declared_info(a.sys, a.role, a.param, a.path) != nil and
+              writable?(a.sys, a.role, a.param),
           draft: draft,
           id: dom_id(a.sys, [:ff, a.role, a.param, a.path], a.key)
         }

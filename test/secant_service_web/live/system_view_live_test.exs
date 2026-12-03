@@ -365,6 +365,13 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     @form "form:has(input[name='members[pressure]'])"
 
+    # a change of one field, as the browser sends it
+    defp change(view, path, raw),
+      do:
+        view
+        |> form(@form)
+        |> render_change(%{"_target" => ["members", path], "members" => %{path => raw}})
+
     test "a form sends its members in one change of the value read fresh", ctx do
       view = open_gas(ctx)
       fresh = %{"valves" => %{"v1" => false, "v2" => true, "v3" => false}, "pressure" => 2.0}
@@ -375,6 +382,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
       # the select shows the current member
       assert has_element?(view, "select[name='members[valves.v1]'] option[selected]", "false")
+      change(view, "valves.v1", "true")
 
       view
       |> form(@form, %{"members" => %{"pressure" => "7.5", "valves.v1" => "true"}})
@@ -395,6 +403,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
         {:reply, m, p, [fresh, %{t: 2.0}]}
       end)
+
+      change(view, "valves.v1", "true")
 
       view
       |> form(@form, %{"members" => %{"pressure" => "", "valves.v1" => "true"}})
@@ -433,6 +443,28 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
       # accepted: the field follows the node again
       eventually(fn -> not Map.has_key?(drafts(view), field("pressure")) end)
+    end
+
+    test "a select moved back to the member's value follows the node again", ctx do
+      view = open_gas(ctx)
+      change(view, "valves.v1", "true")
+      assert Map.has_key?(drafts(view), field("valves.v1"))
+      change(view, "valves.v1", "false")
+      refute Map.has_key?(drafts(view), field("valves.v1"))
+    end
+
+    test "LiveView's markers of untouched fields are not members", ctx do
+      view = open_gas(ctx)
+
+      view
+      |> form(@form)
+      |> render_change(%{
+        "_target" => ["members", "pressure"],
+        "members" => %{"pressure" => "500", "_unused_valves.v1" => ""}
+      })
+
+      assert %{error: error} = drafts(view)[field("pressure")]
+      assert error
     end
 
     test "an invalid form field is shown and sends nothing", ctx do
