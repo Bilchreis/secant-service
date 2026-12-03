@@ -447,12 +447,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     test "a select moved back to the member's value follows the node again", ctx do
       view = open_gas(ctx)
-      fresh = %{"valves" => %{"v1" => true, "v2" => true, "v3" => false}, "pressure" => 2.0}
-
-      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
-        {:reply, m, p, [fresh, %{t: 2.0}]}
-      end)
-
       change(view, "valves.v1", "true")
       assert Map.has_key?(drafts(view), field("valves.v1"))
       change(view, "valves.v1", "false")

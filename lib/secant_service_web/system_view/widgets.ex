@@ -473,6 +473,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   branches alone, together in the whole value before it is sent (see
   `SecantService.NodeControl.members_payload/3`). For a struct whose
   members are only valid together: a gas composition and its total flow.
+  Edits not yet sent do not survive a reconnect: the form shows the node's
+  values again.
   """
   def sv_form(assigns) do
     assigns =

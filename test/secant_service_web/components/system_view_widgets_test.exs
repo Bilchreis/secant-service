@@ -176,6 +176,8 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       refute out =~ "Accepted: input"
       assert out =~ ~s(name="members[pressure]")
+      # not replayed after a reconnect
+      assert out =~ ~s(phx-auto-recover="ignore")
     end
   end
 
