@@ -568,6 +568,39 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       eventually(fn -> render(view) =~ ~s(value="4") end)
     end
 
+    test "an accepted write lets its field show the node's value again", ctx do
+      view = open_gas(ctx)
+      target = SecantServiceWeb.SystemView.Widgets.target("manifold", "setpoint", nil)
+
+      write(view, "setpoint", "", "4")
+      eventually(fn -> match?({:ok, _}, state_of(view, "setpoint", "")) end)
+      refute Map.has_key?(drafts(view), target)
+    end
+
+    test "a rejected write keeps the text typed", ctx do
+      view = open_gas(ctx)
+      target = SecantServiceWeb.SystemView.Widgets.target("manifold", "setpoint", nil)
+
+      FakeNodeStatem.set_reply(
+        ctx.node_id,
+        :change,
+        {:error, :change, "manifold1:setpoint", "RangeError", "too big", %{}}
+      )
+
+      write(view, "setpoint", "", "4")
+      eventually(fn -> match?({:error, _}, state_of(view, "setpoint", "")) end)
+      assert %{text: "4"} = drafts(view)[target]
+    end
+
+    test "a form with no field it can send says so", ctx do
+      view = open_gas(ctx)
+      render_click(view, "sv_write", %{"role" => "manifold", "param" => "value", "path" => ""})
+
+      form = SecantServiceWeb.SystemView.Widgets.form_target("manifold", "value", nil)
+      assert %{error: "Nothing to set"} = drafts(view)[form]
+      assert changes(ctx.node_id) == []
+    end
+
     test "forged events send nothing", ctx do
       view = open_gas(ctx)
 

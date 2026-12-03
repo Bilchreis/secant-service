@@ -727,7 +727,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         autocomplete="off"
         class={["input input-sm min-w-0 font-mono", @draft.error && "input-error"]}
       />
-      <span :if={@draft.error} id={@id <> "-feedback-draft"} class="text-xs text-error">
+      <span :if={@draft.error} id={@id <> "-feedback-draft"} class="sv-feedback text-xs text-error">
         {@draft.error}
       </span>
     </span>
@@ -782,11 +782,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   defp feedback(assigns) do
     ~H"""
-    <span :if={@draft.error} id={@id <> "-draft"} class="text-xs text-error">{@draft.error}</span>
+    <span :if={@draft.error} id={@id <> "-draft"} class="sv-feedback text-xs text-error">
+      {@draft.error}
+    </span>
     <span
       :if={match?({tag, _} when tag in [:ok, :error], @write)}
       id={@id}
-      class={["text-xs", if(match?({:error, _}, @write), do: "text-error", else: "text-st-idle")]}
+      class={[
+        "sv-feedback text-xs",
+        if(match?({:error, _}, @write), do: "text-error", else: "sv-accepted text-st-idle")
+      ]}
     >
       {elem(@write, 1)}
     </span>

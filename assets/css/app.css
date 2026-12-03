@@ -306,6 +306,41 @@ html {
   stroke: var(--color-st-error);
   stroke-width: 2.5;
 }
+/* System views: inside an element with class sv-float-feedback, a widget's
+   feedback (an invalid draft, "Accepted: …", the node's error) floats under
+   its field instead of taking a line of its own, so it moves nothing below,
+   and an accepted write fades out. */
+.sv-float-feedback :is(form, span):has(> .sv-feedback) {
+  position: relative;
+}
+.sv-float-feedback .sv-feedback {
+  position: absolute;
+  top: calc(100% + 2px);
+  right: 0;
+  z-index: 20;
+  max-width: 24rem;
+  padding: 1px 6px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  background: var(--color-base-100);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 0.15);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.sv-float-feedback .sv-accepted {
+  animation: sv-fade 4s forwards;
+}
+@keyframes sv-fade {
+  0%,
+  75% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    visibility: hidden;
+  }
+}
 @keyframes sv-pending {
   to {
     opacity: 0.45;
