@@ -447,9 +447,42 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     test "a select moved back to the member's value follows the node again", ctx do
       view = open_gas(ctx)
+      fresh = %{"valves" => %{"v1" => true, "v2" => true, "v3" => false}, "pressure" => 2.0}
+
+      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
+        {:reply, m, p, [fresh, %{t: 2.0}]}
+      end)
+
       change(view, "valves.v1", "true")
       assert Map.has_key?(drafts(view), field("valves.v1"))
       change(view, "valves.v1", "false")
+      refute Map.has_key?(drafts(view), field("valves.v1"))
+    end
+
+    test "a select draft the node has reached is dropped on Set", ctx do
+      view = open_gas(ctx)
+      fresh = %{"valves" => %{"v1" => true, "v2" => true, "v3" => false}, "pressure" => 2.0}
+
+      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
+        {:reply, m, p, [fresh, %{t: 2.0}]}
+      end)
+
+      change(view, "valves.v1", "true")
+      assert Map.has_key?(drafts(view), field("valves.v1"))
+
+      # the page's value of v1 becomes true on its own
+      :sys.replace_state(view.pid, fn state ->
+        put_in(
+          state.socket.assigns.sys.values[{"manifold", "value"}].data_report,
+          [%{valves: %{v1: true, v2: true, v3: false}, pressure: 1.2}, %{t: 2.0}]
+        )
+      end)
+
+      view
+      |> form(@form, %{"members" => %{"pressure" => "3", "valves.v1" => "true"}})
+      |> render_submit()
+
+      assert_receive {:fake_request, _, {:change, "manifold1", "value", _}}, 2_000
       refute Map.has_key?(drafts(view), field("valves.v1"))
     end
 

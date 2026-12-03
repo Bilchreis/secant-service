@@ -488,11 +488,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       end)
 
     ~H"""
+    <%!-- not replayed after a reconnect: a replayed select would look like an
+          edit of the user's --%>
     <form
       id={@id}
       class={["flex flex-col gap-2", @class]}
       phx-submit="sv_write"
       phx-change="sv_validate"
+      phx-auto-recover="ignore"
     >
       <input type="hidden" name="role" value={@role} />
       <input type="hidden" name="param" value={@param} />

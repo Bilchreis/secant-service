@@ -326,6 +326,14 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       target = Widgets.form_target(role, param, path)
       changes = Enum.filter(fields, &edited?(sys, role, param, &1))
 
+      # a select the node has reached by itself follows the node again
+      socket =
+        Enum.reduce(fields, socket, fn {member, _raw, info} = field, acc ->
+          if select?(info) and not changes?(sys, role, param, field),
+            do: delete_draft(acc, Widgets.field_target(role, param, member)),
+            else: acc
+        end)
+
       socket =
         Enum.reduce(changes, socket, fn {member, raw, info}, acc ->
           put_draft(acc, Widgets.field_target(role, param, member), raw, validate(raw, info))
@@ -542,6 +550,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   defp changes?(_sys, _role, _param, _field), do: true
+
+  defp select?(%{"type" => type}), do: type in ~w(enum bool)
+  defp select?(_info), do: false
 
   defp edited?(sys, role, param, {member, raw, %{"type" => type}} = field)
        when type in ~w(enum bool) do
