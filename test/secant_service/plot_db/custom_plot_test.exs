@@ -379,6 +379,23 @@ defmodule SecantService.PlotDB.CustomPlotTest do
       assert Enum.map(updates, & &1.seriesIndex) == [0, 1]
     end
 
+    test "a target on a second panel keeps its target style" do
+      {_node, module} = module_with([{"target", %{"type" => "double"}}])
+      target = %Trace{param: "target"}
+
+      plot =
+        PlotDB.init(module, :live, %LinesPlot{
+          panels: [%{}, %{}],
+          traces: [target, %{target | panel: 1}]
+        })
+
+      assert [first, second] = plot.option.series
+      assert second.name == "target@1"
+
+      assert Map.drop(first, [:name, :id, :xAxisIndex, :yAxisIndex, :_label, :data]) ==
+               Map.drop(second, [:name, :id, :xAxisIndex, :yAxisIndex, :_label, :data])
+    end
+
     test "a panel without a trace to draw is left out" do
       {_node, module} = module_with([{"value", @mfc}])
       insert(param(module, "value"), [mfc([1.0, 2.0, 3.0, 4.0], ["N2", "H2", "CO", "O2"])])
