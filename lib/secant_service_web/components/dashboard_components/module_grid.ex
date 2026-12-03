@@ -20,6 +20,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
 
   import SecantServiceWeb.DashboardComponents
   import SecantServiceWeb.SECoPComponents, only: [proxy_badge: 1]
+  import SecantServiceWeb.CoreComponents, only: [icon: 1]
 
   @card_commands ["stop", "go"]
 
@@ -158,7 +159,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
                                                                                      else: "channels"}
           </span>
         </button>
-        <.proxy_badge id={"acq-" <> @module.name <> "-proxy"} module={@module} />
+        <.proxy_badge id={"acq-" <> @module.name <> "-proxy"} module={@module} compact />
         <div :if={Module.has_status?(@module)} class="min-w-0 flex-1 basis-40">
           <.live_component
             module={ModuleIndicator}
@@ -282,7 +283,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             {Util.display_name(@module.name)}
           </span>
         </button>
-        <.proxy_badge id={"acq-channel-" <> @module.name <> "-proxy"} module={@module} />
+        <.proxy_badge id={"acq-channel-" <> @module.name <> "-proxy"} module={@module} compact />
         <.live_component
           :if={Module.has_status?(@module)}
           module={ModuleIndicator}
@@ -467,10 +468,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       <:badge>
         <span
           id={"card-" <> @module.name <> "-system"}
-          class="shrink-0 rounded border border-line px-1.5 py-0.5 font-mono text-[10px] leading-none text-muted"
-          title={"Role " <> @binding.role <> " of " <> @binding.local_name <> " (" <> @reference <> ")"}
+          class="tooltip tooltip-left shrink-0 text-muted"
+          data-tip={@reference <> " · " <> @binding.role <> " of " <> @binding.local_name}
+          aria-label={"Role " <> @binding.role <> " of " <> @binding.local_name <> " (" <> @reference <> ")"}
         >
-          {@reference} · {@binding.role}
+          <.icon name="hero-squares-2x2-micro" class="size-3.5" />
         </span>
       </:badge>
       <.role_body
@@ -538,7 +540,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             {class_label(@module.highest_interface_class)}
           </span>
         </button>
-        <.proxy_badge id={"card-" <> @module.name <> "-proxy"} module={@module} />
+        <.proxy_badge id={"card-" <> @module.name <> "-proxy"} module={@module} compact />
         {render_slot(@badge)}
       </header>
 
