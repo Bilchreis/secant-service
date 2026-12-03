@@ -362,8 +362,12 @@ defmodule SecantServiceWeb.SystemCardTest do
       assert view |> element("#system-view-link-mag5t_x") |> render() =~
                ~s(href="/systems/#{URI.encode_www_form(topic(ctx.node_id))}/mag5t_x")
 
+      # only a top level system gets a link on the folded line
+      refute has_element?(view, "#system-top-view-link-mag5t_x")
+
       # no view: a version the definition does not handle
       refute has_element?(view, "#system-view-link-old_ps")
+      refute has_element?(view, "#system-top-view-link-old_ps")
     end
 
     test "a view-only system gets its link after a definitions load", ctx do
@@ -383,6 +387,8 @@ defmodule SecantServiceWeb.SystemCardTest do
       {path, _flash} = assert_redirect(view, 1_000)
       {:ok, fresh, _html} = live(ctx.conn, path)
       assert has_element?(fresh, "#system-view-link-panel1")
+      # a top level system links its view without unfolding the tree
+      assert has_element?(fresh, "#system-top-view-link-panel1")
     end
   end
 end

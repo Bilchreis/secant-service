@@ -92,8 +92,9 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
               class="size-3.5 transition-transform group-open:rotate-90"
             /> Systems
           </span>
-          <%!-- no links in the summary: a click there toggles; the tree
-               below links each system --%>
+          <%!-- a click on the summary toggles, so no schema links here
+               (the tree below has them); a system view link is fine, as a
+               click on a link inside a summary does not toggle --%>
           <span
             :for={system <- @tree}
             id={"system-top-" <> system.local_name}
@@ -106,6 +107,11 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
               version={system.version}
               schemata={@schemata}
               link={false}
+            />
+            <.view_link
+              :if={Map.has_key?(@view_paths, system.local_name)}
+              id={"system-top-view-link-" <> system.local_name}
+              path={@view_paths[system.local_name]}
             />
           </span>
           <span :if={@count > length(@tree)} class="text-muted">
@@ -179,15 +185,11 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
         <span :if={@role} class="text-muted" aria-hidden="true">→</span>
         <span class="font-semibold">{@system.local_name}</span>
         <.system_ref system={@system.system} version={@system.version} schemata={@schemata} />
-        <.link
+        <.view_link
           :if={!@system.repeat? and Map.has_key?(@view_paths, @system.local_name)}
-          navigate={@view_paths[@system.local_name]}
           id={"system-view-link-" <> @system.local_name}
-          class="inline-flex items-center gap-0.5 rounded border border-primary/40 px-1.5 py-px text-[11px] text-primary transition-colors hover:bg-primary/10"
-          title="Open the system view"
-        >
-          <.icon name="hero-squares-2x2-micro" class="size-3" /> view
-        </.link>
+          path={@view_paths[@system.local_name]}
+        />
         <span :if={@system.repeat?} class="text-muted italic">(shown above)</span>
         <span :if={@system.description && !@system.repeat?} class="truncate text-muted">
           {@system.description}
@@ -219,6 +221,22 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
         />
       </ul>
     </li>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :path, :string, required: true
+
+  defp view_link(assigns) do
+    ~H"""
+    <.link
+      navigate={@path}
+      id={@id}
+      class="inline-flex items-center gap-0.5 rounded border border-primary/40 px-1.5 py-px text-[11px] text-primary transition-colors hover:bg-primary/10"
+      title="Open the system view"
+    >
+      <.icon name="hero-squares-2x2-micro" class="size-3" /> view
+    </.link>
     """
   end
 

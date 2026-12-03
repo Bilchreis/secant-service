@@ -392,5 +392,8 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
 
     assert view |> element("#system-view-link-panel1") |> render() =~
              ~s(href="/browse/node/#{node.uuid}/systems/panel1")
+
+    assert view |> element("#system-top-view-link-panel1") |> render() =~
+             ~s(href="/browse/node/#{node.uuid}/systems/panel1")
   end
 end
