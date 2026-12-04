@@ -783,6 +783,25 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     end
   end
 
+  test "fields and selects have an accessible name, by default their member or parameter" do
+    input =
+      doc(&Widgets.sv_input/1, %{sys: sys(), role: "manifold", param: "value", path: "pressure"})
+
+    assert input |> LazyHTML.query("input[name=value]") |> LazyHTML.attribute("aria-label") == [
+             "pressure"
+           ]
+
+    named =
+      doc(&Widgets.sv_input/1, %{sys: sys(), role: "manifold", param: "mode", field_label: "Mode"})
+
+    assert named |> LazyHTML.query("input[name=value]") |> LazyHTML.attribute("aria-label") == [
+             "Mode"
+           ]
+
+    choice = doc(&Widgets.sv_choice/1, %{sys: sys(), role: "manifold", param: "mode"})
+    assert choice |> LazyHTML.query("select") |> LazyHTML.attribute("aria-label") == ["mode"]
+  end
+
   describe "SVG writes" do
     defp svg_state(sys) do
       assigns = %{sys: sys}

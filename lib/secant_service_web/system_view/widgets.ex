@@ -364,7 +364,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :param, :string, required: true
   attr :path, :string, default: nil
   attr :key, :string, default: nil
-  attr :label, :string, default: "Set"
+  attr :label, :string, default: "Set", doc: "the Set button's text"
+
+  attr :field_label, :string,
+    default: nil,
+    doc: "what the field is, for screen readers; default: the member path or parameter"
+
   attr :class, :any, default: nil
 
   @doc "A field and Set button that write the parameter or member."
@@ -400,6 +405,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           type="text"
           name="value"
           id={@id <> "-field"}
+          aria-label={@field_label || @path || @param}
           value={@draft.text}
           placeholder={placeholder(@shown)}
           disabled={not @enabled}
@@ -492,7 +498,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :param, :string, required: true
   attr :path, :string, default: nil
   attr :key, :string, default: nil
-  attr :label, :string, default: nil, doc: "what the field is, for screen readers"
+
+  attr :label, :string,
+    default: nil,
+    doc: "what the field is, for screen readers; default: the member path or parameter"
+
   attr :class, :any, default: nil
 
   @doc "A select of an enum's members; choosing one writes it."
@@ -533,7 +543,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <select
         name="value"
         id={@id <> "-select"}
-        aria-label={@label}
+        aria-label={@label || @path || @param}
         class="select select-sm"
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
@@ -686,7 +696,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :param, :string, required: true
   attr :path, :string, required: true, doc: "the member, from the parameter (as for `sv_input`)"
   attr :key, :string, default: nil
-  attr :label, :string, default: nil, doc: "what the field is, for screen readers"
+
+  attr :label, :string,
+    default: nil,
+    doc: "what the field is, for screen readers; default: the member path or parameter"
+
   attr :class, :any, default: nil
 
   @doc """
@@ -733,7 +747,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <select
         :if={@options != nil}
         name={"members[#{@path}]"}
-        aria-label={@label}
+        aria-label={@label || @path || @param}
         id={@id}
         disabled={not @enabled}
         class={["select select-sm", @draft.error && "select-error"]}
@@ -748,7 +762,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         :if={@options == nil}
         type="text"
         name={"members[#{@path}]"}
-        aria-label={@label}
+        aria-label={@label || @path || @param}
         id={@id}
         value={@draft.text}
         placeholder={if @resolves, do: placeholder(@shown), else: "missing"}
