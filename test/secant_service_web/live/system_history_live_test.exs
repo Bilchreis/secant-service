@@ -167,6 +167,21 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       end
     end
 
+    @tag :capture_log
+    test "a recording that cannot be read says so, not that the session is gone" do
+      node = session()
+      :meck.new(SecNodes, [:passthrough])
+      on_exit(fn -> :meck.unload() end)
+      :meck.expect(SecNodes, :spans_of_session, fn _uuid -> {:error, :timeout} end)
+
+      {:ok, view, _html} = live(build_conn(), history_path(node, []))
+      assert has_element?(view, "#system-unavailable", "The recording could not be read")
+      refute has_element?(view, "#history-timeline")
+
+      render_click(view, "scrub", %{"at" => 1})
+      assert has_element?(view, "#system-unavailable", "The recording could not be read")
+    end
+
     test "a time in the address shows the state then" do
       node = session()
       view = open(node, at: "2026-03-02T10:03:00Z")
