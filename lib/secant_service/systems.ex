@@ -154,8 +154,10 @@ defmodule SecantService.Systems do
     }
   end
 
-  # "mfc_10" sorts after "mfc_9"
-  defp natural_key(name) do
+  @doc """
+  The sort key of a name in natural order: `"mfc_10"` sorts after `"mfc_9"`.
+  """
+  def natural_key(name) do
     ~r/(\d+)/
     |> Regex.split(name, include_captures: true, trim: true)
     |> Enum.map(fn part ->

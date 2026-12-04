@@ -24,6 +24,21 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   parameter are serialised per page with `SecantServiceWeb.InFlight`, using
   the dashboard's keys.
 
+  ## Navigation
+
+  Tabs above the header lead to the top-level systems of every node with
+  running services, most modules first, and a menu in the header to the
+  subsystems of the system on screen (`SecantServiceWeb.SystemNav`). The
+  page's own node is built from the description it loads, so its tabs and
+  the menu are in the first render. The other nodes are read after connect
+  in `start_async(:nav_nodes, …)`, in parallel and with short timeouts, so a
+  slow node never delays the view; it is left out until its services next
+  report ready. Afterwards a node's `node_services_ready` re-reads it
+  (`{:nav_node, node_id}`), `node_services_stopped` drops it and
+  `state_change` sets its connection state. The own node's tabs stay
+  whatever its services do. A definitions load re-mounts the page, which
+  rebuilds everything.
+
   The task starter, the reader of current values and the write timeout can
   be replaced for tests (`:system_view_task_starter`, `:system_view_reader`,
   `:system_view_write_timeout_ms`).
@@ -38,6 +53,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantService.Topics
   alias SecantService.ValuePath
   alias SecantServiceWeb.InFlight
+  alias SecantServiceWeb.SystemNav
+  alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
   alias SecantServiceWeb.Systems
   alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.Context
@@ -59,21 +76,32 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:locks, %{})
       |> assign(:sent, %{})
       |> assign(:connected, false)
+      |> assign(:nav_own, [])
+      |> assign(:nav_others, %{})
+      |> assign(:nav, [])
+      |> assign(:nav_current, nil)
 
-    case Topics.parse_node_address(address) do
-      {:ok, node_id} ->
-        if connected?(socket), do: subscribe(node_id)
-        {:ok, socket |> assign(:node_id, node_id) |> load()}
+    socket =
+      case Topics.parse_node_address(address) do
+        {:ok, node_id} ->
+          if connected?(socket), do: subscribe(node_id)
+          socket |> assign(:node_id, node_id) |> load()
 
-      :error ->
-        {:ok, socket |> assign(:node_id, nil) |> assign(:status, :unknown_node)}
-    end
+        :error ->
+          if connected?(socket), do: subscribe(nil)
+          socket |> assign(:node_id, nil) |> assign(:status, :unknown_node)
+      end
+
+    {:ok, if(connected?(socket), do: start_nav_nodes(socket), else: socket)}
   end
 
   # Subscribe before taking the snapshot so no update falls in between.
   defp subscribe(node_id) do
-    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
-    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
+    if node_id do
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
+    end
+
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
     Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
@@ -85,13 +113,16 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
     case NodeValues.get_snapshot(node_id) do
       {:ok, {node, values}} ->
-        case Systems.view(node, socket.assigns.local_name) do
+        views = Systems.views(node)
+
+        case Map.get(views, socket.assigns.local_name) do
           nil ->
             socket
             |> assign(:node, node)
             |> assign(:match, nil)
             |> assign(:sys, nil)
             |> assign(:status, :no_view)
+            |> assign_own_nav(node, views, connected?(node_id, node.uuid))
 
           match ->
             connected = connected?(node_id, node.uuid)
@@ -110,6 +141,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             |> assign(:index, index(match))
             |> assign(:connected, connected)
             |> assign(:status, :ok)
+            |> assign_own_nav(node, views, connected)
         end
 
       {:error, _} ->
@@ -120,8 +152,119 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  defp connected?(node_id, uuid),
-    do: match?({:ok, %{uuid: ^uuid, state: :initialized}}, NodeControl.client_state(node_id))
+  defp connected?(node_id, uuid, timeout \\ 2_000),
+    do:
+      match?(
+        {:ok, %{uuid: ^uuid, state: :initialized}},
+        NodeControl.client_state(node_id, timeout)
+      )
+
+  ## Navigation
+
+  defp assign_own_nav(socket, node, views, connected) do
+    address = Topics.node_address(socket.assigns.node_id)
+
+    socket
+    |> assign(:nav_own, SystemNav.node_entries(address, node, views, connected))
+    |> assign_nav()
+  end
+
+  # the tabs in order, and the one of the system on screen
+  defp assign_nav(socket) do
+    %{nav_own: own, nav_others: others, node_id: node_id} = socket.assigns
+    entries = SystemNav.sort(own ++ Enum.flat_map(others, fn {_id, {_uuid, e}} -> e end))
+    address = if node_id, do: Topics.node_address(node_id), else: socket.assigns.address
+
+    socket
+    |> assign(:nav, entries)
+    |> assign(:nav_current, SystemNav.current(entries, address, socket.assigns.local_name))
+  end
+
+  defp start_nav_nodes(socket) do
+    own = socket.assigns.node_id
+
+    start_async(socket, :nav_nodes, fn ->
+      SecantService.NodeSupervisor.list_node_id_services()
+      |> Enum.reject(&(&1 == own))
+      |> read_nav_nodes()
+    end)
+  end
+
+  @doc false
+  # runs in a task: `%{node_id => {uuid, entries}}` of the nodes that
+  # answered within the timeout
+  def read_nav_nodes(node_ids) do
+    node_ids
+    |> Task.async_stream(&{&1, read_nav_node(&1)},
+      timeout: 1_000,
+      on_timeout: :kill_task,
+      max_concurrency: max(length(node_ids), 1)
+    )
+    |> Enum.flat_map(fn
+      {:ok, {node_id, {_uuid, _entries} = nav}} -> [{node_id, nav}]
+      _ -> []
+    end)
+    |> Map.new()
+  end
+
+  defp read_nav_node(node_id) do
+    case NodeValues.get_node_db(node_id) do
+      {:ok, node} ->
+        connected = connected?(node_id, node.uuid, 500)
+        address = Topics.node_address(node_id)
+        {node.uuid, SystemNav.node_entries(address, node, Systems.views(node), connected)}
+
+      _ ->
+        nil
+    end
+  end
+
+  # a node whose services stopped while it was read stays out
+  defp put_nav_nodes(socket, found) do
+    running = MapSet.new(SecantService.NodeSupervisor.list_node_id_services())
+    found = Map.filter(found, fn {node_id, _} -> MapSet.member?(running, node_id) end)
+
+    socket
+    |> assign(:nav_others, Map.merge(socket.assigns.nav_others, found))
+    |> assign_nav()
+  end
+
+  @impl true
+  # reads after mount win over the mount's read of all nodes
+  def handle_async(:nav_nodes, {:ok, found}, socket) do
+    others = socket.assigns.nav_others
+    {:noreply, put_nav_nodes(assign(socket, :nav_others, %{}), Map.merge(found, others))}
+  end
+
+  def handle_async({:nav_node, node_id}, {:ok, found}, socket) do
+    socket = assign(socket, :nav_others, Map.delete(socket.assigns.nav_others, node_id))
+    {:noreply, put_nav_nodes(socket, found)}
+  end
+
+  def handle_async(_name, {:exit, _reason}, socket), do: {:noreply, socket}
+
+  defp drop_nav_node(socket, node_id) do
+    socket
+    |> assign(:nav_others, Map.delete(socket.assigns.nav_others, node_id))
+    |> assign_nav()
+  end
+
+  defp nav_state_change(socket, topic, state) do
+    others = socket.assigns.nav_others
+
+    case Enum.find(others, fn {node_id, _} -> Topics.node_address(node_id) == topic end) do
+      {node_id, {uuid, entries}} ->
+        connected = Map.get(state, :state) == :initialized and Map.get(state, :uuid) == uuid
+        entries = SystemNav.put_connected(entries, connected)
+
+        socket
+        |> assign(:nav_others, Map.put(others, node_id, {uuid, entries}))
+        |> assign_nav()
+
+      nil ->
+        socket
+    end
+  end
 
   defp initial_values(match, values) do
     for {role, params} <- match.reads,
@@ -223,20 +366,26 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     {:noreply, if(uuid != current, do: load(socket), else: socket)}
   end
 
+  # another node: (re-)read it for the tabs
+  def handle_info({:node_services_ready, node_id, _uuid}, socket) do
+    {:noreply, start_async(socket, {:nav_node, node_id}, fn -> read_nav_nodes([node_id]) end)}
+  end
+
+  # drops only other nodes: the own node's tabs are not in `nav_others`
+  def handle_info({:node_services_stopped, node_id}, socket),
+    do: {:noreply, drop_nav_node(socket, node_id)}
+
   def handle_info({:state_change, pubsub_topic, state}, %{assigns: %{node_id: node_id}} = socket)
       when node_id != nil do
-    if pubsub_topic == Topics.node_address(node_id) and socket.assigns.sys do
-      %{sys: sys, node: node} = socket.assigns
-      connected = Map.get(state, :state) == :initialized and Map.get(state, :uuid) == node.uuid
-
-      {:noreply,
-       socket
-       |> assign(:connected, connected)
-       |> assign(:sys, %{sys | writable?: connected})}
+    if pubsub_topic == Topics.node_address(node_id) do
+      {:noreply, own_state_change(socket, state)}
     else
-      {:noreply, socket}
+      {:noreply, nav_state_change(socket, pubsub_topic, state)}
     end
   end
+
+  def handle_info({:state_change, pubsub_topic, state}, socket),
+    do: {:noreply, nav_state_change(socket, pubsub_topic, state)}
 
   # new system definitions: re-mount in place to render with them
   # until then the body comes from the new code too: a closure of the old
@@ -274,6 +423,25 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  defp own_state_change(%{assigns: %{node: node}} = socket, state) when node != nil do
+    connected = Map.get(state, :state) == :initialized and Map.get(state, :uuid) == node.uuid
+
+    socket =
+      socket
+      |> assign(:nav_own, SystemNav.put_connected(socket.assigns.nav_own, connected))
+      |> assign_nav()
+
+    case socket.assigns.sys do
+      nil ->
+        socket
+
+      sys ->
+        socket |> assign(:connected, connected) |> assign(:sys, %{sys | writable?: connected})
+    end
+  end
+
+  defp own_state_change(socket, _state), do: socket
 
   defp roles_by_module(sys) do
     Enum.reduce(sys.modules, %{}, fn {role, %{name: name}}, acc ->
@@ -866,6 +1034,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
       <%= if @status == :ok and @body do %>
         <div class="flex flex-col gap-4" id="system-view">
+          <Nav.system_tabs entries={@nav} current={@nav_current && @nav_current.key} />
           <%!-- kept in view below the top bar, however far the body scrolls --%>
           <header
             id="system-header"
@@ -875,6 +1044,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]">
               {@match.system}:{@match.version}
             </span>
+            <Nav.subsystem_menu entry={@nav_current} local_name={@local_name} />
             <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
             <span class="flex-1"></span>
             <span class="font-mono text-xs text-muted">{@node.equipment_id} · {@address}</span>
@@ -905,6 +1075,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           </section>
         </div>
       <% else %>
+        <Nav.system_tabs entries={@nav} current={@nav_current && @nav_current.key} />
         <div
           id="system-unavailable"
           class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"
