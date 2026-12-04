@@ -16,6 +16,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
   alias SecantService.NodeValues
   alias SecantService.Topics
+  alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
 
   @impl true
@@ -82,50 +83,16 @@ defmodule SecantServiceWeb.SystemsLive.Index do
       |> Enum.map(fn {node_id, node} -> {Topics.node_address(node_id), node} end)
       |> Enum.sort_by(&elem(&1, 0))
       |> Enum.flat_map(fn {address, node} ->
-        views = Systems.views(node)
-
-        case flatten(SecantService.Systems.tree(node), []) do
-          [] ->
-            []
-
-          rows ->
-            [
-              %{
-                address: address,
-                node: node,
-                rows: Enum.map(rows, &Map.put(&1, :view?, is_map_key(views, &1.local_name)))
-              }
-            ]
+        case SystemNav.rows(node, Systems.views(node)) do
+          [] -> []
+          rows -> [%{address: address, node: node, rows: rows}]
         end
       end)
 
     assign(socket, :groups, groups)
   end
 
-  # the rows of a node's system trees, each subsystem after its container,
-  # with the local names of the systems containing it (outermost first)
-  defp flatten(trees, ancestors) do
-    Enum.flat_map(trees, fn tree ->
-      if tree.repeat? do
-        []
-      else
-        subsystems = Enum.map(tree.subsystems, &elem(&1, 1))
-
-        row = %{
-          local_name: tree.local_name,
-          reference: "#{tree.system}:#{tree.version}",
-          description: tree.description,
-          parent: List.last(ancestors),
-          ancestors: ancestors,
-          subsystems: Enum.count(subsystems, &(not &1.repeat?))
-        }
-
-        [row | flatten(subsystems, ancestors ++ [tree.local_name])]
-      end
-    end)
-  end
-
-  defp key(address, local_name), do: address <> "/" <> local_name
+  defp key(address, local_name), do: SystemNav.key(address, local_name)
 
   # shown when every system containing it is expanded
   defp shown?(row, address, expanded),
