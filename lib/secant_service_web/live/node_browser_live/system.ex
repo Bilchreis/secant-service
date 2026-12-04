@@ -91,6 +91,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:status, if(range == :nothing, do: :nothing_recorded, else: :ok))
       |> assign(:node, node)
       |> assign(:match, match)
+      |> assign(:body, Systems.view_body(match))
       |> assign(:slots, slots)
       |> assign(:ids, ids)
       |> assign(:range, range)
@@ -99,10 +100,18 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:shown, if(range != :nothing, do: range.end))
     else
       {:node, nil} ->
-        socket |> assign(:status, :no_view) |> assign(:node, nil) |> assign(:match, nil)
+        socket
+        |> assign(:status, :no_view)
+        |> assign(:node, nil)
+        |> assign(:match, nil)
+        |> assign(:body, nil)
 
       _ ->
-        socket |> assign(:status, :not_found) |> assign(:node, nil) |> assign(:match, nil)
+        socket
+        |> assign(:status, :not_found)
+        |> assign(:node, nil)
+        |> assign(:match, nil)
+        |> assign(:body, nil)
     end
   end
 
@@ -305,9 +314,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   @impl true
   def render(assigns) do
-    assigns =
-      assign(assigns, :body, assigns.status == :ok && Systems.view_body(assigns.match))
-
     ~H"""
     <Layouts.app flash={@flash} active={:browse}>
       <:actions>

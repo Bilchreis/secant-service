@@ -173,8 +173,8 @@ defmodule SecantServiceWeb.Systems do
   has its system name, handles its version, gives a view for it, and whose
   required roles all resolve (`SecantService.Systems.resolve/3`) to modules
   with every required parameter. A match never carries the view's body:
-  pages fetch it at render with `view_body/1`, so they always run the
-  current code after a definitions load.
+  pages fetch it with `view_body/1` when they load, and re-mount on a
+  definitions load, so they always run the current code.
 
   Never raises: a definition that raises while matching counts as no match.
   """

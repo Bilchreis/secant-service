@@ -445,6 +445,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role="switch"
           aria-checked={to_string(@on)}
           aria-label={@label}
+          aria-labelledby={!@label && @id <> "-state"}
           class="toggle toggle-sm toggle-primary"
           disabled={not @enabled or match?({:pending, _}, @write)}
           phx-click={@enabled && "sv_write"}
@@ -455,7 +456,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           value={@states && other_state(@on, @states)}
         ></button>
         <label :if={@label} for={@id} class="cursor-pointer text-sm">{@label}</label>
-        <span :if={!@label} class={["text-sm", state_class(@shown)]}>{text(@shown)}</span>
+        <span :if={!@label} id={@id <> "-state"} class={["text-sm", state_class(@shown)]}>
+          {text(@shown)}
+        </span>
       </span>
       <.feedback id={@id <> "-feedback"} draft={%{error: nil}} write={@write} />
     </span>
@@ -468,6 +471,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :param, :string, required: true
   attr :path, :string, default: nil
   attr :key, :string, default: nil
+  attr :label, :string, default: nil, doc: "what the field is, for screen readers"
   attr :class, :any, default: nil
 
   @doc "A select of an enum's members; choosing one writes it."
@@ -508,6 +512,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <select
         name="value"
         id={@id <> "-select"}
+        aria-label={@label}
         class="select select-sm"
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
@@ -605,7 +610,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   `SecantService.NodeControl.members_payload/3`). For a struct whose
   members are only valid together: a gas composition and its total flow.
   Edits not yet sent do not survive a reconnect: the form shows the node's
-  values again.
+  values again. Put only `sv_field`s and layout in it, no other writing
+  widget: those are forms themselves, and HTML drops a form inside a form.
   """
   def sv_form(assigns) do
     assigns =
@@ -659,6 +665,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :param, :string, required: true
   attr :path, :string, required: true, doc: "the member, from the parameter (as for `sv_input`)"
   attr :key, :string, default: nil
+  attr :label, :string, default: nil, doc: "what the field is, for screen readers"
   attr :class, :any, default: nil
 
   @doc """
@@ -705,6 +712,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <select
         :if={@options != nil}
         name={"members[#{@path}]"}
+        aria-label={@label}
         id={@id}
         disabled={not @enabled}
         class={["select select-sm", @draft.error && "select-error"]}
@@ -719,6 +727,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         :if={@options == nil}
         type="text"
         name={"members[#{@path}]"}
+        aria-label={@label}
         id={@id}
         value={@draft.text}
         placeholder={if @resolves, do: placeholder(@shown), else: "missing"}

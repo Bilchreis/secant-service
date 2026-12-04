@@ -79,9 +79,12 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           clearTimeout(this.pending);
         },
 
+        // a playback tick moves only the cursor: the gaps are laid out
+        // again only when the range or the gaps changed
         updated() {
+          const layout = this.layoutKey;
           this.read();
-          this.layoutGaps();
+          if (this.layoutKey !== layout) this.layoutGaps();
           if (!this.dragging && !this.keying) this.draw(this.at);
         },
 
@@ -90,7 +93,13 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           this.start = Number(d.start);
           this.end = Number(d.end);
           this.at = Number(d.at);
-          this.gaps = JSON.parse(d.gaps || "[]");
+          this.inGap = d.inGap === "true";
+          const gaps = d.gaps || "[]";
+          if (gaps !== this.gapsJson) {
+            this.gapsJson = gaps;
+            this.gaps = JSON.parse(gaps);
+          }
+          this.layoutKey = d.start + "/" + d.end + "/" + gaps;
         },
 
         build() {
@@ -155,7 +164,10 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           this.fill.style.width = pct + "%";
           this.atLabel.textContent = fmt(t);
           this.track.setAttribute("aria-valuenow", t);
-          this.track.setAttribute("aria-valuetext", fmt(t));
+          this.track.setAttribute(
+            "aria-valuetext",
+            fmt(t) + (t === this.at && this.inGap ? " (not recorded)" : "")
+          );
           if (!this.dragging && !this.keying) this.local = t;
         },
 

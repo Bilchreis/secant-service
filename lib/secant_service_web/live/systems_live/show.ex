@@ -53,6 +53,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:local_name, local_name)
       |> assign(:node, nil)
       |> assign(:match, nil)
+      |> assign(:body, nil)
       |> assign(:sys, nil)
       |> assign(:index, %{})
       |> assign(:locks, %{})
@@ -104,6 +105,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             socket
             |> assign(:node, node)
             |> assign(:match, match)
+            |> assign(:body, Systems.view_body(match))
             |> assign(:sys, sys)
             |> assign(:index, index(match))
             |> assign(:connected, connected)
@@ -835,7 +837,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   attr :body, :any, required: true
   attr :sys, :map, required: true
 
-  # a view body, fetched from its definition at render, with the context
+  # a view body, fetched from its definition when the page loads (a
+  # definitions load re-mounts the page), with the context
   defp view_body(assigns) do
     ~H"""
     {@body.(SystemView.body_assigns(assigns))}
@@ -844,8 +847,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :body, assigns.match && Systems.view_body(assigns.match))
-
     ~H"""
     <Layouts.app flash={@flash} active={:systems}>
       <:actions>
