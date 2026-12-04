@@ -561,6 +561,36 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       refute LazyHTML.text(doc) =~ "missing"
     end
 
+    test "writing widgets, forms and plots under `at` name the whole role path" do
+      assigns = %{sys: sub_sys()}
+
+      doc =
+        rendered_to_string(~H"""
+        <Widgets.sv_choice sys={@sys} at="line" role="manifold" param="mode" />
+        <Widgets.sv_command sys={@sys} at="line" role="manifold" command="go" />
+        <Widgets.sv_form sys={@sys} at="line" role="manifold" param="value">
+          <Widgets.sv_field sys={@sys} at="line" role="manifold" param="value" path="pressure" />
+        </Widgets.sv_form>
+        <Widgets.sv_plot sys={@sys} at="line" role="absent" />
+        """)
+        |> LazyHTML.from_fragment()
+
+      assert doc |> LazyHTML.query(~s(input[name="role"])) |> LazyHTML.attribute("value") ==
+               ["line.manifold", "line.manifold", "line.manifold"]
+
+      assert doc
+             |> LazyHTML.query(~s(input[name="members[pressure]"]))
+             |> LazyHTML.attribute("placeholder") ==
+               ["1.2 mbar"]
+
+      plot_id = Widgets.plot_id("u1", "line.absent")
+
+      assert doc |> LazyHTML.query("#" <> plot_id) |> LazyHTML.text() =~
+               "No plot for line.absent"
+
+      refute LazyHTML.text(doc) =~ "missing"
+    end
+
     test "SystemView.at/2, optional/1 and merge/1 compose declarations" do
       alias SecantServiceWeb.SystemView
 
