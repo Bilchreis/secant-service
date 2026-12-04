@@ -866,7 +866,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
       <%= if @status == :ok and @body do %>
         <div class="flex flex-col gap-4" id="system-view">
-          <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-4 py-3">
+          <%!-- kept in view below the top bar, however far the body scrolls --%>
+          <header
+            id="system-header"
+            class="sticky top-[var(--app-bar-h,0px)] z-20 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-4 py-3 shadow-sm"
+          >
             <h1 class="text-lg font-bold tracking-tight">{@match.local_name}</h1>
             <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]">
               {@match.system}:{@match.version}

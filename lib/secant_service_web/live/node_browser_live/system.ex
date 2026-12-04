@@ -24,6 +24,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   while playing continues from the new time. The chosen time is kept in the
   address (`?at=`) when scrubbing or playback stops.
 
+  ## Back to live
+
+  While the node of the session is connected (in this or a later session),
+  the header links to the live view of the system, following the client's
+  state changes.
+
   The reader, the clock and the tick interval can be replaced for tests
   (`:system_view_history_reader`, `:system_view_clock`,
   `:system_view_tick_ms`).
@@ -47,6 +53,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   def mount(%{"uuid" => uuid, "local_name" => local_name}, _session, socket) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.system_definitions())
+      Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
     end
 
     socket =
@@ -58,8 +65,10 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:speed, 60)
       |> assign(:playing, nil)
       |> assign(:reading, nil)
+      |> assign(:live_address, nil)
+      |> assign(:live, false)
 
-    {:ok, load(socket)}
+    {:ok, socket |> load() |> load_live()}
   end
 
   defp load(socket) do
@@ -290,7 +299,29 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
      )}
   end
 
+  # the node connected or disconnected: the link to the live view follows
+  def handle_info({:state_change, topic, state}, %{assigns: %{live_address: topic}} = socket)
+      when is_binary(topic),
+      do: {:noreply, assign(socket, :live, Map.get(state, :state) == :initialized)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
+
+  # The address of the session's node, and whether a client of it is
+  # connected and initialised now; a client busy in its handshake counts as
+  # not connected rather than holding up the page.
+  defp load_live(%{assigns: %{node: %{host: host, port: port}}} = socket)
+       when is_binary(host) and is_integer(port) do
+    node_id = {String.to_charlist(host), port}
+
+    live =
+      match?({:ok, %{state: :initialized}}, SecantService.NodeControl.client_state(node_id, 200))
+
+    socket
+    |> assign(:live_address, SecantService.Topics.node_address(node_id))
+    |> assign(:live, live)
+  end
+
+  defp load_live(socket), do: socket
 
   defp patch_at(socket) do
     %{uuid: uuid, local_name: local_name, wanted: wanted} = socket.assigns
@@ -344,76 +375,91 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
       <%= if @status == :ok and @body do %>
         <div class="flex flex-col gap-4" id="system-history">
-          <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-4 py-3">
-            <h1 class="text-lg font-bold tracking-tight">{@match.local_name}</h1>
-            <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]">
-              {@match.system}:{@match.version}
-            </span>
-            <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
-            <span class="flex-1"></span>
-            <span class="font-mono text-xs text-muted">{@node.equipment_id} · recorded data</span>
-          </header>
-
-          <section class="flex flex-col gap-3 rounded-box border border-line bg-base-100 p-4">
-            <div class="flex flex-wrap items-center gap-2">
-              <button
-                :if={!@playing}
-                id="history-play"
-                type="button"
-                class="btn btn-sm btn-primary"
-                phx-click="play"
-              >
-                <.icon name="hero-play-micro" class="size-4" /> Play
-              </button>
-              <button
-                :if={@playing}
-                id="history-pause"
-                type="button"
-                class="btn btn-sm btn-primary btn-outline"
-                phx-click="pause"
-              >
-                <.icon name="hero-pause-micro" class="size-4" /> Pause
-              </button>
-              <div class="join" id="history-speeds">
-                <button
-                  :for={speed <- @speeds}
-                  type="button"
-                  id={"history-speed-#{speed}"}
-                  class={["btn btn-xs join-item", speed == @speed && "btn-active"]}
-                  phx-click="speed"
-                  phx-value-speed={speed}
-                >
-                  {speed}×
-                </button>
-              </div>
-              <span class="flex-1"></span>
-              <span
-                :if={History.in_gap?(@range.gaps, @shown)}
-                id="history-not-recorded"
-                class="badge badge-sm badge-warning badge-soft"
-              >
-                not recorded at this time
+          <%!-- the header and the timeline, kept in view below the top bar
+                however far the body scrolls --%>
+          <div
+            id="history-controls"
+            class="sticky top-[var(--app-bar-h,0px)] z-20 -mt-4 flex flex-col gap-4 bg-base-200 pt-4"
+          >
+            <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-4 py-3">
+              <h1 class="text-lg font-bold tracking-tight">{@match.local_name}</h1>
+              <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]">
+                {@match.system}:{@match.version}
               </span>
-              <span
-                :if={@reading}
-                class="loading loading-spinner loading-xs text-muted"
-                aria-label="loading"
-              ></span>
-              <time
-                id="history-at"
-                datetime={History.iso(@shown)}
-                class="font-mono text-xs text-muted"
+              <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
+              <span class="flex-1"></span>
+              <span class="font-mono text-xs text-muted">{@node.equipment_id} · recorded data</span>
+              <.link
+                :if={@live}
+                id="open-live"
+                navigate={~p"/systems/#{@live_address}/#{@match.local_name}"}
+                class="btn btn-xs btn-ghost"
               >
-                {History.label(@shown)}
-              </time>
-            </div>
-            <.timeline
-              id="history-timeline"
-              range={@range}
-              at={@shown}
-              in_gap={History.in_gap?(@range.gaps, @shown)}
-            />
-          </section>
+                <.icon name="hero-signal-micro" class="size-4" /> Live
+              </.link>
+            </header>
+
+            <section class="flex flex-col gap-3 rounded-box border border-line bg-base-100 p-4">
+              <div class="flex flex-wrap items-center gap-2">
+                <button
+                  :if={!@playing}
+                  id="history-play"
+                  type="button"
+                  class="btn btn-sm btn-primary"
+                  phx-click="play"
+                >
+                  <.icon name="hero-play-micro" class="size-4" /> Play
+                </button>
+                <button
+                  :if={@playing}
+                  id="history-pause"
+                  type="button"
+                  class="btn btn-sm btn-primary btn-outline"
+                  phx-click="pause"
+                >
+                  <.icon name="hero-pause-micro" class="size-4" /> Pause
+                </button>
+                <div class="join" id="history-speeds">
+                  <button
+                    :for={speed <- @speeds}
+                    type="button"
+                    id={"history-speed-#{speed}"}
+                    class={["btn btn-xs join-item", speed == @speed && "btn-active"]}
+                    phx-click="speed"
+                    phx-value-speed={speed}
+                  >
+                    {speed}×
+                  </button>
+                </div>
+                <span class="flex-1"></span>
+                <span
+                  :if={History.in_gap?(@range.gaps, @shown)}
+                  id="history-not-recorded"
+                  class="badge badge-sm badge-warning badge-soft"
+                >
+                  not recorded at this time
+                </span>
+                <span
+                  :if={@reading}
+                  class="loading loading-spinner loading-xs text-muted"
+                  aria-label="loading"
+                ></span>
+                <time
+                  id="history-at"
+                  datetime={History.iso(@shown)}
+                  class="font-mono text-xs text-muted"
+                >
+                  {History.label(@shown)}
+                </time>
+              </div>
+              <.timeline
+                id="history-timeline"
+                range={@range}
+                at={@shown}
+                in_gap={History.in_gap?(@range.gaps, @shown)}
+              />
+            </section>
+          </div>
 
           <section class="rounded-box border border-line bg-base-100 p-4" id="history-body">
             <.view_body body={@body} sys={@sys} />

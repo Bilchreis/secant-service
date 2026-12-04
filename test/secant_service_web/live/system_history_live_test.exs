@@ -167,6 +167,34 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       end
     end
 
+    test "links to the live view while the node is connected, following its state" do
+      node = session()
+      view = open(node)
+      address = "#{node.host}:#{node.port}"
+
+      # no client of the node runs in the test
+      refute has_element?(view, "#open-live")
+
+      send(view.pid, {:state_change, address, %{state: :initialized}})
+
+      assert has_element?(
+               view,
+               ~s(#open-live[href="/systems/#{URI.encode_www_form(address)}/mag5t_x"])
+             )
+
+      # another node's state changes nothing
+      send(view.pid, {:state_change, "elsewhere:1", %{state: :disconnected}})
+      assert has_element?(view, "#open-live")
+
+      send(view.pid, {:state_change, address, %{state: :disconnected}})
+      refute has_element?(view, "#open-live")
+    end
+
+    test "the header and the timeline stay in view" do
+      view = open(session())
+      assert has_element?(view, "#history-controls.sticky #history-timeline")
+    end
+
     @tag :capture_log
     test "a recording that cannot be read says so, not that the session is gone" do
       node = session()

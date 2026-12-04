@@ -193,6 +193,11 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert href =~ "/browse/node/#{uuid(ctx.node_id)}/systems/mag5t_x"
   end
 
+  test "the header stays in view", ctx do
+    view = open(ctx)
+    assert has_element?(view, "header#system-header.sticky #open-history")
+  end
+
   test "has the role's plot, which takes live data and recording breaks", ctx do
     view = open(ctx)
     plot_id = SecantServiceWeb.SystemView.Widgets.plot_id(uuid(ctx.node_id), "current")
