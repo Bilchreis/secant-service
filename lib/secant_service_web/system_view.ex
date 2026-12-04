@@ -78,7 +78,7 @@ defmodule SecantServiceWeb.SystemView do
   widget takes `at` and does this itself, so a subsystem's panel can pass
   its `at` on as it is.
   """
-  def role_path(nil, role), do: role
+  def role_path(at, role) when at in [nil, ""], do: role
   def role_path(at, role) when is_binary(at) and is_binary(role), do: at <> "." <> role
 
   @doc """

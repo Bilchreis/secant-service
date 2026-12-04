@@ -278,8 +278,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp value_class(shown, _blank), do: state_class(shown)
 
   @doc """
-  A number with `digits` decimals, in exponent notation outside
-  0.001…100000; an integer as it is.
+  A number with `digits` decimals (a non-negative integer), in exponent
+  notation outside 0.001…100000; an integer as it is.
   """
   def format_number(value, digits) when is_float(value) and is_integer(digits) and digits >= 0 do
     magnitude = abs(value)
@@ -290,6 +290,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   def format_number(value, _digits) when is_integer(value), do: Integer.to_string(value)
+
+  # digits that are not a count of decimals: the number as the node sent it
+  def format_number(value, _digits) when is_number(value), do: ValueFormat.number(value)
 
   attr :sys, :map, required: true
   attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
@@ -471,8 +474,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id}
           role="switch"
           aria-checked={to_string(@on)}
-          aria-label={@label}
-          aria-labelledby={!@label && @id <> "-state"}
+          aria-label={@label || @path || @param}
+          aria-describedby={!@label && @id <> "-state"}
           class="toggle toggle-sm toggle-primary"
           disabled={not @enabled or match?({:pending, _}, @write)}
           phx-click={@enabled && "sv_write"}
@@ -967,6 +970,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :param, :string, required: true
   attr :path, :string, default: nil
   attr :key, :string, default: nil
+
+  attr :label, :string,
+    default: nil,
+    doc: "its name for screen readers when it writes; default: the member path or parameter"
+
   attr :class, :any, default: nil
   attr :rest, :global, include: ~w(transform)
   slot :inner_block, required: true
@@ -1015,6 +1023,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-write={write_state(@write)}
       role={@enabled && "button"}
       tabindex={@enabled && "0"}
+      aria-label={@enabled && (@label || @path || @param)}
       aria-pressed={@enabled && @on}
       aria-busy={match?({:pending, _}, @write) && "true"}
       class={["sv-svg-state group transition-colors", @enabled && "cursor-pointer", @class]}

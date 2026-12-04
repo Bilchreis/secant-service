@@ -568,7 +568,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       eventually(fn -> render(view) =~ ~s(value="4") end)
     end
 
-    test "an accepted write lets its field show the node's value again", ctx do
+    test "an accepted write drops the text typed for it", ctx do
       view = open_gas(ctx)
       target = SecantServiceWeb.SystemView.Widgets.target("manifold", "setpoint", nil)
 

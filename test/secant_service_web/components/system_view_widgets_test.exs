@@ -802,6 +802,72 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     assert choice |> LazyHTML.query("select") |> LazyHTML.attribute("aria-label") == ["mode"]
   end
 
+  test "in a fixed width an error shows its class, the whole error as tooltip" do
+    values =
+      Map.put(stored_values(), {"manifold", "mode"}, %{
+        error_report: ["HardwareError", "valve stuck", %{}]
+      })
+
+    [span] =
+      doc(&Widgets.sv_value/1, %{
+        sys: sys(values: values),
+        role: "manifold",
+        param: "mode",
+        width: 8
+      })
+      |> LazyHTML.query("span")
+      |> Enum.to_list()
+
+    assert LazyHTML.text(span) |> String.trim() == "HardwareError"
+    assert LazyHTML.attribute(span, "title") == ["HardwareError: valve stuck"]
+  end
+
+  test "an attribute the value depends on changing re-renders it, sys unchanged" do
+    sys = sys()
+
+    sent =
+      %{
+        __changed__: %{digits: true},
+        sys: sys,
+        role: "manifold",
+        param: "value",
+        path: "pressure",
+        digits: 3,
+        key: nil,
+        class: nil
+      }
+      |> Widgets.sv_value()
+      |> then(& &1.dynamic.(true))
+
+    assert "1.200 mbar" in sent
+  end
+
+  test "an empty at is the system itself" do
+    assert SecantServiceWeb.SystemView.role_path("", "flow") == "flow"
+  end
+
+  test "writing toggles and SVG groups have a name of their own" do
+    toggle = doc(&Widgets.sv_toggle/1, %{sys: sys(), role: "manifold", param: "valve"})
+
+    assert toggle |> LazyHTML.query("button[role=switch]") |> LazyHTML.attribute("aria-label") ==
+             ["valve"]
+
+    assigns = %{sys: sys()}
+
+    g =
+      rendered_to_string(~H"""
+      <svg>
+        <Widgets.sv_svg_state sys={@sys} role="manifold" param="value" path="valves.v3" label="V3">
+          <rect class="sv-shape" />
+        </Widgets.sv_svg_state>
+      </svg>
+      """)
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("g")
+
+    assert LazyHTML.attribute(g, "aria-label") == ["V3"]
+  end
+
   describe "SVG writes" do
     defp svg_state(sys) do
       assigns = %{sys: sys}

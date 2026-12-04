@@ -30,6 +30,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   """
   use SecantServiceWeb, :live_view
 
+  require Logger
+
   alias SecantService.PlotDB.Gaps
   alias SecantService.SecNodes
   alias SecantServiceWeb.Systems
@@ -65,7 +67,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
     with {:ok, node} <- SecNodes.get_sec_node(uuid),
          {:node, match} when match != nil <- {:node, Systems.view(node, local_name)},
-         {:ok, spans} <- SecNodes.spans_of_session(uuid) do
+         {:spans, {:ok, spans}} <- {:spans, SecNodes.spans_of_session(uuid)} do
       slots = slots(match)
       ids = Enum.map(slots, fn {_role, parameter} -> parameter.id end) |> Enum.uniq()
       last = SecNodes.latest_readings(ids)
@@ -99,6 +101,15 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:wanted, if(range != :nothing, do: range.end))
       |> assign(:shown, if(range != :nothing, do: range.end))
     else
+      {:spans, error} ->
+        Logger.warning("system history: could not read the recording spans: #{inspect(error)}")
+
+        socket
+        |> assign(:status, :unreadable)
+        |> assign(:node, nil)
+        |> assign(:match, nil)
+        |> assign(:body, nil)
+
       {:node, nil} ->
         socket
         |> assign(:status, :no_view)
@@ -426,12 +437,14 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   defp unavailable_title(:nothing_recorded, _name), do: "Nothing was recorded"
   defp unavailable_title(:not_found, _name), do: "Session not found"
+  defp unavailable_title(:unreadable, _name), do: "The recording could not be read"
   defp unavailable_title(_status, name), do: "No view for #{name}"
 
   defp unavailable_text(:nothing_recorded),
     do: "This session has no recording spans and no readings of the view's parameters."
 
   defp unavailable_text(:not_found), do: "It may have been purged from the database."
+  defp unavailable_text(:unreadable), do: "The database did not answer; try again shortly."
 
   defp unavailable_text(_status),
     do: "The session does not declare this system, or no system definition gives it a view."
