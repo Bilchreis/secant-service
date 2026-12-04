@@ -839,12 +839,12 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     end
   end
 
-  test "fields and selects have an accessible name, by default their role path and member" do
+  test "fields and selects have an accessible name, by default their role path, parameter and member" do
     input =
       doc(&Widgets.sv_input/1, %{sys: sys(), role: "manifold", param: "value", path: "pressure"})
 
     assert input |> LazyHTML.query("input[name=value]") |> LazyHTML.attribute("aria-label") == [
-             "manifold pressure"
+             "manifold value pressure"
            ]
 
     named =

@@ -210,7 +210,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   first value. With `digits`, a number shows that many decimals (exponent
   notation outside 0.001…100000); with `width`, it keeps a least width, so
   a live value does not shift the layout around it as it changes, and an
-  error shows only its class (the whole error is the tooltip).
+  error shows only its class (the whole error is the tooltip). A `double`
+  the node sends as an integer larger than 2^53 is shown as sent, whole.
   """
   def sv_value(assigns) do
     assigns =
@@ -378,7 +379,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :field_label, :string,
     default: nil,
-    doc: "what the field is, for screen readers; default: its role path and member"
+    doc: "what the field is, for screen readers; default: its role path, parameter and member"
 
   attr :class, :any, default: nil
 
@@ -511,7 +512,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :label, :string,
     default: nil,
-    doc: "what the field is, for screen readers; default: its role path and member"
+    doc: "what the field is, for screen readers; default: its role path, parameter and member"
 
   attr :class, :any, default: nil
 
@@ -709,7 +710,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :label, :string,
     default: nil,
-    doc: "what the field is, for screen readers; default: its role path and member"
+    doc: "what the field is, for screen readers; default: its role path, parameter and member"
 
   attr :class, :any, default: nil
 
@@ -980,7 +981,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :label, :string,
     default: nil,
-    doc: "its name for screen readers when it writes; default: its role path and member"
+    doc:
+      "its name for screen readers when it writes; default: its role path, parameter and member"
 
   attr :class, :any, default: nil
   attr :rest, :global, include: ~w(transform)
@@ -1050,9 +1052,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   # a writing widget's name for screen readers: the one the view gives, else
-  # its role path and member, which tell apart the same field of two roles
+  # its role path, parameter and member, which tell apart like fields
   defp name(label, _role_path, _path, _param) when is_binary(label) and label != "", do: label
-  defp name(_label, role_path, path, param), do: role_path <> " " <> (path || param)
+
+  defp name(_label, role_path, path, param) when path in [nil, ""],
+    do: role_path <> " " <> param
+
+  defp name(_label, role_path, path, param), do: Enum.join([role_path, param, path], " ")
 
   defp write_state({tag, _}) when tag in [:pending, :ok, :error], do: Atom.to_string(tag)
   defp write_state(_write), do: nil
