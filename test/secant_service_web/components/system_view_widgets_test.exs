@@ -774,6 +774,32 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert text_of(doc, "span") == "3.00 mbar"
     end
 
+    test "a double sent as an integer too large for a float is shown as it is" do
+      huge = Integer.pow(10, 400)
+
+      values =
+        Map.update!(stored_values(), {"manifold", "value"}, fn v ->
+          %{
+            v
+            | data_report: [
+                %{"valves" => %{"v1" => false, "v3" => true}, "pressure" => huge},
+                %{}
+              ]
+          }
+        end)
+
+      html =
+        html(&Widgets.sv_value/1, %{
+          sys: sys(values: values),
+          role: "manifold",
+          param: "value",
+          path: "pressure",
+          digits: 2
+        })
+
+      assert html =~ Integer.to_string(huge)
+    end
+
     test "digits out of range never fail the view" do
       for digits <- [-1, 300] do
         assert html(&Widgets.sv_value/1, %{

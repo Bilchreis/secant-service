@@ -258,8 +258,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     number =
       cond do
         not is_integer(digits) -> ValueFormat.number(value)
-        # a double the node sent without a fraction still shows its decimals
-        type == "double" -> format_number(value * 1.0, digits)
+        # a double the node sent without a fraction still shows its decimals,
+        # unless it is too large for a float
+        type == "double" and abs(value) < 1.0e300 -> format_number(value * 1.0, digits)
         true -> format_number(value, digits)
       end
 
