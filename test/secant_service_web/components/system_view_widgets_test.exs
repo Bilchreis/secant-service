@@ -915,6 +915,15 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
              ["Rejected by node: a long reason"]
   end
 
+  test "an empty label is no label: the default name and the state text" do
+    toggle = doc(&Widgets.sv_toggle/1, %{sys: sys(), role: "manifold", param: "valve", label: ""})
+
+    assert toggle |> LazyHTML.query("button[role=switch]") |> LazyHTML.attribute("aria-label") ==
+             ["manifold valve"]
+
+    assert toggle |> LazyHTML.query("label") |> Enum.to_list() == []
+  end
+
   test "format_number/2 never raises on digits out of range" do
     assert Widgets.format_number(1.5, 300) == "1.500000000000000"
     assert Widgets.format_number(1.5, -2) == "2"

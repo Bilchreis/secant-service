@@ -257,11 +257,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
               (is_integer(digits) or not unit?) do
     number =
       cond do
-        not is_integer(digits) -> ValueFormat.number(value)
+        not is_integer(digits) ->
+          ValueFormat.number(value)
+
         # a double the node sent without a fraction still shows its decimals,
-        # unless it is too large for a float
-        type == "double" and abs(value) < 1.0e300 -> format_number(value * 1.0, digits)
-        true -> format_number(value, digits)
+        # where a float holds it exactly
+        type == "double" and abs(value) <= 9_007_199_254_740_992 ->
+          format_number(value * 1.0, digits)
+
+        true ->
+          format_number(value, digits)
       end
 
     case info do
@@ -410,7 +415,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           type="text"
           name="value"
           id={@id <> "-field"}
-          aria-label={@field_label || default_name(@role_path, @path, @param)}
+          aria-label={name(@field_label, @role_path, @path, @param)}
           value={@draft.text}
           placeholder={placeholder(@shown)}
           disabled={not @enabled}
@@ -476,8 +481,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id}
           role="switch"
           aria-checked={to_string(@on)}
-          aria-label={@label || default_name(@role_path, @path, @param)}
-          aria-describedby={!@label && @id <> "-state"}
+          aria-label={name(@label, @role_path, @path, @param)}
+          aria-describedby={@label in [nil, ""] && @id <> "-state"}
           class="toggle toggle-sm toggle-primary"
           disabled={not @enabled or match?({:pending, _}, @write)}
           phx-click={@enabled && "sv_write"}
@@ -487,8 +492,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           phx-value-value={@states && other_state(@on, @states)}
           value={@states && other_state(@on, @states)}
         ></button>
-        <label :if={@label} for={@id} class="cursor-pointer text-sm">{@label}</label>
-        <span :if={!@label} id={@id <> "-state"} class={["text-sm", state_class(@shown)]}>
+        <label :if={@label not in [nil, ""]} for={@id} class="cursor-pointer text-sm">{@label}</label>
+        <span :if={@label in [nil, ""]} id={@id <> "-state"} class={["text-sm", state_class(@shown)]}>
           {text(@shown)}
         </span>
       </span>
@@ -548,7 +553,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <select
         name="value"
         id={@id <> "-select"}
-        aria-label={@label || default_name(@role_path, @path, @param)}
+        aria-label={name(@label, @role_path, @path, @param)}
         class="select select-sm"
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
@@ -752,7 +757,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <select
         :if={@options != nil}
         name={"members[#{@path}]"}
-        aria-label={@label || default_name(@role_path, @path, @param)}
+        aria-label={name(@label, @role_path, @path, @param)}
         id={@id}
         disabled={not @enabled}
         class={["select select-sm", @draft.error && "select-error"]}
@@ -767,7 +772,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         :if={@options == nil}
         type="text"
         name={"members[#{@path}]"}
-        aria-label={@label || default_name(@role_path, @path, @param)}
+        aria-label={name(@label, @role_path, @path, @param)}
         id={@id}
         value={@draft.text}
         placeholder={if @resolves, do: placeholder(@shown), else: "missing"}
@@ -1025,7 +1030,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-write={write_state(@write)}
       role={@enabled && "button"}
       tabindex={@enabled && "0"}
-      aria-label={@enabled && (@label || default_name(@role_path, @path, @param))}
+      aria-label={@enabled && name(@label, @role_path, @path, @param)}
       aria-pressed={@enabled && @on}
       aria-busy={match?({:pending, _}, @write) && "true"}
       class={["sv-svg-state group transition-colors", @enabled && "cursor-pointer", @class]}
@@ -1044,9 +1049,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  # a writing widget's name for screen readers when the view gives none:
+  # a writing widget's name for screen readers: the one the view gives, else
   # its role path and member, which tell apart the same field of two roles
-  defp default_name(role_path, path, param), do: role_path <> " " <> (path || param)
+  defp name(label, _role_path, _path, _param) when is_binary(label) and label != "", do: label
+  defp name(_label, role_path, path, param), do: role_path <> " " <> (path || param)
 
   defp write_state({tag, _}) when tag in [:pending, :ok, :error], do: Atom.to_string(tag)
   defp write_state(_write), do: nil
