@@ -718,6 +718,44 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert text_of(no_unit, "span") == "1.2"
     end
 
+    test "digits apply to numbers only: an enum keeps its name" do
+      doc = doc(&Widgets.sv_value/1, %{sys: sys(), role: "manifold", param: "mode", digits: 2})
+      assert text_of(doc, "span") == "auto"
+    end
+
+    test "a double the node sent without a fraction still shows its decimals" do
+      values =
+        Map.update!(stored_values(), {"manifold", "value"}, fn v ->
+          %{
+            v
+            | data_report: [%{"valves" => %{"v1" => false, "v3" => true}, "pressure" => 3}, %{}]
+          }
+        end)
+
+      doc =
+        doc(&Widgets.sv_value/1, %{
+          sys: sys(values: values),
+          role: "manifold",
+          param: "value",
+          path: "pressure",
+          digits: 2
+        })
+
+      assert text_of(doc, "span") == "3.00 mbar"
+    end
+
+    test "digits out of range never fail the view" do
+      for digits <- [-1, 300] do
+        assert html(&Widgets.sv_value/1, %{
+                 sys: sys(),
+                 role: "manifold",
+                 param: "value",
+                 path: "pressure",
+                 digits: digits
+               }) =~ "mbar"
+      end
+    end
+
     test "format_number/2: exponent notation outside 0.001…100000, at any digits" do
       assert Widgets.format_number(1.26, 1) == "1.3"
       assert Widgets.format_number(123_456.0, 0) == "1.2e+5"
@@ -734,7 +772,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
                role: "manifold",
                param: "label",
                blank: "empty"
-             }) =~ "empty"
+             }) =~ ~r/text-muted[^>]*>\s*empty/
     end
 
     test "a status in a fixed width has its whole text as tooltip" do

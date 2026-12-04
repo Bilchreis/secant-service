@@ -292,7 +292,9 @@ html {
   stroke: var(--color-primary);
   stroke-width: 2;
 }
-.sv-svg-state[role="button"]:focus-visible {
+/* a group drawn with sv-shape shows its focus on its shapes; any other
+   keeps the browser's focus ring */
+.sv-svg-state[role="button"]:focus-visible:has(.sv-shape) {
   outline: none;
 }
 .sv-svg-state[role="button"]:focus-visible .sv-shape {

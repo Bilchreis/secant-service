@@ -121,7 +121,19 @@ end
 ```
 
 Pass `at` on rather than computing the role path in the panel with
-`assign/3`: see [Keeping views fast](#keeping-views-fast).
+`assign/3`: see [Keeping views fast](#keeping-views-fast). Only the widgets
+take `at`; functions that name a role, like `present?/2`, take the whole
+role path, and a panel that shows a subsystem of its own passes that
+subsystem's path on:
+
+```elixir
+<div :if={present?(@sys, SystemView.role_path(@at, "heating.temperature"))}>
+  <TemperatureController.panel sys={@sys} at={SystemView.role_path(@at, "heating")} />
+</div>
+```
+
+The `sv_field`s of an `sv_form` take the form's `at`, as they take its
+`role` and `param`.
 
 ## Widgets
 

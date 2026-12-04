@@ -239,7 +239,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   # new system definitions: re-mount in place to render with them
+  # until then the body comes from the new code too: a closure of the old
+  # one fails once a second load purges it
   def handle_info({:system_definitions, _generation}, socket) do
+    socket =
+      assign(socket, :body, socket.assigns.match && Systems.view_body(socket.assigns.match))
+
     {:noreply,
      push_navigate(socket,
        to: ~p"/systems/#{socket.assigns.address}/#{socket.assigns.local_name}",

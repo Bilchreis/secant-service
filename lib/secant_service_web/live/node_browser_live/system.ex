@@ -261,7 +261,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   def handle_info({:tick, _token}, socket), do: {:noreply, socket}
 
   # new system definitions: re-mount in place, at the current time
+  # until then the body comes from the new code too: a closure of the old
+  # one fails once a second load purges it
   def handle_info({:system_definitions, _generation}, socket) do
+    socket =
+      assign(socket, :body, socket.assigns.match && Systems.view_body(socket.assigns.match))
+
     query =
       if is_integer(socket.assigns[:wanted]),
         do: [at: History.iso(socket.assigns.wanted)],

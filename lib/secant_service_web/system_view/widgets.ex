@@ -221,6 +221,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           shown: shown,
           text: value_text(shown, a.digits, a.unit, a.blank, a.width),
+          state: value_class(shown, a.blank),
+          title: title(shown),
           id: dom_id(a.sys, [:v, role, a.param, a.path], a.key)
         }
       end)
@@ -232,11 +234,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         "font-mono tabular-nums",
         @width && "inline-block whitespace-nowrap",
         @width && @align == :right && "text-right",
-        state_class(@shown),
+        @state,
         @class
       ]}
       style={@width && "min-width: #{@width}ch"}
-      title={title(@shown)}
+      title={@title}
     >
       {@text}
     </span>
@@ -250,9 +252,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp value_text({:error, cls, _msg}, _digits, _unit?, _blank, width) when width != nil,
     do: cls
 
-  defp value_text({:ok, value, info}, digits, unit?, _blank, _width)
-       when is_number(value) and (is_integer(digits) or not unit?) do
-    number = if digits, do: format_number(value, digits), else: ValueFormat.number(value)
+  defp value_text({:ok, value, %{"type" => type} = info}, digits, unit?, _blank, _width)
+       when is_number(value) and type in ~w(double int scaled) and
+              (is_integer(digits) or not unit?) do
+    number =
+      cond do
+        not is_integer(digits) -> ValueFormat.number(value)
+        # a double the node sent without a fraction still shows its decimals
+        type == "double" -> format_number(value * 1.0, clamp_digits(digits))
+        true -> format_number(value, clamp_digits(digits))
+      end
 
     case info do
       %{"unit" => unit} when unit? and is_binary(unit) and unit != "" -> number <> " " <> unit
@@ -261,6 +270,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   defp value_text(shown, _digits, _unit?, _blank, _width), do: text(shown)
+
+  defp clamp_digits(digits), do: digits |> max(0) |> min(15)
+
+  # the blank text of an empty string is muted, as no value is
+  defp value_class({:ok, "", _info}, blank) when is_binary(blank), do: "text-muted"
+  defp value_class(shown, _blank), do: state_class(shown)
 
   @doc """
   A number with `digits` decimals, in exponent notation outside
@@ -677,7 +692,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   @doc """
   One member of an `sv_form`, inside it: a select for an enum or a bool, a
   text field otherwise, showing the current value until something is chosen
-  or typed. `role` and `param` must be the form's, and `path` a member under
+  or typed. `at`, `role` and `param` must be the form's, and `path` a member under
   the form's `path`.
   """
   def sv_field(assigns) do
@@ -742,7 +757,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         autocomplete="off"
         class={["input input-sm min-w-0 font-mono", @draft.error && "input-error"]}
       />
-      <span :if={@draft.error} id={@id <> "-feedback-draft"} class="sv-feedback text-xs text-error">
+      <span
+        :if={@draft.error}
+        id={@id <> "-feedback-draft"}
+        class="sv-feedback text-xs text-error"
+        title={@draft.error}
+      >
         {@draft.error}
       </span>
     </span>
@@ -797,12 +817,18 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   defp feedback(assigns) do
     ~H"""
-    <span :if={@draft.error} id={@id <> "-draft"} class="sv-feedback text-xs text-error">
+    <span
+      :if={@draft.error}
+      id={@id <> "-draft"}
+      class="sv-feedback text-xs text-error"
+      title={@draft.error}
+    >
       {@draft.error}
     </span>
     <span
       :if={match?({tag, _} when tag in [:ok, :error], @write)}
       id={@id}
+      title={elem(@write, 1)}
       class={[
         "sv-feedback text-xs",
         if(match?({:error, _}, @write), do: "text-error", else: "sv-accepted text-st-idle")
@@ -876,7 +902,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       id={@id}
       class="rounded-box border border-dashed border-line px-3 py-6 text-center text-sm text-muted"
     >
-      <.icon name="hero-chart-bar-micro" class="size-4" /> No plot for {@role}
+      <.icon name="hero-chart-bar-micro" class="size-4" /> No plot for {@role_path}
     </div>
     """
   end
