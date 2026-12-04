@@ -80,8 +80,7 @@ defmodule SecantServiceWeb.SystemNav do
               view?: row.view?
             }
           ),
-        target = Enum.find_value(members, &(&1.view? && &1.local_name)),
-        target != nil do
+        target = Enum.find_value(members, &(&1.view? && &1.local_name)) do
       %{
         key: key(address, root.local_name),
         address: address,

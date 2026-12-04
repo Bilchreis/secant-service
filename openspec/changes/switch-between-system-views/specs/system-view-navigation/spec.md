@@ -7,7 +7,7 @@ Lets the user move between the live views of SECoP systems without leaving the l
 ## ADDED Requirements
 
 ### Requirement: Top-level systems
-A top-level system SHALL be a `systems` entry of a node with running services that is no other entry's subsystem, as on the Systems page. A top-level system SHALL be openable when it has a view or one of its subsystems, at any depth, has one. Only openable top-level systems SHALL get a tab.
+A top-level system SHALL be a `systems` entry of a node with running services that is no other entry's subsystem, as on the Systems page. A top-level system SHALL be openable when it has a view or one of its subsystems, at any depth, has one. Only openable top-level systems SHALL get a tab. A subsystem shared by several systems SHALL count under the first that reaches it, as on the Systems page.
 
 #### Scenario: Top-level system with a view
 - **WHEN** node `192.168.178.21:10801` declares `gas_dosing` (`RockitGasDosing:0`), which has a view, with subsystems `mfc_1` … `mfc_10`
@@ -86,7 +86,7 @@ Choosing a tab SHALL open the live view of that top-level system. A tab of a top
 - **THEN** the page at `/systems/<node B>/mag5t_x` opens
 
 ### Requirement: Subsystem menu
-The live view's header SHALL have a subsystem menu when the top-level system on screen, or containing the system on screen, has at least one subsystem with a view. The menu SHALL list that top-level system and its subsystems in the order of the Systems page, indented by depth, with the system on screen marked. Choosing an entry SHALL open its live view.
+The live view's header SHALL have a subsystem menu when the tree of the top-level system on screen, or containing the system on screen, holds at least two systems with a view, the top-level system included. The menu SHALL list that top-level system and its subsystems in the order of the Systems page, indented by depth, with the system on screen marked. Choosing an entry SHALL open its live view.
 
 #### Scenario: Menu on a top-level system
 - **WHEN** the live view of `gas_dosing` is open and `mfc_1` … `mfc_10` each have a view
@@ -108,8 +108,12 @@ The live view's header SHALL have a subsystem menu when the top-level system on 
 A subsystem without a view SHALL appear in the menu only when one of its own subsystems has a view, and then as a label that cannot be chosen. A top-level system without a view SHALL appear the same way.
 
 #### Scenario: Container without a view
-- **WHEN** `mag5t` has no view and `mag5t_x` has one
-- **THEN** the menu shows `mag5t` as a label and `mag5t_x` as an entry under it that can be chosen
+- **WHEN** `mag5t` has no view and `mag5t_x` and `mag5t_y` have one each
+- **THEN** the menu shows `mag5t` as a label and `mag5t_x` and `mag5t_y` as entries under it that can be chosen
+
+#### Scenario: Only one system with a view
+- **WHEN** `mag5t` has no view and only its subsystem `mag5t_x` has one
+- **THEN** the view of `mag5t_x` has no subsystem menu, since its only entry would be the page on screen
 
 #### Scenario: Leaf without a view
 - **WHEN** subsystem `mfc_4` of `gas_dosing` has no view and no subsystems

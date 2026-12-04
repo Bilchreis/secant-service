@@ -30,11 +30,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   running services, most modules first, and a menu in the header to the
   subsystems of the system on screen (`SecantServiceWeb.SystemNav`). The
   page's own node is built from the description it loads, so its tabs and
-  the menu are in the first render. The other nodes are read after connect
-  in `start_async(:nav_nodes, …)`, in parallel and with short timeouts, so a
-  slow node never delays the view; it is left out until its services next
-  report ready. Afterwards a node's `node_services_ready` re-reads it
-  (`{:nav_node, node_id}`), `node_services_stopped` drops it and
+  the menu are in the first render. The other nodes are read after connect,
+  each in its own `start_async({:nav_node, node_id}, …)` with short timeouts,
+  so a slow node never delays the view or the other tabs; it is left out
+  until its services next report ready. Afterwards a node's
+  `node_services_ready` reads it again, `node_services_stopped` drops it and
   `state_change` sets its connection state. The own node's tabs stay
   whatever its services do. A definitions load re-mounts the page, which
   rebuilds everything.
@@ -122,7 +122,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             |> assign(:match, nil)
             |> assign(:sys, nil)
             |> assign(:status, :no_view)
-            |> assign_own_nav(node, views, connected?(node_id, node.uuid))
+            |> assign_own_nav(node, views, connected?(node_id, node.uuid, 500))
 
           match ->
             connected = connected?(node_id, node.uuid)
@@ -180,15 +180,18 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     |> assign(:nav_current, SystemNav.current(entries, address, socket.assigns.local_name))
   end
 
+  # one read per node, so a slow node holds back only its own tabs
   defp start_nav_nodes(socket) do
     own = socket.assigns.node_id
 
-    start_async(socket, :nav_nodes, fn ->
-      SecantService.NodeSupervisor.list_node_id_services()
-      |> Enum.reject(&(&1 == own))
-      |> read_nav_nodes()
-    end)
+    SecantService.NodeSupervisor.list_node_id_services()
+    |> Enum.reject(&(&1 == own))
+    |> Enum.reduce(socket, &start_nav_node(&2, &1))
   end
+
+  # a later read of the same node replaces an earlier one still running
+  defp start_nav_node(socket, node_id),
+    do: start_async(socket, {:nav_node, node_id}, fn -> read_nav_nodes([node_id]) end)
 
   @doc false
   # runs in a task: `%{node_id => {uuid, entries}}` of the nodes that
@@ -230,12 +233,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @impl true
-  # reads after mount win over the mount's read of all nodes
-  def handle_async(:nav_nodes, {:ok, found}, socket) do
-    others = socket.assigns.nav_others
-    {:noreply, put_nav_nodes(assign(socket, :nav_others, %{}), Map.merge(found, others))}
-  end
-
   def handle_async({:nav_node, node_id}, {:ok, found}, socket) do
     socket = assign(socket, :nav_others, Map.delete(socket.assigns.nav_others, node_id))
     {:noreply, put_nav_nodes(socket, found)}
@@ -368,7 +365,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   # another node: (re-)read it for the tabs
   def handle_info({:node_services_ready, node_id, _uuid}, socket) do
-    {:noreply, start_async(socket, {:nav_node, node_id}, fn -> read_nav_nodes([node_id]) end)}
+    {:noreply, start_nav_node(socket, node_id)}
   end
 
   # drops only other nodes: the own node's tabs are not in `nav_others`
