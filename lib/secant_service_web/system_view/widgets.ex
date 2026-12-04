@@ -209,17 +209,18 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   A value with its unit, an error the node reported, or `—` before the
   first value. With `digits`, a number shows that many decimals (exponent
   notation outside 0.001…100000); with `width`, it keeps a least width, so
-  a live value does not shift the layout around it as it changes.
+  a live value does not shift the layout around it as it changes, and an
+  error shows only its class (the whole error is the tooltip).
   """
   def sv_value(assigns) do
     assigns =
-      derive(assigns, [:at, :role, :param, :path, :key, :digits, :unit, :blank], fn a ->
+      derive(assigns, [:at, :role, :param, :path, :key, :digits, :unit, :blank, :width], fn a ->
         role = role_path(a.at, a.role)
         shown = lookup(a.sys, role, a.param, a.path)
 
         %{
           shown: shown,
-          text: value_text(shown, a.digits, a.unit, a.blank),
+          text: value_text(shown, a.digits, a.unit, a.blank, a.width),
           id: dom_id(a.sys, [:v, role, a.param, a.path], a.key)
         }
       end)
@@ -242,9 +243,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  defp value_text({:ok, "", _info}, _digits, _unit?, blank) when is_binary(blank), do: blank
+  defp value_text({:ok, "", _info}, _digits, _unit?, blank, _width) when is_binary(blank),
+    do: blank
 
-  defp value_text({:ok, value, info}, digits, unit?, _blank)
+  # in a fixed width only the error's class: the whole error is the tooltip
+  defp value_text({:error, cls, _msg}, _digits, _unit?, _blank, width) when width != nil,
+    do: cls
+
+  defp value_text({:ok, value, info}, digits, unit?, _blank, _width)
        when is_number(value) and (is_integer(digits) or not unit?) do
     number = if digits, do: format_number(value, digits), else: ValueFormat.number(value)
 
@@ -254,7 +260,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     end
   end
 
-  defp value_text(shown, _digits, _unit?, _blank), do: text(shown)
+  defp value_text(shown, _digits, _unit?, _blank, _width), do: text(shown)
 
   @doc """
   A number with `digits` decimals, in exponent notation outside
