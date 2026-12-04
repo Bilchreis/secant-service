@@ -124,7 +124,7 @@ defmodule SecantServiceWeb.SystemView.Timeline do
 
           this.cursor = document.createElement("div");
           this.cursor.className =
-            "absolute inset-y-[-3px] w-1 -translate-x-1/2 rounded-full bg-primary shadow transition-[left] duration-75";
+            "absolute inset-y-[-3px] w-1 -translate-x-1/2 rounded-full bg-primary shadow";
           this.track.appendChild(this.cursor);
 
           const labels = document.createElement("div");
