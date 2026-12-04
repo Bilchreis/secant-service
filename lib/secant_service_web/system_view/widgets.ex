@@ -259,8 +259,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       cond do
         not is_integer(digits) -> ValueFormat.number(value)
         # a double the node sent without a fraction still shows its decimals
-        type == "double" -> format_number(value * 1.0, clamp_digits(digits))
-        true -> format_number(value, clamp_digits(digits))
+        type == "double" -> format_number(value * 1.0, digits)
+        true -> format_number(value, digits)
       end
 
     case info do
@@ -278,10 +278,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp value_class(shown, _blank), do: state_class(shown)
 
   @doc """
-  A number with `digits` decimals (a non-negative integer), in exponent
-  notation outside 0.001…100000; an integer as it is.
+  A number with `digits` decimals (taken as 0 to 15), in exponent notation
+  outside 0.001…100000; an integer as it is.
   """
-  def format_number(value, digits) when is_float(value) and is_integer(digits) and digits >= 0 do
+  def format_number(value, digits) when is_float(value) and is_integer(digits) do
+    digits = clamp_digits(digits)
     magnitude = abs(value)
 
     if magnitude != 0.0 and (magnitude >= 100_000 or magnitude < 0.001),
@@ -371,7 +372,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :field_label, :string,
     default: nil,
-    doc: "what the field is, for screen readers; default: the member path or parameter"
+    doc: "what the field is, for screen readers; default: its role path and member"
 
   attr :class, :any, default: nil
 
@@ -408,7 +409,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           type="text"
           name="value"
           id={@id <> "-field"}
-          aria-label={@field_label || @path || @param}
+          aria-label={@field_label || default_name(@role_path, @path, @param)}
           value={@draft.text}
           placeholder={placeholder(@shown)}
           disabled={not @enabled}
@@ -474,7 +475,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id}
           role="switch"
           aria-checked={to_string(@on)}
-          aria-label={@label || @path || @param}
+          aria-label={@label || default_name(@role_path, @path, @param)}
           aria-describedby={!@label && @id <> "-state"}
           class="toggle toggle-sm toggle-primary"
           disabled={not @enabled or match?({:pending, _}, @write)}
@@ -504,7 +505,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :label, :string,
     default: nil,
-    doc: "what the field is, for screen readers; default: the member path or parameter"
+    doc: "what the field is, for screen readers; default: its role path and member"
 
   attr :class, :any, default: nil
 
@@ -546,7 +547,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <select
         name="value"
         id={@id <> "-select"}
-        aria-label={@label || @path || @param}
+        aria-label={@label || default_name(@role_path, @path, @param)}
         class="select select-sm"
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
@@ -702,7 +703,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :label, :string,
     default: nil,
-    doc: "what the field is, for screen readers; default: the member path or parameter"
+    doc: "what the field is, for screen readers; default: its role path and member"
 
   attr :class, :any, default: nil
 
@@ -750,7 +751,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <select
         :if={@options != nil}
         name={"members[#{@path}]"}
-        aria-label={@label || @path || @param}
+        aria-label={@label || default_name(@role_path, @path, @param)}
         id={@id}
         disabled={not @enabled}
         class={["select select-sm", @draft.error && "select-error"]}
@@ -765,7 +766,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         :if={@options == nil}
         type="text"
         name={"members[#{@path}]"}
-        aria-label={@label || @path || @param}
+        aria-label={@label || default_name(@role_path, @path, @param)}
         id={@id}
         value={@draft.text}
         placeholder={if @resolves, do: placeholder(@shown), else: "missing"}
@@ -973,7 +974,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :label, :string,
     default: nil,
-    doc: "its name for screen readers when it writes; default: the member path or parameter"
+    doc: "its name for screen readers when it writes; default: its role path and member"
 
   attr :class, :any, default: nil
   attr :rest, :global, include: ~w(transform)
@@ -1023,7 +1024,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-write={write_state(@write)}
       role={@enabled && "button"}
       tabindex={@enabled && "0"}
-      aria-label={@enabled && (@label || @path || @param)}
+      aria-label={@enabled && (@label || default_name(@role_path, @path, @param))}
       aria-pressed={@enabled && @on}
       aria-busy={match?({:pending, _}, @write) && "true"}
       class={["sv-svg-state group transition-colors", @enabled && "cursor-pointer", @class]}
@@ -1041,6 +1042,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     </g>
     """
   end
+
+  # a writing widget's name for screen readers when the view gives none:
+  # its role path and member, which tell apart the same field of two roles
+  defp default_name(role_path, path, param), do: role_path <> " " <> (path || param)
 
   defp write_state({tag, _}) when tag in [:pending, :ok, :error], do: Atom.to_string(tag)
   defp write_state(_write), do: nil

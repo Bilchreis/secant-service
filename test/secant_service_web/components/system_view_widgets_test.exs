@@ -813,12 +813,12 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     end
   end
 
-  test "fields and selects have an accessible name, by default their member or parameter" do
+  test "fields and selects have an accessible name, by default their role path and member" do
     input =
       doc(&Widgets.sv_input/1, %{sys: sys(), role: "manifold", param: "value", path: "pressure"})
 
     assert input |> LazyHTML.query("input[name=value]") |> LazyHTML.attribute("aria-label") == [
-             "pressure"
+             "manifold pressure"
            ]
 
     named =
@@ -829,7 +829,10 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
            ]
 
     choice = doc(&Widgets.sv_choice/1, %{sys: sys(), role: "manifold", param: "mode"})
-    assert choice |> LazyHTML.query("select") |> LazyHTML.attribute("aria-label") == ["mode"]
+
+    assert choice |> LazyHTML.query("select") |> LazyHTML.attribute("aria-label") == [
+             "manifold mode"
+           ]
   end
 
   test "in a fixed width an error shows its class, the whole error as tooltip" do
@@ -872,6 +875,25 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     assert "1.200 mbar" in sent
   end
 
+  test "a toggle without a label is described by its state; feedback has its full text as tooltip" do
+    target = Widgets.target("manifold", "valve", nil)
+    sys = sys(writes: %{target => {:error, "Rejected by node: a long reason"}})
+    toggle = doc(&Widgets.sv_toggle/1, %{sys: sys, role: "manifold", param: "valve"})
+    [button] = toggle |> LazyHTML.query("button[role=switch]") |> Enum.to_list()
+    [described] = LazyHTML.attribute(button, "aria-describedby")
+
+    assert toggle |> LazyHTML.query("#" <> described) |> LazyHTML.text() |> String.trim() ==
+             "true"
+
+    assert toggle |> LazyHTML.query(".sv-feedback") |> LazyHTML.attribute("title") ==
+             ["Rejected by node: a long reason"]
+  end
+
+  test "format_number/2 never raises on digits out of range" do
+    assert Widgets.format_number(1.5, 300) == "1.500000000000000"
+    assert Widgets.format_number(1.5, -2) == "2"
+  end
+
   test "an empty at is the system itself" do
     assert SecantServiceWeb.SystemView.role_path("", "flow") == "flow"
   end
@@ -880,7 +902,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     toggle = doc(&Widgets.sv_toggle/1, %{sys: sys(), role: "manifold", param: "valve"})
 
     assert toggle |> LazyHTML.query("button[role=switch]") |> LazyHTML.attribute("aria-label") ==
-             ["valve"]
+             ["manifold valve"]
 
     assigns = %{sys: sys()}
 
