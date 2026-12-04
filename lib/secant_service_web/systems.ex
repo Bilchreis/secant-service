@@ -173,24 +173,41 @@ defmodule SecantServiceWeb.Systems do
   has its system name, handles its version, gives a view for it, and whose
   required roles all resolve (`SecantService.Systems.resolve/3`) to modules
   with every required parameter. A match never carries the view's body:
-  pages fetch it at render with `view_body/1`, so they always run the
-  current code after a definitions load.
+  pages fetch it with `view_body/1` when they load, and re-mount on a
+  definitions load, so they always run the current code.
 
   Never raises: a definition that raises while matching counts as no match.
   """
   def views(node) do
+    node
+    |> view_matches(fn _entry -> true end)
+    |> Map.new(&{&1.local_name, &1})
+  end
+
+  @doc """
+  The view match of the entry `local_name` of `node`, as `views/1` gives
+  it, or nil; matches only that entry.
+  """
+  def view(node, local_name) do
+    node
+    |> view_matches(&(&1.local_name == local_name))
+    # as in views/1, where a later entry of the same name wins
+    |> List.last()
+  end
+
+  defp view_matches(node, wanted?) do
     case configured() do
       [] ->
-        %{}
+        []
 
       systems ->
         modules = Map.new(node.modules || [], &{&1.name, &1})
 
         for entry <- Systems.entries(node),
+            wanted?.(entry),
             match = Enum.find_value(systems, &view_match(&1, entry, node, modules, systems)),
             match != nil,
-            into: %{},
-            do: {entry.local_name, match}
+            do: match
     end
   end
 

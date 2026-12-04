@@ -53,10 +53,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:local_name, local_name)
       |> assign(:node, nil)
       |> assign(:match, nil)
+      |> assign(:body, nil)
       |> assign(:sys, nil)
       |> assign(:index, %{})
       |> assign(:locks, %{})
-      |> assign(:form_sent, %{})
+      |> assign(:sent, %{})
       |> assign(:connected, false)
 
     case Topics.parse_node_address(address) do
@@ -84,7 +85,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
     case NodeValues.get_snapshot(node_id) do
       {:ok, {node, values}} ->
-        case Map.get(Systems.views(node), socket.assigns.local_name) do
+        case Systems.view(node, socket.assigns.local_name) do
           nil ->
             socket
             |> assign(:node, node)
@@ -104,6 +105,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             socket
             |> assign(:node, node)
             |> assign(:match, match)
+            |> assign(:body, Systems.view_body(match))
             |> assign(:sys, sys)
             |> assign(:index, index(match))
             |> assign(:connected, connected)
@@ -237,7 +239,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   # new system definitions: re-mount in place to render with them
+  # until then the body comes from the new code too: a closure of the old
+  # one fails once a second load purges it
   def handle_info({:system_definitions, _generation}, socket) do
+    socket =
+      assign(socket, :body, socket.assigns.match && Systems.view_body(socket.assigns.match))
+
     {:noreply,
      push_navigate(socket,
        to: ~p"/systems/#{socket.assigns.address}/#{socket.assigns.local_name}",
@@ -256,14 +263,14 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     pending = pending?(socket, target, ref)
     state = if pending, do: feedback(target, result, socket.assigns.sys)
     socket = settle(socket, target, key, ref, state)
-    {:noreply, if(pending, do: settle_form(socket, target, state), else: socket)}
+    {:noreply, if(pending, do: settle_sent(socket, target, state), else: socket)}
   end
 
   def handle_info({:sv_write_timeout, target, key, ref}, socket) do
     pending = pending?(socket, target, ref)
     state = {:error, "No answer — the value may or may not be applied"}
     socket = settle(socket, target, key, ref, state)
-    {:noreply, if(pending, do: settle_form(socket, target, state), else: socket)}
+    {:noreply, if(pending, do: settle_sent(socket, target, state), else: socket)}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -373,15 +380,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
               )
             end)
 
-          # what was sent, for when it is accepted: only for a write started now
-          {:noreply,
-           case Map.get(socket.assigns.sys.writes, target) do
-             {:pending, _} = pending when pending != before ->
-               assign(socket, :form_sent, Map.put(form_sent(socket), target, sent))
-
-             _ ->
-               socket
-           end}
+          {:noreply, remember_sent(socket, target, before, sent)}
       end
     else
       _ ->
@@ -392,6 +391,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         {:noreply, socket}
     end
   end
+
+  # a form whose fields are all disabled sends none: nothing to set
+  def handle_event("sv_write", %{"role" => _, "param" => _} = params, socket)
+      when not is_map_key(params, "value") and not is_map_key(params, "members"),
+      do: handle_event("sv_write", Map.put(params, "members", %{}), socket)
 
   def handle_event("sv_write", %{"value" => raw} = params, socket) when is_binary(raw) do
     sys = socket.assigns.sys
@@ -404,25 +408,28 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       case decode(raw, info) do
         {:ok, value} ->
           socket = put_draft(socket, target, raw, nil)
+          before = Map.get(socket.assigns.sys.writes, target)
 
           key =
             {:set, to_string(sys.node.host), to_string(sys.node.port), module.name,
              parameter.name}
 
-          {:noreply,
-           start_write(socket, target, key, fn page, ref ->
-             write(
-               page,
-               key,
-               ref,
-               socket.assigns.node_id,
-               sys.node.uuid,
-               module,
-               parameter,
-               blank_to_nil(path),
-               value
-             )
-           end)}
+          socket =
+            start_write(socket, target, key, fn page, ref ->
+              write(
+                page,
+                key,
+                ref,
+                socket.assigns.node_id,
+                sys.node.uuid,
+                module,
+                parameter,
+                blank_to_nil(path),
+                value
+              )
+            end)
+
+          {:noreply, remember_sent(socket, target, before, raw)}
 
         {:error, message} ->
           {:noreply, put_draft(socket, target, raw, message)}
@@ -567,20 +574,31 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     assign(socket, :sys, %{sys | drafts: Map.delete(sys.drafts, key)})
   end
 
-  defp form_sent(socket), do: socket.assigns.form_sent
+  # what a write sent (the text of a value, `[{member, text}]` of a form),
+  # for when it is accepted: only for a write started now
+  defp remember_sent(socket, target, before, sent) do
+    case Map.get(socket.assigns.sys.writes, target) do
+      {:pending, _} = pending when pending != before ->
+        assign(socket, :sent, Map.put(socket.assigns.sent, target, sent))
 
-  # once a form's write is accepted, its fields follow the node again, but
-  # for those edited again since it was sent
-  defp settle_form(socket, {:form, role, param, _path} = target, state) do
-    {sent, rest} = Map.pop(form_sent(socket), target, [])
-    socket = assign(socket, :form_sent, rest)
+      _ ->
+        socket
+    end
+  end
+
+  # once a write is accepted, what was typed for it follows the node again
+  # (an `sv_input` shows the new value, a form's fields theirs), but for text
+  # edited again since it was sent
+  defp settle_sent(socket, target, state) do
+    {sent, rest} = Map.pop(socket.assigns.sent, target)
+    socket = assign(socket, :sent, rest)
     sys = socket.assigns.sys
 
-    if match?({:ok, _}, state) and sys != nil do
+    if match?({:ok, _}, state) and sys != nil and sent != nil do
       drafts =
-        Enum.reduce(sent, sys.drafts, fn {member, raw}, drafts ->
-          key = Widgets.field_target(role, param, member)
-
+        target
+        |> sent_drafts(sent)
+        |> Enum.reduce(sys.drafts, fn {key, raw}, drafts ->
           case drafts do
             %{^key => %{text: ^raw}} -> Map.delete(drafts, key)
             _ -> drafts
@@ -593,7 +611,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  defp settle_form(socket, _target, _state), do: socket
+  defp sent_drafts({:form, role, param, _path}, sent),
+    do: for({member, raw} <- sent, do: {Widgets.field_target(role, param, member), raw})
+
+  defp sent_drafts(target, raw), do: [{target, raw}]
 
   defp under?(_path, nil), do: true
   defp under?(path, prefix), do: String.starts_with?(path, prefix <> ".")
@@ -821,7 +842,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   attr :body, :any, required: true
   attr :sys, :map, required: true
 
-  # a view body, fetched from its definition at render, with the context
+  # a view body, fetched from its definition when the page loads (a
+  # definitions load re-mounts the page), with the context
   defp view_body(assigns) do
     ~H"""
     {@body.(SystemView.body_assigns(assigns))}
@@ -830,8 +852,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :body, assigns.match && Systems.view_body(assigns.match))
-
     ~H"""
     <Layouts.app flash={@flash} active={:systems}>
       <:actions>
@@ -846,7 +866,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
       <%= if @status == :ok and @body do %>
         <div class="flex flex-col gap-4" id="system-view">
-          <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-4 py-3">
+          <%!-- kept in view below the top bar, however far the body scrolls --%>
+          <header
+            id="system-header"
+            class="sticky top-[var(--app-bar-h,0px)] z-20 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-4 py-3 shadow-sm"
+          >
             <h1 class="text-lg font-bold tracking-tight">{@match.local_name}</h1>
             <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]">
               {@match.system}:{@match.version}

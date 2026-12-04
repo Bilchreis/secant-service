@@ -95,6 +95,46 @@ subsystem bound in role `X`. A path always ends at a module.
 required: Map.new(1..10, &{"mfc_#{&1}.flow", ["value", "target", "status"]})
 ```
 
+### Panels of subsystems
+
+A device's panel can serve both its own system and every system that
+contains it: give the panel an `at` attr (the subsystem role path, nil for
+the system itself) and pass it on to each widget, which looks up
+`role` under it. Build the panel's declarations with
+`SecantServiceWeb.SystemView.at/2`, and combine the parts of a system with
+`merge/1` and, for a part a setup may lack, `optional/1`.
+
+```elixir
+def declarations(at) do
+  SystemView.at(%{required: %{"flow" => ["value", "target", "status"]}}, at)
+end
+
+attr :sys, :map, required: true
+attr :at, :string, default: nil
+
+def panel(assigns) do
+  ~H"""
+  <.sv_value sys={@sys} at={@at} role="flow" param="value" digits={2} width={10} />
+  <.sv_status sys={@sys} at={@at} role="flow" width={24} />
+  """
+end
+```
+
+Pass `at` on rather than computing the role path in the panel with
+`assign/3`: see [Keeping views fast](#keeping-views-fast). Only the widgets
+take `at`; functions that name a role, like `present?/2`, take the whole
+role path, and a panel that shows a subsystem of its own passes that
+subsystem's path on:
+
+```elixir
+<div :if={present?(@sys, SystemView.role_path(@at, "heating.temperature"))}>
+  <TemperatureController.panel sys={@sys} at={SystemView.role_path(@at, "heating")} />
+</div>
+```
+
+The `sv_field`s of an `sv_form` take the form's `at`, as they take its
+`role` and `param`.
+
 ## Widgets
 
 The widgets are in `SecantServiceWeb.SystemView.Widgets`. Every widget takes
@@ -123,6 +163,13 @@ node is always rendered as text.
 
 To show the same target twice on one page, give the second widget a
 `key="…"`: widget ids are built from the role, parameter and path.
+
+`sv_value` takes `digits` (a number always shows that many decimals) and
+`width` (a least width in characters), so a live number does not shift the
+layout as it changes; `sv_status` takes a fixed `width` and shows its whole
+text as a tooltip. Put a view in an element with class
+`sv-float-feedback` to have the widgets' feedback (an invalid entry, the
+node's reply) float under its field instead of taking a line of its own.
 
 ### Member paths
 
@@ -262,6 +309,14 @@ should a body want to show it.
     a view of a hundred widgets. An expression in the body that reads
     `@sys` itself, rather than passing it to a widget, is sent again on
     every update; keep those few, like the `present?/2` checks above.
+  * **Don't `assign/3` in a component between the body and its widgets.**
+    A key a function component assigns is marked changed on every render,
+    and the widgets below then re-send everything: a panel of ten rows
+    that computes its role path with `assign` sends kilobytes per update
+    instead of tens of bytes. Pass `at` to the widgets instead; for other
+    values a component computes, use
+    `SecantServiceWeb.SystemView.Widgets.derive/3`, which marks a value
+    changed only when it is.
 
 ## Checking a view
 

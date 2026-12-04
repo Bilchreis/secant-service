@@ -69,7 +69,27 @@ defmodule SecantServiceWeb.Layouts do
 
   def app(assigns) do
     ~H"""
-    <header class="sticky top-0 z-30 border-b border-line bg-base-100/95 backdrop-blur">
+    <%!-- its height, as --app-bar-h on the document, places what a page
+          keeps in view below it (`top-[var(--app-bar-h)]`) --%>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".AppBarHeight">
+      export default {
+        mounted() {
+          const root = document.documentElement;
+          this.measure = () => root.style.setProperty("--app-bar-h", this.el.offsetHeight + "px");
+          this.measure();
+          this.observer = new ResizeObserver(this.measure);
+          this.observer.observe(this.el);
+        },
+        destroyed() {
+          this.observer.disconnect();
+        }
+      }
+    </script>
+    <header
+      id="app-top-bar"
+      phx-hook=".AppBarHeight"
+      class="sticky top-0 z-30 border-b border-line bg-base-100/95 backdrop-blur"
+    >
       <div class="mx-auto flex max-w-[2560px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2">
         <a href="/" class="flex items-center gap-2" id="home-link">
           <.logo class="size-[26px]" />

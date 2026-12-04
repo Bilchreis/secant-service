@@ -193,6 +193,11 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert href =~ "/browse/node/#{uuid(ctx.node_id)}/systems/mag5t_x"
   end
 
+  test "the header stays in view", ctx do
+    view = open(ctx)
+    assert has_element?(view, "header#system-header.sticky #open-history")
+  end
+
   test "has the role's plot, which takes live data and recording breaks", ctx do
     view = open(ctx)
     plot_id = SecantServiceWeb.SystemView.Widgets.plot_id(uuid(ctx.node_id), "current")
@@ -566,6 +571,39 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
       send_value_update(ctx.node_id, "manifold1", "setpoint", [3.0, %{t: @t}])
       eventually(fn -> render(view) =~ ~s(value="4") end)
+    end
+
+    test "an accepted write drops the text typed for it", ctx do
+      view = open_gas(ctx)
+      target = SecantServiceWeb.SystemView.Widgets.target("manifold", "setpoint", nil)
+
+      write(view, "setpoint", "", "4")
+      eventually(fn -> match?({:ok, _}, state_of(view, "setpoint", "")) end)
+      refute Map.has_key?(drafts(view), target)
+    end
+
+    test "a rejected write keeps the text typed", ctx do
+      view = open_gas(ctx)
+      target = SecantServiceWeb.SystemView.Widgets.target("manifold", "setpoint", nil)
+
+      FakeNodeStatem.set_reply(
+        ctx.node_id,
+        :change,
+        {:error, :change, "manifold1:setpoint", "RangeError", "too big", %{}}
+      )
+
+      write(view, "setpoint", "", "4")
+      eventually(fn -> match?({:error, _}, state_of(view, "setpoint", "")) end)
+      assert %{text: "4"} = drafts(view)[target]
+    end
+
+    test "a form with no field it can send says so", ctx do
+      view = open_gas(ctx)
+      render_click(view, "sv_write", %{"role" => "manifold", "param" => "value", "path" => ""})
+
+      form = SecantServiceWeb.SystemView.Widgets.form_target("manifold", "value", nil)
+      assert %{error: "Nothing to set"} = drafts(view)[form]
+      assert changes(ctx.node_id) == []
     end
 
     test "forged events send nothing", ctx do
