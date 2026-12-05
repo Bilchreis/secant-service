@@ -1,7 +1,7 @@
 defmodule SecantService.NodeValuesTest do
   @moduledoc """
   Error reports from the node must be kept next to the value they belong to,
-  and must never take the node services down.
+  and nothing a node sends may take the node services down.
   """
   use SecantService.NodeCase, async: false
 
@@ -165,5 +165,69 @@ defmodule SecantService.NodeValuesTest do
     assert %{data_report: [3.0, _]} = batch[{"temp", "value"}]
     assert %{data_report: [5.0, _]} = batch[{"temp", "target"}]
     refute_receive {:value_updates, _, _}, 100
+  end
+
+  describe "a status that is not [code, text]" do
+    for {name, report} <- [
+          {"null", [nil, %{t: 1_700_000_300.0}]},
+          {"a bare number", [5, %{t: 1_700_000_300.0}]},
+          {"a tuple without text", [[100], %{}]},
+          {"a text code", [["idle", "ok"], %{}]},
+          {"not a report", 5}
+        ] do
+      test "(#{name}) reads as unknown and leaves the services running",
+           %{node_id: node_id, values_pid: pid} do
+        report = unquote(Macro.escape(report))
+        send_value_update(node_id, "temp", "status", report)
+
+        assert_receive {:value_updates, _, %{{"temp", "status"} => status}}
+        assert %{stat_code: :unknown, stat_color: :unknown, data_report: ^report} = status
+        assert values_pid(node_id) == pid
+
+        # the next proper status is shown again
+        send_value_update(node_id, "temp", "status", [[300, "ramping"], %{}])
+
+        assert_receive {:value_updates, _,
+                        %{{"temp", "status"} => %{stat_code: "BUSY", stat_color: :busy}}}
+      end
+    end
+
+    test "does not keep the services of a node from starting" do
+      node_id = unique_node_id()
+      raw = raw_description("eq-#{elem(node_id, 1)}", @desc)
+      table = seed_node_table(node_id, raw)
+      # what NodeValues reads when it starts: the node's last status was null
+      :ets.insert(table, {{:data_report, :temp, :status}, [nil, %{t: 1_700_000_300.0}]})
+
+      state = node_state(node_id, raw)
+      start_supervised!({FakeNodeStatem, {node_id, state, []}})
+      broadcast("new_node", {:new_node, topic(node_id), state})
+
+      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+
+      assert {:ok, %{stat_code: :unknown, data_report: [nil, _]}} =
+               NodeValues.get_value(node_id, "temp", "status")
+    end
+  end
+
+  test "a status datainfo without the enum of codes names no code" do
+    for datainfo <- [
+          nil,
+          %{},
+          %{"type" => "enum", "members" => %{"IDLE" => 100}},
+          %{"members" => [1]}
+        ] do
+      assert NodeValues.stat_code_lookup(100, datainfo) == :unknown
+    end
+  end
+
+  test "a message it does not know leaves the node services running",
+       %{node_id: node_id, values_pid: pid} do
+    send(pid, :not_a_message_for_node_values)
+    send(pid, {:value_update, "temp"})
+    _ = :sys.get_state(pid)
+
+    assert values_pid(node_id) == pid
+    assert NodeSupervisor.services_running?(node_id)
   end
 end

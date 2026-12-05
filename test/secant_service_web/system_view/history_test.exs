@@ -144,11 +144,11 @@ defmodule SecantServiceWeb.SystemView.HistoryTest do
       assert values[{"voltage", "value"}] == values[{"current", "value"}]
     end
 
-    test "an unreadable stored status gives an error entry" do
+    test "a stored status that is not [code, text] reads as unknown, like a live one" do
       status = %{id: 1, name: "status", datainfo: @status_info}
       readings = %{1 => reading(1, :value_json, %{"value" => "garbage"})}
 
-      assert %{error_report: ["InternalError", _, _]} =
+      assert %{stat_code: :unknown, stat_color: :unknown, data_report: ["garbage", _]} =
                History.values(readings, [{"current", status}])[{"current", "status"}]
     end
   end

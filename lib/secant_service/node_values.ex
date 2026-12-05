@@ -130,6 +130,14 @@ defmodule SecantService.NodeValues do
     {:noreply, %{state | pending: %{}}}
   end
 
+  # The topics carry more than this process acts on, and anything can be sent
+  # to a registered process: an unknown message must not restart the node's
+  # services.
+  def handle_info(message, state) do
+    Logger.debug("NodeValues: ignoring #{inspect(message, limit: 5)}")
+    {:noreply, state}
+  end
+
   defp apply_update(state, module, accessible, report) do
     case value_update(state.values, state.table, module, accessible, report) do
       {:ok, :updated, values, processed} ->
@@ -265,25 +273,34 @@ defmodule SecantService.NodeValues do
     %{error_report: report, datainfo: datainfo}
   end
 
+  # no status received yet
+  def process_data_report("status", nil, datainfo) do
+    %{data_report: nil, datainfo: datainfo}
+  end
+
+  def process_data_report("status", [[stat_code, stat_string] | _] = data_report, datainfo)
+      when is_integer(stat_code) and is_binary(stat_string) do
+    %{
+      data_report: data_report,
+      stat_string: stat_string,
+      stat_code: stat_code_lookup(stat_code, datainfo),
+      stat_color: stat_code_to_color(stat_code),
+      datainfo: datainfo
+    }
+  end
+
+  # Not a [code, text] status (null, a bare number, a tuple that is too
+  # short...). The report is kept as the node sent it and the status reads as
+  # unknown: a node that sends this must not take its services down, and the
+  # status before it no longer holds.
   def process_data_report("status", data_report, datainfo) do
-    if data_report != nil do
-      [value, _qualifiers] = data_report
-
-      [stat_code, stat_string] = value
-
-      %{
-        data_report: data_report,
-        stat_string: stat_string,
-        stat_code: stat_code_lookup(stat_code, datainfo),
-        stat_color: stat_code_to_color(stat_code),
-        datainfo: datainfo
-      }
-    else
-      %{
-        data_report: nil,
-        datainfo: datainfo
-      }
-    end
+    %{
+      data_report: data_report,
+      stat_string: "",
+      stat_code: :unknown,
+      stat_color: :unknown,
+      datainfo: datainfo
+    }
   end
 
   def process_data_report(nil, nil, nil) do
@@ -294,22 +311,18 @@ defmodule SecantService.NodeValues do
     %{data_report: data_report, datainfo: datainfo}
   end
 
-  def stat_code_lookup(stat_code, status_datainfo) do
-    status_datainfo["members"]
-    |> Enum.find(fn member -> member["type"] == "enum" end)
-    |> case do
-      %{"members" => members} ->
-        members
-        |> Enum.find(fn {_key, value} -> value == stat_code end)
-        |> case do
-          {key, _value} -> key
-          nil -> :unknown
-        end
-
-      _ ->
-        :unknown
+  # The name of `stat_code` in the enum of the status datainfo, `:unknown`
+  # when the datainfo is not the tuple with an enum that it should be.
+  def stat_code_lookup(stat_code, %{"members" => members}) when is_list(members) do
+    with %{"members" => %{} = codes} <- Enum.find(members, &match?(%{"type" => "enum"}, &1)),
+         {name, _value} <- Enum.find(codes, fn {_name, value} -> value == stat_code end) do
+      name
+    else
+      _ -> :unknown
     end
   end
+
+  def stat_code_lookup(_stat_code, _status_datainfo), do: :unknown
 
   def stat_code_to_color(stat_code) do
     cond do
