@@ -88,8 +88,11 @@ RUN mix release
 #
 # Any bookworm image runs the release, so the runner tracks the newest one for
 # its security fixes. The tag is written out so Dependabot can bump it.
+# Debian publishes security fixes between image tags, so the runner also
+# upgrades its packages; otherwise Trivy flags them until the next tag.
 FROM debian:bookworm-20261123-slim AS final
 RUN apt-get update -y && \
+  apt-get upgrade -y && \
   apt-get install -y libstdc++6 openssl libncurses5 locales ca-certificates \
   && apt-get clean && rm -f /var/lib/apt/lists/*_*
 
