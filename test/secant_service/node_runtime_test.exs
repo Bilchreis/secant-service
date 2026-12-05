@@ -35,7 +35,14 @@ defmodule SecantService.NodeRuntimeTest do
     :exit, _ -> []
   end
 
+  # Every test gets a node runtime of its own. The restarts an earlier test
+  # caused count towards the runtime's limit (3 in 5 s) for a few seconds
+  # more, and one restart too many restarts the whole runtime, not just the
+  # children a test expects.
   setup do
+    settled()
+    :ok = Supervisor.terminate_child(SecantService.Supervisor, SecantService.NodeRuntime)
+    {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, SecantService.NodeRuntime)
     settled()
     {:ok, app: pid(SecantService.Supervisor), runtime: pid(SecantService.NodeRuntime)}
   end
