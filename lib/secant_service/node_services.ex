@@ -61,6 +61,11 @@ defmodule SecantService.NodeSupervisor do
     end
   end
 
+  @doc "`{node_id, pid}` of the services supervisor of every node."
+  def list_services() do
+    Registry.select(Registry.NodeServices, [{{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}])
+  end
+
   def list_node_id_services() do
     Registry.select(Registry.NodeServices, [{{:"$1", :_, :_}, [], [:"$1"]}])
   end

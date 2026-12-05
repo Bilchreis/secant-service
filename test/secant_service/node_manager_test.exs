@@ -398,6 +398,77 @@ defmodule SecantService.NodeManagerTest do
       assert served_modules(node_id) == sorted(@desc_b)
     end
 
+    # What the services' supervisor does after too many crashes of a child:
+    # it exits with :shutdown, and is not restarted.
+    defp give_up(node_id) do
+      Supervisor.stop(NodeSupervisor.get_services_pid(node_id), :shutdown)
+    end
+
+    @tag :capture_log
+    test "services that gave up are started again", %{node_id: node_id} do
+      state = connect(node_id, @desc_a)
+
+      give_up(node_id)
+
+      assert_receive {:node_services_stopped, ^node_id}, 1_000
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+      assert uuid == state.uuid
+      assert record_state(state.uuid) == :active
+      assert served_modules(node_id) == sorted(@desc_a)
+    end
+
+    @tag :capture_log
+    test "services their supervisor restarted are still watched", %{node_id: node_id} do
+      state = connect(node_id, @desc_a)
+      old = NodeSupervisor.get_services_pid(node_id)
+
+      Process.exit(old, :kill)
+      eventually(fn -> NodeSupervisor.get_services_pid(node_id) not in [nil, old] end)
+      flush_node_manager()
+      give_up(node_id)
+
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+      assert uuid == state.uuid
+    end
+
+    @tag :capture_log
+    test "services found by a restarted NodeManager are watched too", %{node_id: node_id} do
+      state = connect(node_id, @desc_a)
+      :ok = stop_supervised(NodeManager)
+      start_supervised!({NodeManager, periodic_sync: false})
+
+      give_up(node_id)
+
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+      assert uuid == state.uuid
+    end
+
+    test "services of a node the client dropped are not started again", %{node_id: node_id} do
+      connect(node_id, @desc_a)
+      remove_node(node_id)
+
+      give_up(node_id)
+      flush_node_manager()
+
+      refute_receive {:node_services_ready, ^node_id, _}, 300
+      refute NodeSupervisor.services_running?(node_id)
+    end
+
+    test "a new node does not ask the other nodes for their state", %{node_id: node_id} do
+      connect(node_id, @desc_a)
+      # would log a timeout if it were asked
+      FakeNodeStatem.set_delay(node_id, 1_000)
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          other_id = unique_node_id()
+          other = connect(other_id, @desc_b)
+          assert NodeSupervisor.running_uuid(other_id) == other.uuid
+        end)
+
+      refute log =~ "could not get node state"
+    end
+
     test "lookups on a node without services return errors instead of crashing",
          %{node_id: node_id} do
       assert NodeSupervisor.running_uuid(node_id) == nil

@@ -13,6 +13,13 @@ defmodule SecantService.NodeManager do
   When this fails (e.g. the database is briefly unavailable), all nodes are
   synced again after a short delay, backing off up to a minute between tries.
 
+  The services of every node are monitored. When they go down while the
+  client still has the node (they crashed more often than their supervisor
+  restarts them, or the `NodeSupervisor` itself was restarted), they are
+  started again after a short delay that doubles, up to a minute, for as long
+  as they keep going down. Without this the node would stay connected and
+  active but unrecorded until the next periodic sync.
+
   The running services are the source of truth for "which uuid is live", so no
   separate bookkeeping is kept here that could drift out of sync.
 
@@ -46,6 +53,8 @@ defmodule SecantService.NodeManager do
   # Periodic safety-net sync; events (new node, description change) are the primary trigger
   @check_interval :timer.minutes(10)
   @max_retry_interval :timer.minutes(1)
+  # Services that ran this long after a restart start over at the short delay
+  @stable_after :timer.minutes(1)
 
   # Client API
 
@@ -74,8 +83,12 @@ defmodule SecantService.NodeManager do
       send(self(), :periodic_sync)
     end
 
+    # Services that outlived a previous NodeManager
+    for {node_id, pid} <- NodeSupervisor.list_services(), do: monitor_services(node_id, pid)
+
     # retry_delay: delay of the pending retry, nil when none is pending
-    {:ok, %{retry_delay: nil}}
+    # restarts: node_id => {delay, time} of the last restart after its services went down
+    {:ok, %{retry_delay: nil, restarts: %{}}}
   end
 
   @impl true
@@ -87,6 +100,10 @@ defmodule SecantService.NodeManager do
   @impl true
   def handle_cast(:sync_nodes, state) do
     {:noreply, attempt(&sync_all/0, state)}
+  end
+
+  def handle_cast(_message, state) do
+    {:noreply, state}
   end
 
   @impl true
@@ -115,7 +132,10 @@ defmodule SecantService.NodeManager do
 
   def handle_info({:new_node, _pubsub_topic, node_state}, state) do
     Logger.info("New node: #{node_state.equipment_id} #{node_state.host} (#{node_state.port})")
-    {:noreply, attempt(&sync_all/0, state)}
+
+    # Only this node: a sync of all nodes asks every state machine for its
+    # state, so connecting many nodes would take quadratic time.
+    {:noreply, attempt(fn -> sync_node(node_state.node_id) end, state)}
   end
 
   def handle_info({:description_change, _pubsub_topic, node_state}, state) do
@@ -125,16 +145,32 @@ defmodule SecantService.NodeManager do
     # moved on to yet another description, so act on the current state. When
     # the state machine does not answer, the retry sync picks the change up:
     # restarting from the snapshot could end the session that is live.
-    {:noreply,
-     attempt(
-       fn ->
-         case fetch_node_state(node_state.node_id) do
-           {:ok, current} -> if described?(current), do: ensure_services(current), else: :ok
-           :error -> {:error, :unreachable}
-         end
-       end,
-       state
-     )}
+    {:noreply, attempt(fn -> sync_node(node_state.node_id) end, state)}
+  end
+
+  # The services of a node went down. Stopped on purpose they are either
+  # replaced already (new description) or the client no longer has the node.
+  def handle_info({{:services_down, node_id}, _ref, :process, _pid, _reason}, state) do
+    running = NodeSupervisor.get_services_pid(node_id)
+
+    cond do
+      # also when the NodeSupervisor restarted them itself: watch the new ones
+      running != nil ->
+        monitor_services(node_id, running)
+        {:noreply, state}
+
+      not client_node?(node_id) ->
+        {:noreply, state}
+
+      true ->
+        {:noreply, restart_later(state, node_id)}
+    end
+  end
+
+  def handle_info({:restart_services, node_id}, state) do
+    if client_node?(node_id),
+      do: {:noreply, attempt(fn -> sync_node(node_id) end, state)},
+      else: {:noreply, state}
   end
 
   # Late replies of timed out get_state calls, and anything else
@@ -153,7 +189,7 @@ defmodule SecantService.NodeManager do
   defp maybe_retry(_error, %{retry_delay: delay} = state) when delay != nil, do: state
 
   defp maybe_retry(_error, state) do
-    delay = Application.get_env(:secant_service, :node_retry_interval, 2_000)
+    delay = retry_interval()
     Logger.info("NodeManager: retrying sync in #{delay} ms")
     Process.send_after(self(), :retry_sync, delay)
     %{state | retry_delay: delay}
@@ -174,6 +210,58 @@ defmodule SecantService.NodeManager do
       end
 
       {:error, e}
+  end
+
+  # Brings the services of one node in line with its current state. The node
+  # may have moved on since the event that led here, so the state is read
+  # again. When the state machine does not answer, the retry sync picks it up.
+  defp sync_node(node_id) do
+    case fetch_node_state(node_id) do
+      {:ok, current} -> if described?(current), do: ensure_services(current), else: :ok
+      :error -> {:error, :unreachable}
+    end
+  end
+
+  defp restart_later(state, node_id) do
+    {delay, state} = next_restart_delay(state, node_id)
+
+    Logger.warning(
+      "NodeManager: services of #{inspect(node_id)} went down, starting them again in #{delay} ms"
+    )
+
+    broadcast({:node_services_stopped, node_id})
+    Process.send_after(self(), {:restart_services, node_id}, delay)
+    state
+  end
+
+  defp client_node?(node_id) do
+    Registry.lookup(SecantClient.Registry.NodeStatem, node_id) != []
+  end
+
+  # Doubles while the services keep going down, so a node whose services
+  # cannot stay up is tried again and again without flooding the log.
+  defp next_restart_delay(state, node_id) do
+    now = System.monotonic_time(:millisecond)
+
+    delay =
+      case state.restarts[node_id] do
+        {last, at} when now - at < last + @stable_after -> min(last * 2, @max_retry_interval)
+        _ -> retry_interval()
+      end
+
+    {delay, put_in(state.restarts[node_id], {delay, now})}
+  end
+
+  defp retry_interval, do: Application.get_env(:secant_service, :node_retry_interval, 2_000)
+
+  # The DOWN message carries the node_id as its tag, so no bookkeeping of
+  # monitors is needed. Monitoring the same services twice would report them
+  # down twice.
+  defp monitor_services(node_id, pid) do
+    {:monitors, monitors} = Process.info(self(), :monitors)
+
+    if {:process, pid} not in monitors,
+      do: :erlang.monitor(:process, pid, tag: {:services_down, node_id})
   end
 
   defp sync_all do
@@ -295,7 +383,8 @@ defmodule SecantService.NodeManager do
 
   defp start_services(node_db) do
     case NodeSupervisor.start_child(node_db) do
-      {:ok, _pid} ->
+      {:ok, pid} ->
+        monitor_services(node_db.node_id, pid)
         broadcast({:node_services_ready, node_db.node_id, node_db.uuid})
         :ok
 
