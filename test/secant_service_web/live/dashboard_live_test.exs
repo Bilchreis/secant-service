@@ -32,6 +32,18 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   # seen everything broadcast before it.
   defp rerender(view), do: render(view) && view
 
+  # The static render runs in the process of the HTTP request (here: the
+  # test), which a keep-alive connection keeps around.
+  test "the static render subscribes to nothing", %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    before = Registry.keys(SecantService.PubSub, self())
+
+    assert html_response(get(conn, path), 200) =~ "rail-temp"
+
+    assert Registry.keys(SecantService.PubSub, self()) == before
+    assert Registry.keys(:secant_client_pubsub, self()) == []
+  end
+
   test "shows the modules of the node", %{conn: conn, node_id: node_id, path: path} do
     state = connect_and_wait(node_id, @desc_a)
     view = open_dashboard(conn, path)
