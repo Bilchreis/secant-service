@@ -15,10 +15,6 @@ defmodule SecantService.Application do
         # Start the Finch HTTP client for sending emails
         {Phoenix.PubSub, name: SecantService.PubSub},
         {Finch, name: SecantService.Finch},
-        {Registry, keys: :unique, name: Registry.NodeDBWriter},
-        {Registry, keys: :unique, name: Registry.NodeValues},
-        {Registry, keys: :unique, name: Registry.NodeServices},
-        {Registry, keys: :unique, name: Registry.PlotCache},
         # the NodeDBWriters' writes, and loads of the system definitions directory
         {Task.Supervisor, name: SecantService.TaskSupervisor},
         # cache of the schema repositories that nodes list in `schemata`
@@ -32,20 +28,8 @@ defmodule SecantService.Application do
       ] ++
         systems_loader() ++
         [
-          SecantClient.Supervisor,
-          {SecantService.NodeSupervisor, []}
-        ]
-
-    # Tests start the NodeManager themselves (see SecantService.NodeCase)
-    node_manager =
-      if Application.get_env(:secant_service, :start_node_manager, true),
-        do: [SecantService.NodeManager],
-        else: []
-
-    children =
-      children ++
-        node_manager ++
-        [
+          # node connections and recording, restarted together
+          SecantService.NodeRuntime,
           # Start to serve requests, typically the last entry
           SecantServiceWeb.Endpoint,
           {AshAuthentication.Supervisor, [otp_app: :secant_service]}
