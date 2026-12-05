@@ -11,6 +11,7 @@ defmodule SecantService.SecNodes.LatestReadingsBenchTest do
   """
   use SecantService.DataCase, async: false
 
+  alias Ecto.Adapters.SQL
   alias SecantService.Repo
   alias SecantService.SecNodes
 
@@ -60,7 +61,7 @@ defmodule SecantService.SecNodes.LatestReadingsBenchTest do
   end
 
   defp explain(query) do
-    {sql, params} = Ecto.Adapters.SQL.to_sql(:all, Repo, query)
+    {sql, params} = SQL.to_sql(:all, Repo, query)
     %{rows: [[[plan]]]} = Repo.query!("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " <> sql, params)
     plan
   end

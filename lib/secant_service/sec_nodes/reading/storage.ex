@@ -24,7 +24,7 @@ defmodule SecantService.SecNodes.Reading.Storage do
   @nul_qualifiers "_json"
   @int64 Bitwise.bsl(1, 63)
   # largest integer that still converts to a float
-  @max_float_int trunc(1.7976931348623157e308)
+  @max_float_int trunc(1.797_693_134_862_315_7e308)
 
   @doc "The column for values of a parameter (or a datainfo)."
   def column(%Parameter{datainfo: datainfo}), do: column(datainfo)

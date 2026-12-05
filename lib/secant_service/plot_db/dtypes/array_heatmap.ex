@@ -1,4 +1,9 @@
 defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
+  @moduledoc """
+  Plots arrays of numbers as a heatmap: time on the x axis, one row per array
+  index.
+  """
+
   @behaviour SecantService.PlotDB.DTypePlot
 
   alias SecantService.PlotDB.Builders

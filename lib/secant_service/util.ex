@@ -1,4 +1,9 @@
 defmodule SecantService.Util do
+  @moduledoc """
+  Small formatting helpers: display names, short value renderings and byte
+  sizes.
+  """
+
   @doc """
   Human-readable name from a SECoP identifier: underscores become spaces and
   each word starts upper case. Existing capitals are kept, so `MFC_group_1`
@@ -9,8 +14,7 @@ defmodule SecantService.Util do
   def display_name(name) do
     name
     |> String.split("_", trim: true)
-    |> Enum.map(&upcase_first/1)
-    |> Enum.join(" ")
+    |> Enum.map_join(" ", &upcase_first/1)
   end
 
   defp upcase_first(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest

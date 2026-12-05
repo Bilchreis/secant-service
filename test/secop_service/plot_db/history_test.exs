@@ -3,13 +3,13 @@ defmodule SecantService.PlotDB.HistoryTest do
 
   import Ecto.Query
 
-  alias SecantService.SecNodes
-  alias SecantService.SecNodes.Reading.Storage
   alias SecantService.PlotDB
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.History
   alias SecantService.PlotDB.History.Channels
   alias SecantService.Repo
+  alias SecantService.SecNodes
+  alias SecantService.SecNodes.Reading.Storage
 
   alias SecantService.SecNodes.Parameter
 

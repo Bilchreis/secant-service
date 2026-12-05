@@ -1,11 +1,16 @@
 defmodule SecantService.PlotDB.Builders do
+  @moduledoc """
+  Helpers shared by the plot builders: finding parameters and fetching their
+  readings for a time window.
+  """
+
   import Ecto.Query
 
+  alias SecantService.NodeValues
+  alias SecantService.PlotDB.History
   alias SecantService.Repo
   alias SecantService.SecNodes
-  alias SecantService.PlotDB.History
   alias SecantService.SecNodes.Reading.Storage
-  alias SecantService.NodeValues
 
   @unthinned %{aggregated: false, bucket_ms: nil}
 

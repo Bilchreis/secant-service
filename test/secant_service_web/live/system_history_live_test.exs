@@ -11,6 +11,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
+  alias SecantServiceWeb.SystemView.History
   alias SecantServiceWeb.TestSystems.PowerSupply
 
   @endpoint SecantServiceWeb.Endpoint
@@ -286,7 +287,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       read = reads()
       # intermediate states were read and shown, not every step, the last one last
       assert length(read) > 1 and length(read) < length(times)
-      assert List.last(read) == SecantServiceWeb.SystemView.History.end_of_ms(List.last(times))
+      assert List.last(read) == History.end_of_ms(List.last(times))
     end
 
     test "a failing read is not retried, and a newer request is still read" do

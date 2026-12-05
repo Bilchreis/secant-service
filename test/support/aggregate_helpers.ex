@@ -17,13 +17,14 @@ defmodule SecantService.AggregateHelpers do
 
   import ExUnit.Callbacks, only: [on_exit: 1]
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.AggregateViews
   alias SecantService.SecNodes.Reading.Storage
 
   @doc "Runs `fun` on a connection outside the sandbox."
-  def unboxed(fun), do: Ecto.Adapters.SQL.Sandbox.unboxed_run(Repo, fun)
+  def unboxed(fun), do: Sandbox.unboxed_run(Repo, fun)
 
   @doc """
   `setup_all` callback: deletes SEC nodes left by an earlier run that was

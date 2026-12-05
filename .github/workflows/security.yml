@@ -42,11 +42,11 @@ jobs:
       - name: Sobelow (fail on new findings)
         run: mix sobelow --skip --exit low --format compact
 
-      # The report ignores the baseline so every finding stays visible in the
-      # Security tab until it's actually fixed.
+      # The report skips the baselined findings too, so the Security tab only
+      # shows findings nobody has reviewed yet.
       - name: Sobelow SARIF report
         if: ${{ !cancelled() && env.CAN_UPLOAD_SARIF == 'true' }}
-        run: mix sobelow --format sarif > sobelow.sarif
+        run: mix sobelow --skip --format sarif > sobelow.sarif
 
       - name: Upload Sobelow report
         if: ${{ !cancelled() && env.CAN_UPLOAD_SARIF == 'true' }}

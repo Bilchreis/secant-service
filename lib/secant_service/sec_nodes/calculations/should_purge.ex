@@ -1,4 +1,9 @@
 defmodule SecantService.SecNodes.Calculations.ShouldPurge do
+  @moduledoc """
+  Whether a trashed node is older than the trash retention period
+  (`:trash_retention_days`).
+  """
+
   use Ash.Resource.Calculation
 
   @impl true

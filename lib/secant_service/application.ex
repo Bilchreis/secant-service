@@ -5,6 +5,8 @@ defmodule SecantService.Application do
 
   use Application
 
+  alias SecantServiceWeb.Systems.Loader
+
   @impl true
   def start(_type, _args) do
     children =
@@ -49,7 +51,7 @@ defmodule SecantService.Application do
   defp systems_loader do
     case Application.get_env(:secant_service, :systems_dir) do
       nil -> []
-      dir -> [SecantServiceWeb.Systems.Loader.supervisor_spec(dir: dir)]
+      dir -> [Loader.supervisor_spec(dir: dir)]
     end
   end
 

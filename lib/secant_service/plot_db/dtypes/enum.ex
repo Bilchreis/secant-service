@@ -1,4 +1,6 @@
 defmodule SecantService.PlotDB.DTypes.Enum do
+  @moduledoc "Plots enum values over time, each member in its own colour."
+
   @behaviour SecantService.PlotDB.DTypePlot
 
   alias SecantService.PlotDB.Builders

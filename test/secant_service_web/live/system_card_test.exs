@@ -6,6 +6,7 @@ defmodule SecantServiceWeb.SystemCardTest do
   """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
+  alias SecantServiceWeb.DashboardLive.Index
   alias SecantServiceWeb.TestSystems.MfcGroup
   alias SecantServiceWeb.TestSystems.PowerSupply
   alias SecantServiceWeb.TestSystems.ViewOnly
@@ -174,7 +175,7 @@ defmodule SecantServiceWeb.SystemCardTest do
   describe "live values" do
     test "card_route sends shown parameters that no other route reaches" do
       shown = MapSet.new([{"m", "control_active"}, {"m", "goal"}, {"m", "value"}])
-      route = &SecantServiceWeb.DashboardLive.Index.card_route/3
+      route = &Index.card_route/3
 
       assert route.(shown, "m", "control_active")
       assert route.(shown, "m", "goal")

@@ -1,4 +1,9 @@
 defmodule SecantService.NodeSupervisor do
+  @moduledoc """
+  Starts and stops the services (`SecantService.NodeServices`) of each
+  connected node.
+  """
+
   # Automatically defines child_spec/1
   require Logger
   use DynamicSupervisor
@@ -62,16 +67,16 @@ defmodule SecantService.NodeSupervisor do
   end
 
   @doc "`{node_id, pid}` of the services supervisor of every node."
-  def list_services() do
+  def list_services do
     Registry.select(Registry.NodeServices, [{{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}])
   end
 
-  def list_node_id_services() do
+  def list_node_id_services do
     Registry.select(Registry.NodeServices, [{{:"$1", :_, :_}, [], [:"$1"]}])
   end
 
   @doc "The uuids of all sessions that have running services."
-  def running_uuids() do
+  def running_uuids do
     Registry.select(Registry.NodeServices, [{{:_, :_, :"$1"}, [], [:"$1"]}])
     |> MapSet.new()
   end

@@ -1,8 +1,8 @@
 defmodule SecantServiceWeb.ValueFormatTest do
   use ExUnit.Case, async: true
 
-  alias SecantServiceWeb.ValueFormat
   alias SecantService.Util
+  alias SecantServiceWeb.ValueFormat
 
   describe "short/2" do
     test "numbers carry their unit" do

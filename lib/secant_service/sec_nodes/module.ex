@@ -1,4 +1,6 @@
 defmodule SecantService.SecNodes.Module do
+  @moduledoc "A SECoP module of a node, with its parameters and commands."
+
   use Ash.Resource,
     domain: SecantService.SecNodes,
     data_layer: AshPostgres.DataLayer

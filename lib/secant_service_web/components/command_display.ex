@@ -1,4 +1,9 @@
 defmodule SecantServiceWeb.Components.CommandDisplay do
+  @moduledoc """
+  Shows a SECoP command with a button to run it, a form or modal for its
+  argument, and its last result.
+  """
+
   use Phoenix.LiveComponent
 
   require Logger
@@ -314,11 +319,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   defp init(socket, assigns, host, port, module_name, command, location, id_str, class) do
     has_arg = Map.has_key?(command.datainfo, "argument") and command.datainfo["argument"] != nil
 
-    arg_dtype =
-      cond do
-        has_arg -> Jason.encode!(command.datainfo["argument"], pretty: true)
-        true -> nil
-      end
+    arg_dtype = if has_arg, do: Jason.encode!(command.datainfo["argument"], pretty: true)
 
     node_id = {String.to_charlist(host), port}
 

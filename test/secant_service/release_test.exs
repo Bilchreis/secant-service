@@ -6,6 +6,7 @@ defmodule SecantService.ReleaseTest do
   import SecantServiceWeb.RuntimeSystems, only: [setup_cleanup: 0, definition: 2, write: 3]
 
   alias SecantService.Release
+  alias SecantServiceWeb.Systems.Build
 
   @moduletag :tmp_dir
 
@@ -29,7 +30,7 @@ defmodule SecantService.ReleaseTest do
             SampleSystems.PowerSupply.View,
             SampleSystems.GasManifold
           ],
-          do: SecantServiceWeb.Systems.Build.remove(module)
+          do: Build.remove(module)
     end)
 
     assert {:ok, text} = Release.systems_check("test/fixtures/systems_sample")

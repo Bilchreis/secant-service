@@ -1,4 +1,9 @@
 defmodule SecantService.SecNodes.Parameter do
+  @moduledoc """
+  A parameter of a SECoP module, as its node described it. Its readings are in
+  `SecantService.SecNodes.Reading`.
+  """
+
   use Ash.Resource,
     domain: SecantService.SecNodes,
     data_layer: AshPostgres.DataLayer

@@ -1,4 +1,9 @@
 defmodule SecantService.PlotDB.DTypePlot do
+  @moduledoc """
+  The behaviour of the modules that plot one SECoP data type, and the lookup
+  of the module for a datainfo.
+  """
+
   @doc "Build the ECharts series of one struct field (see `DTypes.Struct`)."
   @callback build_series(
               name :: String.t(),

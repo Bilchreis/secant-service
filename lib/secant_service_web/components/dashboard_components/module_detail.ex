@@ -6,14 +6,14 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   use Phoenix.Component
 
   alias SecantService.Acquisition
-  alias SecantServiceWeb.Systems
   alias SecantService.SecNodes.Module
   alias SecantService.Util
-  alias SecantServiceWeb.ValueFormat
-  alias SecantServiceWeb.Components.ModuleIndicator
   alias SecantServiceWeb.Components.CommandDisplay
-  alias SecantServiceWeb.Components.HistoryDB
   alias SecantServiceWeb.Components.DashParameter
+  alias SecantServiceWeb.Components.HistoryDB
+  alias SecantServiceWeb.Components.ModuleIndicator
+  alias SecantServiceWeb.Systems
+  alias SecantServiceWeb.ValueFormat
 
   import SecantServiceWeb.CoreComponents
   import SecantServiceWeb.SECoPComponents

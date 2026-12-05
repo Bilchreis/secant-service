@@ -1,4 +1,9 @@
 defmodule SecantService.SecNodes.Calculations.ShouldCleanup do
+  @moduledoc """
+  Whether an archived, non-favourite node is older than the data retention
+  period (`:data_retention_days`).
+  """
+
   use Ash.Resource.Calculation
 
   @impl true

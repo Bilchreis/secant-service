@@ -1,4 +1,6 @@
 defmodule SecantService.Accounts.User do
+  @moduledoc "A user account, signed in with a password or an API key."
+
   use Ash.Resource,
     otp_app: :secant_service,
     domain: SecantService.Accounts,

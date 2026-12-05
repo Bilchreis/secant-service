@@ -9,10 +9,12 @@ defmodule SecantService.NodeCase do
   """
   use ExUnit.CaseTemplate
 
+  alias Ecto.Adapters.SQL.Sandbox
+
   using do
     quote do
       import SecantService.NodeFixtures
-      alias SecantService.{NodeManager, NodeSupervisor, NodeValues, FakeNodeStatem, PlotCache}
+      alias SecantService.{FakeNodeStatem, NodeManager, NodeSupervisor, NodeValues, PlotCache}
       alias SecantService.SecNodes.SecNode
     end
   end
@@ -22,8 +24,8 @@ defmodule SecantService.NodeCase do
   end
 
   def setup_node_manager(tags) do
-    pid = Ecto.Adapters.SQL.Sandbox.start_owner!(SecantService.Repo, shared: not tags[:async])
-    on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+    pid = Sandbox.start_owner!(SecantService.Repo, shared: not tags[:async])
+    on_exit(fn -> Sandbox.stop_owner(pid) end)
 
     # Registered after the sandbox, so it runs before the sandbox is stopped
     on_exit(&stop_all_node_services/0)

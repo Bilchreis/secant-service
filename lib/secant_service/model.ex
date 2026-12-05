@@ -1,10 +1,15 @@
 defmodule SecantService.Model do
+  @moduledoc """
+  The node list state of the dashboard: the active nodes, the selected one and
+  its values, kept in and restored from the LiveView socket.
+  """
+
   require Logger
   alias SecantService.Model
   use Phoenix.Component
 
-  alias SecantService.NodeValues
   alias SecantService.NodeSupervisor
+  alias SecantService.NodeValues
 
   # Define the struct at the top of the module
   defstruct [:active_nodes, :current_node, :values]
@@ -33,7 +38,7 @@ defmodule SecantService.Model do
   end
 
   @spec get_initial_model() :: t()
-  def get_initial_model() do
+  def get_initial_model do
     active_nodes = SecantClient.NodeSupervisor.get_active_nodes()
 
     active_nodes = Map.new(active_nodes, fn {node_id, node} -> {node_id, node_summary(node)} end)

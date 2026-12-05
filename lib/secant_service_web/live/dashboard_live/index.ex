@@ -1,10 +1,11 @@
 defmodule SecantServiceWeb.DashboardLive.Index do
   use SecantServiceWeb, :live_view
 
-  alias SecantService.Model
   alias SecantClient
   alias SecantClient.NodeDiscover
   alias SecantClient.NodeSupervisor
+  alias SecantService.Model
+  alias SecantServiceWeb.Components.AcquisitionGoal
 
   alias SecantService.Topics
   alias SecantServiceWeb.DashboardComponents
@@ -700,8 +701,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   # goal progress on the acquisition channel tiles
   defp update_acquisition_goal(node_id_str, module, param, data_report) do
-    send_update(SecantServiceWeb.Components.AcquisitionGoal,
-      id: SecantServiceWeb.Components.AcquisitionGoal.id(node_id_str, module),
+    send_update(AcquisitionGoal,
+      id: AcquisitionGoal.id(node_id_str, module),
       param: param,
       value_update: data_report
     )

@@ -1,11 +1,13 @@
 defmodule SecantServiceWeb.Components.ParameterValueDisplay do
+  @moduledoc "Shows a parameter's live value and the form to change it."
+
   use Phoenix.LiveComponent
 
   require Logger
 
+  alias SecantClient.NodeTable
   alias SecantService.NodeControl
   alias SecantServiceWeb.InFlight
-  alias SecantClient.NodeTable
   import SecantServiceWeb.CoreComponents
 
   import SecantServiceWeb.Components.ParameterFormFieldComponents
