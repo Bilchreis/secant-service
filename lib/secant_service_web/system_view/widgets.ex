@@ -733,9 +733,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
         # the select's choice: the one made, else the member's current value
         chosen =
-          if draft.text not in [nil, ""],
-            do: draft.text,
-            else: encoded(current_value(shown))
+          if draft.text in [nil, ""],
+            do: encoded(current_value(shown)),
+            else: draft.text
 
         %{
           role_path: role,

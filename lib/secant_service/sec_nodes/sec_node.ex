@@ -1,4 +1,9 @@
 defmodule SecantService.SecNodes.SecNode do
+  @moduledoc """
+  A session with a SEC node: its description, its state (active, archived,
+  trashed) and the background jobs that run for it.
+  """
+
   use Ash.Resource,
     domain: SecantService.SecNodes,
     data_layer: AshPostgres.DataLayer,

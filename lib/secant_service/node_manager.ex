@@ -44,10 +44,10 @@ defmodule SecantService.NodeManager do
   use GenServer
   require Logger
 
+  alias SecantService.DescribeMessageTransformer
+  alias SecantService.NodeSupervisor
   alias SecantService.SecNodes
   alias SecantService.SecNodes.SecNode
-  alias SecantService.NodeSupervisor
-  alias SecantService.DescribeMessageTransformer
 
   @pubsub_name :secant_client_pubsub
   # Periodic safety-net sync; events (new node, description change) are the primary trigger
@@ -310,8 +310,10 @@ defmodule SecantService.NodeManager do
   defp close_ended_sessions(live, unreachable) do
     with {:ok, active} <- SecNodes.active_sec_nodes() do
       active
-      |> Enum.reject(&MapSet.member?(live, &1.uuid))
-      |> Enum.reject(&MapSet.member?(unreachable, {String.to_charlist(&1.host), &1.port}))
+      |> Enum.reject(
+        &(MapSet.member?(live, &1.uuid) or
+            MapSet.member?(unreachable, {String.to_charlist(&1.host), &1.port}))
+      )
       |> Enum.map(&archive/1)
       |> all_ok()
     end

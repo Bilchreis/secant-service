@@ -10,6 +10,8 @@ defmodule SecantService.SecNodes.Calculations.ParameterDiskSize do
 
   use Ash.Resource.Calculation
 
+  alias Ecto.Adapters.SQL
+
   @query """
   SELECT r.parameter_id, COALESCE(SUM(pg_column_size(r)), 0)::bigint
   FROM readings r
@@ -26,7 +28,7 @@ defmodule SecantService.SecNodes.Calculations.ParameterDiskSize do
 
     # An error fails the load: a parameter whose size could not be counted
     # must not look empty (RecalculateParameterStorage keeps the old count).
-    with {:ok, %{rows: rows}} <- Ecto.Adapters.SQL.query(SecantService.Repo, @query, [ids]) do
+    with {:ok, %{rows: rows}} <- SQL.query(SecantService.Repo, @query, [ids]) do
       sizes = Map.new(rows, fn [id, size] -> {id, size} end)
       {:ok, Enum.map(parameters, &Map.get(sizes, &1.id, 0))}
     end

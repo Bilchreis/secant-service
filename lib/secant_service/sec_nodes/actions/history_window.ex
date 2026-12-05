@@ -7,6 +7,8 @@ defmodule SecantService.SecNodes.Actions.HistoryWindow do
 
   use Ash.Resource.Actions.Implementation
 
+  alias Ash.Error.Changes.InvalidArgument
+  alias Ash.Error.Invalid
   alias SecantService.PlotDB.History
   alias SecantService.SecNodes.Parameter
 
@@ -36,9 +38,9 @@ defmodule SecantService.SecNodes.Actions.HistoryWindow do
       :ok
     else
       {:error,
-       Ash.Error.Invalid.exception(
+       Invalid.exception(
          errors: [
-           Ash.Error.Changes.InvalidArgument.exception(
+           InvalidArgument.exception(
              field: :parameter_id,
              message:
                "has no values a plot draws (numbers, enums, numeric arrays or structs of them)"

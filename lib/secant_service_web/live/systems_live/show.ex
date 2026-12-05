@@ -54,11 +54,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantService.ValuePath
   alias SecantServiceWeb.InFlight
   alias SecantServiceWeb.SystemNav
-  alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
   alias SecantServiceWeb.Systems
   alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.Widgets
+  alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
   alias SecantServiceWeb.ValueFormat
 
   @impl true
@@ -688,21 +688,23 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         is_binary(key) and String.starts_with?(key, "_unused_")
       end)
 
-    with %{datainfo: datainfo} <- Widgets.parameter(sys, role, param) do
-      Enum.reduce_while(members, {:ok, []}, fn
-        {path, raw}, {:ok, acc} when is_binary(path) and path != "" and is_binary(raw) ->
-          with true <- under?(path, prefix),
-               {:ok, info} <- ValuePath.info(datainfo, path) do
-            {:cont, {:ok, [{path, raw, info} | acc]}}
-          else
-            _ -> {:halt, :error}
-          end
+    case Widgets.parameter(sys, role, param) do
+      %{datainfo: datainfo} ->
+        Enum.reduce_while(members, {:ok, []}, fn
+          {path, raw}, {:ok, acc} when is_binary(path) and path != "" and is_binary(raw) ->
+            with true <- under?(path, prefix),
+                 {:ok, info} <- ValuePath.info(datainfo, path) do
+              {:cont, {:ok, [{path, raw, info} | acc]}}
+            else
+              _ -> {:halt, :error}
+            end
 
-        _field, _acc ->
-          {:halt, :error}
-      end)
-    else
-      _ -> :error
+          _field, _acc ->
+            {:halt, :error}
+        end)
+
+      _ ->
+        :error
     end
   end
 

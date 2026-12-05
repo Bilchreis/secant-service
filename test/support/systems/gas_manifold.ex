@@ -7,6 +7,8 @@ defmodule SecantServiceWeb.TestSystems.GasManifold do
   """
   @behaviour SecantServiceWeb.SystemDefinition
 
+  alias SecantServiceWeb.TestSystems.GasManifold.View
+
   def system, do: "GasManifold"
   def versions, do: [0]
   def roles(0), do: %{}
@@ -15,7 +17,7 @@ defmodule SecantServiceWeb.TestSystems.GasManifold do
     %SecantServiceWeb.SystemView{
       required: %{"manifold" => ["valves", "value"]},
       optional: %{"manifold" => ["setpoint", "status"]},
-      body: &SecantServiceWeb.TestSystems.GasManifold.View.body/1
+      body: &View.body/1
     }
   end
 end

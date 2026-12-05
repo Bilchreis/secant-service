@@ -1,4 +1,9 @@
 defmodule SecantService.Accounts.Token do
+  @moduledoc """
+  The tokens AshAuthentication issues and revokes (sign-in, confirmation,
+  password reset).
+  """
+
   use Ash.Resource,
     otp_app: :secant_service,
     domain: SecantService.Accounts,

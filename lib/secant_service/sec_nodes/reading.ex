@@ -67,6 +67,8 @@ defmodule SecantService.SecNodes.Reading do
     domain: SecantService.SecNodes,
     data_layer: AshPostgres.DataLayer
 
+  alias SecantService.SecNodes.Reading.AggregateViews
+
   @ash_pagify_options %{default_limit: 10}
   def ash_pagify_options, do: @ash_pagify_options
 
@@ -133,7 +135,7 @@ defmodule SecantService.SecNodes.Reading do
       end
 
       # The continuous aggregates, in creation order (see AggregateViews).
-      for aggregate <- SecantService.SecNodes.Reading.AggregateViews.statements() do
+      for aggregate <- AggregateViews.statements() do
         statement aggregate.name do
           up aggregate.up
           down aggregate.down

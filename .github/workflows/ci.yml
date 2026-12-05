@@ -56,10 +56,10 @@ jobs:
       - name: Check agent usage rules are in sync
         run: mix usage_rules.sync --check
 
-      # Only Credo's warning category gates for now; the readability and
-      # refactoring backlog can be tightened later.
+      # Every category gates, except the complexity, nesting and arity checks
+      # that .credo.exs sets to report only.
       - name: Credo
-        run: mix credo --only warning --strict
+        run: mix credo --strict
 
       - name: Check for missing Ash migrations
         run: mix ash.codegen --check

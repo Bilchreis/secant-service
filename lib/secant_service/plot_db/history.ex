@@ -593,8 +593,9 @@ defmodule SecantService.PlotDB.History do
   # the span of the bucket's readings.
   defp envelope_rows(buckets, bucket_ms, until) do
     buckets
-    |> Enum.filter(&(DateTime.to_unix(&1.bucket, :millisecond) + bucket_ms <= until))
-    |> Enum.filter(&(&1.idx == 1))
+    |> Enum.filter(
+      &(&1.idx == 1 and DateTime.to_unix(&1.bucket, :millisecond) + bucket_ms <= until)
+    )
     |> Enum.sort_by(&DateTime.to_unix(&1.bucket, :millisecond))
     |> Enum.map(fn r ->
       t = point_time(r.bucket, bucket_ms, r)

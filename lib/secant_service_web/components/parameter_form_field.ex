@@ -1,4 +1,9 @@
 defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
+  @moduledoc """
+  Form inputs for a parameter value, one per SECoP data type, nested for
+  structs, tuples and arrays.
+  """
+
   use Phoenix.Component
   import SecantServiceWeb.CoreComponents
 

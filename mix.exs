@@ -239,7 +239,7 @@ defmodule SecantService.MixProject do
         "deps.unlock --unused",
         "usage_rules.sync --yes",
         "format",
-        "credo --only warning --strict",
+        "credo --strict",
         "ash.codegen --check",
         "dialyzer",
         "test"

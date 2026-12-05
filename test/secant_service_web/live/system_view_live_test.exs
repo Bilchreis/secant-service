@@ -9,6 +9,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
   import SecantServiceWeb.SystemViewFixtures
 
   alias SecantServiceWeb.SystemsLive.Show
+  alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.TestSystems.PowerSupply
 
   @t 1_700_000_100.0
@@ -200,7 +201,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
   test "has the role's plot, which takes live data and recording breaks", ctx do
     view = open(ctx)
-    plot_id = SecantServiceWeb.SystemView.Widgets.plot_id(uuid(ctx.node_id), "current")
+    plot_id = Widgets.plot_id(uuid(ctx.node_id), "current")
     assert has_element?(view, "##{plot_id}")
     # a live plot has no time cursor
     refute has_element?(view, "[data-sv-cursor]")
@@ -273,11 +274,10 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     defp drafts(view), do: :sys.get_state(view.pid).socket.assigns.sys.drafts
 
     defp field(path),
-      do: SecantServiceWeb.SystemView.Widgets.field_target("manifold", "value", path)
+      do: Widgets.field_target("manifold", "value", path)
 
     defp state_of(view, param, path),
-      do:
-        Map.get(writes(view), SecantServiceWeb.SystemView.Widgets.target("manifold", param, path))
+      do: Map.get(writes(view), Widgets.target("manifold", param, path))
 
     test "toggling a valve whose siblings are optional sends only that valve", ctx do
       view = open_gas(ctx)
@@ -575,7 +575,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     test "an accepted write drops the text typed for it", ctx do
       view = open_gas(ctx)
-      target = SecantServiceWeb.SystemView.Widgets.target("manifold", "setpoint", nil)
+      target = Widgets.target("manifold", "setpoint", nil)
 
       write(view, "setpoint", "", "4")
       eventually(fn -> match?({:ok, _}, state_of(view, "setpoint", "")) end)
@@ -584,7 +584,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     test "a rejected write keeps the text typed", ctx do
       view = open_gas(ctx)
-      target = SecantServiceWeb.SystemView.Widgets.target("manifold", "setpoint", nil)
+      target = Widgets.target("manifold", "setpoint", nil)
 
       FakeNodeStatem.set_reply(
         ctx.node_id,
@@ -601,7 +601,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       view = open_gas(ctx)
       render_click(view, "sv_write", %{"role" => "manifold", "param" => "value", "path" => ""})
 
-      form = SecantServiceWeb.SystemView.Widgets.form_target("manifold", "value", nil)
+      form = Widgets.form_target("manifold", "value", nil)
       assert %{error: "Nothing to set"} = drafts(view)[form]
       assert changes(ctx.node_id) == []
     end

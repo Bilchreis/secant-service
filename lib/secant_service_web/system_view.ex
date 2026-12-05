@@ -69,7 +69,7 @@ defmodule SecantServiceWeb.SystemView do
           body: (map() -> Phoenix.LiveView.Rendered.t())
         }
 
-  @doc "Splits a role path into its roles (`\"X.current\"` → `[\"X\", \"current\"]`)."
+  @doc ~s|Splits a role path into its roles (`"X.current"` → `["X", "current"]`).|
   def split_role_path(role_path) when is_binary(role_path), do: String.split(role_path, ".")
 
   @doc """

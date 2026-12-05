@@ -6,6 +6,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
   """
   use Phoenix.Component
 
+  alias SecantService.PlotDB.DTypes.ArrayHeatmap
   alias SecantServiceWeb.ValueFormat
 
   attr :id, :string, required: true
@@ -151,7 +152,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
           points: Jason.encode!(points),
           lo: lo,
           hi: hi,
-          unit: SecantService.PlotDB.DTypes.ArrayHeatmap.unit(assigns.datainfo) || ""
+          unit: ArrayHeatmap.unit(assigns.datainfo) || ""
         )
       else
         assigns

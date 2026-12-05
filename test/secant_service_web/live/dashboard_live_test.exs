@@ -5,6 +5,8 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
+  alias SecantServiceWeb.DashboardLive.Index
+
   @desc_a %{"temp" => ["value", "status", "target"], "press" => ["value", "status"]}
   @desc_b %{"temp" => ["value", "status", "target"], "flow" => ["value", "status"]}
 
@@ -242,7 +244,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     connect_and_wait(node_id, @desc_a)
     view = open_dashboard(conn, path <> "&module=temp")
     [node] = SecantService.SecNodes.active_sec_nodes!()
-    id = SecantServiceWeb.DashboardLive.Index.plot_id(node, "temp", nil)
+    id = Index.plot_id(node, "temp", nil)
 
     send_value_update(node_id, "temp", "value", [3.75, %{t: 1_700_000_002.0}])
     SecantService.PlotCache.recording(node_id, :stopped, 1_700_000_003_000, :disconnected)

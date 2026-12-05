@@ -8,6 +8,8 @@ defmodule SecantService.ReadingAggregatesTest do
 
   import SecantService.AggregateHelpers
 
+  alias SecantService.SecNodes.Reading.AggregateViews
+
   setup_all :setup_aggregates
 
   @minute ~U[2026-01-05 10:00:00.000000Z]
@@ -416,7 +418,7 @@ defmodule SecantService.ReadingAggregatesTest do
           ORDER BY 1, 2
           """)
 
-        views = SecantService.SecNodes.Reading.AggregateViews.views()
+        views = AggregateViews.views()
         refresh = for [v, "policy_refresh_continuous_aggregate", newest] <- rows, do: {v, newest}
         columnstore = for [v, "policy_compression", _] <- rows, do: v
 
@@ -456,7 +458,7 @@ defmodule SecantService.ReadingAggregatesTest do
         insert!(struct, [{%{"temperature" => 1.0, "mode" => 1}, at_minute(1)}])
 
         refresh_all = fn ->
-          Enum.each(SecantService.SecNodes.Reading.AggregateViews.views(), &refresh!/1)
+          Enum.each(AggregateViews.views(), &refresh!/1)
         end
 
         refresh_all.()
@@ -709,7 +711,7 @@ defmodule SecantService.ReadingAggregatesTest do
     test "the largest double as an exact integer fits a double array member" do
       unboxed(fn ->
         p = parameter!(%{"type" => "struct", "members" => %{"d" => array(@double)}})
-        insert!(p, [{%{"d" => [1.0, trunc(1.7976931348623157e308)]}, at(1)}])
+        insert!(p, [{%{"d" => [1.0, trunc(1.797_693_134_862_315_7e308)]}, at(1)}])
 
         # the array is kept; its huge element is too large to sum
         assert %{{"d", 0} => %{min: 2.0}, {"d", 1} => %{min: 1.0}} = numbers = member_numbers(p)
