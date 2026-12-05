@@ -20,9 +20,14 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   import SecantServiceWeb.DashboardComponents.ModuleGrid
   import SecantServiceWeb.DashboardComponents.ModuleDetail
 
-  defp subscribe_to_node(node_id) do
-    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
-    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
+  # Only the connected LiveView subscribes. The first, static render runs in
+  # the process of the HTTP request, which a keep-alive connection keeps
+  # around: subscribed, it would collect every batch of a busy node unread.
+  defp subscribe_to_node(socket, node_id) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
+    end
   end
 
   defp unsubscribe_from_node(node_id) do
@@ -32,19 +37,22 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
+    # before the model is read, so a change in between is not missed
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(:secant_client_pubsub, "descriptive_data_change")
+      Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
+      Phoenix.PubSub.subscribe(:secant_client_pubsub, "secop_conn_state")
+      Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.schemata())
+    end
+
     model = Model.get_initial_model()
 
     if model.active_nodes == %{} do
       Logger.info("No active nodes detected")
     end
-
-    Phoenix.PubSub.subscribe(:secant_client_pubsub, "descriptive_data_change")
-    Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
-    Phoenix.PubSub.subscribe(:secant_client_pubsub, "secop_conn_state")
-    Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
-    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
-    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
-    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.schemata())
 
     socket =
       socket
@@ -77,7 +85,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     if current = socket.assigns.current_node, do: unsubscribe_from_node(current.node_id)
 
     # Subscribe before taking the snapshot so no update falls in between.
-    subscribe_to_node(node_id)
+    subscribe_to_node(socket, node_id)
 
     model =
       socket
@@ -86,7 +94,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     if model.current_node == nil or model.current_node.node_id != node_id do
       unsubscribe_from_node(node_id)
-      if model.current_node, do: subscribe_to_node(model.current_node.node_id)
+      if model.current_node, do: subscribe_to_node(socket, model.current_node.node_id)
     end
 
     socket
@@ -179,7 +187,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         if current_id, do: unsubscribe_from_node(current_id)
 
         # Subscribe before taking the snapshot so no batch falls in between.
-        subscribe_to_node(requested)
+        subscribe_to_node(socket, requested)
 
         # a node without running services has nothing to show: no current node
         model = Model.set_current_node(%{model | current_node: nil, values: nil}, requested)
