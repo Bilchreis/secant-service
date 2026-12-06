@@ -98,7 +98,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         >
           <span class={[
             "relative inline-block h-3.5 w-6 rounded-full transition-colors",
-            if(@state_map.active, do: "bg-st-idle", else: "bg-st-off")
+            if(@state_map.active, do: "bg-st-idle-fill", else: "bg-st-off")
           ]}>
             <span class={[
               "absolute top-0.5 size-2.5 rounded-full bg-base-100 transition-all",

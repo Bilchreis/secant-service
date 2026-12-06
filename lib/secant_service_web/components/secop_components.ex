@@ -14,9 +14,9 @@ defmodule SecantServiceWeb.SECoPComponents do
   def status_to_color(status) do
     case status do
       :disabled -> "bg-st-off"
-      :idle -> "bg-st-idle"
+      :idle -> "bg-st-idle-fill"
       :warning -> "bg-st-warn"
-      :busy -> "bg-st-busy"
+      :busy -> "bg-st-busy-fill"
       :error -> "bg-st-error"
       _ -> "bg-st-off"
     end
@@ -37,9 +37,9 @@ defmodule SecantServiceWeb.SECoPComponents do
   @doc "Dot class for a node connection state."
   def node_state_dot(state, active) do
     case {state, active} do
-      {:initialized, true} -> "bg-st-idle"
-      {:initialized, _} -> "bg-st-busy"
-      {:connected, _} -> "bg-st-busy"
+      {:initialized, true} -> "bg-st-idle-fill"
+      {:initialized, _} -> "bg-st-busy-fill"
+      {:connected, _} -> "bg-st-busy-fill"
       {:disconnected, _} -> "bg-st-error"
       _ -> "bg-st-off"
     end

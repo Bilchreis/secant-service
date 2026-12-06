@@ -122,9 +122,9 @@
   --color-neutral-content: #303030;
   --color-info: oklch(52% 0.13 240);
   --color-info-content: #ffffff;
-  --color-success: #17794a;
+  --color-success: #0e8345;
   --color-success-content: #ffffff;
-  --color-warning: #8a5f00;
+  --color-warning: #946600;
   --color-warning-content: #ffffff;
   --color-error: #c22537;
   --color-error-content: #ffffff;
@@ -140,16 +140,24 @@
 
 /* Extra semantic colours on top of daisyUI's set:
    line  – hairline borders           muted – secondary text
-   ink   – accent colour for text     st-*  – SECoP status ranges */
-@theme inline {
+   ink   – accent colour for text     st-*  – SECoP status ranges
+   st-*-fill – the same status as a dot, bar or shape. On white a colour
+   dark enough to read as text looks dull as a fill, so the light theme
+   gives fills a brighter shade; in the dark theme both are the same.
+   static: every variable is emitted, used here or not. System views loaded
+   from SECANT_SYSTEMS_DIR refer to them (fill="var(--color-st-idle-fill)"),
+   and Tailwind cannot see those files. */
+@theme inline static {
   --font-sans: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --color-line: var(--sc-line);
   --color-muted: var(--sc-muted);
   --color-ink: var(--sc-ink);
   --color-st-idle: var(--sc-st-idle);
+  --color-st-idle-fill: var(--sc-st-idle-fill);
   --color-st-warn: var(--sc-st-warn);
   --color-st-busy: var(--sc-st-busy);
+  --color-st-busy-fill: var(--sc-st-busy-fill);
   --color-st-error: var(--sc-st-error);
   --color-st-off: var(--sc-st-off);
 }
@@ -159,9 +167,11 @@
   --sc-line: #d0d1d3;
   --sc-muted: #515151;
   --sc-ink: #00589c;
-  --sc-st-idle: #17794a;
+  --sc-st-idle: #0e8345;
+  --sc-st-idle-fill: #1fa35c;
   --sc-st-warn: #b04a0b;
-  --sc-st-busy: #8a5f00;
+  --sc-st-busy: #946600;
+  --sc-st-busy-fill: #d49a00;
   --sc-st-error: #c22537;
   --sc-st-off: #71717a;
 }
@@ -171,8 +181,10 @@
   --sc-muted: #a3a3a8;
   --sc-ink: #4cb8ec;
   --sc-st-idle: #4cc38a;
+  --sc-st-idle-fill: #4cc38a;
   --sc-st-warn: #f28f55;
   --sc-st-busy: #e8b545;
+  --sc-st-busy-fill: #e8b545;
   --sc-st-error: #f26d7d;
   --sc-st-off: #8a8a90;
 }
@@ -183,8 +195,10 @@
     --sc-muted: #a3a3a8;
     --sc-ink: #4cb8ec;
     --sc-st-idle: #4cc38a;
+    --sc-st-idle-fill: #4cc38a;
     --sc-st-warn: #f28f55;
     --sc-st-busy: #e8b545;
+    --sc-st-busy-fill: #e8b545;
     --sc-st-error: #f26d7d;
     --sc-st-off: #8a8a90;
   }
@@ -272,10 +286,10 @@ html {
 .sv-svg-state[data-state="on"] .sv-shape,
 .sv-svg-state[data-on="true"] .sv-shape,
 .sv-svg-state[data-state="idle"] .sv-shape {
-  fill: var(--color-st-idle);
+  fill: var(--color-st-idle-fill);
 }
 .sv-svg-state[data-state="busy"] .sv-shape {
-  fill: var(--color-st-busy);
+  fill: var(--color-st-busy-fill);
 }
 .sv-svg-state[data-state="warning"] .sv-shape {
   fill: var(--color-st-warn);
