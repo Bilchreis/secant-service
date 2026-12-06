@@ -1076,6 +1076,14 @@ defmodule SecantServiceWeb.SystemsLive.Show do
               ]}></span>
               {if @connected, do: "live", else: "disconnected"}
             </span>
+            <%!-- the node's generic dashboard: every module, not only the view's --%>
+            <.link
+              id="open-dashboard"
+              navigate={~p"/dashboard?#{%{node: @address}}"}
+              class="btn btn-xs btn-ghost"
+            >
+              <.icon name="hero-squares-2x2-micro" class="size-4" /> Dashboard
+            </.link>
             <.link
               id="open-history"
               navigate={~p"/browse/node/#{@node.uuid}/systems/#{@match.local_name}"}

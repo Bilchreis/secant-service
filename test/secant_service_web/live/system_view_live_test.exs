@@ -194,6 +194,20 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert href =~ "/browse/node/#{uuid(ctx.node_id)}/systems/mag5t_x"
   end
 
+  test "links to the node's dashboard, which opens on that node", ctx do
+    view = open(ctx)
+
+    {:ok, dashboard, _html} =
+      view
+      |> element("#system-header #open-dashboard")
+      |> render_click()
+      |> follow_redirect(ctx.conn)
+
+    # the dashboard's history loads must not outlive the test's sandbox
+    render_async(dashboard, 2_000)
+    assert has_element?(dashboard, "#open-history[href*='#{uuid(ctx.node_id)}']")
+  end
+
   test "the header stays in view", ctx do
     view = open(ctx)
     assert has_element?(view, "header#system-header.sticky #open-history")
