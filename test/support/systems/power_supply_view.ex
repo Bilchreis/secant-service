@@ -21,6 +21,10 @@ defmodule SecantServiceWeb.TestSystems.PowerSupply.View do
       <div :if={present?(@sys, "power")} id="sv-power-part">power</div>
       <.sv_plot sys={@sys} role="current" />
       <.sv_sparkline sys={@sys} role="current" />
+      <%!-- a parameter other than the value, one that is no number, one the module lacks --%>
+      <.sv_sparkline sys={@sys} role="current" param="target" />
+      <.sv_sparkline sys={@sys} role="current" param="status" />
+      <.sv_sparkline sys={@sys} role="current" param="nothing" />
       <%!-- an optional role: no trend where it is absent --%>
       <.sv_sparkline sys={@sys} role="power" />
     </div>

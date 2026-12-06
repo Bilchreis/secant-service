@@ -254,6 +254,32 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     refute_receive {^ref, {:push_event, ^add, %{s: "ramp"}}}
   end
 
+  test "a trend can be of any numeric parameter, fed by that parameter's readings", ctx do
+    view = open(ctx)
+    uuid = uuid(ctx.node_id)
+    id = Widgets.sparkline_id(uuid, "current", "target")
+    assert id != Widgets.sparkline_id(uuid, "current")
+
+    assert has_element?(
+             view,
+             ~s(##{id}[phx-hook="Sparkline"][data-label="target"][aria-label^="trend of target"])
+           )
+
+    # none for a parameter that is no number, or that the module does not have
+    refute has_element?(view, "#" <> Widgets.sparkline_id(uuid, "current", "status"))
+    refute has_element?(view, "#" <> Widgets.sparkline_id(uuid, "current", "nothing"))
+
+    send(view.pid, {:plot_data, [{"magcur_x", "target", [[3.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
+    render(view)
+
+    # its own readings are its line; the value's are not
+    assert_push_event(view, "spark-add-" <> ^id, %{s: "value", p: [[1_700_000_100_000, 3.0]]})
+    add = "spark-add-" <> id
+    %{proxy: {ref, _topic, _}} = view
+    refute_receive {^ref, {:push_event, ^add, %{p: [[_, 2.0]]}}}
+  end
+
   test "a failing view body breaks only its page", ctx do
     view = open(ctx)
     Application.put_env(:secant_service, :systems, [SecantServiceWeb.TestSystems.RaisingBody])
