@@ -293,6 +293,25 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
                "(missing)"
     end
 
+    test "stop is red, go green and any other command primary" do
+      s = sys(commands: %{"manifold" => ~w(stop go hold _purge)})
+      tones = ~w(btn-error btn-success btn-primary btn-neutral)
+
+      for {command, tone} <- [
+            {"stop", "btn-error"},
+            {"go", "btn-success"},
+            {"hold", "btn-primary"},
+            {"_purge", "btn-primary"}
+          ] do
+        [class] =
+          doc(&Widgets.sv_command/1, %{sys: s, role: "manifold", command: command})
+          |> LazyHTML.query("button")
+          |> LazyHTML.attribute("class")
+
+        assert Enum.filter(String.split(class), &(&1 in tones)) == [tone]
+      end
+    end
+
     test "disabled in a historical view, while disconnected and for read-only parameters" do
       a = %{role: "manifold", param: "valve"}
 
