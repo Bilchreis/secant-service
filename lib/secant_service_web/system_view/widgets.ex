@@ -9,7 +9,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       `param` the view declares for it and optionally a member `path`
       (`"valves.v3"`, `"composition.2"`);
     * `sv_command` names a `role` and a `command` the view declares;
-    * `sv_plot` and `sv_sparkline` name only a `role`.
+    * `sv_plot` names only a `role`; `sv_sparkline` a `role` and optionally
+      a `param` (the `value` unless given), which the view need not declare.
 
   They read from `sys.values`, so one body renders live and recorded state
   alike. Anything that does not resolve (an absent optional role, a
@@ -943,28 +944,32 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :sys, :map, required: true
   attr :role, :string, required: true
+  attr :param, :string, default: "value", doc: "any numeric parameter of the module"
   attr :height, :integer, default: 32, doc: "in pixels; it is as wide as what it is in"
 
   @doc """
-  The trend of the module in `role`: its `value` over the last 10 minutes,
-  and its `target` (dashed) when it has a numeric one, as on the dashboard
-  cards. No axes; hovering shows the readings. Live in a live view; in a
+  The trend of a parameter of the module in `role` over the last 10 minutes:
+  its `value` unless `param` names another. The `value` comes with the
+  `target` (dashed) when the module has a numeric one, as on the dashboard
+  cards; any other parameter is drawn alone, each reading held until the
+  next. No axes; hovering shows the readings. Live in a live view; in a
   historical view the 10 minutes before the chosen time, which it follows.
-  It loads its own readings, so the view need not declare `value` or
-  `target` for it. Nothing is shown for an absent role or a `value` that is
-  not a number. One per role.
+  It loads its own readings, so the view need not declare the parameter for
+  it. Nothing is shown for an absent role, a parameter the module does not
+  have or one that is not a number. One per role and parameter.
   """
   def sv_sparkline(assigns) do
     assigns =
       derive(assigns, fn a ->
         module = Map.get(a.sys.modules, a.role)
-        value = module && Module.get_parameter(module, "value")
+        value = module && Module.get_parameter(module, a.param)
 
         %{
           value_param: if(value && ValueFormat.numeric?(value.datainfo), do: value),
-          target_param: module && Module.get_parameter(module, "target"),
+          target_param:
+            if(a.param == "value", do: module && Module.get_parameter(module, "target")),
           at: if(a.sys.mode == :historical, do: a.sys.at),
-          id: sparkline_id(a.sys.node.uuid, a.role)
+          id: sparkline_id(a.sys.node.uuid, a.role, a.param)
         }
       end)
 
@@ -981,8 +986,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  @doc "The DOM and component id of the trend of `role` in the session `uuid`."
-  def sparkline_id(uuid, role), do: "svspark-#{uuid}-" <> Base.encode16(role, case: :lower)
+  @doc "The DOM and component id of the trend of `param` of `role` in the session `uuid`."
+  def sparkline_id(uuid, role, param \\ "value") do
+    "svspark-#{uuid}-#{Base.encode16(role, case: :lower)}-#{Base.encode16(param, case: :lower)}"
+  end
 
   ## SVG
 

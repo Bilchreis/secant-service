@@ -292,6 +292,19 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
                [ms("2026-03-02T10:05:00Z"), 3.0]
              ]
 
+      # the trend of a parameter other than the value starts with the
+      # reading in force, as a setting is recorded only when it changes
+      id_target = Widgets.sparkline_id(node.uuid, "current", "target")
+      view |> with_target("#" <> id_target) |> render_hook("spark-ready", %{})
+      assert_push_event(view, "spark-init-" <> ^id_target, %{end: ^t} = of_target, 2_000)
+
+      assert of_target["value"] == [
+               [ms("2026-03-02T10:02:00Z"), 2.0],
+               [ms("2026-03-02T10:05:00Z"), 3.0]
+             ]
+
+      refute Map.has_key?(of_target, "target")
+
       # a recorded trend takes no live readings
       send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: 1.0}]]}]})
       render(view)

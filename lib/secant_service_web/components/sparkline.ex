@@ -2,7 +2,8 @@ defmodule SecantServiceWeb.Components.Sparkline do
   @moduledoc """
   Trend of a module's `value` (and `target`, when the module has a numeric
   one) over the last 10 minutes, shown on the dashboard cards and by the
-  `sv_sparkline` widget of system views.
+  `sv_sparkline` widget of system views, which can also show any other
+  numeric parameter in place of the value.
 
   The browser draws the lines (the `Sparkline` JS hook). The server only
   sends the history once, thinned out, and afterwards the few new readings
@@ -12,7 +13,9 @@ defmodule SecantServiceWeb.Components.Sparkline do
   ## Assigns
 
     * `value_param`, `target_param`: the module's parameters (the target
-      may be nil or not numeric, and is then left out);
+      may be nil or not numeric, and is then left out). `value_param` may be
+      any numeric parameter; one other than `value` is taken as recorded
+      only when it changes, so its trend starts with the reading in force;
     * `height`: the height of the trend in pixels, 32 unless given;
     * `at`: nil for the live trend. A time (Unix ms) shows the 10 minutes
       before it instead, as recorded, and takes no live readings: the trend
@@ -67,6 +70,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
           |> assign(:param_ids, ids)
           |> assign(:params, params)
           |> assign(:series, Enum.map(params, &elem(&1, 0)))
+          |> assign(:name, value_param.name)
           |> assign(:unit, ValueFormat.unit(value_param.datainfo))
           |> assign(:limits, limits(value_param.datainfo))
           |> assign(:at, at)
@@ -132,9 +136,10 @@ defmodule SecantServiceWeb.Components.Sparkline do
       from = now - @window_ms
       {values, timestamps} = Builders.fetch_param_data_in_range(param, from, now)
 
-      # a setpoint is only recorded when it changes: start with the one in force
+      # a setpoint or setting is only recorded when it changes: start with
+      # the one in force
       {values, timestamps} =
-        if series == "target",
+        if series == "target" or param.name != "value",
           do: Builders.hold_from(param, from, values, timestamps),
           else: {values, timestamps}
 
@@ -205,8 +210,14 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
   defp maybe_push_history(socket), do: socket
 
-  defp label(series, at) do
-    what = if "target" in series, do: "trend of value and target", else: "trend"
+  defp label(name, series, at) do
+    what =
+      cond do
+        "target" in series -> "trend of value and target"
+        name == "value" -> "trend"
+        true -> "trend of #{name}"
+      end
+
     span = if at, do: "the 10 minutes before the shown time", else: "the last 10 minutes"
     "#{what} over #{span}"
   end
@@ -218,13 +229,14 @@ defmodule SecantServiceWeb.Components.Sparkline do
       id={@id}
       phx-hook="Sparkline"
       phx-update="ignore"
+      data-label={@name}
       data-unit={@unit}
       data-min={elem(@limits, 0)}
       data-max={elem(@limits, 1)}
       class="relative"
       style={"height: #{@height}px"}
       role="img"
-      aria-label={label(@series, @at)}
+      aria-label={label(@name, @series, @at)}
     >
       <div
         data-role="empty"

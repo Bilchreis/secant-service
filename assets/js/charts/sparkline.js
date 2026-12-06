@@ -3,7 +3,7 @@ import { CHART_PALETTE, ThemeWatch, escHtml, formatAxisNumber, isDarkTheme } fro
 
 // ---------------------------------------------------------------------------
 // Sparkline: 10-minute trend of a module's value (and target) on the cards
-// and in system views. The server sends the history once and then only new
+// and in system views, where it may be any other parameter instead. The server sends the history once and then only new
 // readings. Drawn with a small ECharts instance (SVG renderer, no axes) so
 // hovering shows the value. A history with an `end` is that of a historical
 // view: the 10 minutes before that time, replaced whole with each new time.
@@ -109,6 +109,7 @@ export const Sparkline = {
     this.skew = 0; // node clock minus browser clock, from the newest readings
     this._visible = true;
     this.unit = this.el.dataset.unit || "";
+    this.label = this.el.dataset.label || "value"; // the parameter's name
     const lim = (k) => (this.el.dataset[k] === undefined || this.el.dataset[k] === "" ? null : Number(this.el.dataset[k]));
     this.limMin = lim("min");
     this.limMax = lim("max");
@@ -231,7 +232,7 @@ export const Sparkline = {
           `<span style="opacity:.7">${label}</span><b style="font-variant-numeric:tabular-nums">${fmt(v)}</b></div>`;
     return (
       `<div style="opacity:.7;margin-bottom:2px">${sparkTime(t)}</div>` +
-      row("value", at(this.series.value)) +
+      row(escHtml(this.label), at(this.series.value)) +
       row("target", at(this.series.target))
     );
   },
