@@ -92,9 +92,9 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
               class="size-3.5 transition-transform group-open:rotate-90"
             /> Systems
           </span>
-          <%!-- a click on the summary toggles, so no schema links here
-               (the tree below has them); a system view link is fine, as a
-               click on a link inside a summary does not toggle --%>
+          <%!-- a click on the summary toggles, so no links here: the tree
+               below has the schema and view links, and
+               `system_views_button/1` opens the top level views --%>
           <span
             :for={system <- @tree}
             id={"system-top-" <> system.local_name}
@@ -107,11 +107,6 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
               version={system.version}
               schemata={@schemata}
               link={false}
-            />
-            <.view_link
-              :if={Map.has_key?(@view_paths, system.local_name)}
-              id={"system-top-view-link-" <> system.local_name}
-              path={@view_paths[system.local_name]}
             />
           </span>
           <span :if={@count > length(@tree)} class="text-muted">
@@ -166,6 +161,93 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
           <.icon name="hero-arrow-path-micro" class="size-3 animate-spin" /> looking up schemas…
         </span>
       </div>
+    </div>
+    """
+  end
+
+  attr :tree, :list, required: true, doc: "`SecantService.Systems.tree/1` of the node"
+
+  attr :view_paths, :map,
+    default: %{},
+    doc: "local system name → path of its system view, for the systems that have one"
+
+  @doc """
+  The way from the node to its system views: a button to the view of the
+  one top level system that has one, or a menu of the top level systems when
+  several do. Nothing when none has a view; the views of subsystems are
+  linked in the tree of `node_systems/1`.
+  """
+  def system_views_button(assigns) do
+    viewable = Enum.filter(assigns.tree, &is_map_key(assigns.view_paths, &1.local_name))
+
+    assigns
+    |> assign(:viewable, viewable)
+    |> views_button()
+  end
+
+  defp views_button(%{viewable: []} = assigns), do: ~H""
+
+  defp views_button(%{viewable: [system]} = assigns) do
+    assigns = assign(assigns, :system, system)
+
+    ~H"""
+    <.link
+      id="open-system-view"
+      navigate={@view_paths[@system.local_name]}
+      class="btn btn-sm btn-primary"
+      title={"Open the system view of " <> @system.local_name}
+    >
+      <.icon name="hero-squares-2x2-micro" class="size-4" /> System view
+    </.link>
+    """
+  end
+
+  defp views_button(assigns) do
+    ~H"""
+    <div id="system-views-menu" class="dropdown">
+      <div tabindex="0" role="button" aria-haspopup="menu" class="btn btn-sm btn-primary">
+        <.icon name="hero-squares-2x2-micro" class="size-4" /> System views
+        <span class="font-normal opacity-75">{length(@viewable)}</span>
+        <.icon name="hero-chevron-down-micro" class="size-4" />
+      </div>
+      <ul
+        tabindex="-1"
+        role="menu"
+        class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-max max-w-[min(18rem,calc(100vw-4rem))] min-w-[min(16rem,calc(100vw-4rem))] flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
+      >
+        <%!-- the menu opens to the right of the button, and the button is at
+             least the width of the action row from the header's edge: capped
+             to that, so it stays on screen; a long entry wraps instead --%>
+        <li role="none" class="menu-title text-[11px] tracking-wider uppercase">
+          Open system view
+        </li>
+        <li :for={system <- @tree} role="none">
+          <%= if is_map_key(@view_paths, system.local_name) do %>
+            <.link
+              id={"open-system-view-" <> system.local_name}
+              role="menuitem"
+              navigate={@view_paths[system.local_name]}
+              class="flex flex-wrap justify-between gap-x-6 gap-y-0.5"
+              title={system.description}
+            >
+              <span class="min-w-0 font-mono font-semibold break-all">{system.local_name}</span>
+              <span class="min-w-0 rounded bg-base-300 px-1.5 py-px font-mono text-[11px] break-all">
+                {system.system}:{system.version}
+              </span>
+            </.link>
+          <% else %>
+            <span
+              id={"open-system-view-" <> system.local_name}
+              role="menuitem"
+              aria-disabled="true"
+              class="menu-disabled flex flex-wrap justify-between gap-x-6 gap-y-0.5 text-muted"
+            >
+              <span class="min-w-0 font-mono break-all">{system.local_name}</span>
+              <span class="text-[11px]">no view</span>
+            </span>
+          <% end %>
+        </li>
+      </ul>
     </div>
     """
   end

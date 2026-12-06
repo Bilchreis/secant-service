@@ -80,6 +80,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        <.system_views_button tree={@systems_tree} view_paths={@view_paths} />
         <button
           :if={@state_map}
           id="live-updates-toggle"
