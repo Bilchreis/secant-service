@@ -340,6 +340,14 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         value_update: report,
         parameter: param
       )
+
+      if param in ["value", "target"] do
+        send_update(SecantServiceWeb.Components.Sparkline,
+          id: Widgets.sparkline_id(sys.node.uuid, role),
+          append: report,
+          series: param
+        )
+      end
     end
 
     {:noreply, socket}

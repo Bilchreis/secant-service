@@ -12,6 +12,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
   alias SecantServiceWeb.SystemView.History
+  alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.TestSystems.PowerSupply
 
   @endpoint SecantServiceWeb.Endpoint
@@ -248,6 +249,55 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       render_hook(view, "scrub", %{"at" => t})
       assert_push_event(view, "sv-cursor", %{at: ^t}, 2_000)
       assert has_element?(view, ~s([data-sv-cursor="#{t}"]))
+    end
+  end
+
+  describe "trends" do
+    test "a trend shows the ten minutes before the shown time and follows it" do
+      node = session()
+      view = open(node)
+      id = Widgets.sparkline_id(node.uuid, "current")
+      assert has_element?(view, ~s(##{id}[phx-hook="Sparkline"]))
+
+      view |> with_target("#" <> id) |> render_hook("spark-ready", %{})
+      render_async(view, 2_000)
+      stop = ms("2026-03-02T17:00:00Z")
+      assert_push_event(view, "spark-init-" <> ^id, %{end: ^stop}, 2_000)
+
+      # 10:06: the reading of 10:00 and both targets lie in the window
+      t = ms("2026-03-02T10:06:00Z")
+      render_hook(view, "scrub", %{"at" => t})
+      assert_push_event(view, "sv-cursor", %{at: ^t}, 2_000)
+      render_async(view, 2_000)
+
+      assert_push_event(view, "spark-init-" <> ^id, %{end: ^t} = history, 2_000)
+      assert [[at_10, _]] = history["value"]
+      assert at_10 == ms("2026-03-02T10:00:00Z")
+
+      assert history["target"] == [
+               [ms("2026-03-02T10:00:00Z"), 2.0],
+               [ms("2026-03-02T10:05:00Z"), 3.0]
+             ]
+
+      # 10:12: the first target is before the window and still in force at its start
+      t = ms("2026-03-02T10:12:00Z")
+      render_hook(view, "scrub", %{"at" => t})
+      assert_push_event(view, "sv-cursor", %{at: ^t}, 2_000)
+      render_async(view, 2_000)
+      assert_push_event(view, "spark-init-" <> ^id, %{end: ^t} = history, 2_000)
+      assert history["value"] == []
+
+      assert history["target"] == [
+               [ms("2026-03-02T10:02:00Z"), 2.0],
+               [ms("2026-03-02T10:05:00Z"), 3.0]
+             ]
+
+      # a recorded trend takes no live readings
+      send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: 1.0}]]}]})
+      render(view)
+      add = "spark-add-" <> id
+      %{proxy: {ref, _topic, _}} = view
+      refute_receive {^ref, {:push_event, ^add, _}}
     end
   end
 

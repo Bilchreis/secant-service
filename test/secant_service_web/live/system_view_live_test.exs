@@ -227,6 +227,33 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     })
   end
 
+  test "has the role's trend, which takes the live readings of value and target", ctx do
+    view = open(ctx)
+    id = Widgets.sparkline_id(uuid(ctx.node_id), "current")
+    assert has_element?(view, ~s(##{id}[phx-hook="Sparkline"]))
+    # the absent optional role has none
+    refute has_element?(view, "#" <> Widgets.sparkline_id(uuid(ctx.node_id), "power"))
+
+    # the history goes out once the hook is there: of now, so without an end
+    view |> with_target("#" <> id) |> render_hook("spark-ready", %{})
+    render_async(view, 2_000)
+    assert_push_event(view, "spark-init-" <> ^id, history, 2_000)
+    assert is_list(history["value"])
+    refute Map.has_key?(history, :end)
+
+    send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, [{"magcur_x", "target", [[3.0, %{t: @t}]]}]})
+    # a parameter the trend does not draw
+    send(view.pid, {:plot_data, [{"magcur_x", "ramp", [[1.0, %{t: @t}]]}]})
+    render(view)
+
+    assert_push_event(view, "spark-add-" <> ^id, %{s: "value", p: [[1_700_000_100_000, 2.0]]})
+    assert_push_event(view, "spark-add-" <> ^id, %{s: "target", p: [[1_700_000_100_000, 3.0]]})
+    add = "spark-add-" <> id
+    %{proxy: {ref, _topic, _}} = view
+    refute_receive {^ref, {:push_event, ^add, %{s: "ramp"}}}
+  end
+
   test "a failing view body breaks only its page", ctx do
     view = open(ctx)
     Application.put_env(:secant_service, :systems, [SecantServiceWeb.TestSystems.RaisingBody])

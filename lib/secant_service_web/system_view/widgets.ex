@@ -9,7 +9,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       `param` the view declares for it and optionally a member `path`
       (`"valves.v3"`, `"composition.2"`);
     * `sv_command` names a `role` and a `command` the view declares;
-    * `sv_plot` names only a `role`.
+    * `sv_plot` and `sv_sparkline` name only a `role`.
 
   They read from `sys.values`, so one body renders live and recorded state
   alike. Anything that does not resolve (an absent optional role, a
@@ -940,6 +940,49 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   @doc "The DOM and component id of the plot of `role` in the session `uuid`."
   def plot_id(uuid, role), do: "svplot-#{uuid}-" <> Base.encode16(role, case: :lower)
+
+  attr :sys, :map, required: true
+  attr :role, :string, required: true
+  attr :height, :integer, default: 32, doc: "in pixels; it is as wide as what it is in"
+
+  @doc """
+  The trend of the module in `role`: its `value` over the last 10 minutes,
+  and its `target` (dashed) when it has a numeric one, as on the dashboard
+  cards. No axes; hovering shows the readings. Live in a live view; in a
+  historical view the 10 minutes before the chosen time, which it follows.
+  It loads its own readings, so the view need not declare `value` or
+  `target` for it. Nothing is shown for an absent role or a `value` that is
+  not a number. One per role.
+  """
+  def sv_sparkline(assigns) do
+    assigns =
+      derive(assigns, fn a ->
+        module = Map.get(a.sys.modules, a.role)
+        value = module && Module.get_parameter(module, "value")
+
+        %{
+          value_param: if(value && ValueFormat.numeric?(value.datainfo), do: value),
+          target_param: module && Module.get_parameter(module, "target"),
+          at: if(a.sys.mode == :historical, do: a.sys.at),
+          id: sparkline_id(a.sys.node.uuid, a.role)
+        }
+      end)
+
+    ~H"""
+    <.live_component
+      :if={@value_param}
+      module={SecantServiceWeb.Components.Sparkline}
+      id={@id}
+      value_param={@value_param}
+      target_param={@target_param}
+      at={@at}
+      height={@height}
+    />
+    """
+  end
+
+  @doc "The DOM and component id of the trend of `role` in the session `uuid`."
+  def sparkline_id(uuid, role), do: "svspark-#{uuid}-" <> Base.encode16(role, case: :lower)
 
   ## SVG
 
