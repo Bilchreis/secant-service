@@ -213,31 +213,36 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
       <ul
         tabindex="-1"
         role="menu"
-        class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-max min-w-64 flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
+        class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-max max-w-[min(18rem,calc(100vw-4rem))] min-w-64 flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
       >
-        <li class="menu-title text-[11px] tracking-wider uppercase">Open system view</li>
+        <%!-- the menu opens to the right of the button, and the button is at
+             least the width of the action row from the header's edge: capped
+             to that, so it stays on screen; a long entry wraps instead --%>
+        <li role="none" class="menu-title text-[11px] tracking-wider uppercase">
+          Open system view
+        </li>
         <li :for={system <- @tree} role="none">
           <%= if is_map_key(@view_paths, system.local_name) do %>
             <.link
               id={"open-system-view-" <> system.local_name}
               role="menuitem"
               navigate={@view_paths[system.local_name]}
-              class="flex justify-between gap-6"
+              class="flex flex-wrap justify-between gap-x-6 gap-y-0.5"
               title={system.description}
             >
-              <span class="font-mono font-semibold">{system.local_name}</span>
-              <span class="rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
+              <span class="min-w-0 font-mono font-semibold break-all">{system.local_name}</span>
+              <span class="min-w-0 rounded bg-base-300 px-1.5 py-px font-mono text-[11px] break-all">
                 {system.system}:{system.version}
               </span>
             </.link>
           <% else %>
             <span
               id={"open-system-view-" <> system.local_name}
-              data-label
-              class="menu-disabled flex justify-between gap-6 text-muted"
+              aria-disabled="true"
+              class="menu-disabled flex flex-wrap justify-between gap-x-6 gap-y-0.5 text-muted"
               title="No system definition gives this system a view"
             >
-              <span class="font-mono">{system.local_name}</span>
+              <span class="min-w-0 font-mono break-all">{system.local_name}</span>
               <span class="text-[11px]">no view</span>
             </span>
           <% end %>

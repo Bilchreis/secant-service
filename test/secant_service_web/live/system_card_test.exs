@@ -420,7 +420,10 @@ defmodule SecantServiceWeb.SystemCardTest do
       end
 
       # listed, but not a link
-      assert has_element?(view, "#system-views-menu span#open-system-view-panel3")
+      assert has_element?(
+               view,
+               "#system-views-menu span#open-system-view-panel3[aria-disabled=true]"
+             )
     end
   end
 end
