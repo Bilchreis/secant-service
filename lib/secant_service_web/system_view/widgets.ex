@@ -580,7 +580,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   @doc """
   A button that runs a command the view declares, with a field for its
-  argument when it takes one.
+  argument when it takes one. `stop` is red and `go` green, as on the
+  dashboard; every other command has the primary colour.
   """
   def sv_command(assigns) do
     assigns =
@@ -620,10 +621,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           type="submit"
           id={@id <> "-run"}
           disabled={not @enabled or (@command != "stop" and match?({:pending, _}, @write))}
-          class={[
-            "btn btn-sm join-item",
-            if(@command == "stop", do: "btn-error btn-outline", else: "btn-neutral btn-outline")
-          ]}
+          class={["btn btn-sm btn-outline join-item", command_tone(@command)]}
         >
           <span :if={match?({:pending, _}, @write)} class="loading loading-spinner loading-xs"></span>
           {@label || if(@found, do: @command, else: "#{@command} (missing)")}
@@ -633,6 +631,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     </form>
     """
   end
+
+  defp command_tone("stop"), do: "btn-error"
+  defp command_tone("go"), do: "btn-success"
+  defp command_tone(_), do: "btn-primary"
 
   attr :sys, :map, required: true
   attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
