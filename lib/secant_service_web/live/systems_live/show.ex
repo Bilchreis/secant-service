@@ -341,11 +341,18 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         parameter: param
       )
 
-      if param in ["value", "target"] do
+      # the trend of the parameter itself, and the dashed line of the value's
+      send_update(SecantServiceWeb.Components.Sparkline,
+        id: Widgets.sparkline_id(sys.node.uuid, role, param),
+        append: report,
+        series: "value"
+      )
+
+      if param == "target" do
         send_update(SecantServiceWeb.Components.Sparkline,
-          id: Widgets.sparkline_id(sys.node.uuid, role),
+          id: Widgets.sparkline_id(sys.node.uuid, role, "value"),
           append: report,
-          series: param
+          series: "target"
         )
       end
     end

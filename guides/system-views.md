@@ -152,7 +152,7 @@ and optionally a member `path`.
 | `sv_field` | a member's field in an `sv_form`: a select for an enum or bool, a text field otherwise | – (its form) |
 | `sv_command` | a button, with a field when the command takes an argument | runs the command |
 | `sv_plot` | the role's module plot, live or recorded | – |
-| `sv_sparkline` | the trend of the role's `value` (and `target`) over 10 minutes, without axes | – |
+| `sv_sparkline` | the trend of the role's `value` (and `target`) over 10 minutes, without axes; `param` picks another numeric parameter | – |
 | `sv_svg_text` | an SVG `<text>` showing what `sv_value` shows | – |
 | `sv_svg_state` | an SVG group whose state follows a value | toggles a bool or two-member enum |
 
