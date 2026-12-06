@@ -131,7 +131,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
             class={[
               "absolute top-5 bottom-0 left-2.5 w-0.5 -translate-x-1/2 transition-colors group-last:hidden",
               "sm:top-2.5 sm:right-0 sm:bottom-auto sm:left-5 sm:h-0.5 sm:w-auto sm:translate-x-0 sm:-translate-y-1/2",
-              if(step.status == :done, do: "bg-st-idle", else: "bg-line")
+              if(step.status == :done, do: "bg-st-idle-fill", else: "bg-line")
             ]}
           ></span>
           <span class={[
@@ -161,7 +161,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
     """
   end
 
-  defp step_bobble_class(:done), do: "border-st-idle bg-st-idle text-base-100"
+  defp step_bobble_class(:done), do: "border-st-idle-fill bg-st-idle-fill text-base-100"
   defp step_bobble_class(:failed), do: "border-st-error bg-st-error text-base-100"
   defp step_bobble_class(:current), do: "border-primary"
   defp step_bobble_class(:pending), do: "border-line"

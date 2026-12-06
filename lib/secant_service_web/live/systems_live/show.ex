@@ -1072,7 +1072,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             >
               <span class={[
                 "size-2 rounded-full",
-                if(@connected, do: "bg-st-idle", else: "bg-st-off")
+                if(@connected, do: "bg-st-idle-fill", else: "bg-st-off")
               ]}></span>
               {if @connected, do: "live", else: "disconnected"}
             </span>

@@ -574,5 +574,5 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
 
   defp card_edge(:error), do: "bg-st-error"
   defp card_edge(:warning), do: "bg-st-warn"
-  defp card_edge(_), do: "bg-st-busy"
+  defp card_edge(_), do: "bg-st-busy-fill"
 end

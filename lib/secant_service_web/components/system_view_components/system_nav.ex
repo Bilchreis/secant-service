@@ -36,7 +36,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
       >
         <span class={[
           "size-2.5 shrink-0 rounded-full",
-          if(entry.connected?, do: "bg-st-idle", else: "bg-st-off")
+          if(entry.connected?, do: "bg-st-idle-fill", else: "bg-st-off")
         ]}></span>
         <span class="flex min-w-0 flex-col leading-tight">
           <span class="truncate font-mono font-semibold">{entry.local_name}</span>

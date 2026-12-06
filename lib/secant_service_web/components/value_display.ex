@@ -44,7 +44,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
           "inline-flex items-center gap-1.5 rounded border border-line px-2 py-0.5 font-mono text-xs",
           if(@value, do: "text-st-idle", else: "text-muted")
         ]}>
-          <span class={["size-2 rounded-full", if(@value, do: "bg-st-idle", else: "bg-st-off")]}></span>
+          <span class={["size-2 rounded-full", if(@value, do: "bg-st-idle-fill", else: "bg-st-off")]}></span>
           {to_string(@value)}
         </span>
       <% @type == "struct" -> %>
