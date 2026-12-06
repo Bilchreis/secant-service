@@ -515,25 +515,45 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     default: nil,
     doc: "what the field is, for screen readers; default: its role path, parameter and member"
 
+  attr :options, :list,
+    default: nil,
+    doc:
+      "the members to offer, in this order, each a name or `{name, label}`; default: all, by number"
+
   attr :class, :any, default: nil
 
-  @doc "A select of an enum's members; choosing one writes it."
+  @doc """
+  A select of an enum's members; choosing one writes it.
+
+  `options` offers only some members, or names them otherwise: a list of
+  member names, or of `{name, label}` to show `label` for the member. Names
+  the enum lacks are left out. A current value that is not offered shows as
+  chosen, by its name, but cannot be chosen again.
+  """
   def sv_choice(assigns) do
     assigns =
-      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+      derive(assigns, [:at, :role, :param, :path, :key, :options], fn a ->
         role = role_path(a.at, a.role)
 
-        options = choice_options(a.sys, role, a.param, a.path)
+        members = choice_options(a.sys, role, a.param, a.path)
+        options = offered(members, a.options)
 
         current = current_value(lookup(a.sys, role, a.param, a.path))
 
         %{
           role_path: role,
+          missing: members == [],
           options: options,
           current: current,
-          # no member to show as chosen: no value yet, or one the enum lacks
-          unknown:
-            options != [] and not Enum.any?(options, fn {_name, code} -> code == current end),
+          # shown as chosen when no option is: a member that is not offered
+          # by its name, else (no value yet, one the enum lacks) a dash
+          other:
+            if members != [] and not Enum.any?(options, fn {_label, code} -> code == current end) do
+              case List.keyfind(members, current, 1) do
+                {name, _code} -> name
+                nil -> "—"
+              end
+            end,
           write: Map.get(a.sys.writes, target(role, a.param, a.path)),
           enabled: options != [] and writable?(a.sys, role, a.param),
           id: dom_id(a.sys, [:c, role, a.param, a.path], a.key)
@@ -559,10 +579,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         class="select select-sm"
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
-        <option :if={@options == []} value="">missing</option>
-        <option :if={@unknown} value="" disabled selected>—</option>
-        <option :for={{name, code} <- @options} value={code} selected={code == @current}>
-          {name}
+        <option :if={@missing} value="">missing</option>
+        <option :if={@other} value="" disabled selected>{@other}</option>
+        <option :for={{label, code} <- @options} value={code} selected={code == @current}>
+          {label}
         </option>
       </select>
       <.feedback id={@id <> "-feedback"} draft={%{error: nil}} write={@write} />
@@ -1204,6 +1224,20 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     do: Enum.sort_by(members, &elem(&1, 1))
 
   defp enum_options(_shown), do: []
+
+  # the members `sv_choice` offers, as `{label, number}`: all of them, or
+  # those its `options` name, in that order
+  defp offered(members, nil), do: members
+
+  defp offered(members, options) do
+    for option <- options,
+        {name, label} = option_label(option),
+        {^name, code} <- [List.keyfind(members, name, 0)],
+        do: {label, code}
+  end
+
+  defp option_label({name, label}), do: {name, label}
+  defp option_label(name), do: {name, name}
 
   defp svg_state({:ok, value, %{"type" => "bool"}}, _sys, _role, _param),
     do: if(value, do: "on", else: "off")
