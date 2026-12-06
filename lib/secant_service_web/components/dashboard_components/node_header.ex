@@ -26,7 +26,9 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
       id="node-header"
       class="flex flex-wrap items-center gap-x-8 gap-y-3 rounded-box border border-line bg-base-100 px-4 py-3"
     >
-      <div class="min-w-0 max-w-[36rem] flex-[0_1_auto]">
+      <%!-- a fixed basis, not the text's width: a long description wraps inside
+           this block instead of pushing the buttons onto a row of their own --%>
+      <div class="min-w-0 max-w-[36rem] flex-[1_1_20rem]">
         <div class="flex flex-wrap items-center gap-2.5">
           <h1 class="text-xl font-bold tracking-tight">{Util.display_name(@node.equipment_id)}</h1>
           <.check_badge check_result={@node.check_result} />
