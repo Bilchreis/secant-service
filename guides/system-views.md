@@ -162,6 +162,10 @@ and the node's reply. A widget whose role, parameter or path does not
 resolve shows itself as missing and never fails the view. Text from the
 node is always rendered as text.
 
+`sv_choice` takes `options` to offer only some of an enum's members, or to
+name them otherwise: a list of member names, or of `{name, label}`. A
+current value that is not offered still shows as chosen, by its name.
+
 To show the same target twice on one page, give the second widget a
 `key="…"`: widget ids are built from the role, parameter and path.
 
