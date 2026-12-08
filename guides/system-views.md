@@ -285,6 +285,126 @@ end
 A role is absent when the node's `systems` property leaves it out, or names
 a module the node does not have.
 
+## Views with state
+
+A body is a function of `sys` and keeps nothing between renders. A view
+that needs state of its own (which item of a queue is chosen, which one is
+open for editing) renders a LiveView component: a module in the definitions
+directory, like the definition itself.
+
+```heex
+<.live_component module={HZB.Systems.Queue.Mover} id={dom_id(@sys, ["queue", "mover"])} sys={@sys} />
+```
+
+`SecantServiceWeb.SystemView.Widgets.dom_id/3` gives an id that is unique
+to the page and the view. The component keeps its state while the view's
+values update, and starts anew whenever the page loads again, which
+includes a load of the definitions.
+
+```elixir
+defmodule HZB.Systems.Queue.Mover do
+  use Phoenix.LiveComponent
+
+  alias SecantServiceWeb.SystemView
+  alias SecantServiceWeb.SystemView.Widgets
+
+  @role "queue"
+  @command "_move"
+
+  @impl true
+  def mount(socket), do: {:ok, assign(socket, :clicks, 0)}
+
+  # `sys` is new on every value update: what the template shows is assigned
+  # piece by piece, so only a piece that changed is sent
+  @impl true
+  def update(%{id: id, sys: sys}, socket) do
+    target = Widgets.command_target(@role, @command)
+
+    {:ok,
+     socket
+     |> assign(:id, id)
+     |> assign(:sys, sys)
+     |> assign(:enabled, sys.mode == :live and sys.writable?)
+     |> assign(:run, sys.writes[target])
+     |> assign(:invalid, get_in(sys.drafts, [target, :error]))}
+  end
+
+  @impl true
+  def handle_event("move", _params, socket) do
+    arg = Jason.encode!(%{ids: ["a"], position: socket.assigns.clicks})
+    SystemView.run_command(socket.assigns.sys, @role, @command, arg)
+    {:noreply, update(socket, :clicks, &(&1 + 1))}
+  end
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <div id={@id} class="flex items-center gap-2">
+      <button
+        id={@id <> "-move"}
+        type="button"
+        class="btn btn-sm"
+        phx-click="move"
+        phx-target={@myself}
+        disabled={not @enabled}
+      >
+        Move
+      </button>
+      <span id={@id <> "-clicks"}>{@clicks}</span>
+      <span :if={@invalid} id={@id <> "-invalid"} class="text-error">{@invalid}</span>
+      <span id={@id <> "-run"}>{run_text(@run)}</span>
+    </div>
+    """
+  end
+
+  defp run_text({:pending, _ref}), do: "Running…"
+  defp run_text({:ok, summary}), do: summary
+  defp run_text({:error, message}), do: message
+  defp run_text(nil), do: ""
+end
+```
+
+  * **`update/2` gets a new `sys` on every value update.** Assign from it
+    what the template shows, each piece under its own name: a piece that
+    did not change is not sent again, so a value update costs nothing for
+    this component. Reading `@sys` in the component's template would send
+    that part on every update, as in a body (see
+    [Keeping views fast](#keeping-views-fast)). Passing `@sys` on to a
+    widget is fine.
+  * **`SecantServiceWeb.SystemView.run_command/4`** runs a command the view
+    declares, with an argument the component built (JSON text, or nil for
+    a command without one), under the rules of an `sv_command` widget: the
+    node must be connected, the argument must fit the command's datainfo,
+    and a command runs once at a time. In a historical view it does
+    nothing.
+  * **The outcome** is in the next `sys`, under
+    `Widgets.command_target(role, command)`: `sys.writes` has
+    `{:pending, ref}` while the node has not answered, then
+    `{:ok, summary}` or `{:error, message}`, and is empty before the first
+    run; `sys.drafts` has an `error` message for an argument that was not
+    valid, which was then not sent. An `sv_command` widget for the same
+    role and command shows the same state, and the argument in its field.
+  * **A component that raises** fails the page like a body that raises.
+
+Writing a parameter is left to the widgets, which a component can render
+like a body does.
+
+A component that needs a script brings it as a runtime colocated hook,
+which the browser registers without the service's bundler. It is plain
+browser JavaScript and evaluates to the hook; where it can, a view should
+still work without its script.
+
+```heex
+<ul id={@id <> "-items"} phx-hook=".Sortable">…</ul>
+<script :type={Phoenix.LiveView.ColocatedHook} name=".Sortable" runtime>
+  {
+    mounted() {
+      this.el.addEventListener("dragend", () => this.pushEventTo(this.el, "moved", {}))
+    }
+  }
+</script>
+```
+
 ## The historical view
 
 The historical view shows a recorded session as it was at a chosen time:
