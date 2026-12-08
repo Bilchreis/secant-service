@@ -106,7 +106,7 @@ defmodule SecantServiceWeb.Systems.LoadTest do
     hung = unique_module("Hung")
     write(dir, "hung.ex", hang(hung))
 
-    task = Task.async(fn -> Load.run(dir, timeout: 3_000) end)
+    task = Task.async(fn -> Load.run(dir, timeout: 1_000) end)
     assert_receive {:compiling, _pid, ^hung}, 5_000
     # the changed file is in effect before the time limit
     eventually(fn -> changed.f() == :new end)
