@@ -21,6 +21,8 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   slot :extra
 
   def node_header(assigns) do
+    assigns = assign(assigns, :cfg_url, property_url(assigns.node, :_cfg_url))
+
     ~H"""
     <section
       id="node-header"
@@ -65,10 +67,23 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           >
             {String.slice(to_string(@node.uuid), 0, 8)}…
           </dd>
+          <dt :if={@cfg_url} class="text-muted">Cfg</dt>
+          <dd :if={@cfg_url} class="max-w-[18rem] font-mono">
+            <.external_link
+              id="cfg-url"
+              href={@cfg_url}
+              title={"The cfg file the node was started with: " <> @cfg_url}
+              class="max-w-full [&>span]:truncate"
+            >
+              {url_file_name(@cfg_url)}
+            </.external_link>
+          </dd>
         </dl>
         <dl class="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-xs">
           <dt :if={@node.firmware} class="text-muted">Firmware</dt>
           <dd :if={@node.firmware}>{@node.firmware}</dd>
+          <dt :if={@node.implementor} class="text-muted">Implementor</dt>
+          <dd :if={@node.implementor} id="node-implementor">{@node.implementor}</dd>
           <dt :if={@node.secop_version} class="text-muted">SECoP</dt>
           <dd :if={@node.secop_version}>{@node.secop_version}</dd>
           <dt class="text-muted">{if @state_map, do: "Connected", else: "Recorded"}</dt>

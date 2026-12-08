@@ -18,6 +18,36 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
     assert has_element?(view, ~s(#nexus-export[href="/export/node/#{node.uuid}"][download]))
   end
 
+  test "a stored node links its cfg file, a module its class, and other URL properties" do
+    cfg = "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/v1/frappy-cfg/a%20b_cfg.py"
+    class = "https://github.com/SampleEnvironment/frappy/blob/v0.20/frappy/io.py#L40"
+
+    node =
+      generate(sec_node(equipment_id: "linked node", custom_properties: %{"_cfg_url" => cfg}))
+
+    generate(
+      sec_module(
+        sec_node_id: node.uuid,
+        name: "io",
+        implementation: "frappy.io.StringIO",
+        custom_properties: %{
+          "_implementation_url" => class,
+          "_manual" => "https://example.org/manual"
+        }
+      )
+    )
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}?module=io")
+
+    assert has_element?(view, ~s(#cfg-url[href="#{cfg}"]), "a b_cfg.py")
+    assert has_element?(view, ~s(#implementation-url[href="#{class}"]), "frappy.io.StringIO")
+    assert has_element?(view, ~s(a[href="https://example.org/manual"][target="_blank"]))
+    # files on GitHub and GitLab are marked with the logo of the forge
+    assert has_element?(view, ~s(#cfg-url svg[aria-label="GitLab"]))
+    assert has_element?(view, ~s(#implementation-url svg[aria-label="GitHub"]))
+    refute has_element?(view, ~s(a[href="https://example.org/manual"] svg[aria-label]))
+  end
+
   test "a node whose SECoP check is still running shows it, then the result" do
     node = generate(sec_node(equipment_id: "fresh node"))
 

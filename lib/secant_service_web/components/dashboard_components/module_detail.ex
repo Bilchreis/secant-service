@@ -60,6 +60,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       |> assign(:plot_spec, plot_spec(module, plot_parameter, assigns.matches))
       |> assign(:origin, Module.origin(module))
       |> assign(:origin_node, origin_node(Module.origin(module), assigns.nodes))
+      |> assign(:implementation_url, property_url(module, :_implementation_url))
 
     ~H"""
     <div class="flex flex-col gap-4" id={"module-detail-" <> @module.name}>
@@ -85,6 +86,23 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           />
         </div>
         <div class="font-mono text-xs text-muted">{@node_id_str} · {@module.name}</div>
+        <div
+          :if={@module.implementation || @implementation_url}
+          id="module-implementation"
+          class="mt-0.5 font-mono text-xs break-all text-muted"
+          title="The class that implements the module (SECoP implementation)"
+        >
+          <.external_link
+            :if={@implementation_url}
+            id="implementation-url"
+            href={@implementation_url}
+            title={"Source of the module class: " <> @implementation_url}
+            class="text-base-content"
+          >
+            {@module.implementation || url_file_name(@implementation_url)}
+          </.external_link>
+          <span :if={!@implementation_url}>{@module.implementation}</span>
+        </div>
         <p :if={@module.description} class="mt-1 whitespace-pre-line text-muted">
           {String.trim(@module.description)}
         </p>
@@ -293,17 +311,10 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           </.property>
           <.property :if={@module.group} prop_key="group">{@module.group}</.property>
           <.property :if={@module.visibility} prop_key="visibility">{@module.visibility}</.property>
-          <.property
-            :if={@module.implementor}
-            prop_key="implementor"
-            value_class="font-mono text-xs break-all"
-          >
-            {@module.implementor}
-          </.property>
           <.property :if={@module.meaning} prop_key="meaning" value_class="font-mono text-xs">
             {Util.short_inspect(@module.meaning)}
           </.property>
-          <.custom_properties properties={@module.custom_properties} />
+          <.custom_properties properties={@module.custom_properties} except={[:_implementation_url]} />
         </dl>
         <details :if={@module_json} class="mt-2 rounded border border-line">
           <summary class="cursor-pointer px-2 py-1 text-xs text-muted hover:bg-base-200">

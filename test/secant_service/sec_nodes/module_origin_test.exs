@@ -19,7 +19,7 @@ defmodule SecantService.SecNodes.ModuleOriginTest do
   end
 
   test "a frappy proxy without the property is not a proxy module" do
-    module = %{implementor: "frappy.proxy.Cryostat_", custom_properties: %{}}
+    module = %{implementation: "frappy.proxy.Cryostat_", custom_properties: %{}}
 
     assert Module.origin(module) == nil
   end

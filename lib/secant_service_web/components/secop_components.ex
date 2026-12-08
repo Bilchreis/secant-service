@@ -171,18 +171,127 @@ defmodule SecantServiceWeb.SECoPComponents do
     """
   end
 
-  @doc "Renders custom (`_`-prefixed) properties as property rows."
+  @doc """
+  Renders custom (`_`-prefixed) properties as property rows; an http(s) URL
+  is a link. `except` names properties shown elsewhere.
+  """
   attr :properties, :map, default: %{}
+  attr :except, :list, default: [], doc: "property names (atoms) to leave out"
 
   def custom_properties(assigns) do
+    assigns =
+      assign(
+        assigns,
+        :properties,
+        Map.drop(
+          assigns.properties || %{},
+          assigns.except ++ Enum.map(assigns.except, &to_string/1)
+        )
+      )
+
     ~H"""
     <.property
-      :for={{name, value} <- @properties || %{}}
-      prop_key={String.replace_prefix(name, "_", "")}
+      :for={{name, value} <- @properties}
+      prop_key={String.replace_prefix(to_string(name), "_", "")}
       value_class="font-mono text-xs"
     >
-      {Util.short_inspect(value)}
+      <.external_link :if={Util.http_url?(value)} href={value} class="break-all">
+        {Util.short_inspect(value)}
+      </.external_link>
+      <span :if={!Util.http_url?(value)}>{Util.short_inspect(value)}</span>
     </.property>
+    """
+  end
+
+  @doc """
+  The http(s) URL in the custom property `name` of a node or module (stored
+  with string keys, live with atom keys), or nil.
+  """
+  @spec property_url(map(), atom()) :: String.t() | nil
+  def property_url(%{custom_properties: %{} = properties}, name) when is_atom(name) do
+    url = Map.get(properties, name) || Map.get(properties, Atom.to_string(name))
+    if Util.http_url?(url), do: url
+  end
+
+  def property_url(_, _name), do: nil
+
+  @doc "The file a source URL points at, e.g. `sim_gas_dosing_cfg.py` (without `#L39`)."
+  @spec url_file_name(String.t()) :: String.t()
+  def url_file_name(url) when is_binary(url) do
+    case URI.parse(url).path do
+      path when is_binary(path) and path != "" -> path |> Path.basename() |> URI.decode()
+      _ -> url
+    end
+  end
+
+  attr :href, :string, required: true
+  attr :id, :string, default: nil
+  attr :class, :any, default: nil
+  attr :title, :string, default: nil
+  slot :inner_block, required: true
+
+  @doc """
+  A link that opens a page outside the app in a new tab: led by the GitHub or
+  GitLab logo for a file there, else followed by an arrow.
+  """
+  def external_link(assigns) do
+    assigns = assign(assigns, :forge, forge(assigns.href))
+
+    ~H"""
+    <a
+      id={@id}
+      href={@href}
+      target="_blank"
+      rel="noopener noreferrer"
+      title={@title || @href}
+      class={["link link-hover inline-flex items-baseline gap-1", @class]}
+    >
+      <.forge_logo :if={@forge} forge={@forge} />
+      <span class="min-w-0">{render_slot(@inner_block)}</span>
+      <.icon
+        :if={!@forge}
+        name="hero-arrow-top-right-on-square-micro"
+        class="size-3 shrink-0 self-center opacity-60"
+      />
+    </a>
+    """
+  end
+
+  # GitLab instances have their own hosts, but all their pages are under `/-/`
+  defp forge(url) do
+    case URI.parse(url) do
+      %URI{host: "github.com"} -> :github
+      %URI{path: "/" <> _ = path} -> if String.contains?(path, "/-/"), do: :gitlab
+      _ -> nil
+    end
+  end
+
+  attr :forge, :atom, required: true
+
+  # the marks of simple-icons (CC0); GitLab's in its orange, GitHub's in the text colour
+  defp forge_logo(%{forge: :github} = assigns) do
+    ~H"""
+    <svg
+      viewBox="0 0 24 24"
+      class="size-3.5 shrink-0 self-center fill-current"
+      role="img"
+      aria-label="GitHub"
+    >
+      <path d="M12 .297c-6.63 0-12 5.373-12 12 0 5.303 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61C4.422 18.07 3.633 17.7 3.633 17.7c-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 22.092 24 17.592 24 12.297c0-6.627-5.373-12-12-12" />
+    </svg>
+    """
+  end
+
+  defp forge_logo(%{forge: :gitlab} = assigns) do
+    ~H"""
+    <svg
+      viewBox="0 0 24 24"
+      class="size-3.5 shrink-0 self-center fill-[#fc6d26]"
+      role="img"
+      aria-label="GitLab"
+    >
+      <path d="m23.6004 9.5927-.0337-.0862L20.3.9814a.851.851 0 0 0-.3362-.405.8748.8748 0 0 0-.9997.0539.8748.8748 0 0 0-.29.4399l-2.2055 6.748H7.5375l-2.2057-6.748a.8573.8573 0 0 0-.29-.4412.8748.8748 0 0 0-.9997-.0537.8585.8585 0 0 0-.3362.4049L.4332 9.5015l-.0325.0862a6.0657 6.0657 0 0 0 2.0119 7.0105l.0113.0087.03.0213 4.976 3.7264 2.462 1.8633 1.4995 1.1321a1.0085 1.0085 0 0 0 1.2197 0l1.4995-1.1321 2.4619-1.8633 5.006-3.7489.0125-.01a6.0682 6.0682 0 0 0 2.0094-7.003z" />
+    </svg>
     """
   end
 
