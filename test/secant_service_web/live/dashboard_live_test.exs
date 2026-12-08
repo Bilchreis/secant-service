@@ -74,9 +74,10 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       })
       |> put_in([:modules, :temp, :_implementation_url], %{url: class, state: "dirty"})
       |> put_in([:modules, :temp, :implementor], "helmholtz-berlin.de")
+      # a malformed state must not break the page either
       |> put_in([:modules, :press, :_implementation_url], %{
         url: "javascript:alert(1)",
-        state: "clean"
+        state: %{bogus: 1}
       })
 
     connect_node(node_id, raw)

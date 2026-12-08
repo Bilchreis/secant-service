@@ -225,7 +225,7 @@ defmodule SecantServiceWeb.SECoPComponents do
   @source_states ["clean", "dirty", "unpushed"]
 
   defp source_link(%{} = link) do
-    state = to_string(link["state"] || link[:state])
+    state = link["state"] || link[:state]
     %{url: link["url"] || link[:url], state: if(state in @source_states, do: state)}
   end
 
