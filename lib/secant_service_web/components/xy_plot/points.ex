@@ -13,7 +13,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   ## Live reports
 
   `apply_batch/3` takes the reports of one plot-data batch, `[[value,
-  %{t: s}]]` per quantity, and works through them in a fixed order:
+  %{t: s}]]` per quantity (or `%{t_us: µs}`, for readings not yet stored), and works through them in a fixed order:
   segment reports (a change of value resets the plot), series reports
   (they advance the series in force), then `x` and `y`, paired as the load
   pairs them: by the stored timestamp (`trunc(t * 1_000_000)`), keeping an
@@ -30,6 +30,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   @max_pending 2_000
 
   defstruct until: 0,
+            from: 0,
             segment: nil,
             series_value: nil,
             ordinals: %{},
@@ -47,6 +48,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   def loaded(config, rows, %{until: until} = info) do
     state = %__MODULE__{
       until: until,
+      from: info[:from] || 0,
       segment: info[:segment],
       series_value: info[:series_value],
       last_x: info[:last_x]
@@ -226,7 +228,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
         {t, 0, x}, {_last, pairs} ->
           {{t, x}, pairs}
 
-        {t, 1, y}, {{tx, x} = last, pairs} when t - tx <= tolerance ->
+        {t, 1, y}, {{tx, x} = last, pairs} when t >= tx and t - tx <= tolerance ->
           {last, [{t, x, y} | pairs]}
 
         {_t, 1, _y}, acc ->
@@ -245,16 +247,18 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp values(reports, quantity) do
     reports
     |> Enum.flat_map(fn
-      [raw, %{t: t}] when is_number(t) ->
-        case Quantity.value(quantity, raw) do
-          nil -> []
-          v -> [{trunc(t * 1_000_000), v}]
-        end
-
-      _ ->
-        []
+      [raw, %{t_us: t}] when is_integer(t) -> value_at(quantity, raw, t)
+      [raw, %{t: t}] when is_number(t) -> value_at(quantity, raw, trunc(t * 1_000_000))
+      _ -> []
     end)
     |> Enum.sort_by(&elem(&1, 0))
+  end
+
+  defp value_at(quantity, raw, t) do
+    case Quantity.value(quantity, raw) do
+      nil -> []
+      v -> [{t, v}]
+    end
   end
 
   # -- series bookkeeping -----------------------------------------------------

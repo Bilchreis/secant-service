@@ -11,7 +11,16 @@ defmodule SecantServiceWeb.Components.XYPlot do
   With a `segment` quantity, the points from the latest change of its
   value on (the window below while it has no reading yet); otherwise the
   points of `window` seconds. Both end at the shown time: now in a live
-  view, `at` in a historical one.
+  view, `at` in a historical one. A live window loads again each time it
+  has moved on by a tenth, so the oldest points go in steps.
+
+  ## Live
+
+  A load reads the database, plus what the node's writer has received but
+  not yet stored (`SecantService.NodeDBWriter.pending/2`, asked first), so
+  the seconds before the next write are not missing. Live reports that
+  arrive while a load runs, or before the hook is ready, wait and follow the
+  loaded points; those the load already covered are skipped.
 
   ## Assigns
 
@@ -26,16 +35,23 @@ defmodule SecantServiceWeb.Components.XYPlot do
     * `scales`: `%{x:, y:}`, `"linear"` or `"log"`;
     * `at`: nil for a live plot; a time (Unix ms) for a historical one,
       which loads again when it changes, one load at a time;
+    * `node`: the uuid of the node's session, whose writer a live load asks
+      for readings not yet stored;
     * `height`: in pixels.
   """
   use Phoenix.LiveComponent
 
   require Logger
 
+  alias SecantService.NodeDBWriter
   alias SecantService.PlotDB.XY
+  alias SecantService.SecNodes.Reading
+  alias SecantService.SecNodes.Reading.Storage
   alias SecantServiceWeb.Components.XYPlot.Points
 
   @max_points 20_000
+  # live batches kept while a load runs or the hook is not ready (5 min)
+  @max_queued 100
 
   @impl true
   def mount(socket) do
@@ -59,8 +75,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
       socket.assigns.at != nil or socket.assigns.config == nil ->
         {:ok, socket}
 
-      socket.assigns.loading != nil ->
-        {:ok, update(socket, :queued, &(&1 ++ [reports]))}
+      socket.assigns.loading != nil or not socket.assigns.client_ready ->
+        {:ok, update(socket, :queued, &Enum.take(&1 ++ [reports], -@max_queued))}
 
       true ->
         {:ok, apply_reports(socket, reports)}
@@ -107,12 +123,16 @@ defmodule SecantServiceWeb.Components.XYPlot do
       segment: q[:segment],
       series_name: assigns[:series_name],
       y_name: assigns.names.y,
-      pair: assigns[:pair] || :exact,
+      node: assigns[:node],
+      pair: pair(assigns[:pair]),
       window_us: (assigns[:window] || 3600) * 1_000_000,
       x_log: assigns.scales.x == "log",
       y_log: assigns.scales.y == "log"
     }
   end
+
+  defp pair({:asof, ms}) when is_number(ms) and ms >= 0, do: {:asof, round(ms)}
+  defp pair(_pair), do: :exact
 
   # a live plot asks the page for the reports of its quantities' parameters
   # (once connected: the first, static render runs in another process)
@@ -143,6 +163,9 @@ defmodule SecantServiceWeb.Components.XYPlot do
   # what a load of the plot ending at `at` (now, for nil) gives: rows
   # `{t_us, x, y, series_key}` and what the live extension starts from
   def load_points(config, at) do
+    # before the database: a reading stored meanwhile is then in both, and
+    # skipped as one the load covered
+    pending = if at == nil, do: pending_reports(config), else: %{}
     to = if at, do: at * 1000 + 999, else: System.os_time(:microsecond)
 
     {from, segment} =
@@ -182,10 +205,31 @@ defmodule SecantServiceWeb.Components.XYPlot do
     %{
       rows: rows,
       until: until,
+      from: from,
       segment: segment,
       series_value: series_value,
-      last_x: last_x
+      last_x: last_x,
+      pending: pending
     }
+  end
+
+  # what the node's writer has received but not stored, as live reports
+  defp pending_reports(%{node: nil}), do: %{}
+
+  defp pending_reports(config) do
+    roles = for role <- [:x, :y, :series, :segment], q = config[role], q != nil, do: {role, q}
+    ids = roles |> Enum.map(fn {_, q} -> q.parameter_id end) |> Enum.uniq()
+    rows = NodeDBWriter.pending(config.node, ids)
+
+    Map.new(roles, fn {role, q} ->
+      {role,
+       for row <- rows, row.parameter_id == q.parameter_id do
+         [
+           Storage.raw_value(struct(Reading, row)),
+           %{t_us: DateTime.to_unix(row.timestamp, :microsecond)}
+         ]
+       end}
+    end)
   end
 
   # each row's series: the value in force at its time
@@ -227,7 +271,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
   defp loaded(%{assigns: %{loading: {at}, at: current}} = socket, _result) when at != current,
     do: socket |> assign(:loading, nil) |> load(current)
 
-  # shows what was loaded and applies the live reports that came meanwhile
+  # shows what was loaded, then the readings not yet stored and the live
+  # reports that came meanwhile
   defp loaded(socket, result) do
     {at} = socket.assigns.loading
     config = socket.assigns.config
@@ -238,18 +283,35 @@ defmodule SecantServiceWeb.Components.XYPlot do
         result -> Points.loaded(config, result.rows, result)
       end
 
-    socket =
-      socket
-      |> assign(loading: nil, state: state, data: %{series: series})
-      |> push_data()
+    queued =
+      if state && at == nil,
+        do: [result.pending | socket.assigns.queued],
+        else: []
 
-    queued = socket.assigns.queued
-    socket = assign(socket, :queued, [])
-
-    if state && at == nil,
-      do: Enum.reduce(queued, socket, &apply_reports(&2, &1)),
-      else: socket
+    socket
+    |> assign(loading: nil, state: state, data: %{series: series}, queued: queued)
+    |> flush()
   end
+
+  # once the hook is ready and no load runs: the loaded points, then the
+  # waiting reports, until one of them starts a load again
+  defp flush(%{assigns: %{client_ready: true, loading: nil}} = socket) do
+    queued = socket.assigns.queued
+
+    socket
+    |> push_data()
+    |> assign(:queued, [])
+    |> drain(queued)
+  end
+
+  defp flush(socket), do: socket
+
+  defp drain(socket, []), do: socket
+
+  defp drain(%{assigns: %{loading: nil}} = socket, [reports | rest]),
+    do: socket |> apply_reports(reports) |> drain(rest)
+
+  defp drain(socket, rest), do: update(socket, :queued, &(rest ++ &1))
 
   defp apply_reports(%{assigns: %{state: nil}} = socket, _reports), do: socket
 
@@ -267,17 +329,34 @@ defmodule SecantServiceWeb.Components.XYPlot do
           push_event(socket, "xy-add-#{id}", %{series: series, mute: muted})
       end)
 
-    # past the budget: load again, thinned
-    if state.sent > @max_points, do: load(socket, nil), else: socket
+    # past the budget, or the window moved on by a tenth: load again
+    if state.sent > @max_points or window_moved?(state, config),
+      do: load(socket, nil),
+      else: socket
   end
 
-  # the hook announces itself; the points go out once both sides are ready
-  @impl true
-  def handle_event("xy-ready", _params, socket),
-    do: {:noreply, socket |> assign(:client_ready, true) |> push_data()}
+  @doc false
+  # a live window without a segment has moved on by more than a tenth
+  def window_moved?(%{segment: nil, from: from}, %{window_us: window}),
+    do: System.os_time(:microsecond) - window > from + div(window, 10)
 
-  defp push_data(%{assigns: %{client_ready: true, data: %{} = data}} = socket),
-    do: push_event(socket, "xy-data-#{socket.assigns.id}", data)
+  def window_moved?(_state, _config), do: false
+
+  # the hook announces itself (again after its chart was rebuilt: the
+  # points it was sent are no longer kept, so they load again)
+  @impl true
+  def handle_event("xy-ready", _params, socket) do
+    socket = assign(socket, :client_ready, true)
+
+    case socket.assigns do
+      %{loading: nil, data: nil, config: %{}, at: at} -> {:noreply, load(socket, at)}
+      _ -> {:noreply, flush(socket)}
+    end
+  end
+
+  # the points go out once; they are not kept after
+  defp push_data(%{assigns: %{data: %{} = data}} = socket),
+    do: socket |> push_event("xy-data-#{socket.assigns.id}", data) |> assign(:data, nil)
 
   defp push_data(socket), do: socket
 

@@ -170,6 +170,42 @@ defmodule SecantServiceWeb.SystemViewXYLiveTest do
     refute_receive {^ref, {:push_event, ^add, _}}
   end
 
+  test "a load adds what the node's writer has not stored yet; reports before the hook is ready follow",
+       ctx do
+    connect(ctx)
+    {:ok, {node, _}} = SecantService.NodeValues.get_snapshot(ctx.node_id)
+
+    ids =
+      for name <- ["xy_x", "xy_y"],
+          do:
+            node.modules
+            |> Enum.find(&(&1.name == name))
+            |> Module.get_parameter("value")
+            |> Map.fetch!(:id)
+
+    # the writer stores every 10 s: these are only in its buffer
+    t = now()
+    send_value_update(ctx.node_id, "xy_x", "value", [0.5, %{"t" => t}])
+    send_value_update(ctx.node_id, "xy_y", "value", [5.0, %{"t" => t}])
+    eventually(fn -> length(SecantService.NodeDBWriter.pending(node.uuid, ids)) == 2 end)
+
+    view = open(ctx)
+    main = id(view, "x", "y")
+    render_async(view, 2_000)
+
+    # a batch before the hook is ready waits for the loaded points
+    batch(view, [
+      {"xy_x", "value", [[0.6, %{t: t + 1}]]},
+      {"xy_y", "value", [[6.0, %{t: t + 1}]]}
+    ])
+
+    # the database has nothing; the writer's readings follow the loaded
+    # points, then the waiting batch
+    assert %{series: []} = ready(view, main)
+    assert_push_event(view, "xy-add-" <> ^main, %{series: [%{points: [[0.5, 5.0]]}]})
+    assert_push_event(view, "xy-add-" <> ^main, %{series: [%{points: [[0.6, 6.0]]}]})
+  end
+
   test "loads again once the live points pass 20 000", ctx do
     connect(ctx)
     view = open(ctx)

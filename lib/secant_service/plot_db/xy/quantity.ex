@@ -82,5 +82,13 @@ defmodule SecantService.PlotDB.XY.Quantity do
   defp cast(%{kind: :number}, _v), do: nil
   defp cast(%{kind: :state}, v) when is_atom(v) and v not in [nil, true, false], do: to_string(v)
   defp cast(%{kind: :state}, v) when is_map(v) or is_list(v), do: nil
-  defp cast(%{kind: :state}, v), do: v
+  defp cast(%{kind: :state} = q, v), do: state(q, v)
+
+  @doc """
+  A state value as live and loaded values compare: a `double` is a float,
+  also where the database gives a whole number back as an integer
+  (`to_jsonb(2.0)` is `2`).
+  """
+  def state(%__MODULE__{datainfo: %{"type" => "double"}}, v) when is_integer(v), do: v * 1.0
+  def state(%__MODULE__{}, v), do: v
 end

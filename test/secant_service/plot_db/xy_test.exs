@@ -164,7 +164,7 @@ defmodule SecantService.PlotDB.XYTest do
       insert(y, readings)
 
       rows = XY.aligned([q(y), q(x)], span(max: 100))
-      assert length(rows) <= 101
+      assert length(rows) <= 100
       assert length(rows) >= 90
       assert hd(rows) == [t(1), 1.0, 1.0]
       assert List.last(rows) == [t(1000), 1000.0, 1000.0]
@@ -199,7 +199,7 @@ defmodule SecantService.PlotDB.XYTest do
       insert(y, for(i <- 1..1000, do: {i + 0.5, i * 2.0}))
 
       rows = XY.aligned([q(y), q(x)], span(max: 50, pair: {:asof, 1_000}, to: t(2000)))
-      assert length(rows) <= 51
+      assert length(rows) <= 50
       assert hd(rows) == [t(1.5), 2.0, 1.0]
       assert List.last(rows) == [t(1000.5), 2000.0, 1000.0]
     end
@@ -269,6 +269,15 @@ defmodule SecantService.PlotDB.XYTest do
       assert XY.latest(q(s), t(10)) == {t(3), 1.0}
     end
 
+    test "a double state is a float, as a live value is" do
+      d = double()
+      insert(d, [{1, 1.0}, {2, 2.0}, {3, 2.0}])
+      assert XY.segment_start(q(d, nil, :state), t(5)) == {t(2), 2.0}
+      assert XY.changes(q(d, nil, :state), t(0), t(5)) == [{t(1), 1.0}, {t(2), 2.0}]
+      assert XY.latest(q(d, nil, :state), t(5)) == {t(3), 2.0}
+      assert Quantity.value(q(d, nil, :state), 2.0) === 2.0
+    end
+
     test "enum and string states" do
       enum = param(%{"type" => "enum", "members" => %{"up" => 0, "down" => 1}})
       insert(enum, [{1, 0}, {2, 1}])
@@ -277,6 +286,33 @@ defmodule SecantService.PlotDB.XYTest do
       text = param(%{"type" => "string"})
       insert(text, [{1, "a"}, {2, "a"}, {3, "b"}])
       assert XY.segment_start(q(text, nil, :state), t(5)) == {t(3), "b"}
+    end
+  end
+
+  describe "plans" do
+    # a run's parameters are new to the planner's statistics until the
+    # table is analysed again: the plans must not depend on them (a nested
+    # loop took 5 s for 8 000 pairs)
+    @tag timeout: 120_000
+    test "a live run without statistics loads in well under a second" do
+      x = double()
+      y = double()
+      late = double()
+      insert(x, for(i <- 1..8_000, do: {i / 10, i * 1.0}))
+      insert(y, for(i <- 1..8_000, do: {i / 10, i * 2.0}))
+      insert(late, for(i <- 1..8_000, do: {i / 10 + 0.05, i * 3.0}))
+
+      {us, rows} = :timer.tc(fn -> XY.aligned([q(y), q(x)], span(max: 20_000)) end)
+      assert length(rows) == 8_000
+      IO.puts("exact without statistics: #{div(us, 1000)} ms")
+      assert us < 1_000_000, "exact took #{div(us, 1000)} ms"
+
+      {us, rows} =
+        :timer.tc(fn -> XY.aligned([q(late), q(x)], span(max: 20_000, pair: {:asof, 1_000})) end)
+
+      assert length(rows) == 8_000
+      IO.puts("as-of without statistics: #{div(us, 1000)} ms")
+      assert us < 1_000_000, "as-of took #{div(us, 1000)} ms"
     end
   end
 end

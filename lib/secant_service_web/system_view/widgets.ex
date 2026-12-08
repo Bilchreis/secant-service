@@ -1026,7 +1026,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :y, :any, required: true, doc: "a quantity, as `x`"
   attr :series, :any, default: nil, doc: "a quantity whose value picks a point's line"
   attr :segment, :any, default: nil, doc: "a quantity whose latest change starts the plot"
-  attr :pair, :any, default: :exact, doc: "`:exact` or `{:asof, ms}`"
+  attr :pair, :any, default: :exact, doc: "`:exact` or `{:asof, ms}`; anything else pairs exactly"
   attr :window, :integer, default: 3600, doc: "seconds shown without a `segment`"
   attr :x_scale, :string, default: "linear", values: ~w(linear log)
   attr :y_scale, :string, default: "linear", values: ~w(linear log)
@@ -1084,6 +1084,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           series_name: xy_field(series, :label),
           scales: %{x: a.x_scale, y: a.y_scale},
           at: if(a.sys.mode == :historical, do: a.sys.at),
+          node: if(a.sys.mode == :live, do: a.sys.node[:uuid]),
           missing: Enum.map_join([a.x, a.y], " / ", &xy_label/1)
         }
       end)
@@ -1102,6 +1103,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       pair={@pair}
       window={@window}
       at={@at}
+      node={@node}
       height={@height}
     />
     <div

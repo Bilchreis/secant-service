@@ -48,7 +48,7 @@ See proposal.md. The relevant parts of the service as they are:
 | --- | --- | --- |
 | `x`, `y` | a quantity (below) | required |
 | `series`, `segment` | a quantity | nil |
-| `pair` | `:exact` or `{:asof, ms}` | `:exact` |
+| `pair` | `:exact` or `{:asof, ms}` (anything else pairs exactly) | `:exact` |
 | `window` | seconds shown without a `segment` | 3600 |
 | `x_scale`, `y_scale` | `"linear"` or `"log"` | `"linear"` |
 | `height` | px | 260 |
@@ -113,6 +113,7 @@ With a `series` quantity, one more query returns the series value in force at th
 Points are then assigned in Elixir by walking the sorted rows and changes together.
 
 - **Names:** `"<module name> <value>"`; an enum value is named by its member (`ValueFormat.enum_name/2`), a bool as `true` or `false`.
+- **Doubles:** a `double` series or segment value is a float in the load as in the live reports (`Quantity.state/2`): the database gives `to_jsonb(2.0)` back as `2`, which would otherwise make a repeated 2.0 a new segment and a new series.
 - **Colours:** a series takes colour `ordinal mod 12`, its ordinal counting series in order of first appearance. The latest 12 series are drawn in their colours with legend entries. Older ones are marked `muted` and drawn in one muted theme colour without a legend entry. A new series reuses the colour of the one that just became muted, so no visible line changes colour.
 
 **Query count per load:**
@@ -141,13 +142,17 @@ The component reads each report's value through the quantity's path and scale, t
 3. **x and y reports, merged in time order.**
    - **Live de-duplication:** reports at or before the newest loaded point were in the load and are skipped. The load's end (the server's clock) is not used, since a node's clock may lag it.
    - **Exact:** paired by `trunc(t * 1_000_000)`, the stored timestamp, so live and loaded pairs agree. An unmatched reading waits in a small buffer (at most 2 000 per axis), which is dropped once it is older than the newest pair. The buffer covers a partner that arrives in the next batch.
-   - **As-of:** the component keeps the latest `x` reading, seeded by each load with the last `x` reading at or before the load's end. Each `y` report pairs with it when it is no older than the tolerance.
+   - **As-of:** the component keeps the latest `x` reading, seeded by each load with the last `x` reading at or before the load's end. Each `y` report pairs with it when it is not older than the `x` and no older than the tolerance.
    - Points with a value at or below zero on a log axis are left out, as in the query.
 4. **Push.** New points go to the hook as `xy-add-<id>`, by series.
 
-Once the points sent since the last load pass `max`, the component loads again (decision 2) instead of growing without bound.
+Once the points sent since the last load pass `max`, the component loads again (decision 2) instead of growing without bound. A live plot without a segment (or before its first reading) loads again each time its window has moved on by a tenth, so it shows between `window` and 1.1 × `window` seconds and its oldest points go in steps.
 
-The pairing, series and colour bookkeeping is a pure module, `SecantServiceWeb.Components.XYPlot.Points` (`loaded/3`, `apply_batch/3`), so it is tested without a page; the component only loads, pushes and queues the batches that arrive while a load runs.
+**Readings not yet stored.** The node's writer stores every 10 s, so the database lags the page's batches by up to that much: a load would miss the readings broadcast before the plot registered (on mount) and those already drawn but not yet stored (on a reload). A live load therefore first asks the writer for what it holds of the plot's parameters (`NodeDBWriter.pending/2`: buffered and in-flight rows), then queries the database. Those readings go through the live pairing right after the loaded points, ahead of the batches that came meanwhile; a reading stored between the two calls is in both and skipped by the de-duplication.
+
+**Order on the client.** Batches that arrive while a load runs, or before the hook has announced itself (`xy-ready`), wait (at most 100, five minutes' worth) and are applied after the loaded points are pushed, so none is pushed to a hook that is not listening. The loaded points are not kept once pushed; a hook that announces itself again (its chart rebuilt) gets a fresh load.
+
+The pairing, series and colour bookkeeping is a pure module, `SecantServiceWeb.Components.XYPlot.Points` (`loaded/3`, `apply_batch/3`), so it is tested without a page; the component only loads, pushes and queues.
 
 **Alternatives considered:**
 
@@ -174,7 +179,7 @@ As `Sparkline` does:
 - `xy-add-<id>` appends `{series: [{name, colour, muted, points}]}`, creating a series it does not have yet and updating `muted` on those it has.
 - `xy-reset-<id>` empties the chart.
 
-**Chart:** ECharts `line` series with `showSymbol: false` and `sampling: false`. Each axis is `type: "value"` with `scale: true`, or `type: "log"`, named `"<axis name> [<unit>]"`. The legend lists the series that are not muted, when there is more than one. There is a tooltip that shows `x` and `y`, `dataZoom` inside, and the theme's chart colours as the other plots use them. Redraws are throttled to one per animation frame, like `ChartFlushDriver`.
+**Chart:** ECharts `line` series with `showSymbol: false` and `sampling: false`. Each axis is `type: "value"` with `scale: true`, or `type: "log"`, named `"<axis name> [<unit>]"`. The legend lists the series that are not muted, when there is more than one. A crosshair's axis labels show `x` and `y` under the cursor (the lines draw no symbols, so an item tooltip has nothing to show). `dataZoom` is inside, by value, and live points replace only the series (`replaceMerge`), so a zoom and the series hidden in the legend stay while points come; new data or a reset starts the view afresh. Twelve colours: the page palette without its grey, and five more. Redraws are throttled to one per animation frame, like `ChartFlushDriver`.
 
 Waiting for `xy-ready` avoids losing a push sent before the hook mounted. The existing plots solve the same problem with `request-chart-data`.
 
@@ -207,7 +212,9 @@ Waiting for `xy-ready` avoids losing a push sent before the hook mounted. The ex
 - **nodebook: `_timestamp` clamps to `min(start + t, time.time())`, and each channel calls `time.time()` itself** → A clamped point (acquisition time ahead of the host clock) gets different timestamps in the two channels and drops out of an exact plot. This only happens when the instrument's clock runs ahead of the host's.
 - **Series values at cycle boundaries come from `cycle` readings with their own timestamps (nodebook stamps the latest sample per poll batch)** → A point recorded just after a cycle change, but before the `cycle` reading that reports it, is drawn in the previous cycle's line. The error is at most one poll interval of points per boundary. A node that stamps `cycle` like the means removes it, and recorded acquisition data (a later change) removes it for finished runs.
 - **A segment needs a value that changes at every new segment** → `sequence` restarts at 1 with every `go`, so two consecutive acquisitions of a single run each look like one segment. This only matters when the previous acquisition ended in run 1. See Open Questions.
-- **A stale registration after a component left the page without a new `sys`** → `send_update` to a missing component is dropped with a debug log. Registrations are cleared on every new `sys`, so this cannot accumulate across views.
+- **A stale registration after a component left the page** → `send_update` to a missing component is dropped with a warning. Registrations are dropped when a node with another uuid loads (plot ids contain the uuid), and a definitions reload or another view re-mounts the page, so this cannot accumulate.
+- **Planner statistics lag behind a new session** → A session's parameters are new to the statistics of `readings` until it is analysed again; the planner then takes them for a row or two and joins in a nested loop, which took 5 s for 8 000 pairs of an uncompressed live run (over 60 s for 40 000). `XY.aligned/2` runs its statement with `SET LOCAL enable_nestloop = off` in a transaction, and the as-of count is a scalar subquery (evaluated once): 10 ms exact and 16 ms as-of for the same 8 000 pairs, and the compressed-day bench unchanged. A test loads 8 000 pairs without statistics.
+- **The run's first points may lie before the segment's first reading** → If a node stamps the segment value later than the samples of the same poll (nodebook stamps `sequence` with a batch's latest sample), the first poll interval of a run falls before the start the plot uses. As for the series boundaries below, a node that stamps the segment like the means removes it.
 - **Large runs make the pair query scan many rows** → Measured on a compressed day of 10 Hz readings (864 000 rows per parameter, PostgreSQL 18.7 with TimescaleDB, `xy_bench_test.exs`), a load of the whole day thinned to 20 000 rows takes about 0.7 s exact (5 500 buffers; a merge join of the two columnar scans, then the numbering windows) and 0.95 s as-of (8 300 buffers). The rows never leave the database, and no index or limit is needed. As-of was first written as a lateral lookup per kept lead row: 4.5 s and 172 000 buffers, because every lookup decompressed a batch again. It is now one merged pass: the lead is thinned first (a count, then every n-th row), and a running max of `[epoch seconds, value]` arrays (float8, not numeric) carries the other quantities' latest readings forward. A lead row without a partner is dropped after thinning, so an as-of load can hold fewer than the maximum.
 
 ## Migration Plan

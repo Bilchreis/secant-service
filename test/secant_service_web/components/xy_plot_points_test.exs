@@ -7,6 +7,7 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
   use ExUnit.Case, async: true
 
   alias SecantService.PlotDB.XY.Quantity
+  alias SecantServiceWeb.Components.XYPlot
   alias SecantServiceWeb.Components.XYPlot.Points
 
   @t0 1_767_225_600.0
@@ -91,6 +92,28 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
     end
   end
 
+  describe "readings not yet stored" do
+    test "carry their time in microseconds" do
+      config = config()
+      batch = %{x: [[0.5, %{t_us: us(1)}]], y: [[5.0, %{t_us: us(1)}]]}
+      {_state, events} = Points.apply_batch(start(config), batch, config)
+      assert added(events) == [{"current", [[0.5, 5.0]]}]
+    end
+  end
+
+  describe "a live window" do
+    test "loads again once it has moved on by a tenth" do
+      window = 600 * 1_000_000
+      now = System.os_time(:microsecond)
+      config = %{window_us: window}
+
+      refute XYPlot.window_moved?(%Points{from: now - window}, config)
+      assert XYPlot.window_moved?(%Points{from: now - window - div(window, 10) - 1}, config)
+      # a segment holds the plot from its start
+      refute XYPlot.window_moved?(%Points{from: 0, segment: {0, 1}}, config)
+    end
+  end
+
   describe "as-of pairing" do
     test "each y with the latest x within the tolerance; x seeded by the load" do
       config = config(pair: {:asof, 5_000})
@@ -100,6 +123,16 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       {_state, events} = Points.apply_batch(state, batch, config)
       # the y at 9 s is 6 s after the latest x
       assert added(events) == [{"current", [[10.0, 120.0], [10.5, 118.0]]}]
+    end
+
+    test "an x read after a y does not pair with it" do
+      config = config(pair: {:asof, 5_000})
+      state = start(config, %{last_x: {us(-1), 1.0}})
+
+      # x at 8 s came in an earlier batch than the y read at 4 s
+      {state, [_]} = Points.apply_batch(state, %{x: [r(8, 8.0)], y: [r(9, 9.0)]}, config)
+      {_state, events} = Points.apply_batch(state, %{y: [r(4, 4.0)]}, config)
+      assert events == []
     end
 
     test "an x at the same time as a y counts" do

@@ -53,9 +53,19 @@ defmodule SecantService.PlotDB.XYBenchTest do
     q
   end
 
+  # as `XY.aligned/2` runs it: without nested loops
   defp explain({sql, params}) do
-    %{rows: [[[plan]]]} =
-      Repo.query!("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " <> sql, params, timeout: :infinity)
+    {:ok, plan} =
+      Repo.transaction(fn ->
+        Repo.query!("SET LOCAL enable_nestloop = off")
+
+        %{rows: [[[plan]]]} =
+          Repo.query!("EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) " <> sql, params,
+            timeout: :infinity
+          )
+
+        plan
+      end)
 
     plan
   end
@@ -76,7 +86,7 @@ defmodule SecantService.PlotDB.XYBenchTest do
     XY.aligned([y, x], opts)
     plan = report("exact, one day", explain(XY.aligned_query([y, x], opts)))
     assert plan["Execution Time"] < 1_500
-    assert length(XY.aligned([y, x], opts)) <= 20_001
+    assert length(XY.aligned([y, x], opts)) <= 20_000
   end
 
   test "a day of 10 Hz readings, paired as-of", %{x: x, late: late} do
@@ -84,6 +94,6 @@ defmodule SecantService.PlotDB.XYBenchTest do
     XY.aligned([late, x], opts)
     plan = report("as-of, one day", explain(XY.aligned_query([late, x], opts)))
     assert plan["Execution Time"] < 1_500
-    assert length(XY.aligned([late, x], opts)) <= 20_001
+    assert length(XY.aligned([late, x], opts)) <= 20_000
   end
 end

@@ -1,5 +1,5 @@
 import * as echarts from "echarts";
-import { CHART_PALETTE, ThemeWatch, escHtml, formatAxisNumber, isDarkTheme } from "./common";
+import { CHART_PALETTE, ThemeWatch, formatAxisNumber, isDarkTheme } from "./common";
 
 // ---------------------------------------------------------------------------
 // XYChart: one quantity against another (the sv_xy_plot widget of system
@@ -8,11 +8,20 @@ import { CHART_PALETTE, ThemeWatch, escHtml, formatAxisNumber, isDarkTheme } fro
 // (xy-add-<id>, appended per series), and xy-reset-<id> when a new segment
 // starts. Each series comes with its colour index `c` (0..11) and whether
 // it is muted (older than the latest 12: drawn faint, not in the legend).
-// Redraws are throttled to one per animation frame.
+// Redraws are throttled to one per animation frame. New live points keep
+// the zoom and the series hidden in the legend; new data or a reset does not.
 // ---------------------------------------------------------------------------
 
-// the page palette, then four more that stay apart in both themes
-const XY_PALETTE = [...CHART_PALETTE, "#06b6d4", "#f97316", "#6366f1", "#14b8a6"];
+// the page palette without its grey (too close to the muted colour), then
+// five more that stay apart in both themes: twelve colours
+const XY_PALETTE = [
+  ...CHART_PALETTE.filter((c) => c !== "#a3a3a8"),
+  "#06b6d4",
+  "#f97316",
+  "#6366f1",
+  "#14b8a6",
+  "#b45309",
+];
 
 const cssVar = (name, fallback) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
@@ -21,22 +30,20 @@ const axisName = (name, unit) => (unit ? `${name} [${unit}]` : name);
 
 export const XYChart = {
   mounted() {
-    const d = this.el.dataset;
-    this.axes = {
-      x: { name: d.xName || "x", unit: d.xUnit || "", log: d.xScale === "log" },
-      y: { name: d.yName || "y", unit: d.yUnit || "", log: d.yScale === "log" },
-    };
     this.box = this.el.querySelector("[data-role=chart]");
     this.empty = this.el.querySelector("[data-role=empty]");
     // name -> {c, muted, data: [[x, y], …]}, in order of first appearance
     this.series = new Map();
     this.chart = null;
     this._frame = null;
+    // the next draw starts the view afresh (zoom, legend selection)
+    this._fresh = true;
 
     const id = this.el.id;
     this.handleEvent(`xy-data-${id}`, ({ series }) => {
       this.series = new Map();
       this._add(series || []);
+      this._fresh = true;
       this._schedule();
     });
     this.handleEvent(`xy-add-${id}`, ({ series, mute }) => {
@@ -49,6 +56,7 @@ export const XYChart = {
     });
     this.handleEvent(`xy-reset-${id}`, () => {
       this.series = new Map();
+      this._fresh = true;
       this._schedule();
     });
 
@@ -56,6 +64,7 @@ export const XYChart = {
       if (!this.chart) return;
       this.chart.dispose();
       this.chart = null;
+      this._fresh = true;
       this._schedule();
     };
     ThemeWatch.add(this._onThemeChange);
@@ -103,7 +112,20 @@ export const XYChart = {
     const points = [...this.series.values()].reduce((n, s) => n + s.data.length, 0);
     this.empty.style.display = points > 0 ? "none" : "";
     if (!this.chart) this.chart = echarts.init(this.box, isDarkTheme() ? "dark" : null, { renderer: "canvas" });
-    this.chart.setOption(this._option(), { notMerge: true, lazyUpdate: true });
+    // live points replace only the series: the zoom and the legend's
+    // selection stay as the user left them
+    const opts = this._fresh ? { notMerge: true } : { replaceMerge: ["series"] };
+    this._fresh = false;
+    this.chart.setOption(this._option(), { ...opts, lazyUpdate: true });
+  },
+
+  // read on each draw: the attributes follow the server's names and units
+  _axes() {
+    const d = this.el.dataset;
+    return {
+      x: { name: d.xName || "x", unit: d.xUnit || "", log: d.xScale === "log" },
+      y: { name: d.yName || "y", unit: d.yUnit || "", log: d.yScale === "log" },
+    };
   },
 
   _option() {
@@ -113,7 +135,7 @@ export const XYChart = {
     const named = [...this.series.entries()];
     const legendNames = named.filter(([, s]) => !s.muted).map(([name]) => name);
     const showLegend = named.length > 1;
-    const { x, y } = this.axes;
+    const { x, y } = this._axes();
 
     const axis = (a, extra) => ({
       type: a.log ? "log" : "value",
@@ -142,26 +164,29 @@ export const XYChart = {
         : { show: false },
       xAxis: axis(x, { nameLocation: "middle", nameGap: 28 }),
       yAxis: axis(y, { nameLocation: "middle", nameGap: 48 }),
+      // zoomed by value, so a zoomed view stays put while live points come
       dataZoom: [
-        { type: "inside", xAxisIndex: 0, filterMode: "none" },
-        { type: "inside", yAxisIndex: 0, filterMode: "none", zoomOnMouseWheel: "shift" },
-      ],
-      tooltip: {
-        trigger: "item",
-        appendTo: "body",
-        transitionDuration: 0,
-        backgroundColor: dark ? "#1f1f22" : "#ffffff",
-        borderColor: dark ? "#333336" : "#d4d4d8",
-        textStyle: { fontSize: 11, color: dark ? "#e4e4e7" : "#27272a" },
-        formatter: (p) => {
-          const [vx, vy] = p.value || [];
-          const head = showLegend ? `${escHtml(p.seriesName)}<br>` : "";
-          return (
-            head +
-            `${escHtml(x.name)}: ${formatAxisNumber(vx)} ${escHtml(x.unit)}<br>` +
-            `${escHtml(y.name)}: ${formatAxisNumber(vy)} ${escHtml(y.unit)}`
-          );
+        { type: "inside", xAxisIndex: 0, filterMode: "none", rangeMode: ["value", "value"] },
+        {
+          type: "inside",
+          yAxisIndex: 0,
+          filterMode: "none",
+          zoomOnMouseWheel: "shift",
+          rangeMode: ["value", "value"],
         },
+      ],
+      // a crosshair whose axis labels read x and y under the cursor: the
+      // lines draw no symbols, so there is no point to show a tooltip for
+      tooltip: { trigger: "none", axisPointer: { type: "cross" } },
+      axisPointer: {
+        label: {
+          formatter: ({ value }) => formatAxisNumber(value),
+          backgroundColor: dark ? "#333336" : "#52525b",
+          color: "#fafafa",
+          fontSize: 11,
+        },
+        lineStyle: { color: muted, type: "dashed" },
+        crossStyle: { color: muted },
       },
       series: named.map(([name, s]) => {
         const color = s.muted ? muted : XY_PALETTE[s.c % XY_PALETTE.length];
@@ -172,7 +197,6 @@ export const XYChart = {
           showSymbol: false,
           symbolSize: 4,
           sampling: false,
-          large: s.data.length > 5000,
           z: s.muted ? 1 : 2,
           lineStyle: { width: s.muted ? 1 : 1.5, color, opacity: s.muted ? 0.35 : 1 },
           itemStyle: { color },

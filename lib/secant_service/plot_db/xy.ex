@@ -43,9 +43,17 @@ defmodule SecantService.PlotDB.XY do
   def aligned([%Quantity{} | _] = quantities, opts) do
     {sql, params} = aligned_query(quantities, opts)
 
-    Repo
-    |> SQL.query!(sql, params, timeout: 60_000)
-    |> Map.fetch!(:rows)
+    # A run's parameters are new to the planner's statistics until the table
+    # is analysed again; it then takes them for a row or two and joins in a
+    # nested loop, which is quadratic (5 s for 8 000 pairs). Both pairings
+    # are linear as merge joins and ordered scans, whatever the statistics.
+    {:ok, rows} =
+      Repo.transaction(fn ->
+        SQL.query!(Repo, "SET LOCAL enable_nestloop = off", [])
+        SQL.query!(Repo, sql, params, timeout: 60_000).rows
+      end)
+
+    rows
   end
 
   @doc false
@@ -53,7 +61,8 @@ defmodule SecantService.PlotDB.XY do
   def aligned_query(quantities, opts) do
     from = Keyword.fetch!(opts, :from)
     to = Keyword.fetch!(opts, :to)
-    max = Keyword.get(opts, :max, @default_max)
+    # the stride needs room for the first and the last row
+    max = opts |> Keyword.get(:max, @default_max) |> max(2)
     positive = MapSet.new(Keyword.get(opts, :positive, []))
 
     {sql, params} =
@@ -178,10 +187,11 @@ defmodule SecantService.PlotDB.XY do
         """
         (SELECT ts, #{Enum.map_join(lead_columns, ", ", &column_name/1)} FROM (
            SELECT l.timestamp AS ts, #{Enum.join(lead_columns, ", ")},
-                  row_number() OVER (ORDER BY l.timestamp) AS n
+                  row_number() OVER (ORDER BY l.timestamp) AS n,
+                  (SELECT count(*) FROM readings l WHERE #{lead_range}) AS total
            FROM readings l
            WHERE #{lead_range}
-         ) s, (SELECT count(*) AS total FROM readings l WHERE #{lead_range}) c
+         ) s
          WHERE #{stride(n + 3)}
          ORDER BY ts)
         """
@@ -250,7 +260,7 @@ defmodule SecantService.PlotDB.XY do
     """
 
     case SQL.query!(Repo, sql, params ++ [naive(to)]).rows do
-      [[start, value]] when is_integer(start) -> {start, Jason.decode!(value)}
+      [[start, value]] when is_integer(start) -> {start, Quantity.state(q, Jason.decode!(value))}
       _ -> nil
     end
   end
@@ -279,7 +289,7 @@ defmodule SecantService.PlotDB.XY do
     Repo
     |> SQL.query!(sql, params ++ [naive(from), naive(to)])
     |> Map.fetch!(:rows)
-    |> Enum.map(fn [t, value] -> {t, value} end)
+    |> Enum.map(fn [t, value] -> {t, Quantity.state(q, value)} end)
   end
 
   @doc """
@@ -302,6 +312,7 @@ defmodule SecantService.PlotDB.XY do
     """
 
     case SQL.query!(Repo, sql, params ++ [naive(to)]).rows do
+      [[t, value]] when q.kind == :state -> {t, Quantity.state(q, value)}
       [[t, value]] -> {t, value}
       [] -> nil
     end
@@ -346,8 +357,12 @@ defmodule SecantService.PlotDB.XY do
   defp value_list(count), do: Enum.map_join(0..(count - 1), ", ", &"v#{&1}")
 
   # every n-th row, the first and the last, at most $max of them
+  # every k-th row from the first, and the last; with k = ceil((total - 1) /
+  # (max - 1)) that is at most max rows (the last is on the stride whenever
+  # the count would otherwise reach max)
   defp stride(max),
-    do: "total <= $#{max} OR (n - 1) % ceil(total::float / $#{max})::int = 0 OR n = total"
+    do:
+      "total <= $#{max} OR (n - 1) % ceil((total - 1)::float / ($#{max} - 1))::int = 0 OR n = total"
 
   defp epoch_us(sql), do: "(extract(epoch from #{sql}) * 1000000)::bigint"
 
