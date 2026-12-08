@@ -34,7 +34,7 @@ defmodule SecantService.SecNodes.Module do
         :visibility,
         :group,
         :meaning,
-        :implementor,
+        :implementation,
         :custom_properties,
         :sec_node_id
       ]
@@ -52,7 +52,7 @@ defmodule SecantService.SecNodes.Module do
         :visibility,
         :group,
         :meaning,
-        :implementor,
+        :implementation,
         :custom_properties
       ]
 
@@ -98,7 +98,11 @@ defmodule SecantService.SecNodes.Module do
       public? true
     end
 
-    attribute :implementor, :string do
+    # SECoP `implementation`: the class that implements the module, e.g.
+    # `frappy.io.StringIO`. Stored in the column `implementor`, its name before
+    # the module's own `implementor` (a custom property here) was told apart.
+    attribute :implementation, :string do
+      source :implementor
       public? true
     end
 

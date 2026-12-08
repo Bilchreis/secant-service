@@ -1,7 +1,7 @@
 defmodule SecantService.Util do
   @moduledoc """
-  Small formatting helpers: display names, short value renderings and byte
-  sizes.
+  Small formatting helpers: display names, short value renderings, byte
+  sizes and http(s) links.
   """
 
   @doc """
@@ -41,6 +41,23 @@ defmodule SecantService.Util do
   defp truncate(text, max) do
     if String.length(text) > max, do: String.slice(text, 0, max - 1) <> "…", else: text
   end
+
+  @doc """
+  Whether `url` is an absolute http(s) URL with a host: the only URLs from a
+  node that are fetched or rendered as links (no `javascript:` or `data:`).
+  """
+  @spec http_url?(term()) :: boolean()
+  def http_url?(url) when is_binary(url) do
+    case URI.parse(url) do
+      %URI{scheme: scheme, host: host} when scheme in ["http", "https"] and is_binary(host) ->
+        host != ""
+
+      _ ->
+        false
+    end
+  end
+
+  def http_url?(_), do: false
 
   def get_highest_if_class(iflist) do
     cond do

@@ -79,7 +79,7 @@ defmodule SecantService.DescribeMessageTransformer do
         visibility: properties[:visibility] |> to_string(),
         group: properties[:group],
         meaning: properties[:meaning],
-        implementor: properties[:implementation],
+        implementation: properties[:implementation],
         custom_properties: extract_module_custom_properties(properties),
         parameters: transform_parameters(parameters),
         commands: transform_commands(commands)

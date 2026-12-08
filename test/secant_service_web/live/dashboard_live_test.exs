@@ -55,6 +55,56 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#uuid-#{state.uuid}")
   end
 
+  test "links the cfg file of the node and the class of a module",
+       %{conn: conn, node_id: node_id, path: path} do
+    cfg = "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/c0ffee/frappy-cfg/demo_cfg.py"
+
+    extra =
+      "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/c0ffee/frappy-cfg/extra_cfg.py"
+
+    class = "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/c0ffee/src/demo.py#L3"
+
+    # as nodebook declares them: {url, state}, a list of them for several cfg files
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(@desc_a)
+      |> Map.merge(%{
+        _cfg_url: [%{url: cfg, state: "clean"}, %{url: extra, state: "unpushed"}],
+        implementor: "hzb.de"
+      })
+      |> put_in([:modules, :temp, :_implementation_url], %{url: class, state: "dirty"})
+      |> put_in([:modules, :temp, :implementor], "helmholtz-berlin.de")
+      # a malformed state must not break the page either
+      |> put_in([:modules, :press, :_implementation_url], %{
+        url: "javascript:alert(1)",
+        state: %{bogus: 1}
+      })
+
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+
+    view = open_dashboard(conn, path <> "&module=temp")
+
+    assert has_element?(view, ~s(#cfg-url-0[href="#{cfg}"][target="_blank"]), "demo_cfg.py")
+    assert has_element?(view, ~s(#cfg-url-1[href="#{extra}"]), "extra_cfg.py")
+    assert has_element?(view, ~s(#implementation-url[href="#{class}"]), "test.temp")
+    # a file that is not the one running, or not pushed, is marked
+    assert has_element?(view, "#cfg-urls .badge", "unpushed")
+    refute has_element?(view, "#cfg-urls .badge", "dirty")
+    assert has_element?(view, "#module-implementation .badge", "dirty")
+    # the SECoP `implementor`s (who defines the custom extensions) are not the class
+    assert has_element?(view, "#node-implementor", "hzb.de")
+    assert has_element?(view, "#module-implementation #implementation-url")
+    assert has_element?(view, "#inspector dd", "helmholtz-berlin.de")
+    # shown as the implementation's link, not again as a custom property
+    refute has_element?(view, "#inspector dt", "implementation_url")
+
+    # only http(s) URLs become links
+    render_patch(view, path <> "&module=press")
+    refute has_element?(view, "#implementation-url")
+    refute has_element?(view, ~s(a[href^="javascript:"]))
+  end
+
   test "follows a reconnect with a changed description",
        %{conn: conn, node_id: node_id, path: path} do
     old = connect_and_wait(node_id, @desc_a)
