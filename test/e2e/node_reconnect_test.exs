@@ -15,7 +15,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
   @moduletag timeout: 180_000
 
   @host ~c"127.0.0.1"
-  # The client retries a lost connection every 5 s
+  # The socket retries a lost connection every 500 ms
   @reconnect_timeout 60_000
 
   setup %{tmp_dir: tmp_dir} do
@@ -39,7 +39,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
         host: @host,
         port: tcp_port,
         manual: true,
-        reconnect_backoff: 5000
+        reconnect_backoff: 500
       })
 
     uuid = wait_for_running_uuid(node_id, fn uuid -> uuid != nil end)
@@ -107,7 +107,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
       SecantClient.NodeSupervisor.start_child(%{
         host: @host,
         port: dead_port,
-        reconnect_backoff: 5000
+        reconnect_backoff: 500
       })
 
     on_exit(fn -> stop_client(dead_id) end)
