@@ -12,6 +12,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   import SecantServiceWeb.DashboardComponents.NodeHeader
   import SecantServiceWeb.DashboardComponents.ModuleRail
   import SecantServiceWeb.DashboardComponents.ModuleDetail
+  import SecantServiceWeb.NodeBrowserLive.AcquisitionCycles
 
   @impl true
   def mount(params, _session, socket) do
@@ -32,6 +33,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
       |> assign(:page_title, if(node, do: node.equipment_id, else: "Node not found"))
+      |> stream_configure(:cycles, dom_id: &"cycle-#{&1.id}")
+      |> follow_cycles(node)
 
     {:ok, socket}
   end
@@ -79,8 +82,28 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     {:noreply, assign(socket, :plot_param, plot_param)}
   end
 
-  # The SECoP check of a node stored moments ago is done
+  def handle_event("more_cycles", _params, %{assigns: %{cycles_after: after_key}} = socket)
+      when is_binary(after_key) do
+    {:noreply, load_cycles(socket, socket.assigns.node, after: after_key)}
+  end
+
+  def handle_event("more_cycles", _params, socket), do: {:noreply, socket}
+
+  # A cycle of this session started, ended or got its data
   @impl true
+  def handle_info({:acquisition_cycle, uuid, id}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
+    case SecNodes.get_acquisition_cycle(id, load: [:channel_roles]) do
+      {:ok, cycle} ->
+        {:noreply, socket |> assign(:has_cycles?, true) |> stream_insert(:cycles, cycle, at: 0)}
+
+      {:error, _reason} ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_info({:acquisition_cycle, _uuid, _id}, socket), do: {:noreply, socket}
+
+  # The SECoP check of a node stored moments ago is done
   def handle_info({:secop_check, uuid, check_result}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
     {:noreply, assign(socket, :node, %{socket.assigns.node | check_result: check_result})}
   end
@@ -180,6 +203,53 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   defp follow_schemata(socket, node),
     do: assign(socket, :schemata, SecantService.Schemata.load(node.schemata))
+
+  # The session's acquisition cycles, a page at a time (no samples are read).
+  # Subscribe before the first page, so a cycle changing in between is not
+  # missed; a live session's first cycle shows the section.
+  defp follow_cycles(socket, nil) do
+    socket
+    |> assign(has_cycles?: false, cycles_after: nil, expected_roles: %{})
+    |> stream(:cycles, [])
+  end
+
+  defp follow_cycles(socket, node) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(
+        SecantService.PubSub,
+        SecantService.Topics.acquisition_cycles(node.uuid)
+      )
+    end
+
+    expected_roles =
+      for {controller, channels} <- SecantService.Acquisition.recordable_controllers(node.modules),
+          into: %{},
+          do: {controller.name, Enum.map(channels, & &1.role)}
+
+    socket
+    |> assign(has_cycles?: false, cycles_after: nil, expected_roles: expected_roles)
+    |> stream(:cycles, [])
+    |> load_cycles(node, [])
+  end
+
+  defp load_cycles(socket, node, page) do
+    case SecNodes.acquisition_cycles_of_session(node.uuid, page: [limit: 50] ++ page) do
+      {:ok, %{results: results, more?: more?}} ->
+        cursor =
+          case List.last(results) do
+            %{__metadata__: %{keyset: keyset}} when more? -> keyset
+            _ -> nil
+          end
+
+        socket
+        |> assign(:has_cycles?, socket.assigns.has_cycles? or results != [])
+        |> assign(:cycles_after, cursor)
+        |> stream(:cycles, results)
+
+      {:error, _reason} ->
+        socket
+    end
+  end
 
   def plot_id(node, module_name, plot_param) do
     "hplot:#{node.uuid}:#{module_name}:#{plot_param || "module"}"

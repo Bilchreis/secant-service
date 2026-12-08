@@ -88,8 +88,12 @@ defmodule SecantService.NodeServices do
   - PlotCache: collects live values and sends them to the dashboard plots in
     one batch every few seconds
   - RecordingTracker: records when the node was being recorded (recording
-    spans), so the plots can break their lines where it wasn't. Last, so it
-    stops first: its final close still reaches the PlotCache.
+    spans), so the plots can break their lines where it wasn't. After the
+    PlotCache, so its final close still reaches it.
+  - AcquisitionRecorder: fetches and stores the full data of acquisition
+    channels at the end of each acquisition cycle; not started for nodes
+    without such channels. Last, so a crash of it (with `rest_for_one`)
+    restarts only itself, and a slow fetch never delays the others.
 
   """
 
@@ -115,7 +119,10 @@ defmodule SecantService.NodeServices do
       {SecantService.NodeDBWriter, node_db},
 
       # When the node was being recorded
-      {SecantService.RecordingTracker, node_db}
+      {SecantService.RecordingTracker, node_db},
+
+      # The full data of acquisition channels, per cycle
+      {SecantService.AcquisitionRecorder, node_db}
     ]
 
     Supervisor.init(children, strategy: :rest_for_one)

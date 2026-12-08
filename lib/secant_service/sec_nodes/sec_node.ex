@@ -447,6 +447,12 @@ defmodule SecantService.SecNodes.SecNode do
       source_attribute :uuid
       public? true
     end
+
+    has_many :acquisition_cycles, SecantService.SecNodes.AcquisitionCycle do
+      source_attribute :uuid
+      destination_attribute :sec_node_id
+      public? true
+    end
   end
 
   calculations do
@@ -463,10 +469,18 @@ defmodule SecantService.SecNodes.SecNode do
     calculate :should_purge,
               :boolean,
               SecantService.SecNodes.Calculations.ShouldPurge
+
+    # the readings and the acquisition data
+    calculate :disk_size_bytes,
+              :integer,
+              expr((readings_disk_size_bytes || 0) + (acquisition_data_bytes || 0)) do
+      public? true
+    end
   end
 
   aggregates do
     sum :datapoint_count, [:modules, :parameters], :datapoint_count
-    sum :disk_size_bytes, [:modules, :parameters], :disk_size_bytes
+    sum :readings_disk_size_bytes, [:modules, :parameters], :disk_size_bytes
+    sum :acquisition_data_bytes, :acquisition_cycles, :data_bytes
   end
 end

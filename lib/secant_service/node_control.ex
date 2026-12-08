@@ -1,6 +1,7 @@
 defmodule SecantService.NodeControl do
   require Logger
   alias SecantClient.NodeStatem
+  alias SecantService.AcquisitionData.Decode
   alias SecantService.ValuePath
 
   def change(unsigned_params) do
@@ -669,48 +670,6 @@ defmodule SecantService.NodeControl do
     end
   end
 
-  def validate_matrix(datainfo, value) do
-    # Matrix is transmitted as a JSON object with "len" and "blob" fields
-    if not is_map(value) do
-      {:error, "Matrix must be a JSON object"}
-    else
-      if not (Map.has_key?(value, "len") and Map.has_key?(value, "blob")) do
-        {:error, "Matrix must have 'len' and 'blob' fields"}
-      else
-        len = value["len"]
-        blob = value["blob"]
-
-        # Validate dimensions
-        if not is_list(len) do
-          {:error, "Matrix 'len' field must be an array"}
-        else
-          expected_dimensions = length(datainfo["names"])
-          actual_dimensions = length(len)
-
-          if expected_dimensions != actual_dimensions do
-            {:error,
-             "Matrix has wrong number of dimensions (expected #{expected_dimensions}, got #{actual_dimensions})"}
-          else
-            # Check dimension lengths against maxlen
-            dim_errors =
-              Enum.zip(len, datainfo["maxlen"])
-              |> Enum.filter(fn {actual, max} -> actual > max end)
-
-            if not Enum.empty?(dim_errors) do
-              {actual, max} = hd(dim_errors)
-              {:error, "Matrix dimension exceeds maximum length (#{actual} > #{max})"}
-            else
-              try do
-                # Try to decode the blob (just for validation)
-                _decoded = Base.decode64!(blob)
-                {:ok, value}
-              rescue
-                _ -> {:error, "Invalid base64 encoded matrix data"}
-              end
-            end
-          end
-        end
-      end
-    end
-  end
+  @doc "Checks a matrix value typed in by a user (see `SecantService.AcquisitionData.Decode.check_matrix/2`)."
+  def validate_matrix(datainfo, value), do: Decode.check_matrix(datainfo, value)
 end

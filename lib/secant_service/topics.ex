@@ -23,6 +23,9 @@ defmodule SecantService.Topics do
     * `system_definitions/0`: `{:system_definitions, generation}` after each
       successful load of the definitions directory, from
       `SecantServiceWeb.Systems.Load`
+    * `acquisition_cycles/1`: `{:acquisition_cycle, uuid, cycle_id}` after a
+      change of a session's acquisition cycle is stored, from
+      `SecantService.AcquisitionRecorder`
   """
 
   @type node_id :: {charlist() | String.t(), :inet.port_number()}
@@ -50,6 +53,9 @@ defmodule SecantService.Topics do
 
   @spec system_definitions() :: String.t()
   def system_definitions, do: "system_definitions"
+
+  @spec acquisition_cycles(String.t()) :: String.t()
+  def acquisition_cycles(uuid), do: "acquisition_cycles:" <> uuid
 
   @doc """
   `"host:port"`: how secant_client names a node in its broadcasts (the
