@@ -1,0 +1,173 @@
+defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
+  @moduledoc """
+  The x–y plot's points without the component: what a load gives the
+  chart, and live batches: exact pairs across batches, as-of pairs against
+  the latest `x`, a segment change, series names and colours, log axes.
+  """
+  use ExUnit.Case, async: true
+
+  alias SecantService.PlotDB.XY.Quantity
+  alias SecantServiceWeb.Components.XYPlot.Points
+
+  @t0 1_767_225_600.0
+
+  defp quantity(datainfo, path \\ nil, kind \\ :number) do
+    {:ok, q} =
+      Quantity.new(%{id: System.unique_integer([:positive]), datainfo: datainfo}, path, kind)
+
+    q
+  end
+
+  defp config(opts \\ []) do
+    Map.merge(
+      %{
+        x: quantity(%{"type" => "double"}),
+        y: quantity(%{"type" => "double"}),
+        series: nil,
+        segment: nil,
+        series_name: nil,
+        y_name: "current",
+        pair: :exact,
+        x_log: false,
+        y_log: false
+      },
+      Map.new(opts)
+    )
+  end
+
+  defp r(s, value), do: [value, %{t: @t0 + s}]
+  defp us(s), do: trunc((@t0 + s) * 1_000_000)
+
+  defp start(config, info \\ %{}) do
+    {state, []} = Points.loaded(config, [], Map.merge(%{until: us(0)}, info))
+    state
+  end
+
+  defp added(events),
+    do: for({:add, series, _muted} <- events, s <- series, do: {s.name, s.points})
+
+  describe "exact pairing" do
+    test "pairs reports with equal times, also across batches" do
+      config = config()
+      state = start(config)
+
+      {state, events} =
+        Points.apply_batch(state, %{x: [r(1, 0.1), r(2, 0.2)], y: [r(1, 10.0)]}, config)
+
+      assert added(events) == [{"current", [[0.1, 10.0]]}]
+
+      # the y of the second x comes in the next batch
+      {_state, events} = Points.apply_batch(state, %{y: [r(2, 20.0)]}, config)
+      assert added(events) == [{"current", [[0.2, 20.0]]}]
+    end
+
+    test "reports the load covered are skipped" do
+      config = config()
+      state = start(config, %{until: us(5)})
+
+      {_state, events} =
+        Points.apply_batch(state, %{x: [r(4, 1.0), r(6, 2.0)], y: [r(4, 1.0), r(6, 3.0)]}, config)
+
+      assert added(events) == [{"current", [[2.0, 3.0]]}]
+    end
+
+    test "two members of one value pair in their own report" do
+      loop = %{
+        "type" => "struct",
+        "members" => %{"field" => %{"type" => "double"}, "moment" => %{"type" => "double"}}
+      }
+
+      config = config(x: quantity(loop, "field"), y: quantity(loop, "moment"))
+      reports = [r(1, %{field: 0.1, moment: 2.0}), r(2, %{field: 0.2, moment: 3.5})]
+      {_state, events} = Points.apply_batch(start(config), %{x: reports, y: reports}, config)
+      assert added(events) == [{"current", [[0.1, 2.0], [0.2, 3.5]]}]
+    end
+
+    test "log axes leave out values at or below zero" do
+      config = config(y_log: true)
+      batch = %{x: [r(1, 1.0), r(2, 2.0)], y: [r(1, 0.0), r(2, 1.0e-6)]}
+      {_state, events} = Points.apply_batch(start(config), batch, config)
+      assert added(events) == [{"current", [[2.0, 1.0e-6]]}]
+    end
+  end
+
+  describe "as-of pairing" do
+    test "each y with the latest x within the tolerance; x seeded by the load" do
+      config = config(pair: {:asof, 5_000})
+      state = start(config, %{last_x: {us(-1), 10.0}})
+
+      batch = %{x: [r(3, 10.5)], y: [r(1, 120.0), r(4, 118.0), r(9, 100.0)]}
+      {_state, events} = Points.apply_batch(state, batch, config)
+      # the y at 9 s is 6 s after the latest x
+      assert added(events) == [{"current", [[10.0, 120.0], [10.5, 118.0]]}]
+    end
+
+    test "an x at the same time as a y counts" do
+      config = config(pair: {:asof, 1_000})
+
+      {_state, events} =
+        Points.apply_batch(start(config), %{x: [r(1, 1.0)], y: [r(1, 2.0)]}, config)
+
+      assert added(events) == [{"current", [[1.0, 2.0]]}]
+    end
+  end
+
+  describe "segments" do
+    setup do
+      {:ok, config: config(segment: quantity(%{"type" => "int"}, nil, :state))}
+    end
+
+    test "a change of value resets, and older points of the batch go", %{config: config} do
+      state = start(config, %{segment: {us(-10), 2}})
+
+      batch = %{
+        segment: [r(1, 2), r(3, 3)],
+        x: [r(2, 0.2), r(4, 0.4)],
+        y: [r(2, 20.0), r(4, 40.0)]
+      }
+
+      {state, events} = Points.apply_batch(state, batch, config)
+      assert [:reset, {:add, [%{points: [[0.4, 40.0]]}], []}] = events
+      assert state.segment == {us(3), 3}
+    end
+
+    test "a repeated value keeps the plot", %{config: config} do
+      state = start(config, %{segment: {us(-10), 2}})
+      {_state, events} = Points.apply_batch(state, %{segment: [r(1, 2)]}, config)
+      assert events == []
+    end
+  end
+
+  describe "series" do
+    test "names an enum by member and follows changes within a batch" do
+      direction =
+        quantity(%{"type" => "enum", "members" => %{"up" => 0, "down" => 1}}, nil, :state)
+
+      config = config(series: direction, series_name: "sweep")
+      state = start(config, %{series_value: 0})
+
+      batch = %{series: [r(2, 1)], x: [r(1, 1.0), r(3, 3.0)], y: [r(1, 1.0), r(3, 3.0)]}
+      {state, events} = Points.apply_batch(state, batch, config)
+      assert added(events) == [{"sweep up", [[1.0, 1.0]]}, {"sweep down", [[3.0, 3.0]]}]
+      assert state.series_value == 1
+    end
+
+    test "the latest 12 series have their own colours, older ones are muted" do
+      cycle = quantity(%{"type" => "int"}, nil, :state)
+      config = config(series: cycle, series_name: "cycle")
+      rows = for i <- 0..29, do: {us(i), i * 1.0, i * 1.0, i}
+      {state, series} = Points.loaded(config, rows, %{until: us(30)})
+
+      assert length(series) == 30
+      assert Enum.count(series, & &1.muted) == 18
+      assert %{name: "cycle 29", c: 5, muted: false} = List.last(series)
+      assert %{name: "cycle 17", muted: true} = Enum.at(series, 17)
+
+      # a 31st cycle mutes cycle 18
+      batch = %{series: [r(31, 30)], x: [r(32, 1.0)], y: [r(32, 1.0)]}
+
+      {_state, [{:add, [%{name: "cycle 30", c: 6, muted: false}], ["cycle 18"]}]} =
+        Points.apply_batch(state, batch, config)
+    end
+  end
+end

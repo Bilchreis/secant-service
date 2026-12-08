@@ -153,6 +153,7 @@ and optionally a member `path`.
 | `sv_command` | a button, with a field when the command takes an argument | runs the command |
 | `sv_plot` | the role's module plot, live or recorded | – |
 | `sv_sparkline` | the trend of the role's `value` (and `target`) over 10 minutes, without axes; `param` picks another numeric parameter | – |
+| `sv_xy_plot` | one quantity against another (current against potential), one line per `series`, from the latest change of a `segment`; see below | – |
 | `sv_svg_text` | an SVG `<text>` showing what `sv_value` shows | – |
 | `sv_svg_state` | an SVG group whose state follows a value | toggles a bool or two-member enum |
 
@@ -212,6 +213,51 @@ fresh from the node, replaces the member, checks the whole value against the
 datainfo and sends it. A change another client makes between that read and
 the node applying ours is overwritten, so schemas that want safe member
 writes should mark members optional.
+
+### x–y plots
+
+`sv_xy_plot` plots a quantity `y` against a quantity `x`, live and
+recorded. Instead of a `role` it takes quantities: a role (its `value`),
+`{role, param}` or `{role, param, path}`. `x` and `y` must lead to numbers;
+they can be two members of one struct value. The plot loads its own
+readings, so the view need not declare the parameters, but it must declare
+the roles (an empty list will do).
+
+```elixir
+%SecantServiceWeb.SystemView{
+  required: %{"potential" => [], "current" => []},
+  optional: %{"cycle" => [], "sequence" => []},
+  body: &body/1
+}
+```
+
+```heex
+<.sv_xy_plot sys={@sys} x="potential" y="current" series="cycle" segment="sequence" />
+<.sv_xy_plot sys={@sys} x={{"heater", "target"}} y="resistance" pair={{:asof, 5_000}} />
+<.sv_xy_plot sys={@sys} x={{"loop", "value", "field"}} y={{"loop", "value", "moment"}} y_scale="log" />
+```
+
+- **`pair`** says which readings make a point. `:exact` (the default)
+  pairs readings with the same timestamp: what a node measured together and
+  stamped once, and two members of one value, which always share theirs.
+  An ordinary node stamps each module at its own poll, so its modules
+  rarely pair exactly; for them, and for a setpoint reported only when it
+  changes, `{:asof, ms}` pairs each `y` reading with the latest `x` reading
+  at most `ms` before it.
+- **`series`** (a number, enum, bool or string) picks each point's line by
+  its value at the point, e.g. a cycle number. The latest 12 lines have
+  their own colours and legend entries; older ones are drawn muted.
+- **`segment`**: the plot shows the points from the latest change of its
+  value, e.g. a run number, and starts afresh when it changes. Without one,
+  or before its first reading, the plot shows the last `window` seconds
+  (3600 unless given).
+- **`x_scale`, `y_scale`**: `"linear"` or `"log"`; on a log axis, points
+  at or below zero are left out.
+
+At most 20 000 points are shown, thinned evenly over a long run. In the
+historical view the plot shows what was recorded up to the chosen time,
+and follows it. A plot whose `x` or `y` does not resolve to a number shows
+"No plot".
 
 ### Drawings
 

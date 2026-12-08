@@ -1,0 +1,311 @@
+defmodule SecantServiceWeb.Components.XYPlot.Points do
+  @moduledoc """
+  The points of an x–y plot (`SecantServiceWeb.Components.XYPlot`) and
+  their series, without the component: what a load gives the chart, and
+  how a batch of live reports extends it.
+
+  A point is `{t_us, x, y, series_key}`. A series is keyed by the raw value
+  of the `series` quantity (nil without one), takes the next ordinal when
+  it first appears, and is drawn in colour `ordinal mod 12`. Only the latest
+  12 series are drawn in their colours with a legend entry; older ones are
+  muted.
+
+  ## Live reports
+
+  `apply_batch/3` takes the reports of one plot-data batch, `[[value,
+  %{t: s}]]` per quantity, and works through them in a fixed order:
+  segment reports (a change of value resets the plot), series reports
+  (they advance the series in force), then `x` and `y`, paired as the load
+  pairs them: by the stored timestamp (`trunc(t * 1_000_000)`), keeping an
+  unmatched reading until its partner arrives in a later batch, or as-of
+  against the latest `x`. Reports at or before what the load covered
+  (`until`) are skipped, so a reading is never drawn twice.
+  """
+
+  alias SecantService.PlotDB.XY.Quantity
+  alias SecantServiceWeb.ValueFormat
+
+  @colours 12
+  # unmatched readings kept for a partner in a later batch, at most
+  @max_pending 2_000
+
+  defstruct until: 0,
+            segment: nil,
+            series_value: nil,
+            ordinals: %{},
+            count: 0,
+            muted: 0,
+            pending_x: %{},
+            pending_y: %{},
+            last_x: nil,
+            sent: 0
+
+  @doc """
+  The state after a load: `rows` are `{t_us, x, y, series_key}` in time
+  order. Returns `{state, series}`, `series` as the chart takes it.
+  """
+  def loaded(config, rows, %{until: until} = info) do
+    state = %__MODULE__{
+      until: until,
+      segment: info[:segment],
+      series_value: info[:series_value],
+      last_x: info[:last_x]
+    }
+
+    {state, groups} = group(state, rows)
+
+    {%{state | muted: max(state.count - @colours, 0), sent: length(rows)},
+     entries(config, state, groups)}
+  end
+
+  @doc """
+  Extends the plot with one batch of live reports, `%{x: reports, y: …,
+  series: …, segment: …}`. Returns `{state, events}`, events in order:
+  `:reset` (the segment changed; the chart empties) and `{:add, series,
+  muted_names}`.
+  """
+  def apply_batch(%__MODULE__{} = state, reports, config) do
+    {state, events} = segments(state, Map.get(reports, :segment, []), config)
+    changes = series_changes(state, Map.get(reports, :series, []), config)
+    {state, pairs} = pair(state, Map.get(reports, :x, []), Map.get(reports, :y, []), config)
+
+    from = segment_start(state)
+
+    points =
+      pairs
+      |> Enum.filter(fn {t, x, y} -> t >= from and drawable?(x, y, config) end)
+      |> Enum.map(fn {t, x, y} -> {t, x, y, series_at(state.series_value, changes, t)} end)
+
+    state = %{state | series_value: last_series(state.series_value, changes)}
+
+    case points do
+      [] ->
+        {state, events}
+
+      points ->
+        before = state.muted
+        {state, groups} = group(state, points)
+        muted = max(state.count - @colours, 0)
+        state = %{state | muted: muted, sent: state.sent + length(points)}
+
+        newly_muted =
+          if muted > before, do: names_of(config, state, before..(muted - 1)//1), else: []
+
+        {state, events ++ [{:add, entries(config, state, groups), newly_muted}]}
+    end
+  end
+
+  @doc "The number of colours, and so of series drawn in their own colour."
+  def colours, do: @colours
+
+  @doc """
+  The name of a series: the series module's name and the value, an enum
+  value by its member; the `y` name without a series quantity.
+  """
+  def series_name(%{series: nil, y_name: y_name}, _key), do: y_name
+
+  def series_name(%{series: %Quantity{datainfo: datainfo}, series_name: name}, key),
+    do: "#{name} #{format(key, datainfo)}"
+
+  defp format(nil, _datainfo), do: "—"
+
+  defp format(key, %{"type" => "enum"} = datainfo) when is_integer(key),
+    do: ValueFormat.enum_name(key, datainfo)
+
+  defp format(key, _datainfo) when is_float(key), do: ValueFormat.number(key)
+  defp format(key, _datainfo), do: to_string(key)
+
+  # -- segments ---------------------------------------------------------------
+
+  # a change of the segment value resets the plot: what is older goes
+  defp segments(state, reports, config) do
+    reports
+    |> values(config.segment)
+    |> Enum.reject(fn {t, _} -> t <= state.until end)
+    |> Enum.reduce({state, []}, fn {t, v}, {state, events} ->
+      case state.segment do
+        {_start, ^v} ->
+          {state, events}
+
+        _ ->
+          reset = %{
+            state
+            | segment: {t, v},
+              ordinals: %{},
+              count: 0,
+              muted: 0,
+              pending_x: %{},
+              pending_y: %{},
+              sent: 0
+          }
+
+          {reset, [:reset | events] |> Enum.uniq()}
+      end
+    end)
+  end
+
+  defp segment_start(%{segment: {start, _}}), do: start
+  defp segment_start(_state), do: 0
+
+  # -- series -------------------------------------------------------------------
+
+  defp series_changes(_state, _reports, %{series: nil}), do: []
+
+  defp series_changes(state, reports, config) do
+    reports
+    |> values(config.series)
+    |> Enum.reject(fn {t, _} -> t <= state.until end)
+  end
+
+  # the series in force at `t`: the latest change at or before it
+  defp series_at(current, changes, t) do
+    Enum.reduce_while(changes, current, fn
+      {ct, v}, _acc when ct <= t -> {:cont, v}
+      _, acc -> {:halt, acc}
+    end)
+  end
+
+  defp last_series(current, []), do: current
+  defp last_series(_current, changes), do: changes |> List.last() |> elem(1)
+
+  # -- pairing ----------------------------------------------------------------
+
+  defp pair(state, x_reports, y_reports, config) do
+    xs = x_reports |> values(config.x) |> Enum.reject(fn {t, _} -> t <= state.until end)
+    ys = y_reports |> values(config.y) |> Enum.reject(fn {t, _} -> t <= state.until end)
+
+    case config.pair do
+      :exact -> exact(state, xs, ys)
+      {:asof, ms} -> asof(state, xs, ys, ms * 1000)
+    end
+  end
+
+  defp exact(state, xs, ys) do
+    {px, py, pairs} =
+      Enum.reduce(xs, {state.pending_x, state.pending_y, []}, fn {t, x}, {px, py, pairs} ->
+        case Map.pop(py, t) do
+          {nil, py} -> {Map.put(px, t, x), py, pairs}
+          {y, py} -> {px, py, [{t, x, y} | pairs]}
+        end
+      end)
+
+    {px, py, pairs} =
+      Enum.reduce(ys, {px, py, pairs}, fn {t, y}, {px, py, pairs} ->
+        case Map.pop(px, t) do
+          {nil, px} -> {px, Map.put(py, t, y), pairs}
+          {x, px} -> {px, py, [{t, x, y} | pairs]}
+        end
+      end)
+
+    pairs = Enum.sort_by(pairs, &elem(&1, 0))
+
+    # an unmatched reading older than the newest pair will find no partner
+    newest = if pairs == [], do: nil, else: pairs |> List.last() |> elem(0)
+
+    {%{state | pending_x: prune(px, newest), pending_y: prune(py, newest)}, pairs}
+  end
+
+  defp prune(pending, newest) do
+    pending = if newest, do: Map.reject(pending, fn {t, _} -> t < newest end), else: pending
+
+    if map_size(pending) > @max_pending,
+      do: pending |> Enum.sort() |> Enum.take(-@max_pending) |> Map.new(),
+      else: pending
+  end
+
+  # x before y at equal times: a reading at the same time is "at or before"
+  defp asof(state, xs, ys, tolerance) do
+    events =
+      Enum.sort_by(
+        Enum.map(xs, fn {t, v} -> {t, 0, v} end) ++ Enum.map(ys, fn {t, v} -> {t, 1, v} end),
+        fn {t, kind, _} -> {t, kind} end
+      )
+
+    {last_x, pairs} =
+      Enum.reduce(events, {state.last_x, []}, fn
+        {t, 0, x}, {_last, pairs} ->
+          {{t, x}, pairs}
+
+        {t, 1, y}, {{tx, x} = last, pairs} when t - tx <= tolerance ->
+          {last, [{t, x, y} | pairs]}
+
+        {_t, 1, _y}, acc ->
+          acc
+      end)
+
+    {%{state | last_x: last_x}, Enum.reverse(pairs)}
+  end
+
+  defp drawable?(x, y, config),
+    do: not (config.x_log and x <= 0) and not (config.y_log and y <= 0)
+
+  # [{t_us, value}] of the reports with a value of the quantity's kind
+  defp values(_reports, nil), do: []
+
+  defp values(reports, quantity) do
+    reports
+    |> Enum.flat_map(fn
+      [raw, %{t: t}] when is_number(t) ->
+        case Quantity.value(quantity, raw) do
+          nil -> []
+          v -> [{trunc(t * 1_000_000), v}]
+        end
+
+      _ ->
+        []
+    end)
+    |> Enum.sort_by(&elem(&1, 0))
+  end
+
+  # -- series bookkeeping -----------------------------------------------------
+
+  # points grouped by series in order of first appearance; new series get
+  # the next ordinals
+  defp group(state, points) do
+    Enum.reduce(points, {state, []}, fn {_t, x, y, key}, {state, groups} ->
+      state =
+        if Map.has_key?(state.ordinals, key),
+          do: state,
+          else: %{
+            state
+            | ordinals: Map.put(state.ordinals, key, state.count),
+              count: state.count + 1
+          }
+
+      groups =
+        case List.keyfind(groups, key, 0) do
+          nil -> groups ++ [{key, [[x, y]]}]
+          {^key, ps} -> List.keyreplace(groups, key, 0, {key, [[x, y] | ps]})
+        end
+
+      {state, groups}
+    end)
+    |> then(fn {state, groups} ->
+      {state, Enum.map(groups, fn {key, ps} -> {key, Enum.reverse(ps)} end)}
+    end)
+  end
+
+  defp entries(config, state, groups) do
+    muted = max(state.count - @colours, 0)
+
+    Enum.map(groups, fn {key, points} ->
+      ordinal = Map.fetch!(state.ordinals, key)
+
+      %{
+        name: series_name(config, key),
+        c: rem(ordinal, @colours),
+        muted: ordinal < muted,
+        points: points
+      }
+    end)
+  end
+
+  defp names_of(config, state, range) do
+    by_ordinal = Map.new(state.ordinals, fn {key, ordinal} -> {ordinal, key} end)
+
+    for ordinal <- range,
+        key = Map.get(by_ordinal, ordinal, :none),
+        key != :none,
+        do: series_name(config, key)
+  end
+end

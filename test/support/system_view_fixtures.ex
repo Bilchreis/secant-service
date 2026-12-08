@@ -116,6 +116,59 @@ defmodule SecantServiceWeb.SystemViewFixtures do
     state
   end
 
+  @doc """
+  A raw description of a node with the x–y test system `xy1` (`XYPlots:0`):
+  `xy_x` (V) and `xy_y` (A) numbers, `xy_series` an enum (`up`, `down`),
+  `xy_segment` an int, `xy_loop` a struct of `field` (T), `moment` and
+  `label` (a string), and `xy_setpoint` with a `value` and a `target`.
+  """
+  def xy_description(node_id) do
+    loop = %{
+      type: "struct",
+      members: %{
+        field: %{type: "double", unit: "T"},
+        moment: %{type: "double"},
+        label: %{type: "string"}
+      }
+    }
+
+    "eq-xy-#{elem(node_id, 1)}"
+    |> raw_description(%{
+      "xy_x" => ~w(value),
+      "xy_y" => ~w(value),
+      "xy_series" => ~w(value),
+      "xy_segment" => ~w(value),
+      "xy_loop" => ~w(value),
+      "xy_setpoint" => ~w(value target)
+    })
+    |> put_systems(%{
+      xy1: %{
+        system: "XYPlots:0",
+        modules: %{
+          x: "xy_x",
+          y: "xy_y",
+          series: "xy_series",
+          segment: "xy_segment",
+          loop: "xy_loop",
+          setpoint: "xy_setpoint"
+        }
+      }
+    })
+    |> put_value("xy_x", %{type: "double", unit: "V"})
+    |> put_value("xy_y", %{type: "double", unit: "A"})
+    |> put_value("xy_series", %{type: "enum", members: %{up: 0, down: 1}})
+    |> put_value("xy_segment", %{type: "int", min: 0, max: 1000})
+    |> put_value("xy_loop", loop)
+  end
+
+  defp put_value(raw, module, datainfo),
+    do:
+      put_accessible(raw, module, :value, %{
+        datainfo: datainfo,
+        readonly: true,
+        description: "value"
+      })
+
   def put_accessible(raw, name, param, data) do
     if Map.has_key?(raw.modules, String.to_atom(name)),
       do: put_in(raw, [:modules, String.to_atom(name), :accessibles, param], data),
