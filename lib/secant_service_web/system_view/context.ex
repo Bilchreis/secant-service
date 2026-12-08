@@ -17,6 +17,10 @@ defmodule SecantServiceWeb.SystemView.Context do
     * `drafts`: text typed per target and its validation error,
       `%{text: text, error: message | nil}`.
     * `location`: the prefix of every widget's DOM id on this page.
+
+  A LiveView component that a body renders may read `writes` and `drafts`
+  too, for the commands it runs with
+  `SecantServiceWeb.SystemView.run_command/4`.
   """
 
   defstruct system: %{},

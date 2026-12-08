@@ -538,4 +538,53 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       assert_patch(view, history_path(node, at: "2026-03-02T17:00:00.000Z"))
     end
   end
+
+  describe "a view's component" do
+    alias SecantServiceWeb.SystemView.Context
+    alias SecantServiceWeb.TestSystems.SampleQueue
+
+    test "renders with its state, and its command sends nothing and fails nothing" do
+      Application.put_env(:secant_service, :systems, [SampleQueue])
+
+      systems = %{
+        "queue1" => %{"system" => "SampleQueue:0", "modules" => %{"queue" => "queue_mod"}}
+      }
+
+      node = generate(sec_node(custom_properties: %{"systems" => systems}))
+
+      module =
+        generate(
+          sec_module(sec_node_id: node.uuid, name: "queue_mod", interface_classes: ["Readable"])
+        )
+
+      value = generate(parameter(name: "value", module_id: module.id))
+
+      %Ash.BulkResult{status: :success} =
+        SecNodes.insert_readings([Storage.to_row(4.0, value, at("2026-03-02T08:00:00Z"), %{})])
+
+      {:ok, _} =
+        SecNodes.record_span(%{
+          id: Ecto.UUID.generate(),
+          sec_node_id: node.uuid,
+          started_at: at("2026-03-02T08:00:00Z"),
+          alive_until: at("2026-03-02T09:00:00Z"),
+          ended_at: at("2026-03-02T09:00:00Z"),
+          end_reason: :stopped
+        })
+
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}/systems/queue1")
+      render_async(view, 2_000)
+
+      id = Widgets.dom_id(%{location: Context.location(node.uuid, "queue1")}, ["queue", "mover"])
+      assert has_element?(view, "#history-body #sv-queue-value", "4.0")
+      assert has_element?(view, "##{id}-move[disabled]")
+
+      # the event, however the browser came to send it
+      view |> with_target("##{id}") |> render_click("move", %{})
+      assert has_element?(view, "##{id}-clicks", "1")
+      refute has_element?(view, "##{id}-invalid")
+      assert has_element?(view, "##{id}-run", "")
+      refute_received {:sv_command, _, _, _}
+    end
+  end
 end

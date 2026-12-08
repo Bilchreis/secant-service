@@ -2,7 +2,7 @@ defmodule SecantServiceWeb.SystemViewFixtures do
   @moduledoc """
   Descriptions of nodes with SECoP systems for the system view tests: a power
   supply `mag5t_x` in a vector magnet `mag5t`, an older power supply without
-  a view, and a gas manifold.
+  a view, a gas manifold and a queue.
   """
   import SecantService.NodeFixtures
 
@@ -68,6 +68,29 @@ defmodule SecantServiceWeb.SystemViewFixtures do
       datainfo: %{type: "double", min: 0, max: 100},
       readonly: false,
       description: "setpoint"
+    })
+  end
+
+  @doc """
+  A raw description of a node with the queue `queue1`: module `queue_mod`
+  with `value` and the command `_move`, whose argument is a struct of `ids`
+  (strings) and `position` (0 or 1).
+  """
+  def queue_description(node_id) do
+    argument = %{
+      type: "struct",
+      members: %{
+        ids: %{type: "array", members: %{type: "string"}, maxlen: 10},
+        position: %{type: "int", min: 0, max: 1}
+      }
+    }
+
+    "eq-queue-#{elem(node_id, 1)}"
+    |> raw_description(%{"queue_mod" => ~w(value status)})
+    |> put_systems(%{queue1: %{system: "SampleQueue:0", modules: %{queue: "queue_mod"}}})
+    |> put_accessible("queue_mod", :_move, %{
+      datainfo: %{type: "command", argument: argument},
+      description: "move"
     })
   end
 

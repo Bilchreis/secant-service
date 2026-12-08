@@ -838,4 +838,157 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert_receive {:fake_request, _, {:change, _, "setpoint", "5"}}, 2_000
     end
   end
+
+  describe "a view's component" do
+    alias SecantServiceWeb.SystemView.Context
+    alias SecantServiceWeb.TestSystems.SampleQueue
+
+    setup ctx do
+      Application.put_env(:secant_service, :systems, [SampleQueue])
+      %{path: ~p"/systems/#{topic(ctx.node_id)}/queue1"}
+    end
+
+    defp open_queue(ctx), do: open(ctx, queue_description(ctx.node_id))
+
+    # the DOM id of the view's component
+    defp mover(ctx),
+      do:
+        Widgets.dom_id(%{location: Context.location(uuid(ctx.node_id), "queue1")}, [
+          "queue",
+          "mover"
+        ])
+
+    defp click_move(view, ctx),
+      do: view |> element("##{mover(ctx)}-move") |> render_click()
+
+    defp moves(node_id),
+      do:
+        for(
+          {:do, "queue_mod", "_move", json} <- FakeNodeStatem.requests(node_id),
+          do: Jason.decode!(json)
+        )
+
+    test "runs a declared command with the argument it built, and shows the outcome", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      assert has_element?(view, "#sv-queue-body ##{id}-clicks", "0")
+
+      click_move(view, ctx)
+
+      eventually(fn -> moves(ctx.node_id) == [%{"ids" => ["a"], "position" => 0}] end)
+      eventually(fn -> has_element?(view, "##{id}-run", "Done") end)
+      assert has_element?(view, "##{id}-clicks", "1")
+    end
+
+    test "a command the view does not declare, or a malformed one, sends nothing", ctx do
+      view = open_queue(ctx)
+
+      # as `SystemView.run_command/4` sends them
+      send(view.pid, {:sv_command, "queue", "stop", nil})
+      send(view.pid, {:sv_command, "other", "_move", ~s({"ids": [], "position": 0})})
+      send(view.pid, {:sv_command, "queue", "_move", %{"ids" => [], "position" => 0}})
+      send(view.pid, {:sv_command, "queue", :_move, nil})
+
+      # a refusal starts no task: once the messages are handled, nothing can follow
+      assert render(view) =~ mover(ctx)
+      assert FakeNodeStatem.requests(ctx.node_id) == []
+    end
+
+    test "an invalid argument is not sent, and its error is shown by the component", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+
+      # positions 0 and 1 are valid
+      click_move(view, ctx)
+      eventually(fn -> has_element?(view, "##{id}-run", "Done") end)
+      click_move(view, ctx)
+      eventually(fn -> length(moves(ctx.node_id)) == 2 end)
+      eventually(fn -> has_element?(view, "##{id}-run", "Done") end)
+      refute has_element?(view, "##{id}-invalid")
+
+      click_move(view, ctx)
+      assert has_element?(view, "##{id}-invalid")
+      assert length(moves(ctx.node_id)) == 2
+    end
+
+    test "the node's error is shown by the component", ctx do
+      view = open_queue(ctx)
+
+      FakeNodeStatem.set_reply(
+        ctx.node_id,
+        :do,
+        {:error, :do, "queue_mod:_move", "CommandFailed", "queue is locked", %{}}
+      )
+
+      click_move(view, ctx)
+
+      eventually(fn ->
+        has_element?(view, "##{mover(ctx)}-run", "Rejected by node: CommandFailed")
+      end)
+    end
+
+    test "a second run while one is pending is not sent", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      FakeNodeStatem.hold(ctx.node_id, :do)
+
+      click_move(view, ctx)
+      eventually(fn -> length(moves(ctx.node_id)) == 1 end)
+      assert has_element?(view, "##{id}-run", "Running")
+
+      click_move(view, ctx)
+      assert has_element?(view, "##{id}-clicks", "2")
+
+      FakeNodeStatem.release(ctx.node_id, :do)
+      eventually(fn -> has_element?(view, "##{id}-run", "Done") end)
+      assert moves(ctx.node_id) == [%{"ids" => ["a"], "position" => 0}]
+    end
+
+    test "nothing is sent while the node is disconnected", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      state = node_state(ctx.node_id, queue_description(ctx.node_id), uuid(ctx.node_id))
+
+      broadcast(
+        "state_change",
+        {:state_change, topic(ctx.node_id), %{state | state: :disconnected}}
+      )
+
+      eventually(fn -> has_element?(view, "##{id}-move[disabled]") end)
+
+      # the event, however the browser came to send it
+      view |> with_target("##{id}") |> render_click("move", %{})
+      assert has_element?(view, "##{id}-clicks", "1")
+      assert FakeNodeStatem.requests(ctx.node_id) == []
+    end
+
+    test "keeps its state while the view's values update", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      click_move(view, ctx)
+      click_move(view, ctx)
+
+      send_value_update(ctx.node_id, "queue_mod", "value", [42.5, %{t: @t}])
+      eventually(fn -> has_element?(view, "#sv-queue-value", "42.5") end)
+      assert has_element?(view, "##{id}-clicks", "2")
+    end
+
+    test "starts anew after a definitions load", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      click_move(view, ctx)
+      assert has_element?(view, "##{id}-clicks", "1")
+
+      Phoenix.PubSub.broadcast(
+        SecantService.PubSub,
+        SecantService.Topics.system_definitions(),
+        {:system_definitions, 2}
+      )
+
+      {to, _flash} = assert_redirect(view, 2_000)
+      {:ok, fresh, _html} = live(ctx.conn, to)
+      render_async(fresh, 2_000)
+      assert has_element?(fresh, "##{id}-clicks", "0")
+    end
+  end
 end
