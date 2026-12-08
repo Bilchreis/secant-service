@@ -52,7 +52,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
               <td class="whitespace-nowrap tabular-nums">
                 <%= if cycle.state == :open do %>
                   <span class="inline-flex items-center gap-1.5" data-role="running">
-                    <span class="size-2 animate-pulse rounded-full bg-st-busy"></span> running
+                    <span class="size-2 animate-pulse rounded-full bg-st-busy-fill"></span> running
                   </span>
                 <% else %>
                   {format_time(cycle.ended_at)}

@@ -1,17 +1,24 @@
 defmodule SecantServiceWeb.Components.HistoryDB do
+  @moduledoc """
+  The history of a module or parameter: a chart of its recorded readings, or a
+  table for values that are not plotted.
+  """
+
   use Phoenix.LiveComponent
   import SecantServiceWeb.CoreComponents
   require Logger
-  alias SecantService.SecNodes
+  alias Phoenix.LiveView.AsyncResult
+  alias Phoenix.LiveView.JS
   alias SecantService.PlotDB
   alias SecantService.PlotDB.Bands
   alias SecantService.PlotDB.Builders
+  alias SecantService.PlotDB.DTypes.ArrayLatest
+  alias SecantService.PlotDB.DTypes.Struct, as: StructDType
   alias SecantService.PlotDB.Gaps
   alias SecantService.PlotDB.History
-  alias SecantService.PlotDB.DTypes.ArrayLatest
+  alias SecantService.PlotDB.TimePlot
+  alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
-  alias Phoenix.LiveView.JS
-  alias Phoenix.LiveView.AsyncResult
 
   defp get_tabledata(secop_obj, params \\ %{}) do
     parameter = get_parameter(secop_obj)
@@ -42,7 +49,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     max(map_size(fields) * 80, base)
   end
 
-  defp chart_height(plot, base), do: max(SecantService.PlotDB.TimePlot.min_height(plot), base)
+  defp chart_height(plot, base), do: max(TimePlot.min_height(plot), base)
 
   defp get_parameter(secop_obj) do
     case secop_obj do
@@ -638,8 +645,8 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
     plot =
       plot
-      |> SecantService.PlotDB.DTypes.Struct.fit_height(height)
-      |> SecantService.PlotDB.TimePlot.fit_height(height)
+      |> StructDType.fit_height(height)
+      |> TimePlot.fit_height(height)
 
     socket =
       socket

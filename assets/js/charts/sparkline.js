@@ -2,9 +2,11 @@ import * as echarts from "echarts";
 import { CHART_PALETTE, ThemeWatch, escHtml, formatAxisNumber, isDarkTheme } from "./common";
 
 // ---------------------------------------------------------------------------
-// Sparkline: 10-minute trend of a module's value (and target) on the cards.
-// The server sends the history once and then only new readings. Drawn with a
-// small ECharts instance (SVG renderer, no axes) so hovering shows the value.
+// Sparkline: 10-minute trend of a module's value (and target) on the cards
+// and in system views, where it may be any other parameter instead. The server sends the history once and then only new
+// readings. Drawn with a small ECharts instance (SVG renderer, no axes) so
+// hovering shows the value. A history with an `end` is that of a historical
+// view: the 10 minutes before that time, replaced whole with each new time.
 // ---------------------------------------------------------------------------
 
 const SPARK_WINDOW_MS = 10 * 60 * 1000;
@@ -107,15 +109,22 @@ export const Sparkline = {
     this.skew = 0; // node clock minus browser clock, from the newest readings
     this._visible = true;
     this.unit = this.el.dataset.unit || "";
+    this.label = this.el.dataset.label || "value"; // the parameter's name
     const lim = (k) => (this.el.dataset[k] === undefined || this.el.dataset[k] === "" ? null : Number(this.el.dataset[k]));
     this.limMin = lim("min");
     this.limMax = lim("max");
     this.box = this.el.querySelector("[data-role=chart]");
     this.empty = this.el.querySelector("[data-role=empty]");
 
+    this.end = null; // the time a historical trend ends at; null: now
     this.handleEvent(`spark-init-${this.el.id}`, (history) => {
+      this.end = typeof history.end === "number" ? history.end : null;
       ["value", "target"].forEach((s) => {
         const hist = history[s] || [];
+        if (this.end !== null) {
+          this.series[s] = hist;
+          return;
+        }
         const lastT = hist.length ? hist[hist.length - 1][0] : -Infinity;
         // keep live readings that arrived while the history was loading
         this.series[s] = hist.concat(this.series[s].filter((p) => p[0] > lastT));
@@ -223,7 +232,7 @@ export const Sparkline = {
           `<span style="opacity:.7">${label}</span><b style="font-variant-numeric:tabular-nums">${fmt(v)}</b></div>`;
     return (
       `<div style="opacity:.7;margin-bottom:2px">${sparkTime(t)}</div>` +
-      row("value", at(this.series.value)) +
+      row(escHtml(this.label), at(this.series.value)) +
       row("target", at(this.series.target))
     );
   },
@@ -237,7 +246,7 @@ export const Sparkline = {
   },
 
   draw() {
-    const now = Date.now() + this.skew;
+    const now = this.end !== null ? this.end : Date.now() + this.skew;
     const cutoff = now - SPARK_WINDOW_MS;
     this.series.value = this._trim(this.series.value, cutoff);
     this.series.target = this._trim(this.series.target, cutoff);

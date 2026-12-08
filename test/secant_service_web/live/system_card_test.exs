@@ -6,6 +6,7 @@ defmodule SecantServiceWeb.SystemCardTest do
   """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
+  alias SecantServiceWeb.DashboardLive.Index
   alias SecantServiceWeb.TestSystems.MfcGroup
   alias SecantServiceWeb.TestSystems.PowerSupply
   alias SecantServiceWeb.TestSystems.ViewOnly
@@ -174,7 +175,7 @@ defmodule SecantServiceWeb.SystemCardTest do
   describe "live values" do
     test "card_route sends shown parameters that no other route reaches" do
       shown = MapSet.new([{"m", "control_active"}, {"m", "goal"}, {"m", "value"}])
-      route = &SecantServiceWeb.DashboardLive.Index.card_route/3
+      route = &Index.card_route/3
 
       assert route.(shown, "m", "control_active")
       assert route.(shown, "m", "goal")
@@ -362,12 +363,15 @@ defmodule SecantServiceWeb.SystemCardTest do
       assert view |> element("#system-view-link-mag5t_x") |> render() =~
                ~s(href="/systems/#{URI.encode_www_form(topic(ctx.node_id))}/mag5t_x")
 
-      # only a top level system gets a link on the folded line
-      refute has_element?(view, "#system-top-view-link-mag5t_x")
+      # the folded line names the top level systems without linking them
+      refute has_element?(view, "#node-systems-tree summary a")
 
       # no view: a version the definition does not handle
       refute has_element?(view, "#system-view-link-old_ps")
-      refute has_element?(view, "#system-top-view-link-old_ps")
+
+      # no top level system has a view, so the header has no button to one
+      refute has_element?(view, "#open-system-view")
+      refute has_element?(view, "#system-views-menu")
     end
 
     test "a view-only system gets its link after a definitions load", ctx do
@@ -387,8 +391,39 @@ defmodule SecantServiceWeb.SystemCardTest do
       {path, _flash} = assert_redirect(view, 1_000)
       {:ok, fresh, _html} = live(ctx.conn, path)
       assert has_element?(fresh, "#system-view-link-panel1")
-      # a top level system links its view without unfolding the tree
-      assert has_element?(fresh, "#system-top-view-link-panel1")
+
+      # the one top level system with a view opens from the header's button
+      assert fresh |> element("#open-system-view") |> render() =~
+               ~s(href="/systems/#{URI.encode_www_form(topic(ctx.node_id))}/panel1")
+
+      refute has_element?(fresh, "#system-views-menu")
+    end
+
+    test "several top level systems with a view open from a menu", ctx do
+      Application.put_env(:secant_service, :systems, [ViewOnly])
+
+      systems = %{
+        panel1: %{system: "Panel:0", modules: %{main: "magcur_x"}},
+        panel2: %{system: "Panel:0", modules: %{main: "magvolt_x"}},
+        # no view: a version the definition does not handle
+        panel3: %{system: "Panel:1", modules: %{main: "magres_x"}}
+      }
+
+      view = open(ctx, description(ctx.node_id, systems))
+      address = URI.encode_www_form(topic(ctx.node_id))
+
+      refute has_element?(view, "#open-system-view")
+
+      for name <- ~w(panel1 panel2) do
+        assert view |> element("#system-views-menu a#open-system-view-#{name}") |> render() =~
+                 ~s(href="/systems/#{address}/#{name}")
+      end
+
+      # listed, but not a link
+      assert has_element?(
+               view,
+               "#system-views-menu span#open-system-view-panel3[aria-disabled=true]"
+             )
     end
   end
 end

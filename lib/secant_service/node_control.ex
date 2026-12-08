@@ -1,4 +1,9 @@
 defmodule SecantService.NodeControl do
+  @moduledoc """
+  Changes parameters and runs commands on SEC nodes from form input, and
+  validates the input against the SECoP datainfo first.
+  """
+
   require Logger
   alias SecantClient.NodeStatem
   alias SecantService.AcquisitionData.Decode
@@ -527,17 +532,16 @@ defmodule SecantService.NodeControl do
     end
   end
 
+  def validate_enum(_datainfo, value) when not is_integer(value),
+    do: {:error, "Enum value must be an integer"}
+
   def validate_enum(datainfo, value) do
-    if not is_integer(value) do
-      {:error, "Enum value must be an integer"}
+    members = Map.values(datainfo["members"])
+
+    if value in members do
+      {:ok, value}
     else
-      # Check if value is in the members values
-      if Map.values(datainfo["members"]) |> Enum.member?(value) do
-        {:ok, value}
-      else
-        valid_values = Map.values(datainfo["members"]) |> Enum.join(", ")
-        {:error, "Invalid enum value. Must be one of: #{valid_values}"}
-      end
+      {:error, "Invalid enum value. Must be one of: #{Enum.join(members, ", ")}"}
     end
   end
 
@@ -562,114 +566,92 @@ defmodule SecantService.NodeControl do
   end
 
   def validate_blob(datainfo, value) do
-    try do
-      decoded = Base.decode64!(value)
-      size = byte_size(decoded)
+    size = byte_size(Base.decode64!(value))
 
-      cond do
-        Map.has_key?(datainfo, "maxbytes") and size > datainfo["maxbytes"] ->
-          {:error, "Blob exceeds maximum size of #{datainfo["maxbytes"]} bytes"}
+    cond do
+      Map.has_key?(datainfo, "maxbytes") and size > datainfo["maxbytes"] ->
+        {:error, "Blob exceeds maximum size of #{datainfo["maxbytes"]} bytes"}
 
-        Map.has_key?(datainfo, "minbytes") and size < datainfo["minbytes"] ->
-          {:error, "Blob is smaller than minimum size of #{datainfo["minbytes"]} bytes"}
+      Map.has_key?(datainfo, "minbytes") and size < datainfo["minbytes"] ->
+        {:error, "Blob is smaller than minimum size of #{datainfo["minbytes"]} bytes"}
 
-        true ->
-          {:ok, value}
-      end
-    rescue
-      _ -> {:error, "Invalid base64 encoded string"}
+      true ->
+        {:ok, value}
     end
+  rescue
+    _ -> {:error, "Invalid base64 encoded string"}
   end
+
+  def validate_array(_datainfo, value) when not is_list(value),
+    do: {:error, "Value must be an array"}
 
   def validate_array(datainfo, value) do
-    if not is_list(value) do
-      {:error, "Value must be an array"}
-    else
-      size = length(value)
+    size = length(value)
 
-      cond do
-        Map.has_key?(datainfo, "maxlen") and size > datainfo["maxlen"] ->
-          {:error, "Array exceeds maximum length of #{datainfo["maxlen"]} items"}
+    cond do
+      Map.has_key?(datainfo, "maxlen") and size > datainfo["maxlen"] ->
+        {:error, "Array exceeds maximum length of #{datainfo["maxlen"]} items"}
 
-        Map.has_key?(datainfo, "minlen") and size < datainfo["minlen"] ->
-          {:error, "Array is shorter than minimum length of #{datainfo["minlen"]} items"}
+      Map.has_key?(datainfo, "minlen") and size < datainfo["minlen"] ->
+        {:error, "Array is shorter than minimum length of #{datainfo["minlen"]} items"}
 
-        true ->
-          # Validate each element against the member type
-          results = Enum.map(value, &validate_against_datainfo(datainfo["members"], &1))
-          errors = Enum.filter(results, fn {status, _} -> status == :error end)
-
-          if Enum.empty?(errors) do
-            {:ok, value}
-          else
-            # Return first error
-            hd(errors)
-          end
-      end
+      true ->
+        value
+        |> Enum.map(&validate_against_datainfo(datainfo["members"], &1))
+        |> first_error(value)
     end
   end
+
+  def validate_tuple(_datainfo, value) when not is_list(value),
+    do: {:error, "Value must be a tuple (JSON array)"}
 
   def validate_tuple(datainfo, value) do
-    if not is_list(value) do
-      {:error, "Value must be a tuple (JSON array)"}
+    members = datainfo["members"]
+
+    if length(value) == length(members) do
+      value
+      |> Enum.zip(members)
+      |> Enum.map(fn {val, type} -> validate_against_datainfo(type, val) end)
+      |> first_error(value)
     else
-      value_size = length(value)
-      expected_size = length(datainfo["members"])
-
-      if value_size != expected_size do
-        {:error, "Tuple must have exactly #{expected_size} elements, got #{value_size}"}
-      else
-        # Validate each element against corresponding member type
-        results =
-          Enum.zip(value, datainfo["members"])
-          |> Enum.map(fn {val, type} -> validate_against_datainfo(type, val) end)
-
-        errors = Enum.filter(results, fn {status, _} -> status == :error end)
-
-        if Enum.empty?(errors) do
-          {:ok, value}
-        else
-          # Return first error
-          hd(errors)
-        end
-      end
+      {:error, "Tuple must have exactly #{length(members)} elements, got #{length(value)}"}
     end
   end
 
+  def validate_struct(_datainfo, value) when not is_map(value),
+    do: {:error, "Value must be a struct (JSON object)"}
+
   def validate_struct(datainfo, value) do
-    if not is_map(value) do
-      {:error, "Value must be a struct (JSON object)"}
-    else
-      # Get required member keys (all members except optional ones)
-      optional_members = Map.get(datainfo, "optional", [])
-      required_keys = Map.keys(datainfo["members"]) -- optional_members
+    # every member that isn't optional is required
+    optional_members = Map.get(datainfo, "optional", [])
+    required_keys = Map.keys(datainfo["members"]) -- optional_members
 
-      # Check if all required keys are present
-      missing_keys = Enum.filter(required_keys, fn key -> not Map.has_key?(value, key) end)
-
-      if not Enum.empty?(missing_keys) do
-        {:error, "Missing required fields: #{Enum.join(missing_keys, ", ")}"}
-      else
-        # Validate each present field against its type definition
-        results =
-          for {k, v} <- value, Map.has_key?(datainfo["members"], k) do
-            member_type = datainfo["members"][k]
-            {k, validate_against_datainfo(member_type, v)}
-          end
-
-        errors = Enum.filter(results, fn {_, {status, _}} -> status == :error end)
-
-        if Enum.empty?(errors) do
-          {:ok, value}
-        else
-          # Return first error with field name
-          {field, {_, msg}} = hd(errors)
-          {:error, "Field '#{field}': #{msg}"}
-        end
-      end
+    case Enum.reject(required_keys, &Map.has_key?(value, &1)) do
+      [] -> validate_struct_members(datainfo["members"], value)
+      missing_keys -> {:error, "Missing required fields: #{Enum.join(missing_keys, ", ")}"}
     end
+  end
+
+  # Validates each field that is a member; the first error names its field.
+  defp validate_struct_members(members, value) do
+    error =
+      Enum.find_value(value, fn {k, v} ->
+        with true <- Map.has_key?(members, k),
+             {:error, msg} <- validate_against_datainfo(members[k], v) do
+          {:error, "Field '#{k}': #{msg}"}
+        else
+          _ -> nil
+        end
+      end)
+
+    error || {:ok, value}
   end
 
   @doc "Checks a matrix value typed in by a user (see `SecantService.AcquisitionData.Decode.check_matrix/2`)."
   def validate_matrix(datainfo, value), do: Decode.check_matrix(datainfo, value)
+
+  # `{:ok, value}`, or the first error of the results
+  defp first_error(results, value) do
+    Enum.find(results, {:ok, value}, &match?({:error, _}, &1))
+  end
 end

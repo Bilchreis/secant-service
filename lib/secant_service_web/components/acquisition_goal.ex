@@ -96,7 +96,7 @@ defmodule SecantServiceWeb.Components.AcquisitionGoal do
         aria-valuenow={round(@progress * 100)}
       >
         <div
-          class="h-full rounded-full bg-st-busy transition-[width] duration-500"
+          class="h-full rounded-full bg-st-busy-fill transition-[width] duration-500"
           style={"width: #{Float.round(@progress * 100.0, 1)}%"}
         >
         </div>

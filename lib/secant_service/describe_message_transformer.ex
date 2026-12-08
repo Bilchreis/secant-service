@@ -79,7 +79,7 @@ defmodule SecantService.DescribeMessageTransformer do
         visibility: properties[:visibility] |> to_string(),
         group: properties[:group],
         meaning: properties[:meaning],
-        implementor: properties[:implementation],
+        implementation: properties[:implementation],
         custom_properties: extract_module_custom_properties(properties),
         parameters: transform_parameters(parameters),
         commands: transform_commands(commands)
@@ -165,33 +165,31 @@ defmodule SecantService.DescribeMessageTransformer do
   end
 
   defp ophyd_class(describe_str) do
-    try do
-      {result, _globals} =
-        Python.eval_quietly(
-          """
-          import json
-          from secop_ophyd.GenNodeCode import GenNodeCode
+    {result, _globals} =
+      Python.eval_quietly(
+        """
+        import json
+        from secop_ophyd.GenNodeCode import GenNodeCode
 
-          descr_str = descr.decode('utf-8') if isinstance(descr, bytes) else descr
-          descr_dict = json.loads(descr_str)
+        descr_str = descr.decode('utf-8') if isinstance(descr, bytes) else descr
+        descr_dict = json.loads(descr_str)
 
-          GenCode = GenNodeCode()
+        GenCode = GenNodeCode()
 
-          GenCode.from_json_describe(json_data=descr_dict)
+        GenCode.from_json_describe(json_data=descr_dict)
 
-          GenCode.generate_code()
+        GenCode.generate_code()
 
-          """,
-          %{"descr" => describe_str}
-        )
+        """,
+        %{"descr" => describe_str}
+      )
 
-      class_str = Pythonx.decode(result)
+    class_str = Pythonx.decode(result)
 
-      {:ok, class_str}
-    rescue
-      e in Pythonx.Error ->
-        Logger.error("Python runtime error in ophyd_class gen: #{inspect(e)}")
-        {:error, "could not generate ophyd-async class"}
-    end
+    {:ok, class_str}
+  rescue
+    e in Pythonx.Error ->
+      Logger.error("Python runtime error in ophyd_class gen: #{inspect(e)}")
+      {:error, "could not generate ophyd-async class"}
   end
 end

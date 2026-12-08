@@ -9,7 +9,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       `param` the view declares for it and optionally a member `path`
       (`"valves.v3"`, `"composition.2"`);
     * `sv_command` names a `role` and a `command` the view declares;
-    * `sv_plot` names only a `role`.
+    * `sv_plot` names only a `role`; `sv_sparkline` a `role` and optionally
+      a `param` (the `value` unless given), which the view need not declare.
 
   They read from `sys.values`, so one body renders live and recorded state
   alike. Anything that does not resolve (an absent optional role, a
@@ -514,25 +515,45 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     default: nil,
     doc: "what the field is, for screen readers; default: its role path, parameter and member"
 
+  attr :options, :list,
+    default: nil,
+    doc:
+      "the members to offer, in this order, each a name or `{name, label}`; default: all, by number"
+
   attr :class, :any, default: nil
 
-  @doc "A select of an enum's members; choosing one writes it."
+  @doc """
+  A select of an enum's members; choosing one writes it.
+
+  `options` offers only some members, or names them otherwise: a list of
+  member names, or of `{name, label}` to show `label` for the member. Names
+  the enum lacks are left out. A current value that is not offered shows as
+  chosen, by its name, but cannot be chosen again.
+  """
   def sv_choice(assigns) do
     assigns =
-      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+      derive(assigns, [:at, :role, :param, :path, :key, :options], fn a ->
         role = role_path(a.at, a.role)
 
-        options = choice_options(a.sys, role, a.param, a.path)
+        members = choice_options(a.sys, role, a.param, a.path)
+        options = offered(members, a.options)
 
         current = current_value(lookup(a.sys, role, a.param, a.path))
 
         %{
           role_path: role,
+          missing: members == [],
           options: options,
           current: current,
-          # no member to show as chosen: no value yet, or one the enum lacks
-          unknown:
-            options != [] and not Enum.any?(options, fn {_name, code} -> code == current end),
+          # shown as chosen when no option is: a member that is not offered
+          # by its name, else (no value yet, one the enum lacks) a dash
+          other:
+            if members != [] and not Enum.any?(options, fn {_label, code} -> code == current end) do
+              case List.keyfind(members, current, 1) do
+                {name, _code} -> name
+                nil -> "—"
+              end
+            end,
           write: Map.get(a.sys.writes, target(role, a.param, a.path)),
           enabled: options != [] and writable?(a.sys, role, a.param),
           id: dom_id(a.sys, [:c, role, a.param, a.path], a.key)
@@ -558,10 +579,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         class="select select-sm"
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
-        <option :if={@options == []} value="">missing</option>
-        <option :if={@unknown} value="" disabled selected>—</option>
-        <option :for={{name, code} <- @options} value={code} selected={code == @current}>
-          {name}
+        <option :if={@missing} value="">missing</option>
+        <option :if={@other} value="" disabled selected>{@other}</option>
+        <option :for={{label, code} <- @options} value={code} selected={code == @current}>
+          {label}
         </option>
       </select>
       <.feedback id={@id <> "-feedback"} draft={%{error: nil}} write={@write} />
@@ -579,7 +600,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   @doc """
   A button that runs a command the view declares, with a field for its
-  argument when it takes one.
+  argument when it takes one. `stop` is red and `go` green, as on the
+  dashboard; every other command has the primary colour.
   """
   def sv_command(assigns) do
     assigns =
@@ -619,10 +641,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           type="submit"
           id={@id <> "-run"}
           disabled={not @enabled or (@command != "stop" and match?({:pending, _}, @write))}
-          class={[
-            "btn btn-sm join-item",
-            if(@command == "stop", do: "btn-error btn-outline", else: "btn-neutral btn-outline")
-          ]}
+          class={["btn btn-sm btn-outline join-item", command_tone(@command)]}
         >
           <span :if={match?({:pending, _}, @write)} class="loading loading-spinner loading-xs"></span>
           {@label || if(@found, do: @command, else: "#{@command} (missing)")}
@@ -632,6 +651,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     </form>
     """
   end
+
+  defp command_tone("stop"), do: "btn-error"
+  defp command_tone("go"), do: "btn-success"
+  defp command_tone(_), do: "btn-primary"
 
   attr :sys, :map, required: true
   attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
@@ -733,9 +756,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
         # the select's choice: the one made, else the member's current value
         chosen =
-          if draft.text not in [nil, ""],
-            do: draft.text,
-            else: encoded(current_value(shown))
+          if draft.text in [nil, ""],
+            do: encoded(current_value(shown)),
+            else: draft.text
 
         %{
           role_path: role,
@@ -940,6 +963,55 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   @doc "The DOM and component id of the plot of `role` in the session `uuid`."
   def plot_id(uuid, role), do: "svplot-#{uuid}-" <> Base.encode16(role, case: :lower)
+
+  attr :sys, :map, required: true
+  attr :role, :string, required: true
+  attr :param, :string, default: "value", doc: "any numeric parameter of the module"
+  attr :height, :integer, default: 32, doc: "in pixels; it is as wide as what it is in"
+
+  @doc """
+  The trend of a parameter of the module in `role` over the last 10 minutes:
+  its `value` unless `param` names another. The `value` comes with the
+  `target` (dashed) when the module has a numeric one, as on the dashboard
+  cards; any other parameter is drawn alone, each reading held until the
+  next. No axes; hovering shows the readings. Live in a live view; in a
+  historical view the 10 minutes before the chosen time, which it follows.
+  It loads its own readings, so the view need not declare the parameter for
+  it. Nothing is shown for an absent role, a parameter the module does not
+  have or one that is not a number. One per role and parameter.
+  """
+  def sv_sparkline(assigns) do
+    assigns =
+      derive(assigns, fn a ->
+        module = Map.get(a.sys.modules, a.role)
+        value = module && Module.get_parameter(module, a.param)
+
+        %{
+          value_param: if(value && ValueFormat.numeric?(value.datainfo), do: value),
+          target_param:
+            if(a.param == "value", do: module && Module.get_parameter(module, "target")),
+          at: if(a.sys.mode == :historical, do: a.sys.at),
+          id: sparkline_id(a.sys.node.uuid, a.role, a.param)
+        }
+      end)
+
+    ~H"""
+    <.live_component
+      :if={@value_param}
+      module={SecantServiceWeb.Components.Sparkline}
+      id={@id}
+      value_param={@value_param}
+      target_param={@target_param}
+      at={@at}
+      height={@height}
+    />
+    """
+  end
+
+  @doc "The DOM and component id of the trend of `param` of `role` in the session `uuid`."
+  def sparkline_id(uuid, role, param \\ "value") do
+    "svspark-#{uuid}-#{Base.encode16(role, case: :lower)}-#{Base.encode16(param, case: :lower)}"
+  end
 
   ## SVG
 
@@ -1152,6 +1224,20 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     do: Enum.sort_by(members, &elem(&1, 1))
 
   defp enum_options(_shown), do: []
+
+  # the members `sv_choice` offers, as `{label, number}`: all of them, or
+  # those its `options` name, in that order
+  defp offered(members, nil), do: members
+
+  defp offered(members, options) do
+    for option <- options,
+        {name, label} = option_label(option),
+        {^name, code} <- [List.keyfind(members, name, 0)],
+        do: {label, code}
+  end
+
+  defp option_label({name, label}), do: {name, label}
+  defp option_label(name), do: {name, name}
 
   defp svg_state({:ok, value, %{"type" => "bool"}}, _sys, _role, _param),
     do: if(value, do: "on", else: "off")

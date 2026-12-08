@@ -10,6 +10,7 @@ defmodule SecantService.PlotDB.CustomPlotTest do
 
   alias SecantService.PlotDB
   alias SecantService.PlotDB.ArrayPlot
+  alias SecantService.PlotDB.DTypes.ArrayLatest
   alias SecantService.PlotDB.LabelSource
   alias SecantService.PlotDB.LinesPlot
   alias SecantService.PlotDB.TimePlot
@@ -631,7 +632,7 @@ defmodule SecantService.PlotDB.CustomPlotTest do
 
       rebuilt =
         param(module, "value")
-        |> PlotDB.DTypes.ArrayLatest.plot({[0.5, 0.6], 1000})
+        |> ArrayLatest.plot({[0.5, 0.6], 1000})
         |> PlotDB.put_index_labels(module, @mass_plot)
 
       assert rebuilt.option._indexLabels == ["m/z 1", "m/z 2"]

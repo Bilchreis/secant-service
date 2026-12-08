@@ -8,12 +8,14 @@ defmodule SecantServiceWeb.ConnCase do
   """
   use ExUnit.CaseTemplate
 
+  alias Ecto.Adapters.SQL.Sandbox
+
   using opts do
     node_case =
       if Keyword.get(opts, :node, false) do
         quote do
           import SecantService.NodeFixtures
-          alias SecantService.{NodeManager, NodeSupervisor, NodeValues, FakeNodeStatem}
+          alias SecantService.{FakeNodeStatem, NodeManager, NodeSupervisor, NodeValues}
           @moduletag node_case: true
         end
       end
@@ -36,8 +38,8 @@ defmodule SecantServiceWeb.ConnCase do
     if tags[:node_case] do
       SecantService.NodeCase.setup_node_manager(tags)
     else
-      pid = Ecto.Adapters.SQL.Sandbox.start_owner!(SecantService.Repo, shared: not tags[:async])
-      on_exit(fn -> Ecto.Adapters.SQL.Sandbox.stop_owner(pid) end)
+      pid = Sandbox.start_owner!(SecantService.Repo, shared: not tags[:async])
+      on_exit(fn -> Sandbox.stop_owner(pid) end)
     end
 
     {:ok, conn: Phoenix.ConnTest.build_conn()}

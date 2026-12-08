@@ -54,11 +54,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantService.ValuePath
   alias SecantServiceWeb.InFlight
   alias SecantServiceWeb.SystemNav
-  alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
   alias SecantServiceWeb.Systems
   alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.Widgets
+  alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
   alias SecantServiceWeb.ValueFormat
 
   @impl true
@@ -340,6 +340,21 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         value_update: report,
         parameter: param
       )
+
+      # the trend of the parameter itself, and the dashed line of the value's
+      send_update(SecantServiceWeb.Components.Sparkline,
+        id: Widgets.sparkline_id(sys.node.uuid, role, param),
+        append: report,
+        series: "value"
+      )
+
+      if param == "target" do
+        send_update(SecantServiceWeb.Components.Sparkline,
+          id: Widgets.sparkline_id(sys.node.uuid, role, "value"),
+          append: report,
+          series: "target"
+        )
+      end
     end
 
     {:noreply, socket}
@@ -417,6 +432,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     state = {:error, "No answer — the value may or may not be applied"}
     socket = settle(socket, target, key, ref, state)
     {:noreply, if(pending, do: settle_sent(socket, target, state), else: socket)}
+  end
+
+  # a command run by a view's component (`SystemView.run_command/4`),
+  # checked like the widget's event
+  def handle_info({:sv_command, role, name, arg}, socket)
+      when is_binary(role) and is_binary(name) and (is_nil(arg) or is_binary(arg)) do
+    {:noreply, run_declared_command(socket, role, name, arg)}
   end
 
   def handle_info(_message, socket), do: {:noreply, socket}
@@ -612,6 +634,20 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   def handle_event("sv_command", %{"role" => role, "command" => name} = params, socket)
       when is_binary(role) and is_binary(name) and
              (not is_map_key(params, "arg") or is_binary(:erlang.map_get("arg", params))) do
+    {:noreply, run_declared_command(socket, role, name, params["arg"])}
+  end
+
+  # a malformed or forged event: nothing to do
+  def handle_event(event, params, socket) do
+    Logger.debug("system view: ignored #{inspect(event)} #{inspect(params, limit: 5)}")
+    {:noreply, socket}
+  end
+
+  # Runs a command for an `sv_command` widget or a view's component
+  # (`SystemView.run_command/4`): only one the view declares, on the live
+  # page of a connected node, with `arg` (JSON text or nil) valid against the
+  # command's argument datainfo.
+  defp run_declared_command(socket, role, name, arg) do
     sys = socket.assigns.sys
 
     with true <- sys != nil and sys.writable?,
@@ -619,42 +655,32 @@ defmodule SecantServiceWeb.SystemsLive.Show do
          %{} = module <- Map.get(sys.modules, role) do
       target = Widgets.command_target(role, name)
 
-      case NodeControl.command_payload(%{"argument" => command.argument}, params["arg"]) do
+      case NodeControl.command_payload(%{"argument" => command.argument}, arg) do
         {:ok, json} ->
-          socket = put_draft(socket, target, params["arg"], nil)
+          socket = put_draft(socket, target, arg, nil)
           key = {:cmd, to_string(sys.node.host), to_string(sys.node.port), module.name, name}
 
-          {:noreply,
-           start_write(socket, target, key, fn page, ref ->
-             run_command(
-               page,
-               key,
-               ref,
-               socket.assigns.node_id,
-               sys.node.uuid,
-               module,
-               name,
-               json
-             )
-           end)}
+          start_write(socket, target, key, fn page, ref ->
+            run_command(
+              page,
+              key,
+              ref,
+              socket.assigns.node_id,
+              sys.node.uuid,
+              module,
+              name,
+              json
+            )
+          end)
 
         {:error, message} ->
-          {:noreply, put_draft(socket, target, params["arg"], message)}
+          put_draft(socket, target, arg, message)
       end
     else
       _ ->
-        Logger.debug(
-          "system view: command refused: #{inspect(Map.take(params, ~w(role command)))}"
-        )
-
-        {:noreply, socket}
+        Logger.debug("system view: command refused: #{inspect(%{role: role, command: name})}")
+        socket
     end
-  end
-
-  # a malformed or forged event: nothing to do
-  def handle_event(event, params, socket) do
-    Logger.debug("system view: ignored #{inspect(event)} #{inspect(params, limit: 5)}")
-    {:noreply, socket}
   end
 
   # The declared write target an event names: `{:ok, target, module,
@@ -688,21 +714,23 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         is_binary(key) and String.starts_with?(key, "_unused_")
       end)
 
-    with %{datainfo: datainfo} <- Widgets.parameter(sys, role, param) do
-      Enum.reduce_while(members, {:ok, []}, fn
-        {path, raw}, {:ok, acc} when is_binary(path) and path != "" and is_binary(raw) ->
-          with true <- under?(path, prefix),
-               {:ok, info} <- ValuePath.info(datainfo, path) do
-            {:cont, {:ok, [{path, raw, info} | acc]}}
-          else
-            _ -> {:halt, :error}
-          end
+    case Widgets.parameter(sys, role, param) do
+      %{datainfo: datainfo} ->
+        Enum.reduce_while(members, {:ok, []}, fn
+          {path, raw}, {:ok, acc} when is_binary(path) and path != "" and is_binary(raw) ->
+            with true <- under?(path, prefix),
+                 {:ok, info} <- ValuePath.info(datainfo, path) do
+              {:cont, {:ok, [{path, raw, info} | acc]}}
+            else
+              _ -> {:halt, :error}
+            end
 
-        _field, _acc ->
-          {:halt, :error}
-      end)
-    else
-      _ -> :error
+          _field, _acc ->
+            {:halt, :error}
+        end)
+
+      _ ->
+        :error
     end
   end
 
@@ -1055,10 +1083,18 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             >
               <span class={[
                 "size-2 rounded-full",
-                if(@connected, do: "bg-st-idle", else: "bg-st-off")
+                if(@connected, do: "bg-st-idle-fill", else: "bg-st-off")
               ]}></span>
               {if @connected, do: "live", else: "disconnected"}
             </span>
+            <%!-- the node's generic dashboard: every module, not only the view's --%>
+            <.link
+              id="open-dashboard"
+              navigate={~p"/dashboard?#{%{node: @address}}"}
+              class="btn btn-xs btn-ghost"
+            >
+              <.icon name="hero-squares-2x2-micro" class="size-4" /> Dashboard
+            </.link>
             <.link
               id="open-history"
               navigate={~p"/browse/node/#{@node.uuid}/systems/#{@match.local_name}"}

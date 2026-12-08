@@ -32,6 +32,7 @@ defmodule SecantService.Schemata do
   require Logger
 
   alias SecantService.Systems
+  import SecantService.Util, only: [http_url?: 1]
 
   @table __MODULE__
   @ttl_ms :timer.hours(1)
@@ -703,16 +704,4 @@ defmodule SecantService.Schemata do
   defp github(owner, repo, ref, path, line) do
     "https://github.com/#{owner}/#{repo}/blob/#{ref}/#{Enum.join(path, "/")}#L#{line}"
   end
-
-  defp http_url?(url) when is_binary(url) do
-    case URI.parse(url) do
-      %URI{scheme: scheme, host: host} when scheme in ["http", "https"] and is_binary(host) ->
-        host != ""
-
-      _ ->
-        false
-    end
-  end
-
-  defp http_url?(_), do: false
 end

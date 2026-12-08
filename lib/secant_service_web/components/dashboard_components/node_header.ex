@@ -21,12 +21,16 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   slot :extra
 
   def node_header(assigns) do
+    assigns = assign(assigns, :cfg_links, source_links(assigns.node, :_cfg_url))
+
     ~H"""
     <section
       id="node-header"
       class="flex flex-wrap items-center gap-x-8 gap-y-3 rounded-box border border-line bg-base-100 px-4 py-3"
     >
-      <div class="min-w-0 max-w-[36rem] flex-[0_1_auto]">
+      <%!-- a fixed basis, not the text's width: a long description wraps inside
+           this block instead of pushing the buttons onto a row of their own --%>
+      <div class="min-w-0 max-w-[36rem] flex-[1_1_20rem]">
         <div class="flex flex-wrap items-center gap-2.5">
           <h1 class="text-xl font-bold tracking-tight">{Util.display_name(@node.equipment_id)}</h1>
           <.check_badge check_result={@node.check_result} />
@@ -63,10 +67,29 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           >
             {String.slice(to_string(@node.uuid), 0, 8)}…
           </dd>
+          <dt :if={@cfg_links != []} class="text-muted">Cfg</dt>
+          <dd :if={@cfg_links != []} id="cfg-urls" class="flex max-w-[18rem] flex-col font-mono">
+            <span
+              :for={{link, i} <- Enum.with_index(@cfg_links)}
+              class="flex min-w-0 items-center gap-1.5"
+            >
+              <.external_link
+                id={"cfg-url-#{i}"}
+                href={link.url}
+                title={"A cfg file the node was started with: " <> link.url}
+                class="min-w-0 [&>span]:truncate"
+              >
+                {url_file_name(link.url)}
+              </.external_link>
+              <.source_state state={link.state} />
+            </span>
+          </dd>
         </dl>
         <dl class="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-xs">
           <dt :if={@node.firmware} class="text-muted">Firmware</dt>
           <dd :if={@node.firmware}>{@node.firmware}</dd>
+          <dt :if={@node.implementor} class="text-muted">Implementor</dt>
+          <dd :if={@node.implementor} id="node-implementor">{@node.implementor}</dd>
           <dt :if={@node.secop_version} class="text-muted">SECoP</dt>
           <dd :if={@node.secop_version}>{@node.secop_version}</dd>
           <dt class="text-muted">{if @state_map, do: "Connected", else: "Recorded"}</dt>
@@ -80,6 +103,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
+        <.system_views_button tree={@systems_tree} view_paths={@view_paths} />
         <button
           :if={@state_map}
           id="live-updates-toggle"
@@ -95,7 +119,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         >
           <span class={[
             "relative inline-block h-3.5 w-6 rounded-full transition-colors",
-            if(@state_map.active, do: "bg-st-idle", else: "bg-st-off")
+            if(@state_map.active, do: "bg-st-idle-fill", else: "bg-st-off")
           ]}>
             <span class={[
               "absolute top-0.5 size-2.5 rounded-full bg-base-100 transition-all",

@@ -19,6 +19,7 @@ defmodule SecantService.Generators do
   """
   use Ash.Generator
 
+  alias Ash.Resource.Info
   alias SecantService.SecNodes.{Module, Parameter, SecNode}
 
   def sec_node(opts \\ []) do
@@ -68,10 +69,10 @@ defmodule SecantService.Generators do
   # default, or nil
   defp nil_defaults(resource, defaults) do
     resource
-    |> Ash.Resource.Info.action(:create)
+    |> Info.action(:create)
     |> Map.fetch!(:accept)
     |> Enum.reject(&Keyword.has_key?(defaults, &1))
-    |> Enum.map(&{&1, static_default(Ash.Resource.Info.attribute(resource, &1))})
+    |> Enum.map(&{&1, static_default(Info.attribute(resource, &1))})
     |> Keyword.merge(defaults)
   end
 

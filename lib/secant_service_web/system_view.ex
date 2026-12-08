@@ -40,6 +40,13 @@ defmodule SecantServiceWeb.SystemView do
   body that reads `@sys` itself (rather than passing it to a widget) is
   re-sent on every update; keep those few.
 
+  ## State
+
+  A body keeps no state. A view that needs some renders a LiveView component
+  from the definitions directory, passes it `sys`, and runs commands from it
+  with `run_command/4`; see "Views with state" in the
+  [System views](system-views.md) guide.
+
   ## Time stamps
 
   Recorded values carry the node's time stamps, while the recording gaps on
@@ -57,6 +64,8 @@ defmodule SecantServiceWeb.SystemView do
       end
   """
 
+  alias SecantServiceWeb.SystemView.Context
+
   @enforce_keys [:body]
   defstruct required: %{}, optional: %{}, commands: %{}, body: nil
 
@@ -69,7 +78,7 @@ defmodule SecantServiceWeb.SystemView do
           body: (map() -> Phoenix.LiveView.Rendered.t())
         }
 
-  @doc "Splits a role path into its roles (`\"X.current\"` → `[\"X\", \"current\"]`)."
+  @doc ~s|Splits a role path into its roles (`"X.current"` → `["X", "current"]`).|
   def split_role_path(role_path) when is_binary(role_path), do: String.split(role_path, ".")
 
   @doc """
@@ -122,6 +131,34 @@ defmodule SecantServiceWeb.SystemView do
   end
 
   defp merge_names(a, b), do: Map.merge(a, b, fn _path, x, y -> Enum.uniq(x ++ y) end)
+
+  @doc """
+  Runs `command` of the role path `role` from a LiveView component that the
+  view's body renders, as if an `sv_command` widget had been pressed. `arg`
+  is the argument as JSON text, nil for a command without one. Call it in
+  the component's `handle_event/3`, with the `sys` the body passed on.
+
+  The page runs the command only if the view declares it for the role, the
+  node is connected and the argument fits the command's datainfo, and only
+  one run of a command at a time. Nothing is returned about that: the
+  outcome is in the next `sys`, where the widget's is. `sys.writes` has the
+  run's state under `Widgets.command_target(role, command)`, and
+  `sys.drafts` the error of an argument that was not valid.
+
+  In a historical view nothing is run.
+  """
+  @spec run_command(Context.t(), role_path(), String.t(), String.t() | nil) :: :ok
+  def run_command(sys, role, command, arg \\ nil)
+
+  def run_command(%Context{mode: :live}, role, command, arg)
+      when is_binary(role) and is_binary(command) and (is_nil(arg) or is_binary(arg)) do
+    send(self(), {:sv_command, role, command, arg})
+    :ok
+  end
+
+  def run_command(%Context{}, role, command, arg)
+      when is_binary(role) and is_binary(command) and (is_nil(arg) or is_binary(arg)),
+      do: :ok
 
   @doc """
   The assigns a page calls a view body with: the context `sys`, and the

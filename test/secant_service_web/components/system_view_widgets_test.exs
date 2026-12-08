@@ -277,6 +277,35 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert text_of(d, "option[selected]") == "—"
     end
 
+    test "a choice given options offers only those, in their order and under their labels" do
+      texts = fn d ->
+        d |> LazyHTML.query("option") |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
+      end
+
+      # names the enum lacks are left out
+      options = [{"auto", "Automatic"}, "off", "absent"]
+
+      d =
+        doc(&Widgets.sv_choice/1, %{sys: sys(), role: "manifold", param: "mode", options: options})
+
+      assert texts.(d) == ["Automatic", "off"]
+      assert text_of(d, "option[selected]") == "Automatic"
+      assert d |> LazyHTML.query("option[disabled]") |> Enum.count() == 0
+      assert d |> LazyHTML.query("select[disabled]") |> Enum.count() == 0
+
+      # the current member is not offered: shown as chosen, by its name
+      d =
+        doc(&Widgets.sv_choice/1, %{sys: sys(), role: "manifold", param: "mode", options: ["off"]})
+
+      assert texts.(d) == ["auto", "off"]
+      assert text_of(d, "option[selected][disabled]") == "auto"
+
+      # nothing to offer: the current member alone, and nothing to choose
+      d = doc(&Widgets.sv_choice/1, %{sys: sys(), role: "manifold", param: "mode", options: []})
+      assert texts.(d) == ["auto"]
+      assert d |> LazyHTML.query("select[disabled]") |> Enum.count() == 1
+    end
+
     test "a command with an argument has a field, one without has none" do
       assert html(&Widgets.sv_command/1, %{sys: sys(), role: "manifold", command: "go"}) =~
                ~s(name="arg")
@@ -291,6 +320,25 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
                command: "stop"
              }) =~
                "(missing)"
+    end
+
+    test "stop is red, go green and any other command primary" do
+      s = sys(commands: %{"manifold" => ~w(stop go hold _purge)})
+      tones = ~w(btn-error btn-success btn-primary btn-neutral)
+
+      for {command, tone} <- [
+            {"stop", "btn-error"},
+            {"go", "btn-success"},
+            {"hold", "btn-primary"},
+            {"_purge", "btn-primary"}
+          ] do
+        [class] =
+          doc(&Widgets.sv_command/1, %{sys: s, role: "manifold", command: command})
+          |> LazyHTML.query("button")
+          |> LazyHTML.attribute("class")
+
+        assert Enum.filter(String.split(class), &(&1 in tones)) == [tone]
+      end
     end
 
     test "disabled in a historical view, while disconnected and for read-only parameters" do

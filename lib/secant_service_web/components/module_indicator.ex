@@ -1,11 +1,13 @@
 defmodule SecantServiceWeb.Components.ModuleIndicator do
+  @moduledoc "Shows a module's name and its status, updated with live values."
+
   use Phoenix.LiveComponent
 
   require Logger
 
   alias SecantClient.NodeTable
-  alias SecantService.Util
   alias SecantService.NodeValues
+  alias SecantService.Util
   alias SecantServiceWeb.SECoPComponents
   import SecantServiceWeb.CoreComponents, only: [icon: 1]
 

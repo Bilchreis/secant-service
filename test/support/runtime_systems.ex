@@ -14,6 +14,7 @@ defmodule SecantServiceWeb.RuntimeSystems do
   import ExUnit.Callbacks, only: [on_exit: 1]
 
   alias SecantServiceWeb.Systems.Build
+  alias SecantServiceWeb.Systems.Load
 
   @namespace "RuntimeSystemsTest"
 
@@ -55,11 +56,11 @@ defmodule SecantServiceWeb.RuntimeSystems do
     tasks =
       for pid <- Task.Supervisor.children(SecantService.TaskSupervisor),
           {:dictionary, dictionary} <- [Process.info(pid, :dictionary)],
-          dictionary[:"$initial_call"] == {SecantServiceWeb.Systems.Load, :run, 1} do
+          dictionary[:"$initial_call"] == {Load, :run, 1} do
         pid
       end
 
-    case Enum.uniq(List.wrap(Process.whereis(SecantServiceWeb.Systems.Load)) ++ tasks) do
+    case Enum.uniq(List.wrap(Process.whereis(Load)) ++ tasks) do
       [] ->
         :ok
 
@@ -81,7 +82,7 @@ defmodule SecantServiceWeb.RuntimeSystems do
   as the loader does, and returns its result.
   """
   def load(dir, opts \\ []) do
-    fn -> SecantServiceWeb.Systems.Load.run(dir, opts) end
+    fn -> Load.run(dir, opts) end
     |> Task.async()
     |> Task.await(:infinity)
   end

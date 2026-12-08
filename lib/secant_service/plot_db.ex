@@ -5,23 +5,23 @@ defmodule SecantService.PlotDB do
   turning later readings into updates of its series.
   """
 
-  alias SecantService.SecNodes
-  alias SecantService.Util
-  alias SecantService.PlotDB.Builders
-  alias SecantService.PlotDB.History
   alias SecantService.PlotDB.ArrayPlot
-  alias SecantService.PlotDB.LinesPlot
-  alias SecantService.PlotDB.TimePlot
-  alias SecantService.PlotDB.Trace
-  alias SecantService.PlotDB.Traces
+  alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.DTypes.ArrayHeatmap
   alias SecantService.PlotDB.DTypes.ArrayLatest
   alias SecantService.PlotDB.DTypes.Scalar
   alias SecantService.PlotDB.DTypes.Struct, as: StructDType
+  alias SecantService.PlotDB.History
+  alias SecantService.PlotDB.LinesPlot
+  alias SecantService.PlotDB.TimePlot
+  alias SecantService.PlotDB.Trace
+  alias SecantService.PlotDB.Traces
+  alias SecantService.SecNodes
+  alias SecantService.Util
 
-  alias SecantService.SecNodes.Parameter
-  alias SecantService.SecNodes.Module
   alias SecantClient.NodeTable
+  alias SecantService.SecNodes.Module
+  alias SecantService.SecNodes.Parameter
 
   # ---------------------------------------------------------------------------
   # Lines of a plot, by interface class

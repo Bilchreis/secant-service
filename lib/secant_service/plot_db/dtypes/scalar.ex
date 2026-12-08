@@ -1,4 +1,6 @@
 defmodule SecantService.PlotDB.DTypes.Scalar do
+  @moduledoc "Plots numbers (double, int, scaled) over time as lines."
+
   @behaviour SecantService.PlotDB.DTypePlot
 
   alias SecantService.PlotDB.Builders

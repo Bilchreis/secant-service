@@ -21,12 +21,12 @@ defmodule SecantService.PlotDB.TimePlot do
   alias SecantService.PlotDB.Bands
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.DTypePlot
-  alias SecantService.PlotDB.Gaps
   alias SecantService.PlotDB.DTypes.ArrayHeatmap
   alias SecantService.PlotDB.DTypes.ArrayLatest
   alias SecantService.PlotDB.DTypes.Enum, as: EnumDType
   alias SecantService.PlotDB.DTypes.Scalar
   alias SecantService.PlotDB.DTypes.Struct, as: StructDType
+  alias SecantService.PlotDB.Gaps
   alias SecantService.PlotDB.Trace
 
   # longest array the heatmap carries; longer ones are plotted as their

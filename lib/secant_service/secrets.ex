@@ -1,4 +1,6 @@
 defmodule SecantService.Secrets do
+  @moduledoc "Hands AshAuthentication the token signing secret from the app config."
+
   use AshAuthentication.Secret
 
   def secret_for(

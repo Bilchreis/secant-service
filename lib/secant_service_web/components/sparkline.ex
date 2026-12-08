@@ -1,12 +1,27 @@
 defmodule SecantServiceWeb.Components.Sparkline do
   @moduledoc """
   Trend of a module's `value` (and `target`, when the module has a numeric
-  one) over the last 10 minutes, shown on the dashboard cards.
+  one) over the last 10 minutes, shown on the dashboard cards and by the
+  `sv_sparkline` widget of system views, which can also show any other
+  numeric parameter in place of the value.
 
   The browser draws the lines (the `Sparkline` JS hook). The server only
   sends the history once, thinned out, and afterwards the few new readings
   of each 3 s plot-data batch, so it keeps no per-card buffer and re-sends
   no SVG.
+
+  ## Assigns
+
+    * `value_param`, `target_param`: the module's parameters (the target
+      may be nil or not numeric, and is then left out). `value_param` may be
+      any numeric parameter; one other than `value` is taken as recorded
+      only when it changes, so its trend starts with the reading in force;
+    * `height`: the height of the trend in pixels, 32 unless given;
+    * `at`: nil for the live trend. A time (Unix ms) shows the 10 minutes
+      before it instead, as recorded, and takes no live readings: the trend
+      of a historical system view. Each new time loads its window; only one
+      load runs at a time and the next is for the newest time, so a time
+      that moves fast (playback) costs no more than the database can serve.
   """
   use Phoenix.LiveComponent
 
@@ -24,7 +39,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
     points = to_points(reports)
 
     socket =
-      if points == [] or series not in socket.assigns.series do
+      if points == [] or series not in socket.assigns.series or socket.assigns.at != nil do
         socket
       else
         push_event(socket, "spark-add-#{socket.assigns.id}", %{s: series, p: points})
@@ -44,23 +59,44 @@ defmodule SecantServiceWeb.Components.Sparkline do
       Enum.reject([{"value", value_param}, {"target", target_param}], &(elem(&1, 1) == nil))
 
     ids = Enum.map(params, fn {_, p} -> p.id end)
+    at = assigns[:at]
+    socket = assign(socket, :height, assigns[:height] || 32)
 
-    if socket.assigns[:param_ids] == ids do
-      {:ok, socket}
-    else
-      socket =
-        socket
-        |> assign(:id, assigns.id)
-        |> assign(:param_ids, ids)
-        |> assign(:series, Enum.map(params, &elem(&1, 0)))
-        |> assign(:unit, ValueFormat.unit(value_param.datainfo))
-        |> assign(:limits, limits(value_param.datainfo))
-        |> assign(:history, nil)
-        |> assign(:client_ready, false)
-        |> start_async(:history, fn -> load_history(params) end)
+    cond do
+      socket.assigns[:param_ids] != ids ->
+        socket =
+          socket
+          |> assign(:id, assigns.id)
+          |> assign(:param_ids, ids)
+          |> assign(:params, params)
+          |> assign(:series, Enum.map(params, &elem(&1, 0)))
+          |> assign(:name, value_param.name)
+          |> assign(:unit, ValueFormat.unit(value_param.datainfo))
+          |> assign(:limits, limits(value_param.datainfo))
+          |> assign(:at, at)
+          |> assign(:history, nil)
+          |> assign(:client_ready, false)
+          |> load(at)
 
-      {:ok, socket}
+        {:ok, socket}
+
+      socket.assigns.at != at ->
+        socket = assign(socket, :at, at)
+        {:ok, if(socket.assigns.loading == nil, do: load(socket, at), else: socket)}
+
+      true ->
+        {:ok, socket}
     end
+  end
+
+  # loads the window ending at `at` (now, for nil); `loading` holds the time
+  # being loaded as `{at}`, so that nil is a time like any other
+  defp load(socket, at) do
+    params = socket.assigns.params
+
+    socket
+    |> assign(:loading, {at})
+    |> start_async(:history, fn -> load_history(params, at) end)
   end
 
   @doc """
@@ -93,16 +129,17 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp number(v) when is_number(v), do: v
   defp number(_), do: nil
 
-  defp load_history(params) do
-    now = System.os_time(:millisecond)
+  defp load_history(params, at) do
+    now = at || System.os_time(:millisecond)
 
     Map.new(params, fn {series, param} ->
       from = now - @window_ms
       {values, timestamps} = Builders.fetch_param_data_in_range(param, from, now)
 
-      # a setpoint is only recorded when it changes: start with the one in force
+      # a setpoint or setting is only recorded when it changes: start with
+      # the one in force
       {values, timestamps} =
-        if series == "target",
+        if series == "target" or param.name != "value",
           do: Builders.hold_from(param, from, values, timestamps),
           else: {values, timestamps}
 
@@ -140,15 +177,24 @@ defmodule SecantServiceWeb.Components.Sparkline do
   end
 
   @impl true
-  def handle_async(:history, {:ok, history}, socket) do
-    socket = assign(socket, :history, history)
-    {:noreply, maybe_push_history(socket)}
-  end
+  def handle_async(:history, {:ok, history}, socket), do: {:noreply, loaded(socket, history)}
 
   def handle_async(:history, {:exit, reason}, socket) do
     Logger.warning("Sparkline history failed: #{inspect(reason)}")
-    socket = assign(socket, :history, %{})
-    {:noreply, maybe_push_history(socket)}
+    {:noreply, loaded(socket, %{})}
+  end
+
+  # shows what was loaded, then loads the window of a time chosen meanwhile
+  defp loaded(socket, history) do
+    {at} = socket.assigns.loading
+
+    socket =
+      socket
+      |> assign(:history, if(at, do: Map.put(history, :end, at), else: history))
+      |> assign(:loading, nil)
+      |> maybe_push_history()
+
+    if socket.assigns.at == at, do: socket, else: load(socket, socket.assigns.at)
   end
 
   # the hook announces itself; history goes out once both sides are ready
@@ -164,6 +210,18 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
   defp maybe_push_history(socket), do: socket
 
+  defp label(name, series, at) do
+    what =
+      cond do
+        "target" in series -> "trend of value and target"
+        name == "value" -> "trend"
+        true -> "trend of #{name}"
+      end
+
+    span = if at, do: "the 10 minutes before the shown time", else: "the last 10 minutes"
+    "#{what} over #{span}"
+  end
+
   @impl true
   def render(assigns) do
     ~H"""
@@ -171,16 +229,14 @@ defmodule SecantServiceWeb.Components.Sparkline do
       id={@id}
       phx-hook="Sparkline"
       phx-update="ignore"
+      data-label={@name}
       data-unit={@unit}
       data-min={elem(@limits, 0)}
       data-max={elem(@limits, 1)}
-      class="relative h-8"
+      class="relative"
+      style={"height: #{@height}px"}
       role="img"
-      aria-label={
-        if "target" in @series,
-          do: "trend of value and target over the last 10 minutes",
-          else: "trend over the last 10 minutes"
-      }
+      aria-label={label(@name, @series, @at)}
     >
       <div
         data-role="empty"

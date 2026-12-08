@@ -1,4 +1,9 @@
 defmodule SecantService.Accounts.ApiKey do
+  @moduledoc """
+  An API key of a user, for the AshAuthentication API key strategy. Only its
+  hash is stored.
+  """
+
   use Ash.Resource,
     otp_app: :secant_service,
     domain: SecantService.Accounts,

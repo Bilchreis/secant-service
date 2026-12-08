@@ -7,16 +7,16 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   use Phoenix.Component
 
   alias SecantService.Acquisition
-  alias SecantService.Systems.Binding
   alias SecantService.SecNodes.Module
+  alias SecantService.Systems.Binding
   alias SecantService.Util
-  alias SecantServiceWeb.ValueFormat
+  alias SecantServiceWeb.Components.AcquisitionGoal
+  alias SecantServiceWeb.Components.CommandDisplay
   alias SecantServiceWeb.Components.ModuleIndicator
   alias SecantServiceWeb.Components.ParameterValueDisplay
-  alias SecantServiceWeb.Components.CommandDisplay
   alias SecantServiceWeb.Components.Sparkline
-  alias SecantServiceWeb.Components.AcquisitionGoal
   alias SecantServiceWeb.Systems
+  alias SecantServiceWeb.ValueFormat
 
   import SecantServiceWeb.DashboardComponents
   import SecantServiceWeb.SECoPComponents, only: [proxy_badge: 1]
@@ -574,5 +574,5 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
 
   defp card_edge(:error), do: "bg-st-error"
   defp card_edge(:warning), do: "bg-st-warn"
-  defp card_edge(_), do: "bg-st-busy"
+  defp card_edge(_), do: "bg-st-busy-fill"
 end

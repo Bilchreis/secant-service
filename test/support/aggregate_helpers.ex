@@ -17,13 +17,14 @@ defmodule SecantService.AggregateHelpers do
 
   import ExUnit.Callbacks, only: [on_exit: 1]
 
+  alias Ecto.Adapters.SQL.Sandbox
   alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.AggregateViews
   alias SecantService.SecNodes.Reading.Storage
 
   @doc "Runs `fun` on a connection outside the sandbox."
-  def unboxed(fun), do: Ecto.Adapters.SQL.Sandbox.unboxed_run(Repo, fun)
+  def unboxed(fun), do: Sandbox.unboxed_run(Repo, fun)
 
   @doc """
   `setup_all` callback: deletes SEC nodes left by an earlier run that was
@@ -104,10 +105,16 @@ defmodule SecantService.AggregateHelpers do
   @doc """
   Refreshes a continuous aggregate, over its whole range or over
   `[from, to)` (`DateTime`s, aligned to its buckets).
+
+  In one batch: by default a manual refresh materializes every 10 buckets on
+  their own (see `SecantService.SecNodes.Reading`), which took 2 s for 72 h
+  of readings 5 minutes apart instead of 30 ms. It still refreshes only what
+  was invalidated.
   """
   def refresh!(view, from \\ nil, to \\ nil) when is_binary(view) do
     Repo.query!(
-      "CALL refresh_continuous_aggregate($1::text::regclass, $2::timestamp, $3::timestamp)",
+      "CALL refresh_continuous_aggregate($1::text::regclass, $2::timestamp, $3::timestamp, " <>
+        ~s|options => '{"buckets_per_batch": 0}')|,
       [view, from && DateTime.to_naive(from), to && DateTime.to_naive(to)]
     )
 

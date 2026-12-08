@@ -9,6 +9,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
   import SecantServiceWeb.SystemViewFixtures
 
   alias SecantServiceWeb.SystemsLive.Show
+  alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.TestSystems.PowerSupply
 
   @t 1_700_000_100.0
@@ -193,6 +194,20 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert href =~ "/browse/node/#{uuid(ctx.node_id)}/systems/mag5t_x"
   end
 
+  test "links to the node's dashboard, which opens on that node", ctx do
+    view = open(ctx)
+
+    {:ok, dashboard, _html} =
+      view
+      |> element("#system-header #open-dashboard")
+      |> render_click()
+      |> follow_redirect(ctx.conn)
+
+    # the dashboard's history loads must not outlive the test's sandbox
+    render_async(dashboard, 2_000)
+    assert has_element?(dashboard, "#open-history[href*='#{uuid(ctx.node_id)}']")
+  end
+
   test "the header stays in view", ctx do
     view = open(ctx)
     assert has_element?(view, "header#system-header.sticky #open-history")
@@ -200,7 +215,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
   test "has the role's plot, which takes live data and recording breaks", ctx do
     view = open(ctx)
-    plot_id = SecantServiceWeb.SystemView.Widgets.plot_id(uuid(ctx.node_id), "current")
+    plot_id = Widgets.plot_id(uuid(ctx.node_id), "current")
     assert has_element?(view, "##{plot_id}")
     # a live plot has no time cursor
     refute has_element?(view, "[data-sv-cursor]")
@@ -224,6 +239,59 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       ms: 1_700_000_200_000,
       reason: "disconnected"
     })
+  end
+
+  test "has the role's trend, which takes the live readings of value and target", ctx do
+    view = open(ctx)
+    id = Widgets.sparkline_id(uuid(ctx.node_id), "current")
+    assert has_element?(view, ~s(##{id}[phx-hook="Sparkline"]))
+    # the absent optional role has none
+    refute has_element?(view, "#" <> Widgets.sparkline_id(uuid(ctx.node_id), "power"))
+
+    # the history goes out once the hook is there: of now, so without an end
+    view |> with_target("#" <> id) |> render_hook("spark-ready", %{})
+    render_async(view, 2_000)
+    assert_push_event(view, "spark-init-" <> ^id, history, 2_000)
+    assert is_list(history["value"])
+    refute Map.has_key?(history, :end)
+
+    send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, [{"magcur_x", "target", [[3.0, %{t: @t}]]}]})
+    # a parameter the trend does not draw
+    send(view.pid, {:plot_data, [{"magcur_x", "ramp", [[1.0, %{t: @t}]]}]})
+    render(view)
+
+    assert_push_event(view, "spark-add-" <> ^id, %{s: "value", p: [[1_700_000_100_000, 2.0]]})
+    assert_push_event(view, "spark-add-" <> ^id, %{s: "target", p: [[1_700_000_100_000, 3.0]]})
+    add = "spark-add-" <> id
+    %{proxy: {ref, _topic, _}} = view
+    refute_receive {^ref, {:push_event, ^add, %{s: "ramp"}}}
+  end
+
+  test "a trend can be of any numeric parameter, fed by that parameter's readings", ctx do
+    view = open(ctx)
+    uuid = uuid(ctx.node_id)
+    id = Widgets.sparkline_id(uuid, "current", "target")
+    assert id != Widgets.sparkline_id(uuid, "current")
+
+    assert has_element?(
+             view,
+             ~s(##{id}[phx-hook="Sparkline"][data-label="target"][aria-label^="trend of target"])
+           )
+
+    # none for a parameter that is no number, or that the module does not have
+    refute has_element?(view, "#" <> Widgets.sparkline_id(uuid, "current", "status"))
+    refute has_element?(view, "#" <> Widgets.sparkline_id(uuid, "current", "nothing"))
+
+    send(view.pid, {:plot_data, [{"magcur_x", "target", [[3.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
+    render(view)
+
+    # its own readings are its line; the value's are not
+    assert_push_event(view, "spark-add-" <> ^id, %{s: "value", p: [[1_700_000_100_000, 3.0]]})
+    add = "spark-add-" <> id
+    %{proxy: {ref, _topic, _}} = view
+    refute_receive {^ref, {:push_event, ^add, %{p: [[_, 2.0]]}}}
   end
 
   test "a failing view body breaks only its page", ctx do
@@ -273,11 +341,10 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     defp drafts(view), do: :sys.get_state(view.pid).socket.assigns.sys.drafts
 
     defp field(path),
-      do: SecantServiceWeb.SystemView.Widgets.field_target("manifold", "value", path)
+      do: Widgets.field_target("manifold", "value", path)
 
     defp state_of(view, param, path),
-      do:
-        Map.get(writes(view), SecantServiceWeb.SystemView.Widgets.target("manifold", param, path))
+      do: Map.get(writes(view), Widgets.target("manifold", param, path))
 
     test "toggling a valve whose siblings are optional sends only that valve", ctx do
       view = open_gas(ctx)
@@ -575,7 +642,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     test "an accepted write drops the text typed for it", ctx do
       view = open_gas(ctx)
-      target = SecantServiceWeb.SystemView.Widgets.target("manifold", "setpoint", nil)
+      target = Widgets.target("manifold", "setpoint", nil)
 
       write(view, "setpoint", "", "4")
       eventually(fn -> match?({:ok, _}, state_of(view, "setpoint", "")) end)
@@ -584,7 +651,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     test "a rejected write keeps the text typed", ctx do
       view = open_gas(ctx)
-      target = SecantServiceWeb.SystemView.Widgets.target("manifold", "setpoint", nil)
+      target = Widgets.target("manifold", "setpoint", nil)
 
       FakeNodeStatem.set_reply(
         ctx.node_id,
@@ -601,7 +668,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       view = open_gas(ctx)
       render_click(view, "sv_write", %{"role" => "manifold", "param" => "value", "path" => ""})
 
-      form = SecantServiceWeb.SystemView.Widgets.form_target("manifold", "value", nil)
+      form = Widgets.form_target("manifold", "value", nil)
       assert %{error: "Nothing to set"} = drafts(view)[form]
       assert changes(ctx.node_id) == []
     end
@@ -769,6 +836,159 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
       write(view, "setpoint", "", "5")
       assert_receive {:fake_request, _, {:change, _, "setpoint", "5"}}, 2_000
+    end
+  end
+
+  describe "a view's component" do
+    alias SecantServiceWeb.SystemView.Context
+    alias SecantServiceWeb.TestSystems.SampleQueue
+
+    setup ctx do
+      Application.put_env(:secant_service, :systems, [SampleQueue])
+      %{path: ~p"/systems/#{topic(ctx.node_id)}/queue1"}
+    end
+
+    defp open_queue(ctx), do: open(ctx, queue_description(ctx.node_id))
+
+    # the DOM id of the view's component
+    defp mover(ctx),
+      do:
+        Widgets.dom_id(%{location: Context.location(uuid(ctx.node_id), "queue1")}, [
+          "queue",
+          "mover"
+        ])
+
+    defp click_move(view, ctx),
+      do: view |> element("##{mover(ctx)}-move") |> render_click()
+
+    defp moves(node_id),
+      do:
+        for(
+          {:do, "queue_mod", "_move", json} <- FakeNodeStatem.requests(node_id),
+          do: Jason.decode!(json)
+        )
+
+    test "runs a declared command with the argument it built, and shows the outcome", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      assert has_element?(view, "#sv-queue-body ##{id}-clicks", "0")
+
+      click_move(view, ctx)
+
+      eventually(fn -> moves(ctx.node_id) == [%{"ids" => ["a"], "position" => 0}] end)
+      eventually(fn -> has_element?(view, "##{id}-run", "Done") end)
+      assert has_element?(view, "##{id}-clicks", "1")
+    end
+
+    test "a command the view does not declare, or a malformed one, sends nothing", ctx do
+      view = open_queue(ctx)
+
+      # as `SystemView.run_command/4` sends them
+      send(view.pid, {:sv_command, "queue", "stop", nil})
+      send(view.pid, {:sv_command, "other", "_move", ~s({"ids": [], "position": 0})})
+      send(view.pid, {:sv_command, "queue", "_move", %{"ids" => [], "position" => 0}})
+      send(view.pid, {:sv_command, "queue", :_move, nil})
+
+      # a refusal starts no task: once the messages are handled, nothing can follow
+      assert render(view) =~ mover(ctx)
+      assert FakeNodeStatem.requests(ctx.node_id) == []
+    end
+
+    test "an invalid argument is not sent, and its error is shown by the component", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+
+      # positions 0 and 1 are valid
+      click_move(view, ctx)
+      eventually(fn -> has_element?(view, "##{id}-run", "Done") end)
+      click_move(view, ctx)
+      eventually(fn -> length(moves(ctx.node_id)) == 2 end)
+      eventually(fn -> has_element?(view, "##{id}-run", "Done") end)
+      refute has_element?(view, "##{id}-invalid")
+
+      click_move(view, ctx)
+      assert has_element?(view, "##{id}-invalid")
+      assert length(moves(ctx.node_id)) == 2
+    end
+
+    test "the node's error is shown by the component", ctx do
+      view = open_queue(ctx)
+
+      FakeNodeStatem.set_reply(
+        ctx.node_id,
+        :do,
+        {:error, :do, "queue_mod:_move", "CommandFailed", "queue is locked", %{}}
+      )
+
+      click_move(view, ctx)
+
+      eventually(fn ->
+        has_element?(view, "##{mover(ctx)}-run", "Rejected by node: CommandFailed")
+      end)
+    end
+
+    test "a second run while one is pending is not sent", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      FakeNodeStatem.hold(ctx.node_id, :do)
+
+      click_move(view, ctx)
+      eventually(fn -> length(moves(ctx.node_id)) == 1 end)
+      assert has_element?(view, "##{id}-run", "Running")
+
+      click_move(view, ctx)
+      assert has_element?(view, "##{id}-clicks", "2")
+
+      FakeNodeStatem.release(ctx.node_id, :do)
+      eventually(fn -> has_element?(view, "##{id}-run", "Done") end)
+      assert moves(ctx.node_id) == [%{"ids" => ["a"], "position" => 0}]
+    end
+
+    test "nothing is sent while the node is disconnected", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      state = node_state(ctx.node_id, queue_description(ctx.node_id), uuid(ctx.node_id))
+
+      broadcast(
+        "state_change",
+        {:state_change, topic(ctx.node_id), %{state | state: :disconnected}}
+      )
+
+      eventually(fn -> has_element?(view, "##{id}-move[disabled]") end)
+
+      # the event, however the browser came to send it
+      view |> with_target("##{id}") |> render_click("move", %{})
+      assert has_element?(view, "##{id}-clicks", "1")
+      assert FakeNodeStatem.requests(ctx.node_id) == []
+    end
+
+    test "keeps its state while the view's values update", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      click_move(view, ctx)
+      click_move(view, ctx)
+
+      send_value_update(ctx.node_id, "queue_mod", "value", [42.5, %{t: @t}])
+      eventually(fn -> has_element?(view, "#sv-queue-value", "42.5") end)
+      assert has_element?(view, "##{id}-clicks", "2")
+    end
+
+    test "starts anew after a definitions load", ctx do
+      view = open_queue(ctx)
+      id = mover(ctx)
+      click_move(view, ctx)
+      assert has_element?(view, "##{id}-clicks", "1")
+
+      Phoenix.PubSub.broadcast(
+        SecantService.PubSub,
+        SecantService.Topics.system_definitions(),
+        {:system_definitions, 2}
+      )
+
+      {to, _flash} = assert_redirect(view, 2_000)
+      {:ok, fresh, _html} = live(ctx.conn, to)
+      render_async(fresh, 2_000)
+      assert has_element?(fresh, "##{id}-clicks", "0")
     end
   end
 end

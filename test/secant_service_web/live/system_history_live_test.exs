@@ -11,6 +11,8 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
+  alias SecantServiceWeb.SystemView.History
+  alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.TestSystems.PowerSupply
 
   @endpoint SecantServiceWeb.Endpoint
@@ -250,6 +252,68 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
     end
   end
 
+  describe "trends" do
+    test "a trend shows the ten minutes before the shown time and follows it" do
+      node = session()
+      view = open(node)
+      id = Widgets.sparkline_id(node.uuid, "current")
+      assert has_element?(view, ~s(##{id}[phx-hook="Sparkline"]))
+
+      view |> with_target("#" <> id) |> render_hook("spark-ready", %{})
+      render_async(view, 2_000)
+      stop = ms("2026-03-02T17:00:00Z")
+      assert_push_event(view, "spark-init-" <> ^id, %{end: ^stop}, 2_000)
+
+      # 10:06: the reading of 10:00 and both targets lie in the window
+      t = ms("2026-03-02T10:06:00Z")
+      render_hook(view, "scrub", %{"at" => t})
+      assert_push_event(view, "sv-cursor", %{at: ^t}, 2_000)
+      render_async(view, 2_000)
+
+      assert_push_event(view, "spark-init-" <> ^id, %{end: ^t} = history, 2_000)
+      assert [[at_10, _]] = history["value"]
+      assert at_10 == ms("2026-03-02T10:00:00Z")
+
+      assert history["target"] == [
+               [ms("2026-03-02T10:00:00Z"), 2.0],
+               [ms("2026-03-02T10:05:00Z"), 3.0]
+             ]
+
+      # 10:12: the first target is before the window and still in force at its start
+      t = ms("2026-03-02T10:12:00Z")
+      render_hook(view, "scrub", %{"at" => t})
+      assert_push_event(view, "sv-cursor", %{at: ^t}, 2_000)
+      render_async(view, 2_000)
+      assert_push_event(view, "spark-init-" <> ^id, %{end: ^t} = history, 2_000)
+      assert history["value"] == []
+
+      assert history["target"] == [
+               [ms("2026-03-02T10:02:00Z"), 2.0],
+               [ms("2026-03-02T10:05:00Z"), 3.0]
+             ]
+
+      # the trend of a parameter other than the value starts with the
+      # reading in force, as a setting is recorded only when it changes
+      id_target = Widgets.sparkline_id(node.uuid, "current", "target")
+      view |> with_target("#" <> id_target) |> render_hook("spark-ready", %{})
+      assert_push_event(view, "spark-init-" <> ^id_target, %{end: ^t} = of_target, 2_000)
+
+      assert of_target["value"] == [
+               [ms("2026-03-02T10:02:00Z"), 2.0],
+               [ms("2026-03-02T10:05:00Z"), 3.0]
+             ]
+
+      refute Map.has_key?(of_target, "target")
+
+      # a recorded trend takes no live readings
+      send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: 1.0}]]}]})
+      render(view)
+      add = "spark-add-" <> id
+      %{proxy: {ref, _topic, _}} = view
+      refute_receive {^ref, {:push_event, ^add, _}}
+    end
+  end
+
   describe "scrubbing" do
     defp slow_reader(test_pid, ms) do
       fn ids, at ->
@@ -286,7 +350,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       read = reads()
       # intermediate states were read and shown, not every step, the last one last
       assert length(read) > 1 and length(read) < length(times)
-      assert List.last(read) == SecantServiceWeb.SystemView.History.end_of_ms(List.last(times))
+      assert List.last(read) == History.end_of_ms(List.last(times))
     end
 
     test "a failing read is not retried, and a newer request is still read" do
@@ -472,6 +536,55 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       wait_shown(view, "2026-03-02T17:00:00.000Z")
       assert has_element?(view, "#history-play")
       assert_patch(view, history_path(node, at: "2026-03-02T17:00:00.000Z"))
+    end
+  end
+
+  describe "a view's component" do
+    alias SecantServiceWeb.SystemView.Context
+    alias SecantServiceWeb.TestSystems.SampleQueue
+
+    test "renders with its state, and its command sends nothing and fails nothing" do
+      Application.put_env(:secant_service, :systems, [SampleQueue])
+
+      systems = %{
+        "queue1" => %{"system" => "SampleQueue:0", "modules" => %{"queue" => "queue_mod"}}
+      }
+
+      node = generate(sec_node(custom_properties: %{"systems" => systems}))
+
+      module =
+        generate(
+          sec_module(sec_node_id: node.uuid, name: "queue_mod", interface_classes: ["Readable"])
+        )
+
+      value = generate(parameter(name: "value", module_id: module.id))
+
+      %Ash.BulkResult{status: :success} =
+        SecNodes.insert_readings([Storage.to_row(4.0, value, at("2026-03-02T08:00:00Z"), %{})])
+
+      {:ok, _} =
+        SecNodes.record_span(%{
+          id: Ecto.UUID.generate(),
+          sec_node_id: node.uuid,
+          started_at: at("2026-03-02T08:00:00Z"),
+          alive_until: at("2026-03-02T09:00:00Z"),
+          ended_at: at("2026-03-02T09:00:00Z"),
+          end_reason: :stopped
+        })
+
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}/systems/queue1")
+      render_async(view, 2_000)
+
+      id = Widgets.dom_id(%{location: Context.location(node.uuid, "queue1")}, ["queue", "mover"])
+      assert has_element?(view, "#history-body #sv-queue-value", "4.0")
+      assert has_element?(view, "##{id}-move[disabled]")
+
+      # the event, however the browser came to send it
+      view |> with_target("##{id}") |> render_click("move", %{})
+      assert has_element?(view, "##{id}-clicks", "1")
+      refute has_element?(view, "##{id}-invalid")
+      assert has_element?(view, "##{id}-run", "")
+      refute_received {:sv_command, _, _, _}
     end
   end
 end

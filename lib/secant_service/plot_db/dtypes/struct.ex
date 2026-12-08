@@ -1,11 +1,16 @@
 defmodule SecantService.PlotDB.DTypes.Struct do
+  @moduledoc """
+  Plots a struct as one panel per plottable member, each drawn by the module
+  for its type.
+  """
+
   @behaviour SecantService.PlotDB.DTypePlot
 
-  alias SecantService.PlotDB.DTypePlot
   alias SecantService.PlotDB.Builders
+  alias SecantService.PlotDB.DTypePlot
   alias SecantService.PlotDB.DTypes.ArrayHeatmap
-  alias SecantService.PlotDB.History.Channels
   alias SecantService.PlotDB.DTypes.Enum, as: EnumDType
+  alias SecantService.PlotDB.History.Channels
 
   @impl true
   def supported_type?(%{"type" => "struct", "members" => members} = datainfo)
