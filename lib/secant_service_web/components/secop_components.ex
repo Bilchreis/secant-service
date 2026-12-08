@@ -204,16 +204,59 @@ defmodule SecantServiceWeb.SECoPComponents do
   end
 
   @doc """
-  The http(s) URL in the custom property `name` of a node or module (stored
-  with string keys, live with atom keys), or nil.
+  The source links in the custom property `name` of a node or module, as
+  nodebook declares them (`_cfg_url`, `_implementation_url`): a
+  `{"url": _, "state": _}` object, a list of them (a node started with
+  several cfg files), or, from nodebook before the state, a bare URL. Each
+  becomes `%{url: _, state: _}` with the state `"clean"`, `"dirty"`,
+  `"unpushed"` or nil when unknown. Only http(s) URLs are kept. Stored
+  properties have string keys, live ones atom keys.
   """
-  @spec property_url(map(), atom()) :: String.t() | nil
-  def property_url(%{custom_properties: %{} = properties}, name) when is_atom(name) do
-    url = Map.get(properties, name) || Map.get(properties, Atom.to_string(name))
-    if Util.http_url?(url), do: url
+  @spec source_links(map(), atom()) :: [%{url: String.t(), state: String.t() | nil}]
+  def source_links(%{custom_properties: %{} = properties}, name) when is_atom(name) do
+    (Map.get(properties, name) || Map.get(properties, Atom.to_string(name)))
+    |> List.wrap()
+    |> Enum.map(&source_link/1)
+    |> Enum.filter(&Util.http_url?(&1.url))
   end
 
-  def property_url(_, _name), do: nil
+  def source_links(_, _name), do: []
+
+  @source_states ["clean", "dirty", "unpushed"]
+
+  defp source_link(%{} = link) do
+    state = to_string(link["state"] || link[:state])
+    %{url: link["url"] || link[:url], state: if(state in @source_states, do: state)}
+  end
+
+  defp source_link(url), do: %{url: url, state: nil}
+
+  attr :state, :string, default: nil
+
+  @doc "Marks a source link whose file is not the one the node runs, or not on the remote yet."
+  def source_state(%{state: "dirty"} = assigns) do
+    ~H"""
+    <span
+      class="badge badge-warning badge-soft badge-xs shrink-0 font-sans"
+      title="The running file has uncommitted changes: the link shows its last commit"
+    >
+      dirty
+    </span>
+    """
+  end
+
+  def source_state(%{state: "unpushed"} = assigns) do
+    ~H"""
+    <span
+      class="badge badge-info badge-soft badge-xs shrink-0 font-sans"
+      title="The file's last commit is not pushed yet: the link opens once it is"
+    >
+      unpushed
+    </span>
+    """
+  end
+
+  def source_state(assigns), do: ~H""
 
   @doc "The file a source URL points at, e.g. `sim_gas_dosing_cfg.py` (without `#L39`)."
   @spec url_file_name(String.t()) :: String.t()

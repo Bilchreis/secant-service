@@ -58,23 +58,39 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   test "links the cfg file of the node and the class of a module",
        %{conn: conn, node_id: node_id, path: path} do
     cfg = "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/c0ffee/frappy-cfg/demo_cfg.py"
+
+    extra =
+      "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/c0ffee/frappy-cfg/extra_cfg.py"
+
     class = "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/c0ffee/src/demo.py#L3"
 
+    # as nodebook declares them: {url, state}, a list of them for several cfg files
     raw =
       "eq-#{elem(node_id, 1)}"
       |> raw_description(@desc_a)
-      |> Map.merge(%{_cfg_url: cfg, implementor: "hzb.de"})
-      |> put_in([:modules, :temp, :_implementation_url], class)
+      |> Map.merge(%{
+        _cfg_url: [%{url: cfg, state: "clean"}, %{url: extra, state: "unpushed"}],
+        implementor: "hzb.de"
+      })
+      |> put_in([:modules, :temp, :_implementation_url], %{url: class, state: "dirty"})
       |> put_in([:modules, :temp, :implementor], "helmholtz-berlin.de")
-      |> put_in([:modules, :press, :_implementation_url], "javascript:alert(1)")
+      |> put_in([:modules, :press, :_implementation_url], %{
+        url: "javascript:alert(1)",
+        state: "clean"
+      })
 
     connect_node(node_id, raw)
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
 
     view = open_dashboard(conn, path <> "&module=temp")
 
-    assert has_element?(view, ~s(#cfg-url[href="#{cfg}"][target="_blank"]), "demo_cfg.py")
+    assert has_element?(view, ~s(#cfg-url-0[href="#{cfg}"][target="_blank"]), "demo_cfg.py")
+    assert has_element?(view, ~s(#cfg-url-1[href="#{extra}"]), "extra_cfg.py")
     assert has_element?(view, ~s(#implementation-url[href="#{class}"]), "test.temp")
+    # a file that is not the one running, or not pushed, is marked
+    assert has_element?(view, "#cfg-urls .badge", "unpushed")
+    refute has_element?(view, "#cfg-urls .badge", "dirty")
+    assert has_element?(view, "#module-implementation .badge", "dirty")
     # the SECoP `implementor`s (who defines the custom extensions) are not the class
     assert has_element?(view, "#node-implementor", "hzb.de")
     assert has_element?(view, "#module-implementation #implementation-url")

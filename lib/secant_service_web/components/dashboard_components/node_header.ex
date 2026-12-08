@@ -21,7 +21,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   slot :extra
 
   def node_header(assigns) do
-    assigns = assign(assigns, :cfg_url, property_url(assigns.node, :_cfg_url))
+    assigns = assign(assigns, :cfg_links, source_links(assigns.node, :_cfg_url))
 
     ~H"""
     <section
@@ -67,16 +67,22 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           >
             {String.slice(to_string(@node.uuid), 0, 8)}…
           </dd>
-          <dt :if={@cfg_url} class="text-muted">Cfg</dt>
-          <dd :if={@cfg_url} class="max-w-[18rem] font-mono">
-            <.external_link
-              id="cfg-url"
-              href={@cfg_url}
-              title={"The cfg file the node was started with: " <> @cfg_url}
-              class="max-w-full [&>span]:truncate"
+          <dt :if={@cfg_links != []} class="text-muted">Cfg</dt>
+          <dd :if={@cfg_links != []} id="cfg-urls" class="flex max-w-[18rem] flex-col font-mono">
+            <span
+              :for={{link, i} <- Enum.with_index(@cfg_links)}
+              class="flex min-w-0 items-center gap-1.5"
             >
-              {url_file_name(@cfg_url)}
-            </.external_link>
+              <.external_link
+                id={"cfg-url-#{i}"}
+                href={link.url}
+                title={"A cfg file the node was started with: " <> link.url}
+                class="min-w-0 [&>span]:truncate"
+              >
+                {url_file_name(link.url)}
+              </.external_link>
+              <.source_state state={link.state} />
+            </span>
           </dd>
         </dl>
         <dl class="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-xs">

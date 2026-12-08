@@ -31,7 +31,7 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
         name: "io",
         implementation: "frappy.io.StringIO",
         custom_properties: %{
-          "_implementation_url" => class,
+          "_implementation_url" => %{"url" => class, "state" => "clean"},
           "_manual" => "https://example.org/manual"
         }
       )
@@ -39,11 +39,13 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
 
     {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}?module=io")
 
-    assert has_element?(view, ~s(#cfg-url[href="#{cfg}"]), "a b_cfg.py")
+    # a bare URL, as nodebook declared it before the state
+    assert has_element?(view, ~s(#cfg-url-0[href="#{cfg}"]), "a b_cfg.py")
+    refute has_element?(view, ".badge", "clean")
     assert has_element?(view, ~s(#implementation-url[href="#{class}"]), "frappy.io.StringIO")
     assert has_element?(view, ~s(a[href="https://example.org/manual"][target="_blank"]))
     # files on GitHub and GitLab are marked with the logo of the forge
-    assert has_element?(view, ~s(#cfg-url svg[aria-label="GitLab"]))
+    assert has_element?(view, ~s(#cfg-url-0 svg[aria-label="GitLab"]))
     assert has_element?(view, ~s(#implementation-url svg[aria-label="GitHub"]))
     refute has_element?(view, ~s(a[href="https://example.org/manual"] svg[aria-label]))
   end
