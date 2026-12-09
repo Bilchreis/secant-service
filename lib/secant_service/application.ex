@@ -1,6 +1,4 @@
 defmodule SecantService.Application do
-  # See https://hexdocs.pm/elixir/Application.html
-  # for more information on OTP Applications
   @moduledoc false
 
   use Application
@@ -14,7 +12,6 @@ defmodule SecantService.Application do
         SecantServiceWeb.Telemetry,
         SecantService.Repo,
         {DNSCluster, query: Application.get_env(:secant_service, :dns_cluster_query) || :ignore},
-        # Start the Finch HTTP client for sending emails
         {Phoenix.PubSub, name: SecantService.PubSub},
         {Finch, name: SecantService.Finch},
         # the NodeDBWriters' writes, and loads of the system definitions directory
@@ -32,22 +29,16 @@ defmodule SecantService.Application do
         [
           # node connections and recording, restarted together
           SecantService.NodeRuntime,
-          # Start to serve requests, typically the last entry
           SecantServiceWeb.Endpoint,
           {AshAuthentication.Supervisor, [otp_app: :secant_service]}
         ]
 
-    # See https://hexdocs.pm/elixir/Supervisor.html
-    # for other strategies and supported options
     opts = [strategy: :one_for_one, name: SecantService.Supervisor]
-    result = Supervisor.start_link(children, opts)
-
-    result
+    Supervisor.start_link(children, opts)
   end
 
-  # Loads SECoP system definitions from SECANT_SYSTEMS_DIR, under a supervisor
-  # of its own that is never restarted: a crash-looping loader stops watching
-  # the directory but cannot restart the application and its node connections.
+  # Loads SECoP system definitions from SECANT_SYSTEMS_DIR under its own
+  # supervisor so a crash-looping loader never restarts node connections.
   defp systems_loader do
     case Application.get_env(:secant_service, :systems_dir) do
       nil -> []
@@ -55,8 +46,6 @@ defmodule SecantService.Application do
     end
   end
 
-  # Tell Phoenix to update the endpoint configuration
-  # whenever the application is updated.
   @impl true
   def config_change(changed, _new, removed) do
     SecantServiceWeb.Endpoint.config_change(changed, removed)

@@ -36,43 +36,37 @@ export const EChartsChart = {
   ...Cursor,
 
   mounted() {
-    // seriesIndex → [[ts, val], ...]  — maintained across flushes for windowing
     this._seriesData = {};
     this._rangeButtons = null;
     this._activeButton = null;
-    this._pendingOption = null; // buffered if server data arrives before chart is ready
-    this._arrayLen = null; // non-null for 1-D array plots; drives yAxis.max updates
+    this._pendingOption = null;
+    this._arrayLen = null;
     this._arrayUnit = null;
     this._arrayName = null;
-    this._arrayLatest = null; // {t, n, shown, unit} for long arrays: latest reading only
-    this._arrayMode = readArrayMode(); // "heatmap" | "lines"
-    this._heatCache = {}; // seriesIndex → painted grid, for the hover readout
-    this._visualMapMin = null; // running min/max for heatmap color scale
+    this._arrayLatest = null;
+    this._arrayMode = readArrayMode();
+    this._heatCache = {};
+    this._visualMapMin = null;
     this._visualMapMax = null;
-    this._xAxisCount = 1; // >1 for multi-grid charts (struct subplots)
-    this._dataDirty = false; // true when _seriesData changed since the last flush
-    this._isVisible = true; // updated by ChartVisibilityObserver; default true pre-observation
+    this._xAxisCount = 1;
+    this._dataDirty = false;
+    this._isVisible = true;
 
     ChartFlushDriver.register(this);
     this.el._echartsHook = this;
     ChartVisibilityObserver.observe(this.el);
 
-    // Register handlers immediately — server may send data before rAF fires (eager push)
+    // Register handlers immediately — server may push data before rAF fires
     this.handleEvent(`echarts-data-${this.el.id}`, ({ option }) => {
       const { _rangeButtons, _activeButton, _arrayLen, _arrayUnit, _arrayName, _arrayLatest, _arrayTimes, _windowFetch, _envelope, _envelopes, _gaps, ...echartsOption } = option;
-      // number-line and numeric array plots: the gaps of their session, where
-      // the lines break and heatmap rows end
       this._resetGaps(_gaps);
-      // historical plots: the server thins out long recordings and
-      // sends more detail for the window the chart is zoomed to
       this._windowFetch = !!_windowFetch;
       this._resolution = _windowFetch || null;
       this._overview = null;
       this._detail = null;
       this._windowReq = 0;
-      this._detailState = null; // "loading" | "failed" while a zoomed window is on its way
+      this._detailState = null;
       clearTimeout(this._windowTimer);
-      // envelope: what this plot can show, and what its overview holds
       this._envMeta = _envelope || null;
       this._overviewEnvelope = !!(_envelope && _envelope.on);
       this._overviewEnvelopes = this._envelopesBySeries(_envelopes);

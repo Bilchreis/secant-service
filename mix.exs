@@ -67,6 +67,7 @@ defmodule SecantService.MixProject do
       logo: "priv/static/images/logo.svg",
       extras: [
         "README.md": [title: "Overview"],
+        "guides/getting-started.md": [title: "Getting started & operations"],
         "guides/system-definitions.md": [title: "System definitions"],
         "guides/system-views.md": [title: "System views"]
       ],
@@ -244,7 +245,11 @@ defmodule SecantService.MixProject do
         "dialyzer",
         "test"
       ],
-      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
+      "assets.setup": [
+        "tailwind.install --if-missing",
+        "esbuild.install --if-missing",
+        "cmd --cd assets npm install"
+      ],
       "assets.build": ["tailwind secant_service", "esbuild secant_service"],
       "assets.deploy": [
         "tailwind secant_service --minify",

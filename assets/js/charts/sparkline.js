@@ -1,13 +1,7 @@
 import * as echarts from "echarts";
 import { CHART_PALETTE, ThemeWatch, escHtml, formatAxisNumber, isDarkTheme } from "./common";
 
-// ---------------------------------------------------------------------------
-// Sparkline: 10-minute trend of a module's value (and target) on the cards
-// and in system views, where it may be any other parameter instead. The server sends the history once and then only new
-// readings. Drawn with a small ECharts instance (SVG renderer, no axes) so
-// hovering shows the value. A history with an `end` is that of a historical
-// view: the 10 minutes before that time, replaced whole with each new time.
-// ---------------------------------------------------------------------------
+// 10-minute SVG ECharts sparkline hook for cards and system views.
 
 const SPARK_WINDOW_MS = 10 * 60 * 1000;
 const SPARK_MAX_POINTS = 2000;
@@ -284,11 +278,7 @@ export const Sparkline = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// ArraySpark: latest reading of a numeric array on the cards, plotted against
-// index. The server sends thinned [index, value] points in data-points and
-// replaces the attribute with each reading; hovering shows index and value.
-// ---------------------------------------------------------------------------
+// Latest numeric array reading plotted against index on module cards.
 
 const ArraySparkVisibility = new IntersectionObserver((entries) => {
   entries.forEach((e) => {

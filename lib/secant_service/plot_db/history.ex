@@ -261,12 +261,7 @@ defmodule SecantService.PlotDB.History do
     |> to_window(col, false, nil)
   end
 
-  # -- thinning ------------------------------------------------------------------
-
-  # Three ways to thin a window, cheapest first. A plain number or enum in
-  # its own column gets its kept values straight from one aggregate pass, as
-  # the readings are short; arrays and structs pick reading ids, then fetch
-  # those readings whole.
+  # Scalar numbers/states aggregate in one pass; arrays/structs pick ids then fetch rows.
   defp bucketed(param, col, from, to, bucket_ms) do
     width = %Postgrex.Interval{microsecs: bucket_ms * 1000}
 
@@ -283,10 +278,7 @@ defmodule SecantService.PlotDB.History do
     |> to_window(col, true, bucket_ms)
   end
 
-  # Per bucket the first, last, lowest and highest reading, as `[ts, value]`
-  # rows. TimescaleDB's `first(a, b)` is "a of the row with the smallest b".
-  # Ties between equal values go to whichever reading the scan meets first,
-  # which does not change the drawn line.
+  # Per bucket: first, last, min and max readings as `[ts, value]`.
   defp number_buckets(col, id, from, to, width) do
     from(v in readings(col, id, from, to),
       group_by: fragment("time_bucket(?::interval, ?)", ^width, v.timestamp),
@@ -306,12 +298,7 @@ defmodule SecantService.PlotDB.History do
     |> sorted_unique()
   end
 
-  # Per bucket and state the first and the last reading that starts a run
-  # of it (a reading whose state differs from the one before), and the
-  # bucket's last reading, as `[ts, value]` rows. A state is drawn from each
-  # point to the next, so a state that occurs in one run per bucket, or
-  # twice (A, B, A), keeps its real start and end; a bucket that flips more
-  # often still shows each of its states, and ends in the right one.
+  # Per bucket and state: first/last run-start timestamps plus the bucket's final reading.
   defp state_buckets(col, id, from, to, width) do
     rows =
       from v in readings(col, id, from, to),
@@ -364,11 +351,7 @@ defmodule SecantService.PlotDB.History do
     |> Enum.uniq_by(&hd/1)
   end
 
-  # Arrays and structs: each channel picks reading ids (see `bucket_ends/2`),
-  # and the picked readings are then fetched whole. The ids go through a
-  # materialized CTE into a hash semi-join: compressed chunks have no index
-  # on id, so `id = ANY(array)` would compare every row of the window with
-  # every pick.
+  # Pick ids via a materialized CTE hash semi-join (compressed chunks lack an id index).
   defp picked_readings(channels, col, id, from, to, width) do
     base = readings(col, id, from, to)
 
@@ -404,19 +387,8 @@ defmodule SecantService.PlotDB.History do
 
   defp union_all_of([first | rest]), do: Enum.reduce(rest, first, &union_all(&2, ^&1))
 
-  # Each pick query returns `%{first:, last:, lo:, hi:}`, keys of the
-  # readings it picks in a group, or NULL. A key is `[seconds since epoch,
-  # id]` to pick by time and `[value, seconds since epoch, id]` to pick by
-  # value: the smallest and largest key of a group are its first and last
-  # reading, or the ones with the lowest and highest value, ties going to
-  # the earliest (latest) reading. Float8 arrays, unlike row values, can be
-  # combined across parallel workers; they hold ids exactly (below 2^53) and
-  # tell timestamps 1 µs apart. `date_part` keeps the seconds a float8;
-  # `extract` would compute them as numeric, at twice the cost of the whole
-  # query.
-
-  # every bucket's first and last reading, so the time axis keeps its extent
-  # and a held value (a state, a heatmap row) ends where it really ended
+  # Pick keys are float8 arrays (`[epoch_s, id]` or `[val, epoch_s, id]`) so
+  # parallel workers can combine them; `date_part` avoids costly numeric `extract`.
   defp bucket_ends(base, width) do
     from v in base,
       group_by: fragment("time_bucket(?::interval, ?)", ^width, v.timestamp),

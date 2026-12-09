@@ -29,7 +29,6 @@ defmodule SecantService.SecNodes.SecNode do
 
   @ash_pagify_options %{
     default_limit: 10
-    # scopes
   }
   def ash_pagify_options, do: @ash_pagify_options
 
@@ -67,11 +66,7 @@ defmodule SecantService.SecNodes.SecNode do
         scheduler_module_name SecantService.SecNodes.SecNode.AshOban.Scheduler.RecalculateStorageHourly
       end
 
-      # Checks the description of a newly stored node. :create and :upsert
-      # queue the job; the scheduler only picks up nodes whose job got lost.
-      # A retryable failure (a remote schemata repository that timed out or
-      # answered 429/5xx) fails the attempt; after the last one,
-      # :finish_secop_check stores that failure. A 404 is stored at once.
+      # Retries transient remote schemata failures; stores final result on error.
       trigger :run_secop_check do
         action :run_secop_check
         on_error :finish_secop_check
@@ -86,14 +81,8 @@ defmodule SecantService.SecNodes.SecNode do
         scheduler_module_name SecantService.SecNodes.SecNode.AshOban.Scheduler.RunSecopCheck
       end
 
-      # Stores where the node's systems are defined, for the recorded node.
-      # Queued like the check; the scheduler also fills in nodes stored
-      # before there was this field. A repository that does not load is
-      # retried when that may pass (a 429, 5xx, timeout); the last attempt
-      # stores what loaded. Such a failure stays cached for five minutes
-      # (`Schemata.failure_ttl_ms/0`), so the attempts are at least six
-      # minutes apart, each asking the repository again, and double, so a
-      # rate limit of up to about an hour (6 + 12 + 24 + 48 min) is waited out.
+      # Backoff starts at 6 min (> Schemata.failure_ttl_ms/0 = 5 min) so each
+      # retry bypasses the negative cache and waits out rate limits (~90 min).
       trigger :resolve_schemata do
         action :resolve_schemata
         on_error :finish_resolve_schemata

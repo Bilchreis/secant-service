@@ -1,17 +1,8 @@
-// The time cursor of a historical system view on its plots: a line at the
-// chosen time, and a time window that follows it.
-// Methods of the EChartsChart hook (see ./echarts_chart.js); the pure parts
-// are exported for tests (./cursor.test.mjs).
+// Time cursor & follow-window helpers for historical system-view plots.
 
-// the series that draw the cursor line, one per time axis
 export const CURSOR = "time-cursor";
-
-// how much time a following plot shows until it is zoomed to another width
 export const FOLLOW_MS = 20 * 60 * 1000;
 
-// The window [from, to] of `width` ms centred on `at`, shifted to stay
-// inside `full` ([first, last] of the plot). null when the plot shows all
-// of `full` anyway: it is no wider than `width`.
 export function followWindow(at, width, full) {
   if (!full || !Number.isFinite(at) || !(width > 0)) return null;
   const [lo, hi] = full;
@@ -21,9 +12,7 @@ export function followWindow(at, width, full) {
   return [from, from + width];
 }
 
-// `option` with every time axis fixed to `bounds` ([start, end] of the
-// session): a plot's readings can end long before the session does (values
-// are recorded when they change), and the cursor must stay inside the axis.
+// Clamps time axes to session bounds so the cursor stays in range.
 export function boundAxes(option, bounds) {
   if (!bounds) return option;
   const [min, max] = bounds;
@@ -32,17 +21,12 @@ export function boundAxes(option, bounds) {
   return xAxis === undefined ? option : { ...option, xAxis };
 }
 
-// The index of the last of the ascending `times` at or before `at`, or -1
-// when all of them are later.
 export function readingIndex(times, at) {
   let idx = -1;
   for (let i = 0; i < times.length && times[i] <= at; i++) idx = i;
   return idx;
 }
 
-// One cursor series per time axis of `option` (the grids of a struct plot
-// each have their own), on the first value axis of that axis's grid, with a
-// line at `at` (none while it is null).
 export function cursorSeries(option, at, style) {
   const xAxes = Array.isArray(option.xAxis) ? option.xAxis : [option.xAxis || {}];
   const yAxes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis || {}];
@@ -72,7 +56,6 @@ export function cursorSeries(option, at, style) {
   });
 }
 
-// The patch that moves every cursor line to `at`
 export function cursorPatch(count, at) {
   return Array.from({ length: count }, (_, i) => ({ id: `${CURSOR}-${i}`, markLine: { data: cursorData(at) } }));
 }
@@ -86,19 +69,16 @@ export const Cursor = {
     this._cursorAt = null;
     this._followWidth = FOLLOW_MS;
     this._ownZoom = false;
-    // the page's chosen time; every plot of the page listens
     this.handleEvent("sv-cursor", ({ at }) => {
       if (this._cursorOn()) this._moveCursor(at);
       else if (this._arrayCursorOn()) this._showReadingAt(at);
     });
   },
 
-  // a historical plot inside a system view's `sv_plot`
   _cursorOn() {
     return !!(this._windowFetch && this.el.closest("[data-sv-cursor]"));
   },
 
-  // [start, end] of the session the view shows, or null
   _cursorBounds() {
     const host = this.el.closest("[data-sv-cursor]");
     const start = Number(host?.dataset.svStart);
@@ -108,12 +88,10 @@ export const Cursor = {
       : null;
   },
 
-  // A system view's plot: its time axes fixed to the session, and its cursor
-  // series (both nothing outside a system view)
   _withCursor(option) {
     if (!this._cursorOn()) return option;
     const bounded = boundAxes(option, this._cursorBounds());
-    // a heatmap's colour scale covers its own series, not the cursor's
+    // keep heatmap visualMap scoped to its own series, not the cursor series
     const scoped = (vm) => (vm && vm.seriesIndex == null ? { ...vm, seriesIndex: 0 } : vm);
     const visualMap = Array.isArray(bounded.visualMap)
       ? bounded.visualMap.map(scoped)
@@ -125,7 +103,6 @@ export const Cursor = {
     };
   },
 
-  // The cursor series to draw with the chart (none outside a system view)
   _cursorSeriesOf(option) {
     if (!this._cursorOn()) return [];
     const css = getComputedStyle(document.documentElement);
@@ -133,14 +110,10 @@ export const Cursor = {
     return cursorSeries(option, this._cursorAt, { color, width: 2, type: "solid" });
   },
 
-  // a long-array plot (one reading at a time, on an index axis) inside a
-  // system view's `sv_plot`: it shows the reading at the chosen time
   _arrayCursorOn() {
     return !!(this._arrayTimes && this.el.closest("[data-sv-cursor]"));
   },
 
-  // A new chart: the time it starts from, and the window around it (or, for
-  // a long array, the reading then)
   _initCursor() {
     if (!this._cursorOn() && !this._arrayCursorOn()) return;
     const at = Number(this.el.closest("[data-sv-cursor]").dataset.svCursor);

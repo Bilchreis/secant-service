@@ -56,8 +56,6 @@ defmodule SecantService.NodeManager do
   # Services that ran this long after a restart start over at the short delay
   @stable_after :timer.minutes(1)
 
-  # Client API
-
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
@@ -72,8 +70,6 @@ defmodule SecantService.NodeManager do
     GenServer.call(__MODULE__, :sync_nodes, timeout)
   end
 
-  # Server Callbacks
-
   @impl true
   def init(opts) do
     Phoenix.PubSub.subscribe(@pubsub_name, "descriptive_data_change")
@@ -83,11 +79,9 @@ defmodule SecantService.NodeManager do
       send(self(), :periodic_sync)
     end
 
-    # Services that outlived a previous NodeManager
+    # Monitor services that outlived a previous NodeManager
     for {node_id, pid} <- NodeSupervisor.list_services(), do: monitor_services(node_id, pid)
 
-    # retry_delay: delay of the pending retry, nil when none is pending
-    # restarts: node_id => {delay, time} of the last restart after its services went down
     {:ok, %{retry_delay: nil, restarts: %{}}}
   end
 
