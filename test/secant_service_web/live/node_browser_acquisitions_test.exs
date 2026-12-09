@@ -202,6 +202,44 @@ defmodule SecantServiceWeb.NodeBrowserAcquisitionsTest do
     refute has_element?(view, "#more-cycles")
   end
 
+  test "an inactive session's unfinished cycles are not shown as running" do
+    node = acquisition_node()
+    open = cycle(node, started_at: DateTime.add(@t0, 1, :minute))
+    pending = cycle(node, controller: "other", state: :pending, ended_at: @t0)
+    SecNodes.archive_sec_node!(node)
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+    refute has_element?(view, "[data-role=running]")
+    refute has_element?(view, "[data-marker=pending]")
+    assert has_element?(view, "#cycle-#{open.id} [data-role=unfinished]")
+    assert has_element?(view, "#cycle-#{open.id} [data-marker=unfinished]")
+    assert has_element?(view, "#cycle-#{pending.id} [data-marker=unfinished]")
+  end
+
+  test "a change to a cycle older than the loaded pages is not shown at the top" do
+    node = acquisition_node()
+    old = done(node, started_at: @t0, ended_at: nil)
+
+    for minutes <- 1..50,
+        do: done(node, started_at: DateTime.add(@t0, minutes, :minute), ended_at: nil)
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+    refute has_element?(view, "#cycle-#{old.id}")
+
+    Phoenix.PubSub.broadcast(
+      SecantService.PubSub,
+      SecantService.Topics.acquisition_cycles(node.uuid),
+      {:acquisition_cycle, node.uuid, old.id}
+    )
+
+    refute has_element?(view, "#cycle-#{old.id}")
+    assert rows(view) == 50
+
+    view |> element("#more-cycles") |> render_click()
+    assert has_element?(view, "#cycle-#{old.id}")
+  end
+
   defp rows(view) do
     view
     |> render()

@@ -8,6 +8,9 @@ defmodule SecantService.AcquisitionRecorder do
   @stop_budget 5_000
   # a node resends its values this soon after it is activated again
   @resend_window 10_000
+  # reading the unfinished cycles at start again, first after 1 s, at most every 30 s
+  @settle_retry 1_000
+  @settle_retry_max 30_000
 
   @moduledoc """
   Records the full data of a session's acquisition channels: at the end of
@@ -45,13 +48,15 @@ defmodule SecantService.AcquisitionRecorder do
   left out, and the cycle is incomplete.
 
   The packed data of the cycle stays in the task until every channel is
-  fetched. The task then asks this process whether it may store it. The
-  answer is no once the controller entered BUSY again after the cycle ended:
-  the node clears its buffers at `go`, so the data may belong to the new
-  cycle. The parser broadcasts a value update to this process before it
-  hands a later `done` reply to the state machine, so a BUSY status the node
-  sent before its reply is always handled before the question. Such a cycle,
-  like any pending cycle a new cycle overtakes, is marked done without data.
+  fetched. The task then asks this process whether it may store it. Once the
+  controller enters BUSY again before that answer, the node has cleared its
+  buffers at `go`, so the task is stopped at once (no `get_data` is sent
+  during the new cycle) and its cycle, like any pending cycle a new cycle
+  overtakes, is marked done without data. The parser broadcasts a value
+  update to this process before it hands a later `done` reply to the state
+  machine, so a BUSY status the node sent before its reply is always handled
+  before the question. A task allowed to store finishes, even when the node
+  disconnects: storing needs only the database.
 
   Storing waits for the database (#{div(@store_budget, 60_000)} min at most,
   `SecantService.DBErrors`). Then the cycle is done, with `complete`,
@@ -61,13 +66,17 @@ defmodule SecantService.AcquisitionRecorder do
 
   ## Catch-up
 
-  At start, the session's unfinished cycles are read back and settled
-  against the controllers' current status (`NodeValues`): an open cycle of a
+  At start, the session's unfinished cycles are read back (again, with
+  backoff, until the database answers) and settled against the controllers'
+  current status (`NodeValues`). Only the newest unfinished cycle of a
+  controller is kept; an older one can't get data any more. An open cycle of a
   controller no longer BUSY ends at that status reading, a pending one of a
   BUSY controller is done without data, and a BUSY controller without an
   open cycle gets one. A pending cycle found at start, one that was pending
-  while the node was not recordable, and one that ended before the node
-  last became recordable is fetched as a catch-up (`catch_up`). The last is
+  or open while the node was not recordable (or open while the recorder was
+  not running), and one that ended before the node last became recordable
+  is fetched as a catch-up (`catch_up`): its data may belong to a newer
+  acquisition another client started meanwhile. The last is
   a status the node resends with its original timestamp when activated
   again: an end stamped before recording became possible that arrives
   within #{div(@resend_window, 1000)} s after it (so a node clock running
@@ -85,10 +94,13 @@ defmodule SecantService.AcquisitionRecorder do
   stored form), metadata `equipment_id`, `channel` and `result` (`:ok`,
   `:timeout` or `:error`).
 
+  Status timestamps that are no valid time (out of range) count as now.
+
   For tests, `:acquisition_get_data` (a function of node id, channel and
-  command returning the client's reply), `:acquisition_retry_delays` and
-  `:acquisition_store_channel` can be swapped through the application
-  environment.
+  command returning the client's reply), `:acquisition_retry_delays`,
+  `:acquisition_store_channel`, `:acquisition_read_unfinished` (a function
+  of the session uuid) and `:acquisition_settle_retry` (ms) can be swapped
+  through the application environment.
   """
   use GenServer
   require Logger
@@ -154,6 +166,7 @@ defmodule SecantService.AcquisitionRecorder do
           possible_since: nil,
           possible_since_mono: nil,
           started?: false,
+          settle_retry: nil,
           fetch: nil,
           writes: [],
           in_flight: nil,
@@ -212,12 +225,19 @@ defmodule SecantService.AcquisitionRecorder do
 
   def handle_info({:conn_state, _address, _active}, state), do: {:noreply, state}
 
-  # the fetch task asks whether it may store what it fetched
+  # The fetch task asks whether it may store what it fetched. A superseded
+  # task was stopped, so a running one of this cycle may.
+  def handle_info({:may_store, pid, cycle_id}, %{fetch: %{cycle: %{id: cycle_id}}} = state) do
+    send(pid, {:may_store, cycle_id, true})
+    {:noreply, put_in(state.fetch.granted?, true)}
+  end
+
   def handle_info({:may_store, pid, cycle_id}, state) do
-    may? = match?(%{cycle: %{id: ^cycle_id}, superseded?: false}, state.fetch)
-    send(pid, {:may_store, cycle_id, may?})
+    send(pid, {:may_store, cycle_id, false})
     {:noreply, state}
   end
+
+  def handle_info(:settle, state), do: {:noreply, state |> settle() |> run()}
 
   def handle_info({ref, result}, %{fetch: %{task: %{ref: ref}}} = state) do
     Process.demonitor(ref, [:flush])
@@ -317,14 +337,23 @@ defmodule SecantService.AcquisitionRecorder do
             possible_since_mono: System.monotonic_time(:millisecond)
         }
 
+      # what ends after this may belong to an acquisition started meanwhile
       was? and not now? ->
         state = cancel_fetch(state)
-        %{state | pending: Enum.map(state.pending, &%{&1 | catch_up: true})}
+
+        %{
+          state
+          | pending: Enum.map(state.pending, &%{&1 | catch_up: true}),
+            controllers: Map.new(state.controllers, fn {name, c} -> {name, catch_up_open(c)} end)
+        }
 
       true ->
         state
     end
   end
+
+  defp catch_up_open(%{open: %{} = open} = c), do: %{c | open: %{open | catch_up: true}}
+  defp catch_up_open(c), do: c
 
   defp possible?(%{node: %{state: :initialized, active: true, uuid: uuid}, uuid: uuid}), do: true
   defp possible?(_state), do: false
@@ -333,7 +362,7 @@ defmodule SecantService.AcquisitionRecorder do
 
   defp settle(state) do
     case read_unfinished(state.uuid) do
-      {:ok, cycles} ->
+      {:ok, records} ->
         statuses = current_statuses(state)
 
         state =
@@ -346,21 +375,33 @@ defmodule SecantService.AcquisitionRecorder do
             })
           end)
 
-        state = Enum.reduce(cycles, state, &adopt/2)
+        # oldest first: a later cycle of a controller cleared its buffers
+        newest = Map.new(records, &{&1.controller, &1.id})
+        {kept, stale} = Enum.split_with(records, &(newest[&1.controller] == &1.id))
 
-        state
-        |> Map.put(:started?, true)
+        state = Enum.reduce(stale, state, &finish_without_data(&2, from_record(&1)))
+        state = Enum.reduce(kept, state, &adopt/2)
+
+        %{state | started?: true, settle_retry: nil}
         |> open_busy_controllers()
 
       {:error, error} ->
+        delay = next_settle_retry(state.settle_retry)
+
         Logger.warning(
-          "Could not read the acquisition cycles of #{state.uuid}, recording them without: " <>
-            inspect(error, limit: 5)
+          "Could not read the acquisition cycles of #{state.uuid}, trying again in " <>
+            "#{delay} ms: " <> inspect(error, limit: 5)
         )
 
-        %{state | started?: true}
+        Process.send_after(self(), :settle, delay)
+        %{state | settle_retry: delay}
     end
   end
+
+  defp next_settle_retry(nil),
+    do: Application.get_env(:secant_service, :acquisition_settle_retry, @settle_retry)
+
+  defp next_settle_retry(last), do: min(last * 2, @settle_retry_max)
 
   defp adopt(%{controller: module} = record, %{controllers: controllers} = state)
        when is_map_key(controllers, module) do
@@ -369,8 +410,9 @@ defmodule SecantService.AcquisitionRecorder do
     running? = code == nil or busy?(code) or prepared?(code)
 
     case record.state do
+      # statuses may have been missed while the recorder wasn't running
       :open when running? ->
-        put_in(state.controllers[module].open, cycle)
+        put_in(state.controllers[module].open, %{cycle | catch_up: true})
 
       :open ->
         state
@@ -415,7 +457,11 @@ defmodule SecantService.AcquisitionRecorder do
   end
 
   defp read_unfinished(uuid) do
-    SecNodes.unfinished_acquisition_cycles(uuid)
+    Application.get_env(
+      :secant_service,
+      :acquisition_read_unfinished,
+      &SecNodes.unfinished_acquisition_cycles/1
+    ).(uuid)
   rescue
     error -> {:error, error}
   catch
@@ -479,7 +525,9 @@ defmodule SecantService.AcquisitionRecorder do
   defp close(state, module, code, text, at, opts) do
     cycle = state.controllers[module].open
 
-    catch_up = Keyword.get(opts, :catch_up, false) or not possible?(state) or resent?(state, at)
+    catch_up =
+      cycle.catch_up or Keyword.get(opts, :catch_up, false) or not possible?(state) or
+        resent?(state, at)
 
     cycle = %{
       cycle
@@ -504,16 +552,21 @@ defmodule SecantService.AcquisitionRecorder do
   defp resent?(_state, _at), do: false
 
   # A new cycle of `module` started: the node cleared its buffers, so its
-  # pending cycles get no data, and a fetch of one may not store.
+  # pending cycles get no data, and a fetch of one not yet allowed to store
+  # is stopped (no `get_data` during the new cycle). One that is storing
+  # fetched everything before the new cycle started, and finishes.
   defp supersede(state, module) do
-    {gone, kept} = Enum.split_with(state.pending, &(&1.controller == module))
-
     state =
       case state.fetch do
-        %{cycle: %{controller: ^module}} = fetch -> %{state | fetch: %{fetch | superseded?: true}}
-        _ -> state
+        %{cycle: %{controller: ^module}, granted?: false} = fetch ->
+          Task.shutdown(fetch.task, :brutal_kill)
+          %{state | fetch: nil}
+
+        _ ->
+          state
       end
 
+    {gone, kept} = Enum.split_with(state.pending, &(&1.controller == module))
     fetching = state.fetch && state.fetch.cycle.id
 
     Enum.reduce(gone, %{state | pending: kept}, fn cycle, acc ->
@@ -552,7 +605,13 @@ defmodule SecantService.AcquisitionRecorder do
   defp at(%{"t" => t}) when is_number(t), do: from_seconds(t)
   defp at(_qualifiers), do: DateTime.utc_now()
 
-  defp from_seconds(t), do: DateTime.from_unix!(round(t * 1_000_000), :microsecond)
+  # a `t` out of DateTime's range (a node's clock or unit gone wrong) is now
+  defp from_seconds(t) do
+    case DateTime.from_unix(round(t * 1_000_000), :microsecond) do
+      {:ok, at} -> at
+      {:error, _} -> DateTime.utc_now()
+    end
+  end
 
   # -- fetching ---------------------------------------------------------------------
 
@@ -586,19 +645,18 @@ defmodule SecantService.AcquisitionRecorder do
     }
 
     task = Task.async(fn -> fetch_cycle(ctx) end)
-    %{state | fetch: %{task: task, cycle: cycle, superseded?: false}}
+    %{state | fetch: %{task: task, cycle: cycle, granted?: false}}
   end
 
-  defp cancel_fetch(%{fetch: nil} = state), do: state
-
-  defp cancel_fetch(%{fetch: fetch} = state) do
+  # The node can't be recorded any more: a fetch still talking to it stops,
+  # and its cycle stays pending for a catch-up. One that is storing needs
+  # only the database and finishes.
+  defp cancel_fetch(%{fetch: %{granted?: false} = fetch} = state) do
     Task.shutdown(fetch.task, :brutal_kill)
-    state = %{state | fetch: nil}
-
-    if fetch.superseded?,
-      do: finish_without_data(drop_pending(state, fetch.cycle), fetch.cycle),
-      else: state
+    %{state | fetch: nil}
   end
+
+  defp cancel_fetch(state), do: state
 
   defp drop_pending(state, cycle),
     do: %{state | pending: Enum.reject(state.pending, &(&1.id == cycle.id))}

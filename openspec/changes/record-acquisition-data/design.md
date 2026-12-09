@@ -115,7 +115,11 @@ to server time when it is missing. A repeated status with an unchanged code is i
   the controller opened a new cycle after the closed one ended and before the fetch result is
   handled, the result is discarded and the old cycle is marked incomplete (spec: "Next cycle
   already running"). The task asks before storing (`{:may_store, task, cycle_id}`), so
-  nothing of a superseded cycle is written.
+  nothing of a superseded cycle is written. A task not yet allowed to store is stopped as soon
+  as the new cycle starts, so no `get_data` or retry reaches the node during it. A task
+  already storing fetched everything before the new cycle and finishes.
+- A disconnect stops a fetch that is still talking to the node; its cycle stays pending for a
+  catch-up. A fetch that is storing needs only the database and finishes.
 - **Late replies:** a timed-out request keeps its place in the client for 5 s, so its late
   answer is dropped. A retry may still receive the previous attempt's late answer, since SECoP
   replies carry no request id. For `get_data` that is harmless: the buffer hasn't changed, and
@@ -203,11 +207,15 @@ fetch at a time per session.
 ### 7. Restart and reconnect
 
 At `init` (via `handle_continue`), the recorder reads the session's unfinished cycles and the
-current controller statuses from `NodeValues.get_snapshot/1`, then reconciles each controller.
+current controller statuses from `NodeValues`, then reconciles each controller. A failed read
+is retried with backoff (1 s, doubling, at most 30 s) before any status is handled. Only the
+newest unfinished cycle of a controller is kept; older ones (left by a lost write) are done
+without data, since the newer start cleared the buffers.
 The same logic runs whenever recording becomes possible again after a reconnect:
 
-- An open cycle with the controller BUSY stays open. It is assumed to be the same
-  acquisition, and that assumption is a known risk.
+- An open cycle with the controller BUSY stays open, marked `catch_up`. It is assumed to be
+  the same acquisition, and that assumption is a known risk. The same holds for an open cycle
+  carried across a disconnect.
 - An open cycle with the controller not BUSY and not prepared is closed at that status
   reading's `t` (the resent original timestamp), then fetched with `catch_up: true`.
 - A cycle that ends live is fetched with `catch_up: true` only when its end status is a

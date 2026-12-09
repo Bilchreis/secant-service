@@ -60,6 +60,7 @@
         :if={@has_cycles?}
         cycles={@streams.cycles}
         more?={@cycles_after != nil}
+        live?={@node.state == :active}
         expected_roles={@expected_roles}
       />
     </div>

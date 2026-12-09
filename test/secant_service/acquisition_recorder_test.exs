@@ -447,4 +447,165 @@ defmodule SecantService.AcquisitionRecorderTest do
       assert [%{state: :done, catch_up: true}] = cycles(ctx, pid)
     end
   end
+
+  # -- robustness --------------------------------------------------------------------
+
+  describe "robustness" do
+    @tag :capture_log
+    test "a new cycle stops a fetch waiting to retry: no get_data during it", ctx do
+      Application.put_env(:secant_service, :acquisition_retry_delays, [60_000])
+      start_statem(ctx)
+      reply_with(ctx, Map.put(@data, "queue_t", {:reply, {:error, :timeout}}))
+      pid = start_recorder(ctx)
+
+      status(ctx, pid, 100, @t0)
+      status(ctx, pid, 300, @t0 + 1)
+      status(ctx, pid, 100, @t0 + 2)
+      eventually(fn -> gets(ctx) != [] end)
+
+      # go, while the task waits to retry queue_t
+      status(ctx, pid, 300, @t0 + 3)
+
+      assert [old, %{state: :open}] = cycles(ctx, pid)
+      assert %{state: :done, complete: false, channel_roles: []} = old
+      assert gets(ctx) == [{"queue_t", "_get_data"}]
+    end
+
+    test "a fetch allowed to store finishes when the node disconnects", ctx do
+      start_statem(ctx)
+      test_pid = self()
+
+      Application.put_env(:secant_service, :acquisition_store_channel, fn row ->
+        send(test_pid, {:storing, self()})
+        receive do: (:go_on -> :ok)
+        SecNodes.store_acquisition_channel_data(row)
+      end)
+
+      on_exit(fn -> Application.delete_env(:secant_service, :acquisition_store_channel) end)
+      pid = start_recorder(ctx)
+
+      status(ctx, pid, 100, @t0)
+      status(ctx, pid, 300, @t0 + 1)
+      status(ctx, pid, 100, @t0 + 2)
+      assert_receive {:storing, task}
+
+      conn_state(ctx, pid, false)
+      send(task, :go_on)
+
+      for _ <- 1..2 do
+        assert_receive {:storing, ^task}
+        send(task, :go_on)
+      end
+
+      assert [%{state: :done, complete: true, channel_roles: ["i", "t", "u"]}] = cycles(ctx, pid)
+    end
+
+    test "an open cycle carried across a disconnect is a catch-up", ctx do
+      start_statem(ctx)
+      pid = start_recorder(ctx)
+
+      status(ctx, pid, 100, @t0)
+      status(ctx, pid, 300, @t0 + 1)
+      conn_state(ctx, pid, false)
+      conn_state(ctx, pid, true)
+      status(ctx, pid, 100, @t0 + 5)
+
+      assert [%{state: :done, complete: true, catch_up: true}] = cycles(ctx, pid)
+    end
+
+    test "a status time out of range counts as now", ctx do
+      start_statem(ctx)
+      pid = start_recorder(ctx)
+
+      status(ctx, pid, 100, 1.0e30)
+      status(ctx, pid, 300, 1.0e30)
+
+      assert [%{state: :open, started_at: started}] = cycles(ctx, pid)
+      assert DateTime.diff(DateTime.utc_now(), started) < 60
+    end
+
+    test "reading the unfinished cycles at start is retried", ctx do
+      %{id: id} = left(ctx, state: :open)
+      calls = :counters.new(1, [])
+
+      Application.put_env(:secant_service, :acquisition_settle_retry, 0)
+
+      Application.put_env(:secant_service, :acquisition_read_unfinished, fn uuid ->
+        :counters.add(calls, 1, 1)
+
+        if :counters.get(calls, 1) == 1,
+          do: {:error, :connection_refused},
+          else: SecNodes.unfinished_acquisition_cycles(uuid)
+      end)
+
+      on_exit(fn ->
+        Application.delete_env(:secant_service, :acquisition_settle_retry)
+        Application.delete_env(:secant_service, :acquisition_read_unfinished)
+      end)
+
+      start_statem(ctx)
+      start_values(ctx, 300, @t0 + 1)
+
+      log =
+        capture_log(fn ->
+          pid = start_recorder(ctx)
+          eventually(fn -> :sys.get_state(pid).started? end)
+          # the cycle left open is adopted, not opened a second time
+          assert [%{id: ^id, state: :open}] = cycles(ctx, pid)
+        end)
+
+      assert log =~ "trying again"
+      assert :counters.get(calls, 1) == 2
+    end
+
+    @tag :capture_log
+    test "of several unfinished cycles of a controller only the newest gets data", ctx do
+      %{id: older} = left(ctx, state: :pending, ended_at: dt(@t0 + 2))
+
+      %{id: newer} =
+        left(ctx, state: :pending, started_at: dt(@t0 + 3), ended_at: dt(@t0 + 4))
+
+      start_statem(ctx)
+      start_values(ctx, 100, @t0 + 5)
+      pid = start_recorder(ctx)
+
+      assert [%{id: ^older} = a, %{id: ^newer} = b] = cycles(ctx, pid)
+      assert %{state: :done, complete: false, channel_roles: []} = a
+      assert %{state: :done, complete: true, channel_roles: ["i", "t", "u"]} = b
+    end
+
+    test "a matrix channel is stored as sent", ctx do
+      result = %{
+        "type" => "matrix",
+        "elementtype" => "<f8",
+        "names" => ["x", "y"],
+        "maxlen" => [10, 10]
+      }
+
+      modules =
+        Enum.map(ctx.node_db.modules, fn
+          %{commands: [command]} = m -> %{m | commands: [%{command | result: result}]}
+          m -> m
+        end)
+
+      ctx = put_in(ctx.node_db.modules, modules)
+      floats = for x <- 1..6, into: <<>>, do: <<x * 1.0::float-little-64>>
+      matrix = %{"len" => [2, 3], "blob" => Base.encode64(floats)}
+
+      start_statem(ctx)
+      reply_with(ctx, Map.new(@roles, fn {_role, name} -> {name, matrix} end))
+      pid = start_recorder(ctx)
+
+      status(ctx, pid, 100, @t0)
+      status(ctx, pid, 300, @t0 + 1)
+      status(ctx, pid, 100, @t0 + 2)
+
+      assert [cycle] = cycles(ctx, pid)
+
+      assert %{state: :done, complete: true, truncated: false, sample_count: nil} = cycle
+
+      assert [%{elementtype: "<f8", len: [2, 3], data: ^floats, thin: nil} | _] =
+               channel_data(cycle.id)
+    end
+  end
 end

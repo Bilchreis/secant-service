@@ -94,7 +94,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   def handle_info({:acquisition_cycle, uuid, id}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
     case SecNodes.get_acquisition_cycle(id, load: [:channel_roles]) do
       {:ok, cycle} ->
-        {:noreply, socket |> assign(:has_cycles?, true) |> stream_insert(:cycles, cycle, at: 0)}
+        {:noreply, insert_cycle(socket, cycle)}
 
       {:error, _reason} ->
         {:noreply, socket}
@@ -209,7 +209,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   # missed; a live session's first cycle shows the section.
   defp follow_cycles(socket, nil) do
     socket
-    |> assign(has_cycles?: false, cycles_after: nil, expected_roles: %{})
+    |> assign(has_cycles?: false, cycles_after: nil, cycles_oldest: nil, expected_roles: %{})
     |> stream(:cycles, [])
   end
 
@@ -227,7 +227,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
           do: {controller.name, Enum.map(channels, & &1.role)}
 
     socket
-    |> assign(has_cycles?: false, cycles_after: nil, expected_roles: expected_roles)
+    |> assign(
+      has_cycles?: false,
+      cycles_after: nil,
+      cycles_oldest: nil,
+      expected_roles: expected_roles
+    )
     |> stream(:cycles, [])
     |> load_cycles(node, [])
   end
@@ -241,15 +246,34 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
             _ -> nil
           end
 
+        oldest =
+          case List.last(results) do
+            %{started_at: started_at} -> started_at
+            nil -> socket.assigns.cycles_oldest
+          end
+
         socket
         |> assign(:has_cycles?, socket.assigns.has_cycles? or results != [])
         |> assign(:cycles_after, cursor)
+        |> assign(:cycles_oldest, oldest)
         |> stream(:cycles, results)
 
       {:error, _reason} ->
         socket
     end
   end
+
+  # A changed cycle is shown, or updated in place, unless it is older than
+  # the pages loaded so far: its own page shows it once loaded.
+  defp insert_cycle(%{assigns: %{cycles_after: after_key, cycles_oldest: oldest}} = socket, cycle)
+       when is_binary(after_key) and oldest != nil do
+    if DateTime.before?(cycle.started_at, oldest),
+      do: socket,
+      else: socket |> assign(:has_cycles?, true) |> stream_insert(:cycles, cycle, at: 0)
+  end
+
+  defp insert_cycle(socket, cycle),
+    do: socket |> assign(:has_cycles?, true) |> stream_insert(:cycles, cycle, at: 0)
 
   def plot_id(node, module_name, plot_param) do
     "hplot:#{node.uuid}:#{module_name}:#{plot_param || "module"}"

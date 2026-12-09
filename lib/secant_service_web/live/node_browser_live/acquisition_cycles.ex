@@ -12,6 +12,11 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
 
   attr :cycles, :any, required: true, doc: "the `@streams.cycles` stream"
   attr :more?, :boolean, default: false
+
+  attr :live?, :boolean,
+    default: true,
+    doc: "whether the session is active: an inactive one's open and pending cycles are stalled"
+
   attr :expected_roles, :map, default: %{}, doc: "controller name => roles it should store"
 
   def acquisition_cycles(assigns) do
@@ -50,12 +55,15 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
               <td class="font-mono text-xs">{cycle.controller}</td>
               <td class="whitespace-nowrap tabular-nums">{format_time(cycle.started_at)}</td>
               <td class="whitespace-nowrap tabular-nums">
-                <%= if cycle.state == :open do %>
-                  <span class="inline-flex items-center gap-1.5" data-role="running">
-                    <span class="size-2 animate-pulse rounded-full bg-st-busy-fill"></span> running
-                  </span>
-                <% else %>
-                  {format_time(cycle.ended_at)}
+                <%= cond do %>
+                  <% cycle.state == :open and @live? -> %>
+                    <span class="inline-flex items-center gap-1.5" data-role="running">
+                      <span class="size-2 animate-pulse rounded-full bg-st-busy-fill"></span> running
+                    </span>
+                  <% cycle.state == :open -> %>
+                    <span class="text-muted" data-role="unfinished">unfinished</span>
+                  <% true -> %>
+                    {format_time(cycle.ended_at)}
                 <% end %>
               </td>
               <td class="text-right tabular-nums">{format_duration(cycle)}</td>
@@ -91,11 +99,20 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
               <td>
                 <div class="flex flex-wrap justify-end gap-1">
                   <span
-                    :if={cycle.state == :pending}
+                    :if={cycle.state == :pending and @live?}
                     class="badge badge-soft badge-info badge-sm gap-1 whitespace-nowrap"
                     data-marker="pending"
                   >
                     <span class="loading loading-spinner loading-xs"></span> fetching data
+                  </span>
+                  <span
+                    :if={cycle.state != :done and not @live?}
+                    class="tooltip tooltip-left"
+                    data-tip="The session stopped before this cycle's data was fetched. It is caught up if the session becomes active again."
+                  >
+                    <span class="badge badge-soft badge-sm whitespace-nowrap" data-marker="unfinished">
+                      no data yet
+                    </span>
                   </span>
                   <span
                     :if={cycle.truncated}
