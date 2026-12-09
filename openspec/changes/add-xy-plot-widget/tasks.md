@@ -22,8 +22,8 @@
 
 ## 4. Front end
 
-- [ ] 4.1 Add `assets/js/charts/xy_chart.js` (`XYChart`, design decision 7) and register it in `app.js`; verify `mix assets.build` succeeds and, in the browser on the sample view with a dev node or a test node, that the plot draws, extends live, shows one coloured line per series with a legend, mutes older series, draws a log axis, and resets on a segment change
-- [ ] 4.2 Verify in the browser against nodebook's simulated potentiostat with a local secant-systems view using `x: "potential", y: "current", series: "cycle", segment: "sequence"` that a CV run draws one line per cycle and starts afresh with the next run, and that a recorded session shows the run at the chosen time
+- [x] 4.1 Add `assets/js/charts/xy_chart.js` (`XYChart`, design decision 7) and register it in `app.js`; verify `mix assets.build` succeeds and, in the browser on the sample view with a dev node or a test node, that the plot draws, extends live, shows one coloured line per series with a legend, mutes older series, draws a log axis, and resets on a segment change
+- [x] 4.2 Verify in the browser against nodebook's simulated potentiostat with a local secant-systems view using `x: "potential", y: "current", series: "cycle", segment: "sequence"` that a CV run draws one line per cycle and starts afresh with the next run, and that a recorded session shows the run at the chosen time
 
 ## 5. Documentation and checks
 
