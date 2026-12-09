@@ -1,42 +1,24 @@
 import * as echarts from "echarts";
-import { CHART_PALETTE, ThemeWatch, escHtml, formatAxisNumber, isDarkTheme } from "./common";
-
-// ---------------------------------------------------------------------------
-// Sparkline: 10-minute trend of a module's value (and target) on the cards
-// and in system views, where it may be any other parameter instead. The server sends the history once and then only new
-// readings. Drawn with a small ECharts instance (SVG renderer, no axes) so
-// hovering shows the value. A history with an `end` is that of a historical
-// view: the 10 minutes before that time, replaced whole with each new time.
-// ---------------------------------------------------------------------------
+import {
+  CHART_PALETTE,
+  ThemeWatch,
+  createTickDriver,
+  createVisibilityObserver,
+  escHtml,
+  formatAxisNumber,
+  isDarkTheme,
+} from "./common";
 
 const SPARK_WINDOW_MS = 10 * 60 * 1000;
 const SPARK_MAX_POINTS = 2000;
 
-// one timer for all sparklines: keeps the time axis moving between batches
-const SparkDriver = {
-  _hooks: new Set(),
-  _timer: null,
-  add(hook) {
-    this._hooks.add(hook);
-    if (!this._timer)
-      this._timer = setInterval(() => !document.hidden && this._hooks.forEach((h) => h._visible && h.draw()), 3000);
-  },
-  remove(hook) {
-    this._hooks.delete(hook);
-    if (this._hooks.size === 0 && this._timer) {
-      clearInterval(this._timer);
-      this._timer = null;
-    }
-  },
-};
+const SparkDriver = createTickDriver(3000, (h) => {
+  if (!document.hidden && h._visible) h.draw();
+});
 
-const SparkVisibility = new IntersectionObserver((entries) => {
-  entries.forEach((e) => {
-    const hook = e.target._sparkHook;
-    if (!hook) return;
-    hook._visible = e.isIntersecting;
-    if (hook._visible) hook.draw();
-  });
+const SparkVisibility = createVisibilityObserver((hook, visible) => {
+  hook._visible = visible;
+  if (visible) hook.draw();
 });
 
 // Shared look of the small card charts: no axes, no animation, a compact
@@ -150,9 +132,8 @@ export const Sparkline = {
     this._resize = new ResizeObserver(() => this.chart && this.chart.resize());
     this._resize.observe(this.box);
 
-    this.el._sparkHook = this;
-    SparkVisibility.observe(this.el);
-    SparkDriver.add(this);
+    SparkVisibility.observe(this.el, this);
+    SparkDriver.register(this);
     this.pushEventTo(this.el, "spark-ready", {});
   },
 
@@ -162,7 +143,7 @@ export const Sparkline = {
   },
 
   destroyed() {
-    SparkDriver.remove(this);
+    SparkDriver.unregister(this);
     SparkVisibility.unobserve(this.el);
     ThemeWatch.remove(this._onThemeChange);
     this._resize && this._resize.disconnect();
@@ -284,19 +265,9 @@ export const Sparkline = {
   },
 };
 
-// ---------------------------------------------------------------------------
-// ArraySpark: latest reading of a numeric array on the cards, plotted against
-// index. The server sends thinned [index, value] points in data-points and
-// replaces the attribute with each reading; hovering shows index and value.
-// ---------------------------------------------------------------------------
-
-const ArraySparkVisibility = new IntersectionObserver((entries) => {
-  entries.forEach((e) => {
-    const hook = e.target._arraySparkHook;
-    if (!hook) return;
-    hook._visible = e.isIntersecting;
-    if (hook._visible && hook._stale) hook.draw();
-  });
+const ArraySparkVisibility = createVisibilityObserver((hook, visible) => {
+  hook._visible = visible;
+  if (visible && hook._stale) hook.draw();
 });
 
 export const ArraySpark = {
@@ -313,8 +284,7 @@ export const ArraySpark = {
     ThemeWatch.add(this._onThemeChange);
     this._resize = new ResizeObserver(() => (this.chart ? this.chart.resize() : this._stale && this.draw()));
     this._resize.observe(this.el);
-    this.el._arraySparkHook = this;
-    ArraySparkVisibility.observe(this.el);
+    ArraySparkVisibility.observe(this.el, this);
     this.draw();
   },
 
