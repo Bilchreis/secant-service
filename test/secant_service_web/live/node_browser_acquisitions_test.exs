@@ -264,6 +264,26 @@ defmodule SecantServiceWeb.NodeBrowserAcquisitionsTest do
     refute has_element?(view, "#cycle-#{low}")
   end
 
+  test "a session going inactive while open shows its unfinished cycles as such" do
+    node = acquisition_node()
+    open = cycle(node, [])
+    {:ok, %{node_id: node_id}} = SecNodes.get_sec_node(node.uuid)
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+    assert has_element?(view, "#cycle-#{open.id} [data-role=running]")
+
+    SecNodes.archive_sec_node!(node)
+
+    Phoenix.PubSub.broadcast(
+      SecantService.PubSub,
+      SecantService.Topics.node_services(),
+      {:node_services_stopped, node_id}
+    )
+
+    refute has_element?(view, "[data-role=running]")
+    assert has_element?(view, "#cycle-#{open.id} [data-role=unfinished]")
+  end
+
   defp rows(view) do
     view
     |> render()

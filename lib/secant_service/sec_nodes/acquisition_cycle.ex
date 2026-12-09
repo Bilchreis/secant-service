@@ -95,10 +95,10 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
     end
 
     read :unfinished_for_session do
-      description "The open and pending cycles of a session, oldest first."
+      description "The open and pending cycles of a session, oldest first (equal starts by when they were recorded)."
       argument :sec_node_id, :uuid, allow_nil?: false
       filter expr(sec_node_id == ^arg(:sec_node_id) and state != :done)
-      prepare build(sort: [started_at: :asc])
+      prepare build(sort: [started_at: :asc, inserted_at: :asc])
     end
   end
 

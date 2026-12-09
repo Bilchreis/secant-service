@@ -638,6 +638,20 @@ defmodule SecantService.AcquisitionRecorderTest do
     end
 
     @tag :capture_log
+    test "of unfinished cycles with the same start the one recorded last is the newest", ctx do
+      %{id: first} = left(ctx, state: :pending, ended_at: dt(@t0 + 2))
+      %{id: second} = left(ctx, state: :pending, ended_at: dt(@t0 + 3))
+
+      start_statem(ctx)
+      start_values(ctx, 100, @t0 + 5)
+      pid = start_recorder(ctx)
+
+      by_id = Map.new(cycles(ctx, pid), &{&1.id, &1})
+      assert %{complete: false, channel_roles: []} = by_id[first]
+      assert %{complete: true, channel_roles: ["i", "t", "u"]} = by_id[second]
+    end
+
+    @tag :capture_log
     test "of several unfinished cycles of a controller only the newest gets data", ctx do
       %{id: older} = left(ctx, state: :pending, ended_at: dt(@t0 + 2))
 

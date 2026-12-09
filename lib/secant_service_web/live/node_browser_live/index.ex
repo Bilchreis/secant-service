@@ -6,6 +6,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   """
   use SecantServiceWeb, :live_view
 
+  require Ash.Query
+
   alias SecantService.SecNodes
   alias SecantServiceWeb.DashboardComponents
 
@@ -102,6 +104,23 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   end
 
   def handle_info({:acquisition_cycle, _uuid, _id}, socket), do: {:noreply, socket}
+
+  # This session's services stopped or started: when that changed its state,
+  # its cycles are shown again from the first page.
+  def handle_info(
+        {:node_services_stopped, node_id},
+        %{assigns: %{node: %{node_id: node_id}}} = socket
+      ),
+      do: {:noreply, refresh_session_state(socket)}
+
+  def handle_info(
+        {:node_services_ready, _node_id, uuid},
+        %{assigns: %{node: %{uuid: uuid}}} = socket
+      ),
+      do: {:noreply, refresh_session_state(socket)}
+
+  def handle_info({:node_services_stopped, _node_id}, socket), do: {:noreply, socket}
+  def handle_info({:node_services_ready, _node_id, _uuid}, socket), do: {:noreply, socket}
 
   # The SECoP check of a node stored moments ago is done
   def handle_info({:secop_check, uuid, check_result}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
@@ -219,6 +238,10 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
         SecantService.PubSub,
         SecantService.Topics.acquisition_cycles(node.uuid)
       )
+
+      # the session going inactive (or active again) changes how its
+      # unfinished cycles read
+      Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
     end
 
     expected_roles =
@@ -235,6 +258,25 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     )
     |> stream(:cycles, [])
     |> load_cycles(node, [])
+  end
+
+  defp refresh_session_state(%{assigns: %{node: node}} = socket) do
+    query =
+      SecantService.SecNodes.SecNode
+      |> Ash.Query.filter(uuid == ^node.uuid)
+      |> Ash.Query.select([:uuid, :state])
+
+    case Ash.read_one(query) do
+      {:ok, %{state: state}} when state != node.state ->
+        socket
+        |> assign(:node, %{node | state: state})
+        |> assign(has_cycles?: false, cycles_after: nil, cycles_oldest: nil)
+        |> stream(:cycles, [], reset: true)
+        |> load_cycles(node, [])
+
+      _unchanged ->
+        socket
+    end
   end
 
   defp load_cycles(socket, node, page) do
