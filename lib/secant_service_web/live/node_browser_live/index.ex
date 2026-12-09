@@ -113,9 +113,11 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       ),
       do: {:noreply, refresh_session_state(socket)}
 
+  # (a node reconnecting with a new uuid archives this session: it is ready
+  # under the new one)
   def handle_info(
-        {:node_services_ready, _node_id, uuid},
-        %{assigns: %{node: %{uuid: uuid}}} = socket
+        {:node_services_ready, node_id, _uuid},
+        %{assigns: %{node: %{node_id: node_id}}} = socket
       ),
       do: {:noreply, refresh_session_state(socket)}
 

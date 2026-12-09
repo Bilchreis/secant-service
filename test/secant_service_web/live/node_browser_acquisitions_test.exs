@@ -284,6 +284,25 @@ defmodule SecantServiceWeb.NodeBrowserAcquisitionsTest do
     assert has_element?(view, "#cycle-#{open.id} [data-role=unfinished]")
   end
 
+  test "a session ended by its node reconnecting under a new uuid shows as inactive" do
+    node = acquisition_node()
+    open = cycle(node, [])
+    {:ok, %{node_id: node_id}} = SecNodes.get_sec_node(node.uuid)
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+    assert has_element?(view, "#cycle-#{open.id} [data-role=running]")
+
+    SecNodes.archive_sec_node!(node)
+
+    Phoenix.PubSub.broadcast(
+      SecantService.PubSub,
+      SecantService.Topics.node_services(),
+      {:node_services_ready, node_id, Ecto.UUID.generate()}
+    )
+
+    assert has_element?(view, "#cycle-#{open.id} [data-role=unfinished]")
+  end
+
   defp rows(view) do
     view
     |> render()

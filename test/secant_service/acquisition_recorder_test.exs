@@ -533,9 +533,11 @@ defmodule SecantService.AcquisitionRecorderTest do
       Application.put_env(:secant_service, :acquisition_read_unfinished, fn uuid ->
         :counters.add(calls, 1, 1)
 
-        if :counters.get(calls, 1) == 1,
-          do: {:error, %DBConnection.ConnectionError{message: "connection refused"}},
-          else: SecNodes.unfinished_acquisition_cycles(uuid)
+        case :counters.get(calls, 1) do
+          1 -> exit(:noproc)
+          2 -> {:error, %DBConnection.ConnectionError{message: "connection refused"}}
+          _ -> SecNodes.unfinished_acquisition_cycles(uuid)
+        end
       end)
 
       on_exit(fn ->
@@ -555,23 +557,26 @@ defmodule SecantService.AcquisitionRecorderTest do
         end)
 
       assert log =~ "trying again"
-      assert :counters.get(calls, 1) == 2
+      assert :counters.get(calls, 1) == 3
     end
 
-    test "a read error that would repeat is not retried: new cycles are recorded", ctx do
+    test "a read error that would repeat is not retried: the running cycle is recorded", ctx do
       Application.put_env(:secant_service, :acquisition_read_unfinished, fn _uuid ->
         {:error, %RuntimeError{message: "bad row"}}
       end)
 
       on_exit(fn -> Application.delete_env(:secant_service, :acquisition_read_unfinished) end)
       start_statem(ctx)
+      start_values(ctx, 300, @t0 + 1)
 
       log =
         capture_log(fn ->
           pid = start_recorder(ctx)
-          status(ctx, pid, 100, @t0)
-          status(ctx, pid, 300, @t0 + 1)
-          assert [%{state: :open}] = cycles(ctx, pid)
+          assert [%{state: :open, started_at: started}] = cycles(ctx, pid)
+          assert started == dt(@t0 + 1)
+
+          status(ctx, pid, 100, @t0 + 2)
+          assert [%{state: :done, complete: true}] = cycles(ctx, pid)
         end)
 
       assert log =~ "recording them without"

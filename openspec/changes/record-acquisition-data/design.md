@@ -207,8 +207,11 @@ fetch at a time per session.
 ### 7. Restart and reconnect
 
 At `init` (via `handle_continue`), the recorder reads the session's unfinished cycles and the
-current controller statuses from `NodeValues`, then reconciles each controller. A failed read
-is retried with backoff (1 s, doubling, at most 30 s) before any status is handled. Only the
+current controller statuses from `NodeValues`, then reconciles each controller. A read that
+fails because the database can't be reached (or a process of it exits) is retried with backoff
+(1 s, doubling, at most 30 s) before any status is handled. Any other read error is logged, and
+the recorder starts without the stored cycles: current statuses still apply, so a running
+acquisition gets its cycle. Only the
 newest unfinished cycle of a controller is kept; older ones (left by a lost write) are done
 without data, since the newer start cleared the buffers.
 The same logic runs whenever recording becomes possible again after a reconnect:

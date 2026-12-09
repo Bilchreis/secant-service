@@ -283,13 +283,15 @@ defmodule SecantService.AcquisitionRecorder do
 
   @impl true
   def terminate(_reason, state) do
+    # the queued rows first: a slow store must not use up their budget
     deadline = System.monotonic_time(:millisecond) + @stop_budget
-    state |> stop_fetch(deadline) |> drain(deadline)
+    state |> drain(deadline) |> stop_fetch(deadline) |> drain(deadline)
     :ok
   end
 
-  # A fetch storing its data may finish within the stop budget, and its cycle
-  # is done; any other leaves its cycle pending, for a catch-up.
+  # A fetch storing its data may finish within what is left of the stop
+  # budget, and its cycle is done; any other leaves its cycle pending, for a
+  # catch-up.
   defp stop_fetch(%{fetch: %{granted?: true, task: task}} = state, deadline) do
     case Task.yield(task, remaining(deadline)) || Task.shutdown(task, :brutal_kill) do
       {:ok, result} -> fetched(state, result)
@@ -386,30 +388,10 @@ defmodule SecantService.AcquisitionRecorder do
   defp settle(state) do
     case read_unfinished(state.uuid) do
       {:ok, records} ->
-        statuses = current_statuses(state)
-
-        state =
-          Enum.reduce(statuses, state, fn {module, {code, text, at}}, acc ->
-            put_in(acc.controllers[module], %{
-              acc.controllers[module]
-              | status: code,
-                status_text: text,
-                status_at: at
-            })
-          end)
-
-        # oldest first: a later cycle of a controller cleared its buffers
-        newest = Map.new(records, &{&1.controller, &1.id})
-        {kept, stale} = Enum.split_with(records, &(newest[&1.controller] == &1.id))
-
-        state = Enum.reduce(stale, state, &finish_without_data(&2, from_record(&1)))
-        state = Enum.reduce(kept, state, &adopt/2)
-
-        %{state | started?: true, settle_retry: nil}
-        |> open_busy_controllers()
+        settled(state, records)
 
       {:error, error} ->
-        if DBErrors.transient?(error) do
+        if retry_read?(error) do
           delay = next_settle_retry(state.settle_retry)
 
           Logger.warning(
@@ -420,15 +402,43 @@ defmodule SecantService.AcquisitionRecorder do
           Process.send_after(self(), :settle, delay)
           %{state | settle_retry: delay}
         else
-          # it would fail again: record new cycles without the old ones
+          # it would fail again: record from now on, without the old cycles
           Logger.error(
             "Could not read the acquisition cycles of #{state.uuid}, recording them without: " <>
               inspect(error, limit: 5)
           )
 
-          %{state | started?: true, settle_retry: nil}
+          settled(state, [])
         end
     end
+  end
+
+  # an exit means a database process isn't there (yet)
+  defp retry_read?({:exit, _reason}), do: true
+  defp retry_read?(error), do: DBErrors.transient?(error)
+
+  defp settled(state, records) do
+    statuses = current_statuses(state)
+
+    state =
+      Enum.reduce(statuses, state, fn {module, {code, text, at}}, acc ->
+        put_in(acc.controllers[module], %{
+          acc.controllers[module]
+          | status: code,
+            status_text: text,
+            status_at: at
+        })
+      end)
+
+    # oldest first: a later cycle of a controller cleared its buffers
+    newest = Map.new(records, &{&1.controller, &1.id})
+    {kept, stale} = Enum.split_with(records, &(newest[&1.controller] == &1.id))
+
+    state = Enum.reduce(stale, state, &finish_without_data(&2, from_record(&1)))
+    state = Enum.reduce(kept, state, &adopt/2)
+
+    %{state | started?: true, settle_retry: nil}
+    |> open_busy_controllers()
   end
 
   defp next_settle_retry(nil),
@@ -498,7 +508,7 @@ defmodule SecantService.AcquisitionRecorder do
   rescue
     error -> {:error, error}
   catch
-    :exit, reason -> {:error, reason}
+    :exit, reason -> {:error, {:exit, reason}}
   end
 
   defp from_record(record) do
@@ -938,5 +948,7 @@ defmodule SecantService.AcquisitionRecorder do
       task = Task.async(fn -> safely(fn -> SecNodes.record_acquisition_cycle(row) end) end)
       Task.yield(task, remaining(deadline)) || Task.shutdown(task, :brutal_kill)
     end)
+
+    %{state | writes: [], in_flight: nil}
   end
 end
