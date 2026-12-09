@@ -274,6 +274,37 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       assert added(events) == [{"cycle 1", [[11.0, 11.0]]}]
     end
 
+    # a node may report its unchanged value at every poll
+    test "repeated reports of one value do not push older changes out" do
+      cycle = quantity(%{"type" => "int"}, nil, :state)
+      config = config(series: cycle, series_name: "cycle")
+      state = start(config, %{series_value: 1, series_since: us(-10)})
+
+      reports = [r(10, 2) | for(i <- 1..150, do: r(10 + i / 10, 2))]
+      {state, []} = Points.apply_batch(state, %{series: reports, x: [r(9, 9.0)]}, config)
+      assert state.series_history == [{us(-10), 1}, {us(10), 2}]
+
+      {_state, events} = Points.apply_batch(state, %{y: [r(9, 9.0)]}, config)
+      assert added(events) == [{"cycle 1", [[9.0, 9.0]]}]
+    end
+
+    test "a reload keeps the key of a series whose points are not stored yet" do
+      cycle = quantity(%{"type" => "int"}, nil, :state)
+      config = config(series: cycle, series_name: "cycle")
+      rows = for i <- 1..2, do: {us(i), i * 1.0, i * 1.0, i}
+      {state, _series} = Points.loaded(config, rows, %{until: us(2), series_value: 2})
+
+      batch = %{series: [r(3, 3)], x: [r(3, 3.0)], y: [r(3, 3.0)]}
+      {previous, [{:add, [%{k: 2}], []}]} = Points.apply_batch(state, batch, config)
+
+      # the reload's rows end before cycle 3; the writer still holds it
+      info = %{until: us(2), series_history: [{us(1), 1}, {us(2), 2}, {us(3), 3}]}
+      {state, _series} = Points.loaded(config, rows, info, previous)
+      pending = %{x: [[3.0, %{t_us: us(3)}]], y: [[3.0, %{t_us: us(3)}]]}
+      {_state, [{:add, [series], []}]} = Points.apply_batch(state, pending, config)
+      assert %{k: 2, c: 2, name: "cycle 3"} = series
+    end
+
     test "a reload of the same plot keeps the series' keys and colours" do
       cycle = quantity(%{"type" => "int"}, nil, :state)
       config = config(series: cycle, series_name: "cycle")

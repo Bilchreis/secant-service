@@ -56,10 +56,11 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   order. Returns `{state, series}`, `series` as the chart takes it.
 
   `info`: `until` (the newest loaded point), `from`, `segment` (`{start,
-  value}`), `series_value` and `series_since` (when it took that value),
-  `recent_x` (the stored x readings as-of pairing starts from, oldest
-  first), `unmatched` (`%{x:, y:}`, the stored readings after `until`,
-  which exact pairing keeps for a partner). `previous`: the state of the points this load replaces in the
+  value}`), `series_history` (the latest values of `series` and when they
+  took them, `[{t_us, value}]` oldest first), `recent_x` (the stored x
+  readings as-of pairing starts from, oldest first), `unmatched` (`%{x:,
+  y:}`, the stored readings after `until`, which exact pairing keeps for a
+  partner). `previous`: the state of the points this load replaces in the
   same plot, whose series keep their keys and colours.
   """
   def loaded(config, rows, %{until: until} = info, previous \\ nil) do
@@ -74,12 +75,12 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
           from: from,
           segment: segment,
           series_value: info[:series_value],
-          series_history: history(info[:series_value], info[:series_since], from),
+          series_history: history(info, from),
           # a segment or series report not yet stored may be older than the
           # newest loaded point: those count from the value the load found
           seen:
             Map.merge(
-              %{segment: since(segment, from), series: info[:series_since] || from},
+              %{segment: since(segment, from), series: series_since(info, from)},
               marks(unmatched)
             ),
           pending_x: Map.new(unmatched.x),
@@ -105,7 +106,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   def apply_batch(%__MODULE__{} = state, reports, config) do
     {state, events} = segments(state, Map.get(reports, :segment, []), config)
     {state, changes} = series_changes(state, Map.get(reports, :series, []), config)
-    history = Enum.take(state.series_history ++ changes, -@max_series_changes)
+    history = add_changes(state.series_history, changes)
     {state, pairs} = pair(state, Map.get(reports, :x, []), Map.get(reports, :y, []), config)
 
     from = segment_start(state)
@@ -136,6 +137,9 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   @doc "The number of colours, and so of series drawn in their own colour."
   def colours, do: @colours
 
+  @doc "The number of series values kept with their times."
+  def max_series_changes, do: @max_series_changes
+
   @doc "The number of x readings as-of pairing keeps."
   def max_recent_x, do: @max_pending
 
@@ -152,9 +156,12 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
   # the series of the same segment keep their ordinals (of those still
   # shown), and new ones count on
+  # (also of a series whose points are not stored yet: the one in force,
+  # and those that started after the newest loaded point)
   defp carry(state, %__MODULE__{} = old, rows) do
     if segment_value(old.segment) == segment_value(state.segment) do
-      keys = MapSet.new(rows, &elem(&1, 3))
+      newer = for {t, v} <- old.series_history, t > state.until, do: v
+      keys = MapSet.new([old.series_value | newer] ++ Enum.map(rows, &elem(&1, 3)))
       %{state | ordinals: Map.filter(old.ordinals, fn {k, _} -> k in keys end), count: old.count}
     else
       state
@@ -219,8 +226,30 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp series_changes(state, reports, config),
     do: fresh(state, :series, values(reports, config.series))
 
-  defp history(nil, _since, _from), do: []
-  defp history(value, since, from), do: [{since || from, value}]
+  defp history(%{series_history: history}, _from), do: history
+  defp history(%{series_value: nil}, _from), do: []
+  defp history(%{series_value: value} = info, from), do: [{info[:series_since] || from, value}]
+  defp history(_info, _from), do: []
+
+  # when the value in force took it
+  defp series_since(info, from) do
+    case history(info, from) do
+      [] -> from
+      history -> history |> List.last() |> elem(0)
+    end
+  end
+
+  # the reports that change the value, the latest @max_series_changes kept
+  # (a node may report its unchanged value at every poll)
+  defp add_changes(history, reports) do
+    reports
+    |> Enum.reduce(Enum.reverse(history), fn
+      {_t, v}, [{_, v} | _] = acc -> acc
+      change, acc -> [change | acc]
+    end)
+    |> Enum.take(@max_series_changes)
+    |> Enum.reverse()
+  end
 
   # the series in force at `t`: the latest value at or before it, also for a
   # point that comes after a newer change (its y from a slower module)

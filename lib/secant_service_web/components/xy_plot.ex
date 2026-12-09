@@ -56,6 +56,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
   @retry_ms 10_000
   # seconds
   @min_window 60
+  # how far ahead of the server's clock a node's may run (µs)
+  @node_clock_ahead 86_400_000_000
   # live batches kept while a load runs or the hook is not ready (5 min)
   @max_queued 100
 
@@ -176,12 +178,22 @@ defmodule SecantServiceWeb.Components.XYPlot do
     # before the database: a reading stored meanwhile is then in both, and
     # skipped as one the load covered
     pending = if at == nil, do: pending_reports(config), else: %{}
-    to = if at, do: at * 1000 + 999, else: System.os_time(:microsecond)
+    # a live load ends now, by the server's clock; its statements read
+    # what a node stamped ahead of it as well, as the live batches show it
+    {now, to} =
+      case at do
+        nil ->
+          now = System.os_time(:microsecond)
+          {now, now + @node_clock_ahead}
+
+        at ->
+          {at * 1000 + 999, at * 1000 + 999}
+      end
 
     # one snapshot: the writer storing between two statements would leave
     # them disagreeing (a series change, an x the points lack)
     XY.snapshot(fn ->
-      {from, segment} = span(config, to)
+      {from, segment} = span(config, to, now)
 
       rows =
         XY.aligned([config.y, config.x],
@@ -207,8 +219,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
         until: until,
         from: from,
         segment: segment,
-        series_value: series && elem(series, 1),
-        series_since: series && elem(series, 0),
+        series_value: series_value(series),
+        series_history: series,
         recent_x: recent_x(config, at, until, to),
         unmatched: unmatched(config, at, until, to),
         pending: pending
@@ -217,10 +229,10 @@ defmodule SecantServiceWeb.Components.XYPlot do
   end
 
   # from the latest change of the segment value on, or the window
-  defp span(config, to) do
+  defp span(config, to, now) do
     case config.segment && XY.segment_start(config.segment, to) do
       {start, value} -> {start - 1, {start, value}}
-      nil -> {to - config.window_us, nil}
+      nil -> {now - config.window_us, nil}
     end
   end
 
@@ -271,9 +283,10 @@ defmodule SecantServiceWeb.Components.XYPlot do
   end
 
   # each row's series: the value in force at its time
-  # and the series in force at the end, `{since_us, value}` (nil without)
+  # and the latest values of the series with their times, the one in force
+  # at the end last (`[{t_us, value}]`)
   defp with_series(%{series: nil}, rows, _from, _to),
-    do: {Enum.map(rows, fn [t, y, x] -> {t, x, y, nil} end), nil}
+    do: {Enum.map(rows, fn [t, y, x] -> {t, x, y, nil} end), []}
 
   defp with_series(config, rows, from, to) do
     start = XY.latest(config.series, from)
@@ -286,8 +299,12 @@ defmodule SecantServiceWeb.Components.XYPlot do
         {[{t, x, y, current} | acc], changes, current}
       end)
 
-    {Enum.reverse(rows), List.last(changes, start)}
+    history = if start, do: [start | changes], else: changes
+    {Enum.reverse(rows), Enum.take(history, -Points.max_series_changes())}
   end
+
+  defp series_value([]), do: nil
+  defp series_value(history), do: history |> List.last() |> elem(1)
 
   defp advance([{ct, v} | rest], _current, t) when ct <= t, do: advance(rest, v, t)
   defp advance(changes, current, _t), do: {changes, current}
