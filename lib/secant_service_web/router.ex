@@ -38,7 +38,7 @@ defmodule SecantServiceWeb.Router do
     pipe_through :browser
 
     get "/", PageController, :home
-    live "/dashboard", DashboardLive.Index
+    live "/dashboard", DashboardLive.Index, :index
     live "/browse", DataBrowserLive.Index, :index
     live "/browse/node/:uuid", NodeBrowserLive.Index, :index
     live "/browse/node/:uuid/systems/:local_name", NodeBrowserLive.System, :show

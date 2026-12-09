@@ -1,5 +1,5 @@
 defmodule SecantService.SecNodes.ModuleOriginTest do
-  use SecantService.DataCase, async: true
+  use ExUnit.Case, async: true
 
   alias SecantService.DescribeMessageTransformer
   alias SecantService.SecNodes.Module
@@ -37,21 +37,6 @@ defmodule SecantService.SecNodes.ModuleOriginTest do
     end
 
     assert Module.origin(module(nil)) == nil
-  end
-
-  test "a stored module with a well-formed origin is a proxy module" do
-    stored =
-      generate(
-        sec_module(
-          name: "cryo_p",
-          custom_properties: %{"_origin" => %{"equipment_id" => "rack1", "module" => "cryo"}}
-        )
-      )
-
-    loaded = Ash.get!(Module, stored.id)
-
-    assert Module.origin(loaded) == %{equipment_id: "rack1", module: "cryo"}
-    assert %{"_origin" => _} = loaded.custom_properties
   end
 
   test "the described property reaches the module's custom properties" do

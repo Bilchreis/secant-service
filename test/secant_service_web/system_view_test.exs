@@ -8,9 +8,31 @@ defmodule SecantServiceWeb.SystemViewTest do
   import Phoenix.Component
 
   alias Phoenix.LiveView.Diff
+  alias SecantServiceWeb.SystemsLive.Show
   alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.TestSystems.SampleQueue
+
+  describe "apply_batch/3" do
+    @index %{{"cur", "value"} => ["current"], {"cur", "target"} => ["current", "X.current"]}
+
+    defp reading(value, t \\ 1.0), do: %{data_report: [value, %{t: t}], datainfo: %{}}
+
+    test "ignores unread parameters and timestamp-only updates, and fans out changed values to every role" do
+      values = %{{"current", "value"} => reading(1.0, 1.0)}
+      assert Show.apply_batch(values, @index, %{{"cur", "status"} => reading(2.0)}) == :unchanged
+      assert Show.apply_batch(values, @index, %{{"other", "value"} => reading(2.0)}) == :unchanged
+
+      assert Show.apply_batch(values, @index, %{{"cur", "value"} => reading(1.0, 2.0)}) ==
+               :unchanged
+
+      assert {:changed, updated} =
+               Show.apply_batch(%{}, @index, %{{"cur", "target"} => reading(3.0)})
+
+      assert updated[{"current", "target"}] == reading(3.0)
+      assert updated[{"X.current", "target"}] == reading(3.0)
+    end
+  end
 
   describe "run_command/4" do
     test "in a live view the caller is sent the command" do

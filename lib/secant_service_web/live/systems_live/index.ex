@@ -30,7 +30,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
       for node_id <- SecantService.NodeSupervisor.list_node_id_services(),
           {:ok, node} <- [NodeValues.get_node_db(node_id)],
           into: %{},
-          do: {node_id, node}
+          do: {node_id, trim_node(node)}
 
     {:ok,
      socket
@@ -44,7 +44,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
   def handle_info({:node_services_ready, node_id, _uuid}, socket) do
     nodes =
       case NodeValues.get_node_db(node_id) do
-        {:ok, node} -> Map.put(socket.assigns.nodes, node_id, node)
+        {:ok, node} -> Map.put(socket.assigns.nodes, node_id, trim_node(node))
         _ -> Map.delete(socket.assigns.nodes, node_id)
       end
 
@@ -151,7 +151,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
                 aria-expanded={
                   to_string(MapSet.member?(@expanded, key(group.address, row.local_name)))
                 }
-                title={"#{row.subsystems} subsystems"}
+                aria-label={"Toggle subsystems of #{row.local_name}"}
+                title={"#{row.subsystems} #{if(row.subsystems == 1, do: "subsystem", else: "subsystems")}"}
                 data-toggle
                 class="btn btn-ghost btn-xs btn-square -ml-1 text-muted"
               >
@@ -195,5 +196,16 @@ defmodule SecantServiceWeb.SystemsLive.Index do
       </div>
     </Layouts.app>
     """
+  end
+
+  # Drop large description/export blobs not used by the systems list
+  defp trim_node(node) do
+    %{
+      node
+      | describe_message: nil,
+        describe_message_raw: nil,
+        ophyd_class: nil,
+        check_result: nil
+    }
   end
 end

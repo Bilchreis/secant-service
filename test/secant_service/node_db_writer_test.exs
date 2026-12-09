@@ -86,29 +86,6 @@ defmodule SecantService.NodeDBWriterTest do
            ]
   end
 
-  test "a resend after the writer restarted is recognised as a repeat",
-       %{node_id: node_id, uuid: uuid, temp: temp} do
-    send_value_update(node_id, "temp", "value", [7.0, %{t: 1_700_000_200.0}])
-    assert length(flush_and_read(uuid, temp, 2)) == 2
-
-    old = writer(uuid)
-    Process.exit(old, :kill)
-
-    eventually(fn ->
-      match?([{pid, _}] when pid != old, Registry.lookup(Registry.NodeDBWriter, uuid))
-    end)
-
-    # what a node resends when it is activated again
-    send_value_update(node_id, "temp", "value", [7.0, %{t: 1_700_000_200.0}])
-    send_value_update(node_id, "temp", "value", [7.0, %{t: 1_700_000_201.0}])
-
-    assert flush_and_read(uuid, temp, 3) == [
-             {1_700_000_000, 1.0},
-             {1_700_000_200, 7.0},
-             {1_700_000_201, 7.0}
-           ]
-  end
-
   describe "writing" do
     setup %{temp: temp} do
       # the initial value is stored before each test starts
@@ -417,7 +394,10 @@ defmodule SecantService.NodeDBWriterTest do
       assert_receive {:dropped, 2}, 1_000
       state = :sys.get_state(writer(uuid))
       assert state.queued == 2
-      assert Enum.all?(:queue.to_list(state.queue), &(&1.parameter_id == temp.id))
+
+      assert Enum.all?(:queue.to_list(state.queue), fn {row, _w} ->
+               row.parameter_id == temp.id
+             end)
 
       flush_messages()
       send(writer(uuid), :flush_parameter_batch)

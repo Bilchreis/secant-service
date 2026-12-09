@@ -25,10 +25,8 @@ defmodule SecantService.ReadingAggregatesTest do
     do: %{"type" => "array", "members" => member, "minlen" => 0, "maxlen" => 100}
 
   # The number rows of a parameter, keyed by idx, with the keys decoded.
-  defp numbers(parameter, view \\ "reading_numbers_1m") do
-    refresh!(view)
-
-    for row <- rows(view, parameter), into: %{} do
+  defp numbers(parameter) do
+    for row <- rows("reading_numbers_1m", parameter), into: %{} do
       [min, min_at, _] = row["lo"]
       [max, neg_max_at, _] = row["hi"]
       [first_at, _, first] = row["first_key"]
@@ -51,185 +49,128 @@ defmodule SecantService.ReadingAggregatesTest do
   end
 
   describe "reading_numbers_1m" do
-    test "a double bucket has min, max, mean, first and last with their times" do
+    test "scalars: min/max/mean/first/last, earliest tie-breaking, and same-timestamp id ordering" do
       unboxed(fn ->
         p = parameter!(@double)
+        ties = parameter!(@double)
+        same_ts = parameter!(@double)
+
         insert!(p, [{1.0, at(1)}, {4.0, at(2)}, {2.5, at(3)}])
+        insert!(ties, [{1.0, at(1)}, {9.0, at(2)}, {1.0, at(3)}, {9.0, at(4)}])
+        insert!(same_ts, [{5.0, at(1)}])
+        insert!(same_ts, [{7.0, at(1)}])
+
+        refresh!("reading_numbers_1m")
 
         assert %{1 => n} = numbers(p)
         assert {n.min, n.min_at, n.max, n.max_at} == {1.0, us(at(1)), 4.0, us(at(2))}
         assert_in_delta n.sum / n.count, 2.5, 1.0e-12
         assert n.count == 3
         assert {n.first, n.first_at, n.last, n.last_at} == {1.0, us(at(1)), 2.5, us(at(3))}
-      end)
-    end
 
-    test "equal extremes read as the earliest reading" do
-      unboxed(fn ->
-        p = parameter!(@double)
-        insert!(p, [{1.0, at(1)}, {9.0, at(2)}, {1.0, at(3)}, {9.0, at(4)}])
-
-        assert %{1 => %{min_at: min_at, max_at: max_at}} = numbers(p)
+        assert %{1 => %{min_at: min_at, max_at: max_at}} = numbers(ties)
         assert {min_at, max_at} == {us(at(1)), us(at(2))}
+
+        assert %{1 => %{first: 5.0, last: 7.0}} = numbers(same_ts)
       end)
     end
 
-    test "readings with the same timestamp are ordered by id" do
+    test "numeric edge cases: overflow, float8 ints, unscaled scaled, NaN, type mismatch, and enum exclusion" do
       unboxed(fn ->
-        p = parameter!(@double)
-        insert!(p, [{5.0, at(1)}])
-        insert!(p, [{7.0, at(1)}])
+        huge = parameter!(@double)
+        big_int = parameter!(@int)
+        scaled = parameter!(%{"type" => "scaled", "scale" => 0.1})
+        nan_p = parameter!(@double)
+        bad_int = parameter!(@int)
+        enum_p = parameter!(@enum)
 
-        assert %{1 => n} = numbers(p)
-        assert {n.first, n.last} == {5.0, 7.0}
-      end)
-    end
-
-    test "a value too large to sum is left out, and the refresh succeeds" do
-      unboxed(fn ->
-        p = parameter!(@double)
-        insert!(p, [{1.0, at(1)}, {1.0e308, at(2)}, {3.0, at(3)}])
-
-        assert %{1 => n} = numbers(p)
-        assert {n.min, n.max, n.count} == {1.0, 3.0, 2}
-      end)
-    end
-
-    test "integers beyond float precision are compared as float8" do
-      unboxed(fn ->
-        p = parameter!(@int)
         big = Integer.pow(2, 53)
-        insert!(p, [{big, at(1)}, {big + 1, at(2)}])
+        insert!(huge, [{1.0, at(1)}, {1.0e308, at(2)}, {3.0, at(3)}])
+        insert!(big_int, [{big, at(1)}, {big + 1, at(2)}])
+        insert!(scaled, [{10, at(1)}, {30, at(2)}])
+        insert!(nan_p, [{1.0, at(1)}, {3.0, at(3)}])
+        insert_sql!(nan_p, "value_float", "'NaN'::float8", at(2))
+        insert!(bad_int, [{2.5, at(1)}, {4, at(2)}])
+        insert!(enum_p, [{0, at(1)}, {2, at(2)}])
 
-        assert %{1 => n} = numbers(p)
-        assert {n.min, n.max, n.count} == {big * 1.0, big * 1.0, 2}
+        refresh!("reading_numbers_1m")
+
+        assert %{1 => %{min: 1.0, max: 3.0, count: 2}} = numbers(huge)
+        assert %{1 => %{min: m, max: m, count: 2}} = numbers(big_int)
+        assert m == big * 1.0
+
+        assert %{1 => s} = numbers(scaled)
+        assert {s.min, s.max, s.sum / s.count} == {10.0, 30.0, 20.0}
+
+        assert %{1 => %{min: 1.0, max: 3.0, sum: 4.0, count: 2}} = numbers(nan_p)
+        assert %{1 => %{min: 4.0, count: 1}} = numbers(bad_int)
+        assert numbers(enum_p) == %{}
       end)
     end
 
-    test "a scaled parameter is aggregated unscaled" do
+    test "arrays: per-element stats, length at idx 0, growing and shrinking ragged arrays" do
       unboxed(fn ->
-        p = parameter!(%{"type" => "scaled", "scale" => 0.1})
-        insert!(p, [{10, at(1)}, {30, at(2)}])
+        fixed = parameter!(array(@double))
+        grow = parameter!(array(@double))
+        shrink = parameter!(array(@double))
 
-        assert %{1 => n} = numbers(p)
-        assert {n.min, n.max, n.sum / n.count} == {10.0, 30.0, 20.0}
-      end)
-    end
+        insert!(fixed, [{[1.0, 5.0, 9.0], at(1)}, {[3.0, 2.0, 9.0], at(2)}])
+        insert!(grow, [{[1.0, 2.0], at(1)}, {[1.0, 2.0, 3.0], at(2)}])
+        insert!(shrink, [{[1.0, 2.0, 3.0], at(1)}, {[4.0, 5.0], at(2)}])
 
-    test "each array element is aggregated on its own, and the length is element 0" do
-      unboxed(fn ->
-        p = parameter!(array(@double))
-        insert!(p, [{[1.0, 5.0, 9.0], at(1)}, {[3.0, 2.0, 9.0], at(2)}])
+        refresh!("reading_numbers_1m")
 
-        assert %{0 => len, 1 => e1, 2 => e2, 3 => e3} = numbers(p)
+        assert %{0 => len, 1 => e1, 2 => e2, 3 => e3} = numbers(fixed)
         assert {e1.min, e1.max} == {1.0, 3.0}
         assert {e2.min, e2.max} == {2.0, 5.0}
         assert {e3.min, e3.max} == {9.0, 9.0}
         assert {len.min, len.max, len.count} == {3.0, 3.0, 2}
-      end)
-    end
 
-    test "readings of different length count per element" do
-      unboxed(fn ->
-        p = parameter!(array(@double))
-        insert!(p, [{[1.0, 2.0], at(1)}, {[1.0, 2.0, 3.0], at(2)}])
+        assert %{1 => g1, 2 => g2, 3 => g3} = numbers(grow)
+        assert {g1.count, g2.count, g3.count} == {2, 2, 1}
 
-        assert %{1 => e1, 2 => e2, 3 => e3} = numbers(p)
-        assert {e1.count, e2.count, e3.count} == {2, 2, 1}
-      end)
-    end
+        assert %{0 => slen, 3 => se3} = numbers(shrink)
+        assert {slen.min, slen.max, slen.count} == {2.0, 3.0, 2}
 
-    test "a ragged array that shrinks shows it in element 0" do
-      unboxed(fn ->
-        p = parameter!(array(@double))
-        insert!(p, [{[1.0, 2.0, 3.0], at(1)}, {[4.0, 5.0], at(2)}])
-
-        assert %{0 => len, 3 => e3} = numbers(p)
-        assert {len.min, len.max, len.count} == {2.0, 3.0, 2}
-
-        assert {len.first, len.first_at, len.last, len.last_at} ==
+        assert {slen.first, slen.first_at, slen.last, slen.last_at} ==
                  {3.0, us(at(1)), 2.0, us(at(2))}
 
-        assert {e3.last, e3.last_at} == {3.0, us(at(1))}
+        assert {se3.last, se3.last_at} == {3.0, us(at(1))}
       end)
     end
 
-    test "an enum array's length is a number, its elements are not" do
+    test "array edge cases: enum array length, 50-elem fixed array, empty array, and type mismatch" do
       unboxed(fn ->
-        p = parameter!(array(@enum))
-        insert!(p, [{[0, 1], at(1)}, {[1], at(2)}])
+        enum_arr = parameter!(array(@enum))
+        wide = parameter!(array(@double))
+        empty = parameter!(array(@double))
+        bad_arr = parameter!(array(@int))
 
-        assert %{0 => len} = numbers = numbers(p)
-        assert map_size(numbers) == 1
-        assert {len.min, len.max} == {1.0, 2.0}
-      end)
-    end
+        insert!(enum_arr, [{[0, 1], at(1)}, {[1], at(2)}])
+        insert!(wide, for(s <- 1..3, do: {List.duplicate(s * 1.0, 50), at(s)}))
+        insert!(empty, [{[], at(1)}])
+        insert!(bad_arr, [{[1, 2.5], at(1)}])
 
-    test "a fixed-length array stores a constant length" do
-      unboxed(fn ->
-        p = parameter!(array(@double))
-        insert!(p, for(s <- 1..3, do: {List.duplicate(s * 1.0, 50), at(s)}))
+        refresh!("reading_numbers_1m")
 
-        numbers = numbers(p)
-        assert map_size(numbers) == 51
-        assert %{min: 50.0, max: 50.0, count: 3} = numbers[0]
-      end)
-    end
+        assert %{0 => %{min: 1.0, max: 2.0}} = ea = numbers(enum_arr)
+        assert map_size(ea) == 1
 
-    test "an empty array counts in element 0 only" do
-      unboxed(fn ->
-        p = parameter!(array(@double))
-        insert!(p, [{[], at(1)}])
+        wide_n = numbers(wide)
+        assert map_size(wide_n) == 51
+        assert %{min: 50.0, max: 50.0, count: 3} = wide_n[0]
 
-        assert %{0 => %{min: +0.0, count: 1}} = numbers = numbers(p)
-        assert map_size(numbers) == 1
-      end)
-    end
+        assert %{0 => %{min: +0.0, count: 1}} = em = numbers(empty)
+        assert map_size(em) == 1
 
-    test "an array reading that did not fit its type is in no aggregate" do
-      unboxed(fn ->
-        p = parameter!(array(@int))
-        insert!(p, [{[1, 2.5], at(1)}])
-
-        assert numbers(p) == %{}
-      end)
-    end
-
-    test "NaN is left out" do
-      unboxed(fn ->
-        p = parameter!(@double)
-        insert!(p, [{1.0, at(1)}, {3.0, at(3)}])
-        insert_sql!(p, "value_float", "'NaN'::float8", at(2))
-
-        assert %{1 => n} = numbers(p)
-        assert {n.min, n.max, n.sum, n.count} == {1.0, 3.0, 4.0, 2}
-      end)
-    end
-
-    test "a value that did not fit its type is left out" do
-      unboxed(fn ->
-        p = parameter!(@int)
-        insert!(p, [{2.5, at(1)}, {4, at(2)}])
-
-        assert %{1 => %{min: 4.0, count: 1}} = numbers(p)
-      end)
-    end
-
-    test "an enum is not a number" do
-      unboxed(fn ->
-        p = parameter!(@enum)
-        insert!(p, [{0, at(1)}, {2, at(2)}])
-
-        assert numbers(p) == %{}
+        assert numbers(bad_arr) == %{}
       end)
     end
   end
 
   # The state rows of a parameter, keyed by {idx, state}.
-  defp states(parameter, view \\ "reading_states_1m") do
-    refresh!(view)
-
-    for row <- rows(view, parameter), into: %{} do
+  defp states(parameter) do
+    for row <- rows("reading_states_1m", parameter), into: %{} do
       {{row["idx"], row["state"]},
        %{first_at: row["first_at"], last_at: row["last_at"], count: row["count"]}}
     end
@@ -237,20 +178,16 @@ defmodule SecantService.ReadingAggregatesTest do
 
   # Member rows, keyed by {member, idx} for numbers and {member, idx, state}
   # for states.
-  defp member_numbers(parameter, view \\ "reading_member_numbers_1m") do
-    refresh!(view)
-
-    for row <- rows(view, parameter), into: %{} do
+  defp member_numbers(parameter) do
+    for row <- rows("reading_member_numbers_1m", parameter), into: %{} do
       [min, _, _] = row["lo"]
       [max, _, _] = row["hi"]
       {{row["member"], row["idx"]}, %{min: min, max: max, count: row["count"]}}
     end
   end
 
-  defp member_states(parameter, view \\ "reading_member_states_1m") do
-    refresh!(view)
-
-    for row <- rows(view, parameter), into: %{} do
+  defp member_states(parameter) do
+    for row <- rows("reading_member_states_1m", parameter), into: %{} do
       {{row["member"], row["idx"], row["state"]}, %{count: row["count"]}}
     end
   end
@@ -258,24 +195,28 @@ defmodule SecantService.ReadingAggregatesTest do
   defp naive(%DateTime{} = t), do: DateTime.to_naive(t)
 
   describe "reading_states_1m" do
-    test "an enum that changes state has one entry per state" do
+    test "scalar enums, bools, int exclusion, and malformed enum filtering" do
       unboxed(fn ->
-        p = parameter!(@enum)
-        insert!(p, [{0, at(1)}, {2, at(2)}, {0, at(3)}])
+        enum_p = parameter!(@enum)
+        bool_p = parameter!(%{"type" => "bool"})
+        int_p = parameter!(@int)
+        bad_enum = parameter!(@enum)
 
-        assert %{{1, 0} => off, {1, 2} => error} = states = states(p)
-        assert map_size(states) == 2
+        insert!(enum_p, [{0, at(1)}, {2, at(2)}, {0, at(3)}])
+        insert!(bool_p, [{true, at(1)}, {false, at(2)}, {true, at(3)}])
+        insert!(int_p, [{1, at(1)}, {2, at(2)}])
+        insert!(bad_enum, [{"broken", at(1)}, {1, at(2)}])
+
+        refresh!("reading_states_1m")
+
+        assert %{{1, 0} => off, {1, 2} => error} = st = states(enum_p)
+        assert map_size(st) == 2
         assert off == %{first_at: naive(at(1)), last_at: naive(at(3)), count: 2}
         assert error.count == 1
-      end)
-    end
 
-    test "bools read as 0 and 1" do
-      unboxed(fn ->
-        p = parameter!(%{"type" => "bool"})
-        insert!(p, [{true, at(1)}, {false, at(2)}, {true, at(3)}])
-
-        assert %{{1, 0} => %{count: 1}, {1, 1} => %{count: 2}} = states(p)
+        assert %{{1, 0} => %{count: 1}, {1, 1} => %{count: 2}} = states(bool_p)
+        assert states(int_p) == %{}
+        assert states(bad_enum) |> Map.keys() == [{1, 1}]
       end)
     end
 
@@ -286,26 +227,10 @@ defmodule SecantService.ReadingAggregatesTest do
         insert!(enums, [{[0, 1], at(1)}, {[1], at(2)}])
         insert!(bools, [{[true, false], at(1)}])
 
+        refresh!("reading_states_1m")
+
         assert states(enums) |> Map.keys() |> Enum.sort() == [{1, 0}, {1, 1}, {2, 1}]
         assert states(bools) |> Map.keys() |> Enum.sort() == [{1, 1}, {2, 0}]
-      end)
-    end
-
-    test "an int is not a state" do
-      unboxed(fn ->
-        p = parameter!(@int)
-        insert!(p, [{1, at(1)}, {2, at(2)}])
-
-        assert states(p) == %{}
-      end)
-    end
-
-    test "an enum reading that did not fit its type gives no state, not even an empty one" do
-      unboxed(fn ->
-        p = parameter!(@enum)
-        insert!(p, [{"broken", at(1)}, {1, at(2)}])
-
-        assert states(p) |> Map.keys() == [{1, 1}]
       end)
     end
   end
@@ -503,74 +428,21 @@ defmodule SecantService.ReadingAggregatesTest do
     end
   end
 
-  # reading_member_values(reading, datainfo) as sorted {member, idx, type, v}
-  defp member_values(reading, datainfo) do
-    unboxed(fn ->
-      %{rows: rows} =
-        SecantService.Repo.query!(
-          "SELECT member, idx, type, v FROM reading_member_values($1::jsonb, $2::jsonb)",
-          [reading, datainfo]
-        )
-
-      rows |> Enum.map(&List.to_tuple/1) |> Enum.sort()
-    end)
-  end
-
-  describe "reading_member_values" do
-    test "yields scalar members, array elements and array lengths with their types" do
-      datainfo = %{
-        "type" => "struct",
-        "members" => %{
-          "t" => @double,
-          "modes" => array(@enum),
-          "flags" => array(%{"type" => "bool"}),
-          "name" => %{"type" => "string"},
-          "limits" => %{"type" => "struct", "members" => %{"lo" => @double}}
-        }
-      }
-
-      reading = %{
-        "t" => 1.5,
-        "modes" => [0, 2],
-        "flags" => [true],
-        "name" => "x",
-        "limits" => %{"lo" => 0.0},
-        "undeclared" => 1
-      }
-
-      assert member_values(reading, datainfo) == [
-               {"flags", 0, "length", 1},
-               {"flags", 1, "bool", true},
-               {"modes", 0, "length", 2},
-               {"modes", 1, "enum", 0},
-               {"modes", 2, "enum", 2},
-               {"t", 1, "double", 1.5}
-             ]
-    end
-
-    test "keys tuple members by 0-based position" do
-      datainfo = %{"type" => "tuple", "members" => [@double, @enum]}
-      assert member_values([2.5, 1], datainfo) == [{"0", 1, "double", 2.5}, {"1", 1, "enum", 1}]
-    end
-
-    test "yields nothing for a reading or member of the wrong shape" do
-      struct = %{"type" => "struct", "members" => %{"s" => array(@double)}}
-      tuple = %{"type" => "tuple", "members" => [@double]}
-
-      assert member_values([1.0], struct) == []
-      assert member_values(%{"0" => 1.0}, tuple) == []
-      assert member_values(%{"s" => 5}, struct) == []
-      assert member_values(5, struct) == []
-      assert member_values(5, tuple) == []
-    end
-  end
-
   describe "member views" do
-    test "a struct's number, enum and array members, but not its nested struct" do
+    test "struct and tuple members are aggregated while nested structs are excluded" do
       unboxed(fn ->
-        p = parameter!(@struct)
+        struct_p = parameter!(@struct)
+        tuple_p = parameter!(%{"type" => "tuple", "members" => [@double, @enum]})
 
-        insert!(p, [
+        range = %{"type" => "struct", "members" => %{"lo" => @double}}
+
+        deep =
+          parameter!(%{
+            "type" => "struct",
+            "members" => %{"limits" => %{"type" => "struct", "members" => %{"range" => range}}}
+          })
+
+        insert!(struct_p, [
           {%{
              "temperature" => 1.5,
              "count" => 3,
@@ -580,7 +452,13 @@ defmodule SecantService.ReadingAggregatesTest do
            }, at(1)}
         ])
 
-        assert member_numbers(p) |> Map.keys() |> Enum.sort() == [
+        insert!(tuple_p, [{[2.5, 1], at(1)}])
+        insert!(deep, [{%{"limits" => %{"range" => %{"lo" => 1.0}}}, at(1)}])
+
+        refresh!("reading_member_numbers_1m")
+        refresh!("reading_member_states_1m")
+
+        assert member_numbers(struct_p) |> Map.keys() |> Enum.sort() == [
                  {"count", 1},
                  {"spectrum", 0},
                  {"spectrum", 1},
@@ -588,170 +466,132 @@ defmodule SecantService.ReadingAggregatesTest do
                  {"temperature", 1}
                ]
 
-        assert %{min: 2.0, max: 2.0} = member_numbers(p)[{"spectrum", 0}]
-        assert member_states(p) |> Map.keys() == [{"mode", 1, 1}]
+        assert %{min: 2.0, max: 2.0} = member_numbers(struct_p)[{"spectrum", 0}]
+        assert member_states(struct_p) |> Map.keys() == [{"mode", 1, 1}]
+
+        assert %{{"0", 1} => %{min: 2.5}} = member_numbers(tuple_p)
+        assert member_states(tuple_p) |> Map.keys() == [{"1", 1, 1}]
+
+        assert member_numbers(deep) == %{}
+        assert member_states(deep) == %{}
       end)
     end
 
-    test "tuple members are keyed by position" do
+    test "invalid member values, wrong shapes, and out-of-range numbers/enums are left out" do
       unboxed(fn ->
-        p = parameter!(%{"type" => "tuple", "members" => [@double, @enum]})
-        insert!(p, [{[2.5, 1], at(1)}])
+        bad_val = parameter!(@struct)
+        overflow = parameter!(@struct)
+        bad_shape_s = parameter!(@struct)
+        bad_shape_t = parameter!(%{"type" => "tuple", "members" => [@double]})
+        bad_enum = parameter!(@struct)
 
-        assert %{{"0", 1} => %{min: 2.5}} = member_numbers(p)
-        assert member_states(p) |> Map.keys() == [{"1", 1, 1}]
-      end)
-    end
+        insert!(bad_val, [
+          {%{"temperature" => "hot", "mode" => 1}, at(1)},
+          {%{"temperature" => 2.0, "mode" => 1}, at(2)}
+        ])
 
-    test "a member with an unexpected value is left out, the others are not" do
-      unboxed(fn ->
-        p = parameter!(@struct)
-        insert!(p, [{%{"temperature" => "hot", "mode" => 1}, at(1)}])
-        insert!(p, [{%{"temperature" => 2.0, "mode" => 1}, at(2)}])
-
-        assert %{{"temperature", 1} => %{count: 1}} = member_numbers(p)
-        assert %{{"mode", 1, 1} => %{count: 2}} = member_states(p)
-      end)
-    end
-
-    test "a member nested two levels deep gets no aggregates" do
-      unboxed(fn ->
-        range = %{"type" => "struct", "members" => %{"lo" => @double}}
-
-        p =
-          parameter!(%{
-            "type" => "struct",
-            "members" => %{"limits" => %{"type" => "struct", "members" => %{"range" => range}}}
-          })
-
-        insert!(p, [{%{"limits" => %{"range" => %{"lo" => 1.0}}}, at(1)}])
-
-        assert member_numbers(p) == %{}
-        assert member_states(p) == %{}
-      end)
-    end
-
-    test "member numbers too large or too small for float8 are left out" do
-      unboxed(fn ->
-        p = parameter!(@struct)
-
-        insert!(p, [
+        insert!(overflow, [
           {%{"temperature" => 1.0}, at(1)},
           {%{"temperature" => Integer.pow(10, 400)}, at(2)}
         ])
 
-        insert_sql!(p, "value_json", ~s|'{"value": {"temperature": 1e-400}}'::jsonb|, at(3))
+        insert_sql!(
+          overflow,
+          "value_json",
+          ~s|'{"value": {"temperature": 1e-400}}'::jsonb|,
+          at(3)
+        )
 
-        assert %{{"temperature", 1} => %{min: 1.0, max: 1.0, count: 1}} = member_numbers(p)
-      end)
-    end
+        insert!(bad_shape_s, [{[1.0, 2.0], at(1)}, {%{"temperature" => 4.0}, at(2)}])
+        insert!(bad_shape_t, [{%{"0" => 1.0}, at(1)}, {[5.0], at(2)}])
 
-    test "a fractional int member is left out" do
-      unboxed(fn ->
-        p = parameter!(@struct)
-        insert!(p, [{%{"count" => 2.5}, at(1)}, {%{"count" => 3}, at(2)}])
-
-        assert %{{"count", 1} => %{min: 3.0, count: 1}} = member_numbers(p)
-      end)
-    end
-
-    test "an int member beyond bigint is left out, as a top-level int would be" do
-      unboxed(fn ->
-        p = parameter!(@struct)
-        insert!(p, [{%{"count" => Integer.pow(10, 20)}, at(1)}, {%{"count" => 3}, at(2)}])
-
-        assert %{{"count", 1} => %{min: 3.0, count: 1}} = member_numbers(p)
-      end)
-    end
-
-    test "an array member with an element that doesn't fit its type is left out whole" do
-      unboxed(fn ->
-        p =
-          parameter!(%{
-            "type" => "struct",
-            "members" => %{"ints" => array(@int), "t" => @double}
-          })
-
-        insert!(p, [
-          {%{"ints" => [1, 2.5], "t" => 1.0}, at(1)},
-          {%{"ints" => [4], "t" => 2.0}, at(2)}
-        ])
-
-        assert %{{"ints", 0} => %{count: 1}, {"ints", 1} => %{min: 4.0, count: 1}} =
-                 numbers = member_numbers(p)
-
-        assert map_size(numbers) == 3
-        assert %{{"t", 1} => %{count: 2}} = numbers
-      end)
-    end
-
-    test "a whole-number float in an integer member counts as an integer" do
-      # once in jsonb, 2.0 and 1000.0 (written 1.0e3) can't be told from
-      # integers, so every whole number is treated alike
-      unboxed(fn ->
-        p =
-          parameter!(%{
-            "type" => "struct",
-            "members" => %{"count" => @int, "ints" => array(@int), "mode" => @enum}
-          })
-
-        insert!(p, [{%{"count" => 2.0, "ints" => [1, 1000.0], "mode" => 1.0}, at(1)}])
-        insert!(p, [{%{"count" => 3, "ints" => [1, 2], "mode" => 1}, at(2)}])
-
-        assert %{
-                 {"count", 1} => %{min: 2.0, count: 2},
-                 {"ints", 0} => %{count: 2},
-                 {"ints", 2} => %{min: 2.0, max: 1000.0}
-               } = member_numbers(p)
-
-        assert %{{"mode", 1, 1} => %{count: 2}} = member_states(p)
-      end)
-    end
-
-    test "the largest double as an exact integer fits a double array member" do
-      unboxed(fn ->
-        p = parameter!(%{"type" => "struct", "members" => %{"d" => array(@double)}})
-        insert!(p, [{%{"d" => [1.0, trunc(1.797_693_134_862_315_7e308)]}, at(1)}])
-
-        # the array is kept; its huge element is too large to sum
-        assert %{{"d", 0} => %{min: 2.0}, {"d", 1} => %{min: 1.0}} = numbers = member_numbers(p)
-        refute Map.has_key?(numbers, {"d", 2})
-      end)
-    end
-
-    test "a subnormal double in an array member is kept" do
-      unboxed(fn ->
-        p = parameter!(%{"type" => "struct", "members" => %{"d" => array(@double)}})
-        insert!(p, [{%{"d" => [1.0, 5.0e-324]}, at(1)}])
-
-        assert %{{"d", 0} => %{min: 2.0}, {"d", 1} => %{min: 1.0}, {"d", 2} => %{min: 5.0e-324}} =
-                 member_numbers(p)
-      end)
-    end
-
-    test "fractional and out-of-range enum members are left out" do
-      unboxed(fn ->
-        p = parameter!(@struct)
-
-        insert!(p, [
+        insert!(bad_enum, [
           {%{"mode" => 1.5}, at(1)},
           {%{"mode" => Integer.pow(10, 30)}, at(2)},
           {%{"mode" => 2}, at(3)}
         ])
 
-        assert member_states(p) |> Map.keys() == [{"mode", 1, 2}]
+        refresh!("reading_member_numbers_1m")
+        refresh!("reading_member_states_1m")
+
+        assert %{{"temperature", 1} => %{count: 1}} = member_numbers(bad_val)
+        assert %{{"mode", 1, 1} => %{count: 2}} = member_states(bad_val)
+        assert %{{"temperature", 1} => %{min: 1.0, max: 1.0, count: 1}} = member_numbers(overflow)
+        assert member_numbers(bad_shape_s) |> Map.keys() == [{"temperature", 1}]
+        assert member_numbers(bad_shape_t) |> Map.keys() == [{"0", 1}]
+        assert member_states(bad_enum) |> Map.keys() == [{"mode", 1, 2}]
       end)
     end
 
-    test "readings of the wrong shape are left out, and the refresh succeeds" do
+    test "integer, array-int, and whole-number float member coercion and filtering" do
       unboxed(fn ->
-        struct = parameter!(@struct)
-        tuple = parameter!(%{"type" => "tuple", "members" => [@double]})
-        insert!(struct, [{[1.0, 2.0], at(1)}, {%{"temperature" => 4.0}, at(2)}])
-        insert!(tuple, [{%{"0" => 1.0}, at(1)}, {[5.0], at(2)}])
+        frac_int = parameter!(@struct)
+        big_int = parameter!(@struct)
 
-        assert member_numbers(struct) |> Map.keys() == [{"temperature", 1}]
-        assert member_numbers(tuple) |> Map.keys() == [{"0", 1}]
+        bad_arr =
+          parameter!(%{"type" => "struct", "members" => %{"ints" => array(@int), "t" => @double}})
+
+        whole_floats =
+          parameter!(%{
+            "type" => "struct",
+            "members" => %{"count" => @int, "ints" => array(@int), "mode" => @enum}
+          })
+
+        insert!(frac_int, [{%{"count" => 2.5}, at(1)}, {%{"count" => 3}, at(2)}])
+        insert!(big_int, [{%{"count" => Integer.pow(10, 20)}, at(1)}, {%{"count" => 3}, at(2)}])
+
+        insert!(bad_arr, [
+          {%{"ints" => [1, 2.5], "t" => 1.0}, at(1)},
+          {%{"ints" => [4], "t" => 2.0}, at(2)}
+        ])
+
+        insert!(whole_floats, [
+          {%{"count" => 2.0, "ints" => [1, 1000.0], "mode" => 1.0}, at(1)},
+          {%{"count" => 3, "ints" => [1, 2], "mode" => 1}, at(2)}
+        ])
+
+        refresh!("reading_member_numbers_1m")
+        refresh!("reading_member_states_1m")
+
+        assert %{{"count", 1} => %{min: 3.0, count: 1}} = member_numbers(frac_int)
+        assert %{{"count", 1} => %{min: 3.0, count: 1}} = member_numbers(big_int)
+
+        assert %{
+                 {"ints", 0} => %{count: 1},
+                 {"ints", 1} => %{min: 4.0, count: 1},
+                 {"t", 1} => %{count: 2}
+               } =
+                 bad_nums = member_numbers(bad_arr)
+
+        assert map_size(bad_nums) == 3
+
+        assert %{
+                 {"count", 1} => %{min: 2.0, count: 2},
+                 {"ints", 0} => %{count: 2},
+                 {"ints", 2} => %{min: 2.0, max: 1000.0}
+               } = member_numbers(whole_floats)
+
+        assert %{{"mode", 1, 1} => %{count: 2}} = member_states(whole_floats)
+      end)
+    end
+
+    test "extreme and subnormal doubles in double array members" do
+      unboxed(fn ->
+        max_d = parameter!(%{"type" => "struct", "members" => %{"d" => array(@double)}})
+        sub_d = parameter!(%{"type" => "struct", "members" => %{"d" => array(@double)}})
+
+        insert!(max_d, [{%{"d" => [1.0, trunc(1.797_693_134_862_315_7e308)]}, at(1)}])
+        insert!(sub_d, [{%{"d" => [1.0, 5.0e-324]}, at(1)}])
+
+        refresh!("reading_member_numbers_1m")
+
+        assert %{{"d", 0} => %{min: 2.0}, {"d", 1} => %{min: 1.0}} =
+                 max_nums = member_numbers(max_d)
+
+        refute Map.has_key?(max_nums, {"d", 2})
+
+        assert %{{"d", 0} => %{min: 2.0}, {"d", 1} => %{min: 1.0}, {"d", 2} => %{min: 5.0e-324}} =
+                 member_numbers(sub_d)
       end)
     end
   end

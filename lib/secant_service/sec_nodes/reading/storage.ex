@@ -125,11 +125,11 @@ defmodule SecantService.SecNodes.Reading.Storage do
 
     case {datainfo["type"], raw} do
       {"double", value} when is_number(value) ->
-        datainfo |> fmtstr() |> ExPrintf.sprintf([value * 1.0]) |> with_unit(unit)
+        format_float(datainfo, value * 1.0) |> with_unit(unit)
 
       {"scaled", value} when is_number(value) ->
         scaled = value * (datainfo["scale"] || 1.0) * 1.0
-        datainfo |> fmtstr() |> ExPrintf.sprintf([scaled]) |> with_unit(unit)
+        format_float(datainfo, scaled) |> with_unit(unit)
 
       {"enum", value} ->
         enum_name(datainfo["members"], value)
@@ -213,12 +213,30 @@ defmodule SecantService.SecNodes.Reading.Storage do
   defp value_of(reading, column) do
     case Map.get(reading, column) do
       nil -> nil
+      %Ash.NotLoaded{} -> nil
       value when column == :value_json -> {:json, value}
       value -> {column, value}
     end
   end
 
-  defp fmtstr(datainfo), do: datainfo["fmtstr"] || "%.6g"
+  # Restrict node-supplied fmtstr to a single bounded float format specifier
+  @safe_float_fmt ~r/\A%[+-]?0?\d{0,2}(\.\d{0,2})?[fFeEgG]\z/
+
+  defp format_float(datainfo, value) do
+    fmt = safe_fmtstr(datainfo["fmtstr"])
+
+    try do
+      ExPrintf.sprintf(fmt, [value])
+    rescue
+      _ -> ExPrintf.sprintf("%.6g", [value])
+    end
+  end
+
+  defp safe_fmtstr(fmt) when is_binary(fmt) do
+    if Regex.match?(@safe_float_fmt, fmt), do: fmt, else: "%.6g"
+  end
+
+  defp safe_fmtstr(_), do: "%.6g"
 
   defp with_unit(text, ""), do: text
   defp with_unit(text, unit), do: "#{text} #{unit}"

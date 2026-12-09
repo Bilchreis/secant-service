@@ -37,11 +37,36 @@ defmodule SecantService.Model do
     |> assign(:values, model.values)
   end
 
+  @initial_state_timeout 500
+
   @spec get_initial_model() :: t()
   def get_initial_model do
-    active_nodes = SecantClient.NodeSupervisor.get_active_nodes()
+    active_nodes =
+      Registry.select(SecantClient.Registry.NodeStatem, [
+        {{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}
+      ])
+      |> Task.async_stream(
+        fn {_id, pid} ->
+          try do
+            case :gen_statem.call(pid, :get_state, @initial_state_timeout) do
+              {:ok, _state} = ok -> ok
+              _ -> :error
+            end
+          catch
+            :exit, _ -> :error
+          end
+        end,
+        timeout: @initial_state_timeout + 200,
+        on_timeout: :kill_task,
+        ordered: false
+      )
+      |> Enum.reduce(%{}, fn
+        {:ok, {:ok, %{node_id: node_id} = state}}, acc ->
+          Map.put(acc, node_id, node_summary(state))
 
-    active_nodes = Map.new(active_nodes, fn {node_id, node} -> {node_id, node_summary(node)} end)
+        _, acc ->
+          acc
+      end)
 
     %Model{
       active_nodes: active_nodes,

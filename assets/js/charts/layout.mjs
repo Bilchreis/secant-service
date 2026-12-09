@@ -29,3 +29,11 @@ export function sharedExtent(buffers, pointTs, now) {
   });
   return first === Infinity ? null : [first, Math.max(last, now)];
 }
+
+// Restricts an unscoped heatmap visualMap to series 0 so appended gap or
+// cursor series are not coloured by it.
+export function scopeVisualMap(visualMap) {
+  if (!visualMap) return visualMap;
+  const scope = (vm) => (vm && vm.seriesIndex == null ? { ...vm, seriesIndex: 0 } : vm);
+  return Array.isArray(visualMap) ? visualMap.map(scope) : scope(visualMap);
+}

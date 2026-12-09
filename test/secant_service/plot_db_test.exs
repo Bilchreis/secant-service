@@ -3,7 +3,7 @@ defmodule SecantService.PlotDBTest do
   Plots are built from the database only. A session without readings plots
   empty; nothing is read from the device at that address.
   """
-  use SecantService.DataCase, async: false
+  use SecantService.DataCase, async: true
 
   alias SecantService.PlotDB
   alias SecantService.PlotDB.Bands

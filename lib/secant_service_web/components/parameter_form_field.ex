@@ -89,11 +89,11 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
           parameter_id={@parameter_id}
         />
       <% "blob" -> %>
-        blob
+        <span class="text-xs italic text-muted">Blob editing is not supported</span>
       <% "matrix" -> %>
-        matrix
+        <span class="text-xs italic text-muted">Matrix editing is not supported</span>
       <% _ -> %>
-        unknown type
+        <span class="text-xs italic text-muted">Unsupported type</span>
     <% end %>
     """
   end
@@ -103,7 +103,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :parameter_id, :integer, required: true
+  attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
   def input_numeric(assigns) do
@@ -137,7 +137,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :parameter_id, :integer, required: true
+  attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
   def input_string(assigns) do
@@ -170,7 +170,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :parameter_id, :integer, required: true
+  attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
   def input_bool(assigns) do
@@ -187,6 +187,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
 
     ~H"""
     <.input
+      id={@input_id}
       name={@field}
       type="checkbox"
       field={@modal_form[@field]}
@@ -250,7 +251,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :parameter_id, :integer, required: true
+  attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
   def input_struct(assigns) do
@@ -259,8 +260,8 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
       |> assign(:field, Enum.join(assigns.path, "."))
       |> assign(
         :grid_cols,
-        if(length(Map.to_list(assigns.datainfo["members"])) > 6,
-          do: "grid-cols-3",
+        if(map_size(assigns.datainfo["members"]) > 6,
+          do: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
           else: "grid-cols-1"
         )
       )
@@ -273,7 +274,6 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
       )
 
     ~H"""
-    Struct:
     <%= if @depth >= @max_depth do %>
       <.input
         id={@input_id}
@@ -285,7 +285,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
       />
       <.datainfo_tooltip datainfo={@datainfo} />
     <% else %>
-      <div class={"grid #{@grid_cols} gap-x-2 gap-y-2 items-center border-line rounded-lg  border p-2"}>
+      <div class={["grid gap-2 items-center rounded-lg border border-line p-2", @grid_cols]}>
         <%= for {member_name, member_info} <- @datainfo["members"] do %>
           <div class="grid grid-cols-2 gap-2 items-center w-full">
             <div class="text-right text-xs font-medium text-muted wrap-anywhere">
@@ -314,7 +314,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :parameter_id, :integer, required: true
+  attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
   def input_tuple(assigns) do
@@ -323,7 +323,10 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
       |> assign(:field, Enum.join(assigns.path, "."))
       |> assign(
         :grid_cols,
-        if(length(assigns.datainfo["members"]) > 6, do: "grid-cols-3", else: "grid-cols-1")
+        if(length(assigns.datainfo["members"]) > 6,
+          do: "grid-cols-1 sm:grid-cols-2 lg:grid-cols-3",
+          else: "grid-cols-1"
+        )
       )
 
     assigns =
@@ -334,7 +337,6 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
       )
 
     ~H"""
-    Tuple:
     <%= if @depth >= @max_depth do %>
       <.input
         id={@input_id}
@@ -346,21 +348,23 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
       />
       <.datainfo_tooltip datainfo={@datainfo} />
     <% else %>
-      <div class={"grid #{@grid_cols} gap-x-2 gap-y-2 items-center border-line rounded-lg p-2"}>
+      <div class={["grid gap-2 items-center rounded-lg border border-line p-2", @grid_cols]}>
         <%= for {member_info, index} <- Enum.with_index(@datainfo["members"]) do %>
-          <div class="text-right text-xs font-medium text-muted wrap-anywhere">
-            {"f#{index}"}:
-          </div>
-          <div class="flex items-center gap-2 [&>.fieldset]:mb-0 [&>.fieldset]:min-w-0 [&>.fieldset]:flex-1">
-            <.input_parameter
-              datainfo={member_info}
-              path={@path ++ ["f#{index}"]}
-              modal_form={@modal_form}
-              depth={@depth + 1}
-              max_depth={@max_depth}
-              parameter_id={@parameter_id}
-              location={@location}
-            />
+          <div class="grid grid-cols-2 gap-2 items-center w-full">
+            <div class="text-right text-xs font-medium text-muted wrap-anywhere">
+              {"f#{index}"}:
+            </div>
+            <div class="flex items-center gap-2 [&>.fieldset]:mb-0 [&>.fieldset]:min-w-0 [&>.fieldset]:flex-1">
+              <.input_parameter
+                datainfo={member_info}
+                path={@path ++ ["f#{index}"]}
+                modal_form={@modal_form}
+                depth={@depth + 1}
+                max_depth={@max_depth}
+                parameter_id={@parameter_id}
+                location={@location}
+              />
+            </div>
           </div>
         <% end %>
       </div>
@@ -373,18 +377,13 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :parameter_id, :integer, required: true
+  attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
   def input_array(assigns) do
     assigns =
       assigns
       |> assign(:field, Enum.join(assigns.path, "."))
-      |> assign(
-        :popover_id,
-        "popover-" <>
-          assigns.location <> "-" <> assigns.parameter_id <> Enum.join(assigns.path, "-")
-      )
 
     assigns =
       assign(
@@ -407,8 +406,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
     """
   end
 
-  attr :datainfo, :string, required: true
-  attr :position, :string, default: "tooltip-top"
+  attr :datainfo, :map, required: true
 
   def datainfo_tooltip(assigns) do
     assigns =
@@ -417,7 +415,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
 
     ~H"""
     <span
-      class={["inline-flex shrink-0 cursor-help", @position]}
+      class="inline-flex shrink-0 cursor-help"
       title={"Datainfo:\n" <> @pretty_datainfo}
     >
       <.icon name="hero-information-circle" class="size-4 text-muted" />

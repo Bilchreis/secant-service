@@ -79,7 +79,7 @@ defmodule SecantService.PlotCache do
   def handle_info({:value_update, module, parameter, data_report}, state) do
     key = {module, parameter}
 
-    if MapSet.member?(state.known, key) do
+    if MapSet.member?(state.known, key) and has_subscribers?(state.topic) do
       {:noreply,
        %{state | buffer: Map.update(state.buffer, key, [data_report], &[data_report | &1])}}
     else
@@ -109,12 +109,21 @@ defmodule SecantService.PlotCache do
   defp publish(%{buffer: buffer} = state) when map_size(buffer) == 0, do: state
 
   defp publish(state) do
-    batch =
-      for {{module, parameter}, reports} <- state.buffer do
-        {module, parameter, Enum.reverse(reports)}
-      end
+    if has_subscribers?(state.topic) do
+      batch =
+        for {{module, parameter}, reports} <- state.buffer do
+          {module, parameter, Enum.reverse(reports)}
+        end
 
-    Phoenix.PubSub.broadcast(@service_pubsub, state.topic, {:plot_data, batch})
+      Phoenix.PubSub.broadcast(@service_pubsub, state.topic, {:plot_data, batch})
+    end
+
     %{state | buffer: %{}}
+  end
+
+  defp has_subscribers?(topic) do
+    Registry.count_match(@service_pubsub, topic, :_) > 0
+  rescue
+    ArgumentError -> true
   end
 end

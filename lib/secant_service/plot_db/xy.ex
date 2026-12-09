@@ -460,14 +460,25 @@ defmodule SecantService.PlotDB.XY do
      params ++ [["value" | keys]]}
   end
 
+  @state_columns [
+    :value_float,
+    :value_int,
+    :value_bool,
+    :value_text,
+    :value_float_array,
+    :value_int_array,
+    :value_bool_array,
+    :value_text_array
+  ]
+
   # a state quantity's value as jsonb, so that values of every type compare
   defp state_expr(%{column: :value_json, keys: keys}, a, params),
     do: {"(#{a}.value_json #> $#{length(params) + 1}::text[])", params ++ [["value" | keys]]}
 
-  defp state_expr(%{column: column, keys: [index]}, a, params),
+  defp state_expr(%{column: column, keys: [index]}, a, params) when column in @state_columns,
     do: {"to_jsonb(#{a}.#{column}[$#{length(params) + 1}::int])", params ++ [array_index(index)]}
 
-  defp state_expr(%{column: column, keys: []}, a, params),
+  defp state_expr(%{column: column, keys: []}, a, params) when column in @state_columns,
     do: {"to_jsonb(#{a}.#{column})", params}
 
   # SQL arrays count from 1

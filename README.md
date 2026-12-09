@@ -30,9 +30,9 @@ for interactive plotting and export.
 > `secant-service` on a trusted lab network or behind an authenticating reverse
 > proxy.
 
-1. Copy `.env.example` to `.env`, generate fresh secrets, and point
-   `docker-compose.yml`'s `env_file` entries to `.env` (or override them in
-   `docker-compose.override.yml`):
+1. Copy `.env.example` to `.env` and replace the placeholder secrets
+   (`docker compose` refuses to start while `POSTGRES_PASSWORD`,
+   `SECRET_KEY_BASE` or `TOKEN_SIGNING_SECRET` is unset):
 
    ```bash
    cp .env.example .env

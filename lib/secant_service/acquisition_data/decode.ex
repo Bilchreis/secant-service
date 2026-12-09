@@ -32,9 +32,8 @@ defmodule SecantService.AcquisitionData.Decode do
   @spec normalise(:matrix | {:array, :f8 | :i8}, map(), term()) ::
           {:ok, stored()} | {:error, String.t()}
   def normalise(:matrix, datainfo, value) do
-    with {:ok, %{"len" => len}} <- check_matrix(datainfo, value),
+    with {:ok, len, data} <- check_matrix_and_decode(datainfo, value),
          {:ok, size} <- element_size(datainfo["elementtype"]),
-         {:ok, data} <- decode_blob(value["blob"]),
          :ok <- check_size(data, len, size) do
       {:ok, %{elementtype: datainfo["elementtype"], len: len, data: data}}
     end
@@ -73,15 +72,24 @@ defmodule SecantService.AcquisitionData.Decode do
   typed in by a user carries no element type); `normalise/3` does.
   """
   def check_matrix(datainfo, value) when is_map(value) do
-    with {:ok, len} <- fetch_len(value),
-         :ok <- require_blob(value),
-         :ok <- check_dimensions(datainfo, len),
-         {:ok, _} <- decode_blob(value["blob"]) do
-      {:ok, value}
+    case check_matrix_and_decode(datainfo, value) do
+      {:ok, _len, _data} -> {:ok, value}
+      {:error, _} = error -> error
     end
   end
 
   def check_matrix(_datainfo, _value), do: {:error, "Matrix must be a JSON object"}
+
+  defp check_matrix_and_decode(datainfo, value) when is_map(value) do
+    with {:ok, len} <- fetch_len(value),
+         :ok <- require_blob(value),
+         :ok <- check_dimensions(datainfo, len),
+         {:ok, data} <- decode_blob(value["blob"]) do
+      {:ok, len, data}
+    end
+  end
+
+  defp check_matrix_and_decode(_datainfo, _value), do: {:error, "Matrix must be a JSON object"}
 
   defp require_blob(%{"blob" => _}), do: :ok
   defp require_blob(_value), do: {:error, "Matrix must have 'len' and 'blob' fields"}

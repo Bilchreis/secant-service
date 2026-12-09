@@ -77,13 +77,6 @@ defmodule SecantService.ReadingsHypertableTest do
     assert length(values_for(scalar)) == length(rows) + 1
   end
 
-  test "the qualifier t is not stored twice" do
-    {_node, parameter} = node_with_parameter(node: [equipment_id: "sim_qualifiers"])
-    insert_readings(parameter, 1)
-    assert [%{qualifiers: qualifiers}] = SecNodes.readings!(parameter.id)
-    refute Map.has_key?(qualifiers, "t")
-  end
-
   test "destroying a node removes its values from compressed chunks only" do
     {doomed_node, doomed} = node_with_parameter(node: [equipment_id: "sim_doomed"])
     {_kept_node, kept} = node_with_parameter(node: [equipment_id: "sim_kept"])

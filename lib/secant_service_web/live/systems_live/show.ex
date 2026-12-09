@@ -1059,7 +1059,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp accepted_text(_target, _value, _sys), do: "ok"
 
-  defp starter, do: Application.get_env(:secant_service, :system_view_task_starter, &Task.start/1)
+  defp starter do
+    Application.get_env(:secant_service, :system_view_task_starter, fn fun ->
+      Task.Supervisor.start_child(SecantService.TaskSupervisor, fun)
+    end)
+  end
 
   defp reader,
     do: Application.get_env(:secant_service, :system_view_reader, &NodeControl.read_current/3)

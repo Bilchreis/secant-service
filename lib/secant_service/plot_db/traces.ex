@@ -203,10 +203,31 @@ defmodule SecantService.PlotDB.Traces do
   # checked before any window is fetched), `:each` counts, `:match` lookups
   # and label sources.
   defp latest_values(candidates, params) do
-    candidates
-    |> Enum.flat_map(fn {trace, param} -> needs_latest(trace, param) end)
-    |> Enum.uniq()
-    |> Map.new(fn name -> {name, latest_value(Map.get(params, name))} end)
+    names =
+      candidates
+      |> Enum.flat_map(fn {trace, param} -> needs_latest(trace, param) end)
+      |> Enum.uniq()
+
+    needed_params =
+      for name <- names, %{id: id} = param <- [Map.get(params, name)], do: {name, id, param}
+
+    readings_by_id =
+      needed_params
+      |> Enum.map(&elem(&1, 1))
+      |> Enum.uniq()
+      |> SecNodes.latest_readings()
+
+    Map.new(names, fn name ->
+      value =
+        with %{id: id} <- Map.get(params, name),
+             %{} = reading <- Map.get(readings_by_id, id) do
+          Storage.raw_value(reading)
+        else
+          _ -> nil
+        end
+
+      {name, value}
+    end)
   end
 
   defp needs_latest(trace, param) do

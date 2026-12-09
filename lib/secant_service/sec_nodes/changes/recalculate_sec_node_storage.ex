@@ -8,7 +8,22 @@ defmodule SecantService.SecNodes.Changes.RecalculateSecNodeStorage do
   use Ash.Resource.Change
   require Logger
 
+  alias SecantService.Repo
   alias SecantService.SecNodes
+
+  @stats_sql """
+  SELECT r.parameter_id, COUNT(*)::bigint, COALESCE(SUM(pg_column_size(r)), 0)::bigint
+  FROM readings r
+  WHERE r.parameter_id = ANY($1)
+  GROUP BY r.parameter_id
+  """
+
+  @update_sql """
+  UPDATE parameters AS p
+  SET datapoint_count = v.cnt, disk_size_bytes = v.bytes, updated_at = NOW()
+  FROM unnest($1::bigint[], $2::bigint[], $3::bigint[]) AS v(id, cnt, bytes)
+  WHERE p.id = v.id
+  """
 
   @impl true
   def change(changeset, _opts, context) do
@@ -18,35 +33,24 @@ defmodule SecantService.SecNodes.Changes.RecalculateSecNodeStorage do
     end)
   end
 
-  # `opts`: the action's context as the scope (actor, tenant, authorize?) of the nested calls
   defp recalculate_all_parameter_storage(sec_node_uuid, opts) do
-    case SecNodes.parameters_of_node(sec_node_uuid, opts) do
-      {:ok, parameters} ->
-        {success_count, failure_count} =
-          parameters
-          |> Task.async_stream(
-            fn parameter ->
-              case SecNodes.recalculate_parameter_storage(parameter, opts) do
-                {:ok, _updated_parameter} -> :ok
-                {:error, reason} -> {:error, reason}
-              end
-            end,
-            timeout: :infinity
-          )
-          |> Enum.reduce({0, 0}, fn
-            {:ok, :ok}, {success, failure} -> {success + 1, failure}
-            {:ok, {:error, _reason}}, {success, failure} -> {success, failure + 1}
-            {:exit, _reason}, {success, failure} -> {success, failure + 1}
-          end)
-
-        Logger.info(
-          "Recalculated parameter storage for sec node #{sec_node_uuid}: " <>
-            "#{success_count} succeeded, #{failure_count} failed"
-        )
+    with {:ok, parameters} <- SecNodes.parameters_of_node(sec_node_uuid, opts),
+         ids when ids != [] <- Enum.map(parameters, & &1.id),
+         {:ok, %{rows: rows}} <- Repo.query(@stats_sql, [ids]),
+         stats = Map.new(rows, fn [id, cnt, bytes] -> {id, {cnt, bytes}} end),
+         {counts, sizes} =
+           ids |> Enum.map(&Map.get(stats, &1, {0, 0})) |> Enum.unzip(),
+         {:ok, _} <- Repo.query(@update_sql, [ids, counts, sizes]) do
+      Logger.info(
+        "Recalculated parameter storage for sec node #{sec_node_uuid}: #{length(ids)} parameters updated"
+      )
+    else
+      [] ->
+        :ok
 
       {:error, reason} ->
         Logger.warning(
-          "Failed to load the parameters of sec node #{sec_node_uuid} for storage recalculation: #{inspect(reason)}"
+          "Failed to recalculate parameter storage for sec node #{sec_node_uuid}: #{inspect(reason)}"
         )
     end
   end

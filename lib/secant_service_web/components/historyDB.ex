@@ -5,18 +5,17 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   """
 
   use Phoenix.LiveComponent
+  use SecantServiceWeb, :verified_routes
   import SecantServiceWeb.CoreComponents
   require Logger
   alias Phoenix.LiveView.AsyncResult
   alias Phoenix.LiveView.JS
   alias SecantService.PlotDB
-  alias SecantService.PlotDB.Bands
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.DTypes.ArrayLatest
   alias SecantService.PlotDB.DTypes.Struct, as: StructDType
-  alias SecantService.PlotDB.Gaps
-  alias SecantService.PlotDB.History
   alias SecantService.PlotDB.TimePlot
+  alias SecantService.PlotDB.Window
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
 
@@ -35,10 +34,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         {:error, reason}
     end
   end
-
-  # earliest time a zoomed window may start: year 0, as for the history
-  # actions (a node can stamp readings before 1970)
-  @earliest_window_ms -62_167_219_200_000
 
   @impl true
   def mount(socket) do
@@ -71,24 +66,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   defp async_result_value(%AsyncResult{ok?: true, result: result}), do: result
   defp async_result_value(_), do: nil
-
-  # Combines the per-parameter trace-update maps produced for each series of a
-  # multi-parameter plot (e.g. drivable's "value"/"target") into the single
-  # payload the EChartsChart hook expects for one prepend-chart-data event.
-  defp merge_trace_updates(updates_list) do
-    series_updates = Enum.flat_map(updates_list, &Map.get(&1, :seriesUpdates, []))
-
-    array_len =
-      updates_list
-      |> Enum.map(&Map.get(&1, :arrayLen))
-      |> Enum.reject(&is_nil/1)
-      |> Enum.max(fn -> nil end)
-
-    case array_len do
-      nil -> %{seriesUpdates: series_updates}
-      len -> %{seriesUpdates: series_updates, arrayLen: len}
-    end
-  end
 
   # Rebuild the plot as the latest-reading plot. The old chart stays up
   # meanwhile (`:rebuilding_plot` holds back updates into it); a newer
@@ -304,9 +281,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   def handle_event("fetch-chart-range", _params, %{assigns: %{rebuilding_plot: true}} = socket),
     do: {:noreply, socket}
 
-  # A live chart's range got wider: the readings from `from` (nil: the first
-  # one) up to `to`, where its buffer starts, thinned out like the history
-  # view's (see SecantService.PlotDB.History), so a wide range stays light.
   def handle_event(
         "fetch-chart-range",
         %{"from" => from_ms, "to" => to_ms} = params,
@@ -314,54 +288,15 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       )
       when (is_number(from_ms) or is_nil(from_ms)) and is_number(to_ms) do
     req = params["req"]
-
     secop_obj = socket.assigns.secop_obj
-    latest = latest_window_ms()
-    from_ms = from_ms && from_ms |> max(@earliest_window_ms) |> min(latest) |> trunc()
-    to_ms = to_ms |> max(from_ms || @earliest_window_ms) |> min(latest) |> trunc()
+    {from_ms, to_ms} = Window.clamp_range(from_ms, to_ms)
 
     socket =
       socket
-      # an answer for the range clicked before is of no use
       |> cancel_async(:fetch_chart_range)
       |> assign(:range_req, req)
       |> start_async(:fetch_chart_range, fn ->
-        lines = drawn_lines(secop_obj, plot)
-
-        lines
-        |> Enum.reduce_while({[], false, nil}, fn %{param: param}, {acc, aggregated, bucket} ->
-          window = SecNodes.history_window!(param.id, from_ms, to_ms)
-          datapoints = Enum.zip(window.values, window.timestamps)
-
-          # older readings longer than the heatmap carries: switch to the
-          # latest-reading plot instead of backfilling them
-          if PlotDB.outgrown(plot, param.name, datapoints) do
-            {:halt, {:rebuild, param}}
-          else
-            {:cont,
-             {[PlotDB.trace_updates(plot, datapoints, param.name) | acc],
-              aggregated or window.aggregated, max_bucket(bucket, window.bucket_ms)}}
-          end
-        end)
-        |> case do
-          {:rebuild, param} ->
-            {:rebuild, param}
-
-          # `req`: the browser's, so it can drop answers to earlier clicks;
-          # `aggregated`: thinned out, so not every reading is in the buffers
-          {updates, aggregated, bucket_ms} ->
-            updates
-            |> Enum.reverse()
-            |> merge_trace_updates()
-            |> Map.merge(%{
-              from: from_ms,
-              to: to_ms,
-              aggregated: aggregated,
-              bucket_ms: bucket_ms,
-              req: req
-            })
-            |> Map.merge(Gaps.reply(plot, lines, {from_ms, to_ms}))
-        end
+        Window.fetch_range(secop_obj, plot, from_ms, to_ms, req)
       end)
 
     {:noreply, socket}
@@ -369,14 +304,9 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   def handle_event("fetch-chart-range", _params, socket), do: {:noreply, socket}
 
-  # The range got narrower: a wider one still being fetched is of no use.
   def handle_event("cancel-chart-range", _params, socket),
     do: {:noreply, cancel_async(socket, :fetch_chart_range)}
 
-  # A zoomed historical chart asks for the readings of the window it shows.
-  # Long windows come back thinned out, short ones with every reading, and
-  # with `envelope: true` as min/mean/max envelopes where the aggregates
-  # cover them (see SecantService.PlotDB.History).
   def handle_event(
         "fetch-chart-window",
         %{"from" => from_ms, "to" => to_ms, "req" => req} = params,
@@ -387,41 +317,18 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     secop_obj = socket.assigns.secop_obj
     envelope = envelope_flag(params)
     gen = gen(params)
-    # the window comes from the browser: keep it to dates the history
-    # actions accept (year 0 up to a day from now), so a forged one can't
-    # crash the fetch
-    latest = latest_window_ms()
-    from_ms = from_ms |> max(@earliest_window_ms) |> min(latest)
-    to_ms = to_ms |> max(from_ms) |> min(latest)
+    {from_ms, to_ms} = Window.clamp_range(from_ms, to_ms)
 
     socket =
       socket
-      # only the newest window matters: stop a fetch still running
       |> cancel_async(:fetch_chart_window)
       |> assign(:window_req, req)
       |> start_async(:fetch_chart_window, fn ->
-        lines = drawn_lines(secop_obj, plot)
-
-        windows =
-          for line <- lines do
-            args = if envelope and Bands.eligible?(line), do: %{envelope: true}, else: %{}
-            window = SecNodes.history_window!(line.param.id, trunc(from_ms), trunc(to_ms), args)
-            {values, timestamps} = held_window(line, from_ms, window)
-            {line, values, timestamps, Map.take(window, [:aggregated, :bucket_ms, :envelope])}
-          end
-
-        # longer readings than the heatmap carries: the latest-reading plot
-        case outgrown_param(windows, plot) do
-          nil ->
-            reply = window_reply(windows, plot)
-
-            reply
-            |> Map.merge(%{from: from_ms, to: to_ms, req: req, gen: gen, envelope: envelope})
-            |> Map.merge(Gaps.reply(plot, lines, {trunc(from_ms), trunc(to_ms)}))
-
-          param ->
-            {:rebuild, param}
-        end
+        Window.fetch_window(secop_obj, plot, from_ms, to_ms,
+          envelope: envelope,
+          req: req,
+          gen: gen
+        )
       end)
 
     {:noreply, socket}
@@ -429,9 +336,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   def handle_event("fetch-chart-window", _params, socket), do: {:noreply, socket}
 
-  # The envelope was switched on or off: the whole recording again, as on
-  # the first load, in the chosen mode. Runs on its own task, so a window
-  # fetch sent meanwhile neither cancels it nor is cancelled by it.
   def handle_event(
         "fetch-chart-overview",
         params,
@@ -447,34 +351,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       |> assign(:overview_gen, gen)
       |> cancel_async(:fetch_chart_overview)
       |> start_async(:fetch_chart_overview, fn ->
-        lines = drawn_lines(secop_obj, plot)
-
-        windows =
-          for line <- lines do
-            {values, timestamps, resolution} =
-              if line.setpoint? do
-                Builders.fetch_held_param_window(line.param, :historical)
-              else
-                Builders.fetch_param_window(line.param, :historical,
-                  envelope: envelope and Bands.eligible?(line)
-                )
-              end
-
-            {line, values, timestamps, resolution}
-          end
-
-        # longer readings than the heatmap carries: the latest-reading plot
-        case outgrown_param(windows, plot) do
-          nil ->
-            reply = window_reply(windows, plot)
-
-            reply
-            |> Map.merge(%{gen: gen, envelope: envelope})
-            |> Map.merge(Gaps.reply(plot, lines, {nil, nil}, fallback?: true))
-
-          param ->
-            {:rebuild, param}
-        end
+        Window.fetch_overview(secop_obj, plot, envelope: envelope, gen: gen)
       end)
 
     {:noreply, socket}
@@ -484,63 +361,59 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   @impl true
   def handle_event("request-chart-data", %{"id" => chart_id}, %{assigns: assigns} = socket) do
-    # Only push when a chart option actually exists — a plot result may be a
-    # not_plottable map without an :option key.
-    {event, plot_result} =
-      if String.ends_with?(chart_id, "-calib") do
-        {"echarts-data-#{chart_id}", async_result_value(assigns[:calibration_plot])}
-      else
-        {"echarts-data-#{socket.assigns.id}", async_result_value(assigns[:plot])}
-      end
+    if String.ends_with?(chart_id, "-calib") do
+      case async_result_value(assigns[:calibration_plot]) do
+        %{option: option} ->
+          {:noreply, push_event(socket, "echarts-data-#{chart_id}", %{option: option})}
 
-    case plot_result do
-      %{option: option} -> {:noreply, push_event(socket, event, %{option: option})}
-      _ -> {:noreply, socket}
+        _ ->
+          {:noreply, socket}
+      end
+    else
+      case async_result_value(assigns[:plot]) do
+        %{option: _option, _payload_stripped: true} ->
+          {:noreply, reload_plot(socket)}
+
+        %{option: option} ->
+          {:noreply, push_event(socket, "echarts-data-#{socket.assigns.id}", %{option: option})}
+
+        _ ->
+          {:noreply, socket}
+      end
     end
   end
 
   @impl true
-  def handle_event("paginate", %{"offset" => offset}, socket) do
-    %{parameter_values: _paramerter_values, meta: current_meta} = socket.assigns.table_data.result
-    old_params = current_meta.params
+  def handle_event("paginate", %{"offset" => offset}, socket) when is_binary(offset) do
+    with %AsyncResult{ok?: true, result: %{meta: current_meta}} <- socket.assigns.table_data,
+         {offset, ""} when offset >= 0 <- Integer.parse(offset) do
+      params = Map.put(current_meta.params, :offset, offset)
+      secop_obj = socket.assigns.parameter
 
-    offset = Integer.parse(offset) |> elem(0)
-
-    # Update the meta with new sort params
-    params = Map.put(old_params, :offset, offset)
-
-    secop_obj = socket.assigns.parameter
-
-    # Fetch data with new sort parameters
-    socket =
-      assign_async(socket, :table_data, fn ->
-        get_tabledata(secop_obj, params)
-      end)
-
-    {:noreply, socket}
+      {:noreply, assign_async(socket, :table_data, fn -> get_tabledata(secop_obj, params) end)}
+    else
+      _ -> {:noreply, socket}
+    end
   end
+
+  def handle_event("paginate", _params, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event("sort", %{"order" => field}, socket) do
-    %{parameter_values: _paramerter_values, meta: current_meta} = socket.assigns.table_data.result
+  def handle_event("sort", %{"order" => field}, socket) when is_binary(field) do
+    case socket.assigns.table_data do
+      %AsyncResult{ok?: true, result: %{meta: current_meta}} ->
+        ash_pagify = AshPagify.push_order(current_meta.ash_pagify, field)
+        params = Map.put(current_meta.params, :order_by, ash_pagify.order_by)
+        secop_obj = socket.assigns.parameter
 
-    old_params = current_meta.params
+        {:noreply, assign_async(socket, :table_data, fn -> get_tabledata(secop_obj, params) end)}
 
-    ash_pagify = AshPagify.push_order(current_meta.ash_pagify, field)
-
-    # Update the meta with new sort params
-    params =
-      Map.put(old_params, :order_by, ash_pagify.order_by)
-
-    secop_obj = socket.assigns.parameter
-
-    socket =
-      assign_async(socket, :table_data, fn ->
-        get_tabledata(secop_obj, params)
-      end)
-
-    {:noreply, socket}
+      _ ->
+        {:noreply, socket}
+    end
   end
+
+  def handle_event("sort", _params, socket), do: {:noreply, socket}
 
   @impl true
   # no table for a module without a `value`, which a role plot can still draw
@@ -580,12 +453,11 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           |> cancel_async(:fetch_chart_range)
           |> start_async(:load_plot, fn -> PlotDB.init(secop_obj, plot_mode, plot_spec) end)
 
-        # Eagerly push already-loaded plot data so it is batched with the DOM
-        # diff. LiveView guarantees push_events fire only after the diff is
-        # applied (hook mounted, handleEvent registered), avoiding the round-
-        # trip race between pushEventTo → request-chart-data → push_event.
         :graph ->
           case socket.assigns.plot do
+            %{ok?: true, result: %{option: _option, _payload_stripped: true}} ->
+              reload_plot(socket)
+
             %{ok?: true, result: %{option: option}} ->
               push_event(socket, "echarts-data-#{socket.assigns.id}", %{option: option})
 
@@ -648,15 +520,20 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       |> StructDType.fit_height(height)
       |> TimePlot.fit_height(height)
 
+    push? =
+      socket.assigns.display_mode == :graph and Map.get(plot, :plottable) and
+        Map.get(plot, :option) != nil
+
+    stored_plot = if push?, do: Window.strip_payload(plot), else: plot
+
     socket =
       socket
-      |> assign(:plot, AsyncResult.ok(socket.assigns.plot, plot))
+      |> assign(:plot, AsyncResult.ok(socket.assigns.plot, stored_plot))
       |> assign(:chart_height, height)
       |> assign(:rebuilding_plot, false)
 
     socket =
-      if socket.assigns.display_mode == :graph and Map.get(plot, :plottable) and
-           Map.get(plot, :option) do
+      if push? do
         push_event(socket, "echarts-data-#{socket.assigns.id}", %{
           option: plot.option
         })
@@ -664,7 +541,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         socket
       end
 
-    {:noreply, push_gap_events(socket, plot)}
+    {:noreply, push_gap_events(socket, stored_plot)}
   end
 
   def handle_async(:load_plot, {:exit, reason}, socket) do
@@ -846,7 +723,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         <a
           :if={@parameter}
           id={"csv-export-#{@id}"}
-          href={"/export/parameter/#{@parameter.id}"}
+          href={~p"/export/parameter/#{@parameter.id}"}
           download
           class="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted hover:bg-base-200 hover:text-base-content"
           title={"Download all recorded values of #{@parameter.name} as CSV"}
@@ -1001,53 +878,23 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     """
   end
 
-  # The overview pins a parameter's reading from before the plot start to
-  # that start, and the chart drops overview points inside a detail window:
-  # a window from the start holds that reading again. A setpoint holds until
-  # the next one, so every window starts with the setpoint in force.
-  defp latest_window_ms, do: System.os_time(:millisecond) + :timer.hours(24)
+  defp reload_plot(socket) do
+    secop_obj = socket.assigns.secop_obj
+    plot_mode = socket.assigns.plot_mode
+    plot_spec = socket.assigns.plot_spec
 
-  # Only a literal `true` switches the envelope on: the event comes from the
-  # browser.
+    socket
+    |> assign(:plot, AsyncResult.loading())
+    |> cancel_async(:fetch_chart_range)
+    |> start_async(:load_plot, fn -> PlotDB.init(secop_obj, plot_mode, plot_spec) end)
+  end
+
   defp envelope_flag(%{"envelope" => true}), do: true
   defp envelope_flag(_params), do: false
 
   defp gen(%{"gen" => gen}) when is_integer(gen), do: gen
   defp gen(_params), do: nil
 
-  # One reply for a plot's windows: their series updates, band payloads,
-  # resolution and array width. `windows` are `{line, values, timestamps,
-  # resolution}`, the resolution carrying the window's `envelope`.
-  defp window_reply(windows, plot) do
-    {updates, envelopes} =
-      windows
-      |> Enum.map(fn {line, values, timestamps, resolution} ->
-        update = PlotDB.trace_updates(plot, Enum.zip(values, timestamps), line.param.name)
-        {update, Bands.payload(plot.option, line.series, resolution[:envelope])}
-      end)
-      |> Enum.unzip()
-
-    envelopes = Enum.reject(envelopes, &is_nil/1)
-
-    windows
-    |> Enum.map(&elem(&1, 3))
-    |> History.coarsest()
-    |> Map.merge(merge_trace_updates(updates))
-    |> Map.merge(%{
-      envelopes: envelopes,
-      envelope_bucket_ms: envelopes |> Enum.map(& &1.bucket_ms) |> Enum.max(fn -> nil end)
-    })
-  end
-
-  # the first parameter whose window holds an array longer than the heatmap
-  # carries
-  defp outgrown_param(windows, plot) do
-    Enum.find_value(windows, fn {%{param: param}, values, timestamps, _} ->
-      PlotDB.outgrown(plot, param.name, Enum.zip(values, timestamps)) && param
-    end)
-  end
-
-  # the recording events kept while the plot loaded, for a plot with gaps
   defp push_gap_events(socket, %{option: %{_gaps: _}}) do
     socket.assigns.gap_events
     |> Enum.reduce(socket, &push_event(&2, "gap-chart-#{socket.assigns.id}", &1))
@@ -1055,31 +902,4 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   end
 
   defp push_gap_events(socket, _plot), do: assign(socket, :gap_events, [])
-
-  # The lines of `secop_obj` the plot draws: a heatmap draws only the
-  # value, so an undrawn target must not set the resolution of a reply (nor
-  # the width its gaps are judged at). Plots without `lines` (the
-  # latest-reading plot) use all of them.
-  defp drawn_lines(_secop_obj, %{resolved: lines}), do: lines
-
-  defp drawn_lines(secop_obj, plot) do
-    lines = PlotDB.lines(secop_obj)
-
-    case Map.get(plot, :lines) do
-      %{} = drawn -> Enum.filter(lines, &Map.has_key?(drawn, &1.param.name))
-      nil -> lines
-    end
-  end
-
-  defp max_bucket(nil, bucket), do: bucket
-  defp max_bucket(bucket, nil), do: bucket
-  defp max_bucket(a, b), do: max(a, b)
-
-  defp held_window(%{param: param} = line, from_ms, window) do
-    if line.setpoint? or from_ms <= Builders.plot_start_ms(param) do
-      Builders.hold_from(param, from_ms, window.values, window.timestamps)
-    else
-      {window.values, window.timestamps}
-    end
-  end
 end

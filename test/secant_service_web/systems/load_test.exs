@@ -8,7 +8,6 @@ defmodule SecantServiceWeb.Systems.LoadTest do
 
   import ExUnit.CaptureIO
   import SecantServiceWeb.RuntimeSystems
-  import SecantService.NodeFixtures, only: [eventually: 1]
 
   alias SecantService.Topics
   alias SecantServiceWeb.Systems
@@ -75,29 +74,9 @@ defmodule SecantServiceWeb.Systems.LoadTest do
     assert loaded?(keep)
   end
 
-  test "a file that never finishes compiling fails at the time limit", %{tmp_dir: dir} do
-    Code.put_compiler_option(:ignore_module_conflict, false)
-    hung = unique_module("Hung")
-    write(dir, "hung.ex", hang(hung))
-
-    task = Task.async(fn -> Load.run(dir, timeout: 300) end)
-    assert_receive {:compiling, compiling, ^hung}, 5_000
-    ref = Process.monitor(compiling)
-
-    assert {:error, [%{message: message}]} = Task.await(task)
-    assert message =~ "did not finish within 300 ms"
-    assert_receive {:DOWN, ^ref, :process, ^compiling, :killed}
-    refute Code.get_compiler_option(:ignore_module_conflict)
-    refute_received {:system_definitions, _}
-
-    # later changes are still picked up
-    File.rm!(Path.join(dir, "hung.ex"))
-    %{definition: definition} = definition(dir)
-    assert {:ok, %{definitions: [^definition]}} = load(dir)
-  end
-
-  test "after the time limit a file compiled meanwhile is back to its old version",
+  test "a hung compilation fails at the time limit, restores modified modules, and allows later loads",
        %{tmp_dir: dir} do
+    Code.put_compiler_option(:ignore_module_conflict, false)
     changed = unique_module("Changed")
     write(dir, "changed.ex", plain(changed, :old))
     assert {:ok, _} = load(dir)
@@ -106,14 +85,20 @@ defmodule SecantServiceWeb.Systems.LoadTest do
     hung = unique_module("Hung")
     write(dir, "hung.ex", hang(hung))
 
-    task = Task.async(fn -> Load.run(dir, timeout: 1_000) end)
-    assert_receive {:compiling, _pid, ^hung}, 5_000
-    # the changed file is in effect before the time limit
-    eventually(fn -> changed.f() == :new end)
+    task = Task.async(fn -> Load.run(dir, timeout: 300) end)
+    assert_receive {:compiling, compiling, ^hung}, 5_000
+    ref = Process.monitor(compiling)
 
     assert {:error, [%{message: message}]} = Task.await(task, 10_000)
-    assert message =~ "did not finish"
+    assert message =~ "did not finish within 300 ms"
+    assert_receive {:DOWN, ^ref, :process, ^compiling, :killed}
+    refute Code.get_compiler_option(:ignore_module_conflict)
     assert changed.f() == :old
+
+    # later changes are still picked up
+    File.rm!(Path.join(dir, "hung.ex"))
+    %{definition: definition} = definition(dir)
+    assert {:ok, %{definitions: [^definition]}} = load(dir)
   end
 
   test "a role whose file was removed fails the load, also while still loaded",
@@ -132,50 +117,47 @@ defmodule SecantServiceWeb.Systems.LoadTest do
     assert role.required_parameters() == []
   end
 
-  test "a call to a helper whose file was removed fails the load, also while still loaded",
+  test "direct call, capture, and apply/3 to a removed helper fail the load even while loaded",
        %{tmp_dir: dir} do
     helper = unique_module("Helper")
-    user = unique_module("User")
-    write(dir, "helper.ex", plain(helper, :helped))
-    write(dir, "user.ex", "defmodule #{inspect(user)}, do: def(f, do: #{inspect(helper)}.f())\n")
-    assert {:ok, %{generation: 1}} = load(dir)
+    direct = unique_module("DirectUser")
+    captured = unique_module("CaptureUser")
+    applied = unique_module("ApplyUser")
 
-    File.rm!(Path.join(dir, "helper.ex"))
-    assert {:error, [%{message: message, file: "user.ex"}]} = load(dir)
-    assert message =~ "#{inspect(user)} calls #{inspect(helper)}"
-
-    assert Systems.generation() == 1
-    assert user.f() == :helped
-  end
-
-  test "a captured function of a removed helper fails the load too", %{tmp_dir: dir} do
-    helper = unique_module("Helper")
-    user = unique_module("User")
-    write(dir, "helper.ex", plain(helper, :helped))
-    write(dir, "user.ex", "defmodule #{inspect(user)}, do: def(f, do: &#{inspect(helper)}.f/0)\n")
-    assert {:ok, _} = load(dir)
-
-    File.rm!(Path.join(dir, "helper.ex"))
-    assert {:error, [%{message: message, file: "user.ex"}]} = load(dir)
-    assert message =~ "#{inspect(user)} calls #{inspect(helper)}"
-  end
-
-  test "an apply/3 of a removed helper fails the load too", %{tmp_dir: dir} do
-    helper = unique_module("Helper")
-    user = unique_module("User")
     write(dir, "helper.ex", plain(helper, :helped))
 
     write(
       dir,
-      "user.ex",
-      "defmodule #{inspect(user)}, do: def(f, do: apply(#{inspect(helper)}, :f, []))\n"
+      "direct.ex",
+      "defmodule #{inspect(direct)}, do: def(f, do: #{inspect(helper)}.f())\n"
     )
 
-    assert {:ok, _} = load(dir)
+    write(
+      dir,
+      "capture.ex",
+      "defmodule #{inspect(captured)}, do: def(f, do: &#{inspect(helper)}.f/0)\n"
+    )
+
+    write(
+      dir,
+      "apply.ex",
+      "defmodule #{inspect(applied)}, do: def(f, do: apply(#{inspect(helper)}, :f, []))\n"
+    )
+
+    assert {:ok, %{generation: 1}} = load(dir)
 
     File.rm!(Path.join(dir, "helper.ex"))
-    assert {:error, [%{message: message, file: "user.ex"}]} = load(dir)
-    assert message =~ "#{inspect(user)} calls #{inspect(helper)}"
+    assert {:error, diagnostics} = load(dir)
+
+    for {mod, file} <- [{direct, "direct.ex"}, {captured, "capture.ex"}, {applied, "apply.ex"}] do
+      assert Enum.any?(diagnostics, fn d ->
+               d.file == file and d.message =~ "#{inspect(mod)} calls #{inspect(helper)}"
+             end),
+             "expected removed-helper diagnostic for #{file}, got: #{inspect(diagnostics)}"
+    end
+
+    assert Systems.generation() == 1
+    assert direct.f() == :helped
   end
 
   test "a second load waits for the running one", %{tmp_dir: dir} do

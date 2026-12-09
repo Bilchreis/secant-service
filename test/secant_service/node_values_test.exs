@@ -47,24 +47,21 @@ defmodule SecantService.NodeValuesTest do
     assert {:ok, {%{check_result: ^result}, _values}} = NodeValues.get_snapshot(node_id)
   end
 
-  test "repeated error reports leave the node services running",
+  test "repeated error reports on status and value are stored and leave the node services running",
        %{node_id: node_id, values_pid: pid} do
     for _ <- 1..5, do: send_error_update(node_id, "temp", "status", @error)
     send_error_update(node_id, "temp", "value", @error)
 
-    assert_receive {:value_updates, _, %{{"temp", "value"} => %{error_report: @error}}}, 1_000
+    assert_receive {:value_updates, _,
+                    %{
+                      {"temp", "status"} => %{error_report: @error},
+                      {"temp", "value"} => %{error_report: @error}
+                    }},
+                   1_000
+
+    assert {:ok, %{error_report: @error}} = NodeValues.get_value(node_id, "temp", "status")
     assert values_pid(node_id) == pid
     assert NodeSupervisor.services_running?(node_id)
-  end
-
-  test "an error report on status is stored and does not crash the services",
-       %{node_id: node_id, values_pid: pid} do
-    send_error_update(node_id, "temp", "status", @error)
-
-    assert_receive {:value_updates, _, %{{"temp", "status"} => %{error_report: @error}}}
-    assert {:ok, %{error_report: @error}} = NodeValues.get_value(node_id, "temp", "status")
-    assert Process.alive?(pid)
-    assert values_pid(node_id) == pid
   end
 
   test "an error report without qualifiers is stored too", %{node_id: node_id} do
@@ -168,23 +165,21 @@ defmodule SecantService.NodeValuesTest do
   end
 
   describe "a status that is not [code, text]" do
-    for {name, report} <- [
-          {"null", [nil, %{t: 1_700_000_300.0}]},
-          {"a bare number", [5, %{t: 1_700_000_300.0}]},
-          {"a tuple without text", [[100], %{}]},
-          {"a text code", [["idle", "ok"], %{}]},
-          {"not a report", 5}
-        ] do
-      test "(#{name}) reads as unknown and leaves the services running",
-           %{node_id: node_id, values_pid: pid} do
-        report = unquote(Macro.escape(report))
+    test "malformed status reports read as unknown and recover on the next valid status",
+         %{node_id: node_id, values_pid: pid} do
+      for report <- [
+            [nil, %{t: 1_700_000_300.0}],
+            [5, %{t: 1_700_000_300.0}],
+            [[100], %{}],
+            [["idle", "ok"], %{}],
+            5
+          ] do
         send_value_update(node_id, "temp", "status", report)
 
         assert_receive {:value_updates, _, %{{"temp", "status"} => status}}
         assert %{stat_code: :unknown, stat_color: :unknown, data_report: ^report} = status
         assert values_pid(node_id) == pid
 
-        # the next proper status is shown again
         send_value_update(node_id, "temp", "status", [[300, "ramping"], %{}])
 
         assert_receive {:value_updates, _,

@@ -9,6 +9,7 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   """
 
   alias SecantService.PlotDB.DTypes.ArrayHeatmap
+  alias SecantService.PlotDB.Thinning
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Parameter
   alias SecantService.SecNodes.Reading.Storage
@@ -43,13 +44,23 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
     end
   end
 
+  @min_unix_ms -62_135_596_800_000
+  @max_unix_ms 253_402_300_799_999
+
   @doc """
   Reading of `param` at `ms` (or the last one before it) as `{list, ms}`, or
   nil. Timestamps are stored in microseconds; the browser only has ms.
   """
-  def fetch_at(param, ms) when is_integer(ms) do
-    until = ms |> DateTime.from_unix!(:millisecond) |> DateTime.add(999, :microsecond)
+  def fetch_at(param, ms) when is_integer(ms) and ms >= @min_unix_ms and ms <= @max_unix_ms do
+    case DateTime.from_unix(ms, :millisecond) do
+      {:ok, dt} -> fetch_latest_before(param, DateTime.add(dt, 999, :microsecond))
+      _ -> nil
+    end
+  end
 
+  def fetch_at(_param, _ms), do: nil
+
+  defp fetch_latest_before(param, until) do
     param.id
     |> SecNodes.latest_reading(%{end_timestamp: until})
     |> case do
@@ -170,25 +181,11 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   `[[index, value], ...]`; above `@max_points` elements the min and max of
   each of `@max_points / 2` chunks, in index order.
   """
-  def points(arr) when length(arr) <= @max_points do
-    for {v, i} <- Enum.with_index(arr), is_number(v), do: [i, v]
-  end
-
   def points(arr) do
-    size = ceil(length(arr) / div(@max_points, 2))
-
     arr
     |> Enum.with_index()
-    |> Enum.reject(fn {v, _} -> not is_number(v) end)
-    |> Enum.chunk_every(size)
-    |> Enum.flat_map(fn chunk ->
-      lo = Enum.min_by(chunk, &elem(&1, 0))
-      hi = Enum.max_by(chunk, &elem(&1, 0))
-
-      [lo, hi]
-      |> Enum.uniq()
-      |> Enum.sort_by(&elem(&1, 1))
-      |> Enum.map(fn {v, i} -> [i, v] end)
-    end)
+    |> Enum.flat_map(fn {v, i} -> if is_number(v), do: [{i, v}], else: [] end)
+    |> Thinning.minmax(div(@max_points, 2))
+    |> Enum.map(fn {i, v} -> [i, v] end)
   end
 end

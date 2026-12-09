@@ -20,9 +20,9 @@ Never run in production with the placeholder values in `.env.example`:
 1. Copy `.env.example` to `.env` and replace `POSTGRES_PASSWORD`,
    `SECRET_KEY_BASE`, and `TOKEN_SIGNING_SECRET` with freshly generated values
    (at least 64 random bytes for the signing secrets).
-2. Point `env_file` to `.env` and ensure `DATABASE_URL` matches your
-   `POSTGRES_PASSWORD` (e.g. via `docker-compose.override.yml`).
-3. Start the stack with `docker compose up -d`.
+2. Start the stack with `docker compose up -d`. Both services read `.env`;
+   `DATABASE_URL` is built from `POSTGRES_USER`, `POSTGRES_PASSWORD` and
+   `POSTGRES_DB`, and Compose refuses to start while a required secret is unset.
 
 > #### Network security & authentication
 >
@@ -124,8 +124,7 @@ from automatic cleanup.
   not plain Postgres. Use `compose.dev.yml` or a Postgres server with
   TimescaleDB installed and preloaded.
 - **esbuild fails with `Could not resolve "echarts"`**:
-  Run `npm --prefix assets install` (also run automatically by `mix assets.setup`
-  and `mix setup`).
+  Run `npm --prefix assets install` (also run by `mix setup`).
 - **Slow first boot or `pythonx` / `uv` download errors**:
   On first start, `pythonx` downloads Python 3.13 and installs `secop-check`,
   `secop-ophyd`, and `secop-to-nexus` from GitHub. Ensure `git` and internet

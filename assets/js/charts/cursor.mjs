@@ -1,5 +1,7 @@
 // Time cursor & follow-window helpers for historical system-view plots.
 
+import { scopeVisualMap } from "./layout.mjs";
+
 export const CURSOR = "time-cursor";
 export const FOLLOW_MS = 20 * 60 * 1000;
 
@@ -91,11 +93,7 @@ export const Cursor = {
   _withCursor(option) {
     if (!this._cursorOn()) return option;
     const bounded = boundAxes(option, this._cursorBounds());
-    // keep heatmap visualMap scoped to its own series, not the cursor series
-    const scoped = (vm) => (vm && vm.seriesIndex == null ? { ...vm, seriesIndex: 0 } : vm);
-    const visualMap = Array.isArray(bounded.visualMap)
-      ? bounded.visualMap.map(scoped)
-      : bounded.visualMap && scoped(bounded.visualMap);
+    const visualMap = scopeVisualMap(bounded.visualMap);
     return {
       ...bounded,
       ...(visualMap ? { visualMap } : {}),

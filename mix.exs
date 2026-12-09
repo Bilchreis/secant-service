@@ -214,7 +214,6 @@ defmodule SecantService.MixProject do
       {:exprintf, "~> 0.2.1"},
       {:pythonx, "~> 0.4.4"},
       {:flame_on, git: "https://github.com/DockYard/flame_on.git", only: :dev},
-      {:meck, "~> 1.0", override: true},
       {:benchee, "~> 1.5", only: [:dev, :test]},
       # test too: `mix precommit` (test env) runs usage_rules.sync
       {:igniter, "~> 0.6", only: [:dev, :test]},
@@ -230,7 +229,14 @@ defmodule SecantService.MixProject do
   # See the documentation for `Mix` for more info on aliases.
   defp aliases do
     [
-      setup: ["deps.get", "ash.setup", "assets.setup", "assets.build", "run priv/repo/seeds.exs"],
+      setup: [
+        "deps.get",
+        "ash.setup",
+        "assets.setup",
+        "cmd --cd assets npm install",
+        "assets.build",
+        "run priv/repo/seeds.exs"
+      ],
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ash.setup --quiet", "test"],
@@ -245,11 +251,7 @@ defmodule SecantService.MixProject do
         "dialyzer",
         "test"
       ],
-      "assets.setup": [
-        "tailwind.install --if-missing",
-        "esbuild.install --if-missing",
-        "cmd --cd assets npm install"
-      ],
+      "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["tailwind secant_service", "esbuild secant_service"],
       "assets.deploy": [
         "tailwind secant_service --minify",

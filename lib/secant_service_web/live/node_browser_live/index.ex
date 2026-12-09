@@ -6,8 +6,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   """
   use SecantServiceWeb, :live_view
 
-  require Ash.Query
-
   alias SecantService.SecNodes
   alias SecantServiceWeb.DashboardComponents
 
@@ -213,7 +211,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.schemata())
 
       case SecNodes.get_sec_node_background_results(node.uuid) do
-        {:ok, %{schemata: nil}} -> AshOban.run_trigger(node, :resolve_schemata)
+        {:ok, %{schemata: nil}} -> SecNodes.run_resolve_schemata(node)
         {:ok, %{schemata: stored}} -> send(self(), {:schemata, node.uuid, stored})
         _unreadable -> :ok
       end
@@ -265,12 +263,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   # The first page is read before anything is replaced: when it can't be
   # read, the page keeps what it shows, and the next broadcast tries again.
   defp refresh_session_state(%{assigns: %{node: node}} = socket) do
-    query =
-      SecantService.SecNodes.SecNode
-      |> Ash.Query.filter(uuid == ^node.uuid)
-      |> Ash.Query.select([:uuid, :state])
-
-    with {:ok, %{state: state}} when state != node.state <- Ash.read_one(query),
+    with {:ok, %{state: state}} when state != node.state <-
+           SecNodes.get_sec_node_state(node.uuid, not_found_error?: false),
          {:ok, page} <- read_cycles(node, []) do
       socket
       |> assign(:node, %{node | state: state})

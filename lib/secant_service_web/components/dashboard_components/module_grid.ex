@@ -144,6 +144,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       ></span>
       <header class="flex flex-wrap items-start gap-x-4 gap-y-2">
         <button
+          type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
           class="min-w-0 text-left"
@@ -188,6 +189,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             id_str={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
           />
           <button
+            type="button"
             phx-click="select_module"
             phx-value-module={@module.name}
             class="rounded px-1 py-0.5 text-xs text-muted hover:bg-base-200 hover:text-base-content"
@@ -271,6 +273,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       ></span>
       <div class="flex items-start gap-2">
         <button
+          type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
           class="min-w-0 flex-1 text-left"
@@ -528,6 +531,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       ></span>
       <header class="flex items-start gap-2">
         <button
+          type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
           class="min-w-0 flex-1 text-left"
@@ -550,6 +554,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         {render_slot(@actions)}
         <span class="flex-1"></span>
         <button
+          type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
           class="rounded px-1 py-0.5 text-xs text-muted hover:bg-base-200 hover:text-base-content"
