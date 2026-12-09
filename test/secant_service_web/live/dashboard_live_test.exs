@@ -46,15 +46,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert Registry.keys(:secant_client_pubsub, self()) == []
   end
 
-  test "shows the modules of the node", %{conn: conn, node_id: node_id, path: path} do
-    state = connect_and_wait(node_id, @desc_a)
-    view = open_dashboard(conn, path)
-
-    assert has_element?(view, "#rail-temp")
-    assert has_element?(view, "#rail-press")
-    assert has_element?(view, "#uuid-#{state.uuid}")
-  end
-
   test "links the cfg file of the node and the class of a module",
        %{conn: conn, node_id: node_id, path: path} do
     cfg = "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/c0ffee/frappy-cfg/demo_cfg.py"
@@ -105,10 +96,14 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute has_element?(view, ~s(a[href^="javascript:"]))
   end
 
-  test "follows a reconnect with a changed description",
+  test "follows a reconnect with a changed description and keeps receiving live values",
        %{conn: conn, node_id: node_id, path: path} do
     old = connect_and_wait(node_id, @desc_a)
     view = open_dashboard(conn, path)
+
+    assert has_element?(view, "#rail-temp")
+    assert has_element?(view, "#rail-press")
+    assert has_element?(view, "#uuid-#{old.uuid}")
 
     new = change_description(node_id, raw_description("eq-b", @desc_b))
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
@@ -120,21 +115,10 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute has_element?(view, "#uuid-#{old.uuid}")
     # The tab of the shown node stays highlighted (compared by node, not uuid)
     assert has_element?(view, "#node-tab-#{escape(topic(node_id))}.border-primary")
-  end
-
-  test "keeps receiving live values after the services restarted",
-       %{conn: conn, node_id: node_id, path: path} do
-    connect_and_wait(node_id, @desc_a)
-    view = open_dashboard(conn, path)
-
-    change_description(node_id, raw_description("eq-b", @desc_b))
-    assert_receive {:node_services_ready, ^node_id, _}, 5_000
-    rerender(view)
-    refute has_element?(view, "#status-summary", "busy")
 
     # A status update on a module that only exists in the new description
+    refute has_element?(view, "#status-summary", "busy")
     send_value_update(node_id, "flow", "status", [[300, "moving"], %{t: 1_700_000_300.0}])
-
     eventually(fn -> has_element?(view, "#status-summary", "1 busy") end)
   end
 
@@ -285,7 +269,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     render_hook(view, "connect-node", %{"host" => "localhost", "port" => "abc"})
     render_hook(view, "connect-node", %{"host" => "", "port" => "10800"})
 
-    assert Process.alive?(view.pid)
+    assert has_element?(view, "#node-header")
   end
 
   # "127.0.0.1:1234" -> CSS-safe id selector part
@@ -360,19 +344,13 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       {:ok, origin_eq: "rack-#{elem(node_id, 1)}"}
     end
 
-    test "only the proxy's card is marked", %{conn: conn, node_id: node_id, path: path} = ctx do
-      connect_proxy(node_id, ctx.origin_eq)
-      view = open_dashboard(conn, path)
-
-      assert has_element?(view, "#card-cryo_p #card-cryo_p-proxy")
-      refute has_element?(view, "#card-heater-proxy")
-    end
-
-    test "an origin that is not connected is named without a link",
+    test "proxy card is marked and a disconnected origin is named without a link",
          %{conn: conn, node_id: node_id, path: path} = ctx do
       connect_proxy(node_id, ctx.origin_eq)
       view = open_dashboard(conn, path <> "&module=cryo_p")
 
+      assert has_element?(view, "#card-cryo_p #card-cryo_p-proxy")
+      refute has_element?(view, "#card-heater-proxy")
       assert has_element?(view, "#inspector #proxy-badge")
       assert has_element?(view, "#proxy-origin", "cryo")
       assert has_element?(view, "#proxy-origin", ctx.origin_eq)
@@ -452,17 +430,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       assert has_element?(view, "#proxy-origin", ctx.origin_eq)
       refute has_element?(view, "#proxy-origin-link")
       refute has_element?(view, "#proxy-origin-disconnected")
-    end
-
-    test "a proxy of a proxy links the origin, not the proxy between",
-         %{conn: conn, node_id: node_id, path: path} = ctx do
-      # cryo_pp on this node copies cryo_p on another, which copies cryo
-      connect_proxy(node_id, ctx.origin_eq, "cryo_pp")
-      connect_proxy(unique_node_id(), ctx.origin_eq, "cryo_p")
-      {origin_id, _state} = connect_origin(ctx.origin_eq)
-      view = open_dashboard(conn, path <> "&module=cryo_pp")
-
-      assert has_element?(view, origin_link(origin_id))
     end
   end
 

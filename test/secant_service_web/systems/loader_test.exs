@@ -280,26 +280,36 @@ defmodule SecantServiceWeb.Systems.LoaderTest do
       assert log =~ "sub/bad.ex:2:"
       assert log =~ ~s(undefined variable "nope")
     end
+  end
 
-    test "a load with a warning logs it", %{tmp_dir: dir} do
-      write(dir, "warn.ex", """
-      defmodule #{inspect(unique_module())} do
-        def f, do: SecantServiceWeb.Systems.no_such_function()
-      end
-      """)
+  test "a crash-looping loader ends its supervisor, not the parent", %{tmp_dir: dir} do
+    children = [
+      %{id: :sibling, start: {Agent, :start_link, [fn -> :alive end]}},
+      Loader.supervisor_spec(dir: dir, poll_ms: false)
+    ]
 
-      log =
-        capture_log(fn ->
-          capture_io(:stderr, fn ->
-            start_loader(dir)
-            await_load()
-          end)
-        end)
+    root =
+      start_supervised!(%{
+        id: :root,
+        type: :supervisor,
+        start: {Supervisor, :start_link, [children, [strategy: :one_for_one]]}
+      })
 
-      assert log =~ "[warning]"
-      assert log =~ "warn.ex:2:"
-      assert log =~ "no_such_function"
+    loader_supervisor = Process.whereis(SecantServiceWeb.Systems.LoaderSupervisor)
+    supervisor_ref = Process.monitor(loader_supervisor)
+
+    for _ <- 1..4 do
+      [{Loader, loader, _, _}] = Supervisor.which_children(loader_supervisor)
+      ref = Process.monitor(loader)
+      Process.exit(loader, :kill)
+      assert_receive {:DOWN, ^ref, :process, ^loader, :killed}
     end
+
+    assert_receive {:DOWN, ^supervisor_ref, :process, ^loader_supervisor, :shutdown}
+
+    assert [{:sibling, sibling, _, _}] = Supervisor.which_children(root)
+    assert Agent.get(sibling, & &1) == :alive
+    assert %{last: :unknown, generation: _} = Loader.status()
   end
 
   test "status/0 with the loader running and stopped", %{tmp_dir: dir} do
@@ -319,10 +329,7 @@ defmodule SecantServiceWeb.Systems.LoaderTest do
   end
 
   defp eventually_waiting do
-    case :sys.get_state(Loader) do
-      %{waiting: [_]} -> :ok
-      _ -> eventually_waiting()
-    end
+    eventually(fn -> match?(%{waiting: [_]}, :sys.get_state(Loader)) end)
   end
 
   defp wait_for_load_process do

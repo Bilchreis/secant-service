@@ -1,13 +1,5 @@
 defmodule SecantServiceWeb.ExportControllerTest do
-  use SecantService.DataCase, async: false
-
-  import Plug.Conn
-  import Phoenix.ConnTest
-
-  alias SecantService.SecNodes
-  alias SecantService.SecNodes.Reading.Storage
-
-  @endpoint SecantServiceWeb.Endpoint
+  use SecantServiceWeb.ConnCase, async: false
 
   @start ~U[2026-01-01 12:00:00.000000Z]
 
@@ -72,15 +64,13 @@ defmodule SecantServiceWeb.ExportControllerTest do
     for {name, datainfo} <- @parameters do
       parameter = generate(parameter(name: name, datainfo: datainfo, module_id: module.id))
 
-      @readings
-      |> Map.fetch!(name)
-      |> Enum.with_index()
-      |> Enum.each(fn {value, i} ->
-        %Ash.BulkResult{status: :success} =
-          SecNodes.insert_readings([
-            Storage.to_row(value, parameter, DateTime.add(@start, i, :second), %{})
-          ])
-      end)
+      readings =
+        @readings
+        |> Map.fetch!(name)
+        |> Enum.with_index()
+        |> Enum.map(fn {value, i} -> {value, DateTime.add(@start, i, :second)} end)
+
+      insert_readings!(parameter, readings)
     end
 
     node
@@ -227,51 +217,81 @@ defmodule SecantServiceWeb.ExportControllerTest do
   end
 
   describe "GET /export/parameter/:id" do
-    test "streams parameter readings as CSV with unit header and range filtering" do
-      node = create_node()
-      {:ok, loaded} = SecNodes.get_sec_node(node.uuid, load: [modules: [:parameters]])
-      [mod] = loaded.modules
-      value_param = Enum.find(mod.parameters, &(&1.name == "value"))
-      curve_param = Enum.find(mod.parameters, &(&1.name == "curve"))
+    test "exports scalar readings as CSV with unit header and respects from/to", %{conn: conn} do
+      {node, param} =
+        node_with_parameter(
+          node: [equipment_id: "test cryo"],
+          name: "temp",
+          datainfo: %{"type" => "double", "unit" => "K"}
+        )
 
-      conn = get(build_conn(), "/export/parameter/#{value_param.id}")
-      assert conn.status == 200
-      assert get_resp_header(conn, "x-content-type-options") == ["nosniff"]
+      insert_readings!(param, [
+        {4.2, @start},
+        {4.3, DateTime.add(@start, 1, :second)},
+        {4.5, DateTime.add(@start, 2, :second)}
+      ])
 
-      lines = String.split(conn.resp_body, "\n", trim: true)
-      assert hd(lines) == ~s(timestamp_utc,"value [K]")
+      res = get(conn, "/export/parameter/#{param.id}")
+      assert res.status == 200
+      assert get_resp_header(res, "content-type") == ["text/csv; charset=utf-8"]
+      assert get_resp_header(res, "x-content-type-options") == ["nosniff"]
+
+      assert get_resp_header(res, "content-disposition") == [
+               ~s(attachment; filename="test-cryo_#{String.slice(node.uuid, 0, 8)}_m_temp.csv")
+             ]
+
+      lines = String.split(res.resp_body, "\n", trim: true)
+      assert hd(lines) == ~s(timestamp_utc,"temp [K]")
       assert length(lines) == 4
       assert Enum.at(lines, 1) == "2026-01-01T12:00:00.000000Z,4.2"
 
       from = DateTime.to_unix(@start, :millisecond) + 500
+      sliced = get(conn, "/export/parameter/#{param.id}", %{from: from, to: from + 1000})
+      assert sliced.status == 200
 
-      ranged =
-        get(build_conn(), "/export/parameter/#{value_param.id}", %{from: from, to: from + 1000})
-
-      assert ranged.status == 200
-
-      assert String.split(ranged.resp_body, "\n", trim: true) == [
-               ~s(timestamp_utc,"value [K]"),
+      assert String.split(sliced.resp_body, "\n", trim: true) == [
+               ~s(timestamp_utc,"temp [K]"),
                "2026-01-01T12:00:01.000000Z,4.3"
              ]
-
-      array_conn = get(build_conn(), "/export/parameter/#{curve_param.id}")
-      assert array_conn.status == 200
-      assert array_conn.resp_body =~ ~s("[1.0,2.0,3.0]")
     end
 
-    test "responds with 404 on unknown/non-integer id and 400 on invalid timestamps" do
-      node = create_node()
-      {:ok, loaded} = SecNodes.get_sec_node(node.uuid, load: [modules: [:parameters]])
-      param = loaded.modules |> hd() |> Map.fetch!(:parameters) |> hd()
+    test "encodes non-scalar values as quoted JSON and quotes strings with commas", %{conn: conn} do
+      {_node, arr_param} =
+        node_with_parameter(
+          name: "curve",
+          datainfo: %{"type" => "array", "maxlen" => 3, "members" => %{"type" => "double"}}
+        )
 
-      assert get(build_conn(), "/export/parameter/not-an-int").status == 404
-      assert get(build_conn(), "/export/parameter/999999999").status == 404
+      insert_readings!(arr_param, [{[1.0, 2.0], @start}])
+      res = get(conn, "/export/parameter/#{arr_param.id}")
+      assert res.status == 200
 
-      assert get(build_conn(), "/export/parameter/#{param.id}", %{from: "9999999999999999999"}).status ==
-               400
+      assert String.split(res.resp_body, "\n", trim: true) == [
+               ~s(timestamp_utc,"curve"),
+               ~s(2026-01-01T12:00:00.000000Z,"[1.0,2.0]")
+             ]
 
-      assert get(build_conn(), "/export/parameter/#{param.id}", %{to: "abc"}).status == 400
+      {_node, str_param} = node_with_parameter(name: "note", datainfo: %{"type" => "string"})
+      insert_readings!(str_param, [{"a, \"b\"", @start}])
+      str_res = get(conn, "/export/parameter/#{str_param.id}")
+      assert str_res.status == 200
+
+      assert String.split(str_res.resp_body, "\n", trim: true) == [
+               ~s(timestamp_utc,"note"),
+               ~s(2026-01-01T12:00:00.000000Z,"a, ""b""")
+             ]
+    end
+
+    test "responds with 404 on unknown/non-integer id and 400 on invalid timestamps", %{
+      conn: conn
+    } do
+      assert get(conn, "/export/parameter/999999999").status == 404
+      assert get(conn, "/export/parameter/not-an-int").status == 404
+
+      {_node, param} = node_with_parameter(name: "temp", datainfo: %{"type" => "double"})
+      path = "/export/parameter/#{param.id}"
+      assert get(conn, path, %{from: "9999999999999999999"}).status == 400
+      assert get(conn, path, %{to: "abc"}).status == 400
     end
   end
 end

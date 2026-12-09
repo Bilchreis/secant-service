@@ -1,10 +1,5 @@
 defmodule SecantServiceWeb.NodeBrowserLiveTest do
-  use SecantService.DataCase, async: false
-
-  import Phoenix.ConnTest
-  import Phoenix.LiveViewTest
-
-  @endpoint SecantServiceWeb.Endpoint
+  use SecantServiceWeb.ConnCase, async: false
 
   # A plot loads in an async task that queries the database; the default
   # 100 ms isn't enough on a busy machine.
@@ -116,13 +111,9 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
       {view, id, with_target(view, ~s([id="history-#{id}"]))}
     end
 
-    test "the toggle slot sits next to the array-mode group" do
-      {view, id, _chart} = drivable_plot()
-      assert has_element?(view, ~s([id="envelope-toggle-#{id}"][phx-update="ignore"]))
-    end
-
     test "a window fetch echoes its generation and the envelope it applied" do
       {view, id, chart} = drivable_plot()
+      assert has_element?(view, ~s([id="envelope-toggle-#{id}"][phx-update="ignore"]))
 
       render_hook(chart, "fetch-chart-window", %{
         "from" => 0,
