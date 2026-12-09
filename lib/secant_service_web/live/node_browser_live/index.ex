@@ -262,49 +262,57 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     |> load_cycles(node, [])
   end
 
+  # The first page is read before anything is replaced: when it can't be
+  # read, the page keeps what it shows, and the next broadcast tries again.
   defp refresh_session_state(%{assigns: %{node: node}} = socket) do
     query =
       SecantService.SecNodes.SecNode
       |> Ash.Query.filter(uuid == ^node.uuid)
       |> Ash.Query.select([:uuid, :state])
 
-    case Ash.read_one(query) do
-      {:ok, %{state: state}} when state != node.state ->
-        socket
-        |> assign(:node, %{node | state: state})
-        |> assign(has_cycles?: false, cycles_after: nil, cycles_oldest: nil)
-        |> stream(:cycles, [], reset: true)
-        |> load_cycles(node, [])
-
-      _unchanged ->
-        socket
+    with {:ok, %{state: state}} when state != node.state <- Ash.read_one(query),
+         {:ok, page} <- read_cycles(node, []) do
+      socket
+      |> assign(:node, %{node | state: state})
+      |> show_cycles(page, reset: true)
+    else
+      _unchanged_or_unreadable -> socket
     end
   end
 
   defp load_cycles(socket, node, page) do
-    case SecNodes.acquisition_cycles_of_session(node.uuid, page: [limit: 50] ++ page) do
-      {:ok, %{results: results, more?: more?}} ->
-        cursor =
-          case List.last(results) do
-            %{__metadata__: %{keyset: keyset}} when more? -> keyset
-            _ -> nil
-          end
-
-        oldest =
-          case List.last(results) do
-            %{started_at: started_at, id: id} -> {started_at, id}
-            nil -> socket.assigns.cycles_oldest
-          end
-
-        socket
-        |> assign(:has_cycles?, socket.assigns.has_cycles? or results != [])
-        |> assign(:cycles_after, cursor)
-        |> assign(:cycles_oldest, oldest)
-        |> stream(:cycles, results)
-
-      {:error, _reason} ->
-        socket
+    case read_cycles(node, page) do
+      {:ok, cycles} -> show_cycles(socket, cycles, reset: false)
+      :error -> socket
     end
+  end
+
+  defp read_cycles(node, page) do
+    case SecNodes.acquisition_cycles_of_session(node.uuid, page: [limit: 50] ++ page) do
+      {:ok, %{results: _, more?: _} = cycles} -> {:ok, cycles}
+      {:error, _reason} -> :error
+    end
+  end
+
+  # a page of cycles, after the ones shown or (`reset: true`) in their place
+  defp show_cycles(socket, %{results: results, more?: more?}, reset: reset?) do
+    cursor =
+      case List.last(results) do
+        %{__metadata__: %{keyset: keyset}} when more? -> keyset
+        _ -> nil
+      end
+
+    oldest =
+      case List.last(results) do
+        %{started_at: started_at, id: id} -> {started_at, id}
+        nil -> if reset?, do: nil, else: socket.assigns.cycles_oldest
+      end
+
+    socket
+    |> assign(:has_cycles?, (socket.assigns.has_cycles? and not reset?) or results != [])
+    |> assign(:cycles_after, cursor)
+    |> assign(:cycles_oldest, oldest)
+    |> stream(:cycles, results, reset: reset?)
   end
 
   # A changed cycle is shown, or updated in place, unless it comes after the
