@@ -139,7 +139,7 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
   describe "as-of pairing" do
     test "each y with the latest x within the tolerance; x seeded by the load" do
       config = config(pair: {:asof, 5_000})
-      state = start(config, %{last_x: {us(-1), 10.0}})
+      state = start(config, %{recent_x: [{us(-1), 10.0}]})
 
       batch = %{x: [r(3, 10.5)], y: [r(1, 120.0), r(4, 118.0), r(9, 100.0)]}
       {_state, events} = Points.apply_batch(state, batch, config)
@@ -149,7 +149,7 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
 
     test "a y that comes after a newer x pairs with the x read before it" do
       config = config(pair: {:asof, 5_000})
-      state = start(config, %{last_x: {us(-1), 1.0}})
+      state = start(config, %{recent_x: [{us(-1), 1.0}]})
 
       # x at 8 s came in an earlier batch than the y read at 4 s
       {state, []} = Points.apply_batch(state, %{x: [r(8, 8.0)]}, config)
@@ -159,6 +159,22 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       # and one read past the tolerance of every earlier x pairs with none
       {_state, events} = Points.apply_batch(state, %{y: [r(7, 7.0)]}, config)
       assert events == []
+    end
+
+    # the load gave the stored x up to 3 s; the writer still held the y
+    test "the writer's y readings pair with the stored x before them" do
+      config = config(pair: {:asof, 5_000})
+      state = start(config, %{until: us(0), recent_x: [{us(1), 0.1}, {us(2), 0.2}, {us(3), 0.3}]})
+      stored = fn s, v -> [v, %{t_us: us(s)}] end
+
+      pending = %{
+        x: [stored.(1, 0.1), stored.(2, 0.2), stored.(3, 0.3)],
+        y: [stored.(1, 1.0), stored.(2, 2.0), stored.(2.5, 2.5), stored.(3, 3.0)]
+      }
+
+      {state, events} = Points.apply_batch(state, pending, config)
+      assert added(events) == [{"current", [[0.1, 1.0], [0.2, 2.0], [0.2, 2.5], [0.3, 3.0]]}]
+      assert Enum.map(state.recent_x, &elem(&1, 0)) == [us(1), us(2), us(3)]
     end
 
     test "an x at the same time as a y counts" do
@@ -190,6 +206,14 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       assert state.segment == {us(3), 3}
     end
 
+    # nodebook stamps the run number with the batch's latest sample, which
+    # the load may hold while the writer still holds the run number
+    test "a change stamped at the newest loaded point resets", %{config: config} do
+      state = start(config, %{until: us(5), segment: {us(-10), 1}})
+      {state, [:reset]} = Points.apply_batch(state, %{segment: [r(5, 2)]}, config)
+      assert state.segment == {us(5), 2}
+    end
+
     test "a repeated value keeps the plot", %{config: config} do
       state = start(config, %{segment: {us(-10), 2}})
       {_state, events} = Points.apply_batch(state, %{segment: [r(1, 2)]}, config)
@@ -209,6 +233,41 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       {state, events} = Points.apply_batch(state, batch, config)
       assert added(events) == [{"sweep up", [[1.0, 1.0]]}, {"sweep down", [[3.0, 3.0]]}]
       assert state.series_value == 1
+    end
+
+    test "a series change at or before the newest loaded point applies to later points" do
+      cycle = quantity(%{"type" => "int"}, nil, :state)
+      config = config(series: cycle, series_name: "cycle")
+      state = start(config, %{until: us(5), series_value: 1, series_since: us(-10)})
+
+      batch = %{series: [r(4, 2)], x: [r(6, 6.0)], y: [r(6, 6.0)]}
+      {_state, events} = Points.apply_batch(state, batch, config)
+      assert added(events) == [{"cycle 2", [[6.0, 6.0]]}]
+    end
+
+    test "a reload of the same plot keeps the series' keys and colours" do
+      cycle = quantity(%{"type" => "int"}, nil, :state)
+      config = config(series: cycle, series_name: "cycle")
+      rows = for i <- 0..2, do: {us(i), i * 1.0, i * 1.0, i}
+      {previous, _series} = Points.loaded(config, rows, %{until: us(2)})
+
+      # cycle 0 has left the window; cycle 3 is new
+      rows = for i <- 1..3, do: {us(i), i * 1.0, i * 1.0, i}
+      {state, series} = Points.loaded(config, rows, %{until: us(3)}, previous)
+
+      assert Enum.map(series, &{&1.name, &1.k, &1.c}) == [
+               {"cycle 1", 1, 1},
+               {"cycle 2", 2, 2},
+               {"cycle 3", 3, 3}
+             ]
+
+      refute Map.has_key?(state.ordinals, 0)
+
+      # a new segment starts afresh
+      {_state, series} =
+        Points.loaded(config, rows, %{until: us(3), segment: {us(1), 7}}, previous)
+
+      assert Enum.map(series, & &1.k) == [0, 1, 2]
     end
 
     test "series whose names read the same stay apart by key" do

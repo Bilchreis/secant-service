@@ -322,6 +322,21 @@ defmodule SecantService.PlotDB.XY do
   or nil: a float for a number, the stored value for a state.
   """
   def latest(%Quantity{} = q, to) do
+    case readings(q, nil, to, 1) do
+      [reading] -> reading
+      [] -> nil
+    end
+  end
+
+  @doc """
+  The readings of `quantity` from `from` to `to` (both included), the
+  latest `limit` of them, oldest first, as in `latest/2`.
+  """
+  def recent(%Quantity{} = q, from, to, limit),
+    do: q |> readings(from, to, limit) |> Enum.reverse()
+
+  # newest first
+  defp readings(q, from, to, limit) do
     {v, params} =
       case q.kind do
         :number -> number_expr(q, "r", [q.parameter_id])
@@ -329,18 +344,48 @@ defmodule SecantService.PlotDB.XY do
       end
 
     n = length(params)
+    since = if from, do: "AND r.timestamp >= $#{n + 3}", else: ""
 
     sql = """
     SELECT #{epoch_us("r.timestamp")}, #{v} FROM readings r
-    WHERE r.parameter_id = $1 AND r.timestamp <= $#{n + 1} AND #{v} IS NOT NULL
-    ORDER BY r.timestamp DESC LIMIT 1
+    WHERE r.parameter_id = $1 AND r.timestamp <= $#{n + 1} #{since} AND #{v} IS NOT NULL
+    ORDER BY r.timestamp DESC LIMIT $#{n + 2}
     """
 
-    case SQL.query!(Repo, sql, params ++ [naive(to)]).rows do
-      [[t, value]] when q.kind == :state -> {t, Quantity.state(q, value)}
-      [[t, value]] -> {t, value}
-      [] -> nil
-    end
+    bounds = if from, do: [naive(to), limit, naive(from)], else: [naive(to), limit]
+
+    Repo
+    |> SQL.query!(sql, params ++ bounds)
+    |> Map.fetch!(:rows)
+    |> Enum.map(fn
+      [t, value] when q.kind == :state -> {t, Quantity.state(q, value)}
+      [t, value] -> {t, value}
+    end)
+  end
+
+  @doc """
+  Runs `fun` in a transaction that sees one snapshot of the database, so
+  the statements of a load agree with each other while the node's writer
+  stores; returns what `fun` returns.
+  """
+  def snapshot(fun), do: snapshot(fun, Repo.config()[:pool] == Ecto.Adapters.SQL.Sandbox)
+
+  @doc false
+  # in the tests' sandbox every connection is in a transaction of its own
+  # already, whose level cannot be set, and that the page's processes share
+  def snapshot(fun, true = _sandbox), do: fun.()
+
+  def snapshot(fun, false) do
+    {:ok, result} =
+      Repo.transaction(
+        fn ->
+          SQL.query!(Repo, "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ", [])
+          fun.()
+        end,
+        timeout: @timeout
+      )
+
+    result
   end
 
   # -- SQL pieces ------------------------------------------------------------

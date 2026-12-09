@@ -1027,7 +1027,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :series, :any, default: nil, doc: "a quantity whose value picks a point's line"
   attr :segment, :any, default: nil, doc: "a quantity whose latest change starts the plot"
   attr :pair, :any, default: :exact, doc: "`:exact` or `{:asof, ms}`; anything else pairs exactly"
-  attr :window, :integer, default: 3600, doc: "seconds shown without a `segment`"
+  attr :window, :integer, default: 3600, doc: "seconds shown without a `segment` (at least 60)"
   attr :x_scale, :string, default: "linear", values: ~w(linear log)
   attr :y_scale, :string, default: "linear", values: ~w(linear log)
   attr :height, :integer, default: 260

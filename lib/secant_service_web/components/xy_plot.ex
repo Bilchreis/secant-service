@@ -54,6 +54,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
   @live_points div(@max_points, 2)
   # a live load that failed loads again with a batch at least this much later
   @retry_ms 10_000
+  # seconds
+  @min_window 60
   # live batches kept while a load runs or the hook is not ready (5 min)
   @max_queued 100
 
@@ -130,7 +132,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
       y_name: assigns.names.y,
       node: assigns[:node],
       pair: pair(assigns[:pair]),
-      window_us: (assigns[:window] || 3600) * 1_000_000,
+      # a shorter window would load again with nearly every batch
+      window_us: max(assigns[:window] || 3600, @min_window) * 1_000_000,
       x_log: assigns.scales.x == "log",
       y_log: assigns.scales.y == "log"
     }
@@ -175,36 +178,41 @@ defmodule SecantServiceWeb.Components.XYPlot do
     pending = if at == nil, do: pending_reports(config), else: %{}
     to = if at, do: at * 1000 + 999, else: System.os_time(:microsecond)
 
-    {from, segment} = span(config, to)
+    # one snapshot: the writer storing between two statements would leave
+    # them disagreeing (a series change, an x the points lack)
+    XY.snapshot(fn ->
+      {from, segment} = span(config, to)
 
-    rows =
-      XY.aligned([config.y, config.x],
+      rows =
+        XY.aligned([config.y, config.x],
+          from: from,
+          to: to,
+          pair: config.pair,
+          max: max_points(at),
+          positive: positive(config)
+        )
+
+      {rows, series} = with_series(config, rows, from, to)
+
+      # live reports at or before the newest loaded point were in the load;
+      # not `to`, the server's clock, which a node's clock may lag
+      until =
+        case List.last(rows) do
+          {t, _x, _y, _key} -> t
+          nil -> from
+        end
+
+      %{
+        rows: rows,
+        until: until,
         from: from,
-        to: to,
-        pair: config.pair,
-        max: max_points(at),
-        positive: positive(config)
-      )
-
-    {rows, series_value} = with_series(config, rows, from, to)
-
-    # live reports at or before the newest loaded point were in the load;
-    # not `to`, the server's clock, which a node's clock may lag
-    until =
-      case List.last(rows) do
-        {t, _x, _y, _key} -> t
-        nil -> from
-      end
-
-    %{
-      rows: rows,
-      until: until,
-      from: from,
-      segment: segment,
-      series_value: series_value,
-      last_x: last_x(config, to),
-      pending: pending
-    }
+        segment: segment,
+        series_value: series && elem(series, 1),
+        series_since: series && elem(series, 0),
+        recent_x: recent_x(config, at, until, to),
+        pending: pending
+      }
+    end)
   end
 
   # from the latest change of the segment value on, or the window
@@ -222,9 +230,13 @@ defmodule SecantServiceWeb.Components.XYPlot do
   defp positive(config),
     do: for({i, true} <- [{0, config.y_log}, {1, config.x_log}], do: i)
 
-  # as-of pairing starts from the x read at or before the end
-  defp last_x(%{pair: {:asof, _}} = config, to), do: XY.latest(config.x, to)
-  defp last_x(_config, _to), do: nil
+  # as-of pairing of live y readings after the newest loaded point: the x
+  # readings stored from the tolerance before it on (a y not yet stored
+  # may be older than the newest stored x)
+  defp recent_x(%{pair: {:asof, ms}} = config, nil, until, to),
+    do: XY.recent(config.x, until - ms * 1000, to, Points.max_recent_x())
+
+  defp recent_x(_config, _at, _until, _to), do: []
 
   # what the node's writer has received but not stored, as live reports
   defp pending_reports(%{node: nil}), do: %{}
@@ -246,26 +258,22 @@ defmodule SecantServiceWeb.Components.XYPlot do
   end
 
   # each row's series: the value in force at its time
+  # and the series in force at the end, `{since_us, value}` (nil without)
   defp with_series(%{series: nil}, rows, _from, _to),
     do: {Enum.map(rows, fn [t, y, x] -> {t, x, y, nil} end), nil}
 
   defp with_series(config, rows, from, to) do
-    start =
-      case XY.latest(config.series, from) do
-        {_t, value} -> value
-        nil -> nil
-      end
-
+    start = XY.latest(config.series, from)
     changes = XY.changes(config.series, from, to)
 
     {rows, _changes, _current} =
-      Enum.reduce(rows, {[], changes, start}, fn [t, y, x], {acc, changes, current} ->
+      Enum.reduce(rows, {[], changes, start && elem(start, 1)}, fn [t, y, x],
+                                                                   {acc, changes, current} ->
         {changes, current} = advance(changes, current, t)
         {[{t, x, y, current} | acc], changes, current}
       end)
 
-    last = if changes == [], do: start, else: changes |> List.last() |> elem(1)
-    {Enum.reverse(rows), last}
+    {Enum.reverse(rows), List.last(changes, start)}
   end
 
   defp advance([{ct, v} | rest], _current, t) when ct <= t, do: advance(rest, v, t)
@@ -276,7 +284,17 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
   def handle_async(:load, {:exit, reason}, socket) do
     Logger.warning("x–y plot load failed: #{inspect(reason)}")
-    {:noreply, socket |> assign(:failed_at, System.monotonic_time(:millisecond)) |> loaded(nil)}
+    socket = assign(socket, :failed_at, System.monotonic_time(:millisecond))
+
+    case socket.assigns do
+      # a reload of points still shown: they stay, and grow until it is
+      # tried again
+      %{loading: {nil, true}, at: nil, state: %Points{}} ->
+        {:noreply, socket |> assign(:loading, nil) |> flush()}
+
+      _ ->
+        {:noreply, loaded(socket, nil)}
+    end
   end
 
   # a load for a time chosen before the current one is dropped unshown,
@@ -297,7 +315,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
           {nil, %{series: [], failed: true}}
 
         result ->
-          {state, series} = Points.loaded(config, result.rows, result)
+          previous = if keep, do: socket.assigns.state
+          {state, series} = Points.loaded(config, result.rows, result, previous)
           {state, %{series: series, keep: keep}}
       end
 
@@ -349,8 +368,9 @@ defmodule SecantServiceWeb.Components.XYPlot do
           push_event(socket, "xy-add-#{id}", %{series: series, mute: muted})
       end)
 
-    # past the budget, or the window moved on by a tenth: load again
-    if state.sent > @max_points or window_moved?(state, config),
+    # past the budget, or the window moved on by a tenth: load again (not
+    # before @retry_ms after a reload failed)
+    if (state.sent > @max_points or window_moved?(state, config)) and may_load?(socket),
       do: load(socket, nil, true),
       else: socket
   end
@@ -358,12 +378,15 @@ defmodule SecantServiceWeb.Components.XYPlot do
   # a live load that failed loads again with a later batch, at most every
   # @retry_ms: while the node reports, the plot comes back by itself
   defp retry(%{assigns: %{failed_at: failed_at}} = socket) when is_integer(failed_at) do
-    if System.monotonic_time(:millisecond) - failed_at >= @retry_ms,
-      do: load(socket, nil),
-      else: socket
+    if may_load?(socket), do: load(socket, nil), else: socket
   end
 
   defp retry(socket), do: socket
+
+  defp may_load?(%{assigns: %{failed_at: nil}}), do: true
+
+  defp may_load?(%{assigns: %{failed_at: failed_at}}),
+    do: System.monotonic_time(:millisecond) - failed_at >= @retry_ms
 
   @doc false
   # a live window without a segment has moved on by more than a tenth

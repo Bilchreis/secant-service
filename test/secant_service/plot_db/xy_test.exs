@@ -269,6 +269,14 @@ defmodule SecantService.PlotDB.XYTest do
       assert XY.latest(q(s), t(10)) == {t(3), 1.0}
     end
 
+    test "the recent readings, oldest first, the latest of them" do
+      d = double()
+      insert(d, [{1, 1.0}, {2, 2.0}, {3, 3.0}, {4, 4.0}])
+      assert XY.recent(q(d), t(2), t(4), 10) == [{t(2), 2.0}, {t(3), 3.0}, {t(4), 4.0}]
+      assert XY.recent(q(d), t(1), t(3), 2) == [{t(2), 2.0}, {t(3), 3.0}]
+      assert XY.recent(q(d), t(5), t(9), 10) == []
+    end
+
     test "a double state is a float, as a live value is" do
       d = double()
       insert(d, [{1, 1.0}, {2, 2.0}, {3, 2.0}])

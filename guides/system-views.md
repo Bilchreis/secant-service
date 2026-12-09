@@ -250,7 +250,7 @@ the roles (an empty list will do).
 - **`segment`**: the plot shows the points from the latest change of its
   value, e.g. a run number, and starts afresh when it changes. Without one,
   or before its first reading, the plot shows the last `window` seconds
-  (3600 unless given).
+  (3600 unless given, at least 60).
 - **`x_scale`, `y_scale`**: `"linear"` or `"log"`; on a log axis, points
   at or below zero are left out.
 

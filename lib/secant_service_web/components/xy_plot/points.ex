@@ -50,15 +50,32 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   @doc """
   The state after a load: `rows` are `{t_us, x, y, series_key}` in time
   order. Returns `{state, series}`, `series` as the chart takes it.
+
+  `info`: `until` (the newest loaded point), `from`, `segment` (`{start,
+  value}`), `series_value` and `series_since` (when it took that value),
+  `recent_x` (the stored x readings as-of pairing starts from, oldest
+  first). `previous`: the state of the points this load replaces in the
+  same plot, whose series keep their keys and colours.
   """
-  def loaded(config, rows, %{until: until} = info) do
-    state = %__MODULE__{
-      until: until,
-      from: info[:from] || 0,
-      segment: info[:segment],
-      series_value: info[:series_value],
-      recent_x: if(info[:last_x], do: [info[:last_x]], else: [])
-    }
+  def loaded(config, rows, %{until: until} = info, previous \\ nil) do
+    from = info[:from] || 0
+    segment = info[:segment]
+
+    state =
+      carry(
+        %__MODULE__{
+          until: until,
+          from: from,
+          segment: segment,
+          series_value: info[:series_value],
+          # a segment or series report not yet stored may be older than the
+          # newest loaded point: those count from the value the load found
+          seen: %{segment: since(segment, from), series: info[:series_since] || from},
+          recent_x: info[:recent_x] || []
+        },
+        previous,
+        rows
+      )
 
     {state, groups} = group(state, rows)
 
@@ -104,6 +121,28 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
   @doc "The number of colours, and so of series drawn in their own colour."
   def colours, do: @colours
+
+  @doc "The number of x readings as-of pairing keeps."
+  def max_recent_x, do: @max_pending
+
+  defp since({start, _value}, _from), do: start
+  defp since(nil, from), do: from
+
+  # the series of the same segment keep their ordinals (of those still
+  # shown), and new ones count on
+  defp carry(state, %__MODULE__{} = old, rows) do
+    if segment_value(old.segment) == segment_value(state.segment) do
+      keys = MapSet.new(rows, &elem(&1, 3))
+      %{state | ordinals: Map.filter(old.ordinals, fn {k, _} -> k in keys end), count: old.count}
+    else
+      state
+    end
+  end
+
+  defp carry(state, nil, _rows), do: state
+
+  defp segment_value({_start, value}), do: value
+  defp segment_value(nil), do: nil
 
   @doc """
   The name of a series: the series module's name and the value, an enum
@@ -171,14 +210,17 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
   # -- pairing ----------------------------------------------------------------
 
-  defp pair(state, x_reports, y_reports, config) do
+  defp pair(state, x_reports, y_reports, %{pair: :exact} = config) do
     {state, xs} = fresh(state, :x, values(x_reports, config.x))
     {state, ys} = fresh(state, :y, values(y_reports, config.y))
+    exact(state, xs, ys)
+  end
 
-    case config.pair do
-      :exact -> exact(state, xs, ys)
-      {:asof, ms} -> asof(state, xs, ys, ms * 1000)
-    end
+  # every x is a candidate, also one at or before the newest loaded point:
+  # it only pairs, and a y not yet stored may need it
+  defp pair(state, x_reports, y_reports, %{pair: {:asof, ms}} = config) do
+    {state, ys} = fresh(state, :y, values(y_reports, config.y))
+    asof(state, values(x_reports, config.x), ys, ms * 1000)
   end
 
   defp exact(state, xs, ys) do
@@ -214,12 +256,16 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
       else: pending
   end
 
-  # each y with the latest x at or before it, within the tolerance: a merged
-  # walk of the x readings kept from earlier batches and this one's (x is
-  # in time order, as its reports are), so a y that comes late still finds
-  # the x read before it
+  # each y with the latest x at or before it, within the tolerance: one walk
+  # through the x readings kept (from the load and earlier batches) and
+  # this batch's, so a y that comes late still finds the x read before it
   defp asof(state, xs, ys, tolerance) do
-    candidates = state.recent_x ++ xs
+    # in time order, once each: the stored ones the load gave and the
+    # writer's readings overlap
+    candidates =
+      if xs == [],
+        do: state.recent_x,
+        else: (state.recent_x ++ xs) |> Enum.sort_by(&elem(&1, 0)) |> Enum.dedup_by(&elem(&1, 0))
 
     {_rest, _current, pairs} =
       Enum.reduce(ys, {candidates, nil, []}, fn {t, y}, {rest, current, pairs} ->
