@@ -96,7 +96,7 @@ ORDER BY timestamp
 
 ### 3. Segment start: the last change of a value
 
-`XY.segment_start(quantity, to)` returns `{start, value}`: the timestamp of the first reading of the run of equal values that is in force at `to`, and that value (which seeds the live extension, so a later report of the same value does not reset). It is nil when nothing was read up to then. It is one statement of three indexed steps:
+`XY.segment_start(quantity, to)` returns `{start, value}`: the timestamp of the first reading of the run of equal values that is in force at `to`, and that value (which seeds the live extension, so a later report of the same value does not reset). It is nil when nothing was read up to then. Empty values (`""` and JSON null) are left out of every step, so a queue's current item that is empty while idle keeps the last item's run; the live extension skips them too. It is one statement of three indexed steps:
 
 1. The latest reading at or before `to`, which gives the value `v` (through the quantity's value expression).
 2. The latest reading at or before that one whose value `IS DISTINCT FROM v`.

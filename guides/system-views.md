@@ -248,7 +248,11 @@ the roles (an empty list will do).
   its value at the point, e.g. a cycle number. The latest 12 lines have
   their own colours and legend entries; older ones are drawn muted.
 - **`segment`**: the plot shows the points from the latest change of its
-  value, e.g. a run number, and starts afresh when it changes. Without one,
+  value, e.g. a run number or a queue's current item, and starts afresh
+  when it changes. An empty value (`""`, as a queue's current item while it
+  is idle) is no change: the last run stays on the plot. The value must
+  differ from one run to the next; a run number that starts again at 1
+  with each queue does not. Without one,
   or before its first reading, the plot shows the last `window` seconds
   (3600 unless given, at least 60).
 - **`x_scale`, `y_scale`**: `"linear"` or `"log"`; on a log axis, points

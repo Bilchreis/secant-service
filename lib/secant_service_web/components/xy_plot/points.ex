@@ -192,11 +192,14 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
   # -- segments ---------------------------------------------------------------
 
-  # a change of the segment value resets the plot: what is older goes
+  # a change of the segment value resets the plot: what is older goes; an
+  # empty value ("") is no change (as in `XY.segment_start/2`)
   defp segments(state, reports, config) do
     {state, values} = fresh(state, :segment, values(reports, config.segment))
 
-    Enum.reduce(values, {state, []}, fn {t, v}, {state, events} ->
+    values
+    |> Enum.reject(fn {_t, v} -> v == "" end)
+    |> Enum.reduce({state, []}, fn {t, v}, {state, events} ->
       case state.segment do
         {_start, ^v} ->
           {state, events}

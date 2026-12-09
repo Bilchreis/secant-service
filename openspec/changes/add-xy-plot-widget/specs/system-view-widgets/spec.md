@@ -64,7 +64,7 @@ The latest 12 series of an x–y plot SHALL each have their own colour and legen
 - **THEN** the latest 12 have their own colours and legend entries, and the 18 before them are drawn in one muted colour without legend entries
 
 ### Requirement: Segment and window of an x–y plot
-An x–y plot widget MAY name a `segment` quantity. It SHALL then show only the points from the latest change of the `segment` value (at or before the end of what it shows) onwards, and SHALL start empty again when that value changes. Without a `segment` it SHALL show the points of a window of time that ends at the end of what it shows; the view MAY set the window's length, and it SHALL be one hour otherwise.
+An x–y plot widget MAY name a `segment` quantity. It SHALL then show only the points from the latest change of the `segment` value (at or before the end of what it shows) onwards, and SHALL start empty again when that value changes. An empty value (an empty string, or none) SHALL NOT count as a change: the points of the value before it stay. Without a `segment` it SHALL show the points of a window of time that ends at the end of what it shows; the view MAY set the window's length, and it SHALL be one hour otherwise.
 
 #### Scenario: A new run starts
 - **WHEN** `segment` is `sequence`, run 2 is in progress, and `sequence` changes to 3
@@ -73,6 +73,12 @@ An x–y plot widget MAY name a `segment` quantity. It SHALL then show only the 
 #### Scenario: Repeated equal values
 - **WHEN** `segment` is `sequence` and the node reports `sequence` = 2 again without a change
 - **THEN** the plot keeps its points
+
+#### Scenario: An idle queue between items
+- **WHEN** `segment` is the queue's current item, item A has finished, and the item is empty while the queue is idle
+- **THEN** the plot keeps the points of item A
+- **AND WHEN** item B starts
+- **THEN** the plot drops the points of item A and shows those of item B
 
 #### Scenario: A window of six hours
 - **WHEN** a view's x–y plot has no `segment` and a window of six hours, and the shown time is 14:00

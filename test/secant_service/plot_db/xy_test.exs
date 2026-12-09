@@ -295,6 +295,18 @@ defmodule SecantService.PlotDB.XYTest do
       insert(text, [{1, "a"}, {2, "a"}, {3, "b"}])
       assert XY.segment_start(q(text, nil, :state), t(5)) == {t(3), "b"}
     end
+
+    # a queue's current item is empty while the queue is idle
+    test "an empty value starts no run" do
+      item = param(%{"type" => "string"})
+      insert(item, [{1, "a"}, {2, "a"}, {3, ""}, {4, "b"}, {5, ""}, {6, ""}])
+      assert XY.segment_start(q(item, nil, :state), t(3)) == {t(1), "a"}
+      assert XY.segment_start(q(item, nil, :state), t(6)) == {t(4), "b"}
+
+      idle = param(%{"type" => "string"})
+      insert(idle, [{1, ""}])
+      assert XY.segment_start(q(idle, nil, :state), t(2)) == nil
+    end
   end
 
   describe "plans" do

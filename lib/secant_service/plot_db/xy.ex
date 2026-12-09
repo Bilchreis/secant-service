@@ -246,7 +246,8 @@ defmodule SecantService.PlotDB.XY do
   `{start_us, value}`: it starts at the first reading after the last one
   with another value, or at the first reading of all when there is none.
   nil when nothing was read up to `to`. Repeated equal readings do not
-  start a run.
+  start a run, and empty values (`""`, null) are left out: a queue's
+  current item that is empty while idle keeps the last item's run.
   """
   # Fixed fragments and placeholders only (see aligned/2).
   # sobelow_skip ["SQL.Query"]
@@ -276,18 +277,18 @@ defmodule SecantService.PlotDB.XY do
     sql = """
     WITH cur AS MATERIALIZED (
       SELECT r.timestamp AS ts, #{v} AS v FROM readings r
-      WHERE r.parameter_id = $1 AND r.timestamp <= $#{n + 1} AND #{v} IS NOT NULL
+      WHERE r.parameter_id = $1 AND r.timestamp <= $#{n + 1} AND #{present(v)}
       ORDER BY r.timestamp DESC LIMIT 1
     ), prev AS MATERIALIZED (
       SELECT (
         SELECT c.timestamp FROM readings c
-        WHERE c.parameter_id = $1 AND c.timestamp <= cur.ts AND #{v_cur} IS NOT NULL
+        WHERE c.parameter_id = $1 AND c.timestamp <= cur.ts AND #{present(v_cur)}
           AND #{v_cur} IS DISTINCT FROM cur.v
         ORDER BY c.timestamp DESC LIMIT 1
       ) AS ts FROM cur
     )
     SELECT #{epoch_us("min(r.timestamp)")}, (SELECT v::text FROM cur) FROM readings r
-    WHERE r.parameter_id = $1 AND #{v} IS NOT NULL
+    WHERE r.parameter_id = $1 AND #{present(v)}
       AND r.timestamp <= (SELECT ts FROM cur)
       AND r.timestamp > (SELECT coalesce(ts, '-infinity'::timestamp) FROM prev)
     """
@@ -442,6 +443,9 @@ defmodule SecantService.PlotDB.XY do
   defp stride(max),
     do:
       "total <= $#{max} OR (n - 1) % ceil((total - 1)::float / ($#{max} - 1))::int = 0 OR n = total"
+
+  # a segment value that counts: not null, and not empty
+  defp present(v), do: "#{v} IS NOT NULL AND #{v} NOT IN ('\"\"'::jsonb, 'null'::jsonb)"
 
   defp epoch_us(sql), do: "(extract(epoch from #{sql}) * 1000000)::bigint"
 

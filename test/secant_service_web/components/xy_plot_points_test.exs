@@ -232,6 +232,17 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       {_state, events} = Points.apply_batch(state, %{segment: [r(1, 2)]}, config)
       assert events == []
     end
+
+    test "an empty value keeps the plot, and the next value resets" do
+      config = config(segment: quantity(%{"type" => "string"}, nil, :state))
+      state = start(config, %{segment: {us(-10), "a"}})
+
+      {state, []} = Points.apply_batch(state, %{segment: [r(1, ""), r(2, "a")]}, config)
+      assert state.segment == {us(-10), "a"}
+
+      {state, [:reset]} = Points.apply_batch(state, %{segment: [r(3, ""), r(4, "b")]}, config)
+      assert state.segment == {us(4), "b"}
+    end
   end
 
   describe "series" do

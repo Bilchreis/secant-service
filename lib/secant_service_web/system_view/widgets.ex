@@ -1053,7 +1053,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       lines have their own colours and legend entries; older ones are
       muted.
     * `segment`: a quantity whose latest change of value starts the plot,
-      e.g. a run number; the plot starts afresh when it changes. Without
+      e.g. a run number or a queue's current item; the plot starts afresh
+      when it changes, but not at an empty value (`""`). Without
       one (or before its first reading) the plot shows `window` seconds.
     * `x_scale`, `y_scale`: `"linear"` or `"log"`; on a log axis, points
       at or below zero are left out.
