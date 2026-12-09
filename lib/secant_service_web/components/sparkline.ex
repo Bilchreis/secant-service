@@ -28,6 +28,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
   require Logger
 
   alias SecantService.PlotDB.Builders
+  alias SecantService.PlotDB.Thinning
   alias SecantServiceWeb.ValueFormat
 
   @window_ms 10 * 60 * 1000
@@ -164,17 +165,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
   Reduces readings to the min and max of `buckets` equal-count chunks, in time
   order, so a short spike survives. Fewer readings pass through unchanged.
   """
-  def thin(points, buckets) when length(points) <= 2 * buckets, do: points
-
-  def thin(points, buckets) do
-    points
-    |> Enum.chunk_every(ceil(length(points) / buckets))
-    |> Enum.flat_map(fn chunk ->
-      lo = Enum.min_by(chunk, &elem(&1, 1))
-      hi = Enum.max_by(chunk, &elem(&1, 1))
-      [lo, hi] |> Enum.uniq() |> Enum.sort_by(&elem(&1, 0))
-    end)
-  end
+  def thin(points, buckets), do: Thinning.minmax(points, buckets)
 
   @impl true
   def handle_async(:history, {:ok, history}, socket), do: {:noreply, loaded(socket, history)}

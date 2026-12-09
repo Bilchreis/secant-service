@@ -22,6 +22,7 @@ defmodule SecantService.PlotDB.Trace do
   """
 
   alias SecantService.PlotDB.LabelSource
+  alias SecantService.ValuePath
 
   @enforce_keys [:param]
   defstruct param: nil,
@@ -65,7 +66,7 @@ defmodule SecantService.PlotDB.Trace do
   def extract(_value, [], _index), do: nil
 
   def extract(value, [key | rest], index) when is_map(value) do
-    case field(value, key) do
+    case ValuePath.fetch_member(value, key) do
       {:ok, inner} -> extract(inner, rest, index)
       :error -> nil
     end
@@ -80,27 +81,13 @@ defmodule SecantService.PlotDB.Trace do
   def at_path(value, []), do: value
 
   def at_path(value, [key | rest]) when is_map(value) do
-    case field(value, key) do
+    case ValuePath.fetch_member(value, key) do
       {:ok, inner} -> at_path(inner, rest)
       :error -> nil
     end
   end
 
   def at_path(_value, _path), do: nil
-
-  # the string key, or a key whose string form equals it (an atom key of a
-  # live reading), creating no atoms
-  defp field(map, key) do
-    case Map.fetch(map, key) do
-      {:ok, _} = found ->
-        found
-
-      :error ->
-        Enum.find_value(map, :error, fn {k, v} ->
-          if is_atom(k) and Atom.to_string(k) == key, do: {:ok, v}
-        end)
-    end
-  end
 
   defp number(x) when is_number(x), do: x
   defp number(_), do: nil

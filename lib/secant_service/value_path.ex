@@ -72,6 +72,15 @@ defmodule SecantService.ValuePath do
   def stringify(value), do: value |> Jason.encode!() |> Jason.decode!()
 
   @doc """
+  Fetches a struct member by string name from a map that may have string keys
+  (stored) or existing atom keys (live), without creating new atoms.
+  """
+  def fetch_member(map, name) when is_map(map) and is_binary(name),
+    do: fetch(map, {:struct, name})
+
+  def fetch_member(_map, _name), do: :error
+
+  @doc """
   Replaces the member `path` leads to in a stringified `value` (see
   `stringify/1`) with `new`: `{:ok, updated}` or `:error`.
   """

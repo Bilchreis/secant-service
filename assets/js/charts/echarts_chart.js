@@ -18,12 +18,10 @@ import { ArrayLatest } from "./array_latest";
 import { Live } from "./live";
 import { Setpoints } from "./setpoints";
 import { Gaps, regionPatches, regionSeries, seriesSymbols, stackedSeries, timeAxes } from "./gaps.mjs";
-import { sliderGrids } from "./layout.mjs";
+import { scopeVisualMap, sliderGrids } from "./layout.mjs";
 import { Cursor } from "./cursor.mjs";
+import { Readout } from "./readout";
 
-// The chart hook of every plot (live and history; numbers, enums, arrays,
-// structs). Its methods are split by concern over the modules imported
-// above; they share one `this`, the hook.
 export const EChartsChart = {
   ...HistoryWindow,
   ...Bands,
@@ -31,8 +29,8 @@ export const EChartsChart = {
   ...ArrayLatest,
   ...Live,
   ...Setpoints,
-  // after Setpoints: its _drawnData breaks the lines, then holds setpoints
   ...Gaps,
+  ...Readout,
   ...Cursor,
 
   mounted() {
@@ -54,8 +52,7 @@ export const EChartsChart = {
     this._isVisible = true; // updated by ChartVisibilityObserver; default true pre-observation
 
     ChartFlushDriver.register(this);
-    this.el._echartsHook = this;
-    ChartVisibilityObserver.observe(this.el);
+    ChartVisibilityObserver.observe(this.el, this);
 
     // Register handlers immediately — server may send data before rAF fires (eager push)
     this.handleEvent(`echarts-data-${this.el.id}`, ({ option }) => {
@@ -509,12 +506,7 @@ export const EChartsChart = {
     // where the pointer finds a gap (./arrays.js)
     this._timeAxes = timeAxes(composed);
     if (!this._gapsOn) return this._withCursor(composed);
-    // the heatmap's colour scale covers its own series only
-    const scoped = (vm) => (vm && vm.seriesIndex == null ? { ...vm, seriesIndex: 0 } : vm);
-    const visualMap = Array.isArray(composed.visualMap)
-      ? composed.visualMap.map(scoped)
-      : composed.visualMap && scoped(composed.visualMap);
-    // a class to hide the axis tooltip by while the gap readout shows
+    const visualMap = scopeVisualMap(composed.visualMap);
     const tooltip = composed.tooltip && { ...composed.tooltip, className: "sc-chart-tooltip" };
     return this._withCursor({
       ...composed,

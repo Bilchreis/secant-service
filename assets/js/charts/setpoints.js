@@ -56,9 +56,4 @@ export const Setpoints = {
       !band && elem == null && this._targetIdx.has(String(src)) ? { data: this._drawnData(src) } : {},
     );
   },
-
-  _drawnData(idx) {
-    const d = this._seriesData[idx];
-    return this._targetIdx && this._targetIdx.has(String(idx)) ? this._heldTarget(d) : d;
-  },
 };
