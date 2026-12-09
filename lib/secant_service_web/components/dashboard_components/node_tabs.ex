@@ -28,9 +28,11 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
     <nav id="node-tabs" class="flex flex-wrap items-center gap-2" aria-label="Nodes">
       <div :for={{_id, node} <- @visible} class="group relative">
         <button
+          type="button"
           id={"node-tab-" <> node.pubsub_topic}
           phx-click="node-select"
           phx-value-pstopic={node.pubsub_topic}
+          aria-current={node.node_id == @current_node_id && "true"}
           title={node_state_label(node.state, node.active)}
           class={[
             "flex min-h-11 items-center gap-2.5 rounded-lg border py-1.5 pr-8 pl-3 text-left transition-colors",
@@ -47,9 +49,10 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
           </span>
         </button>
         <button
+          type="button"
           phx-click="toggle_hidden"
           phx-value-pstopic={node.pubsub_topic}
-          class="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-base-300 focus:opacity-100"
+          class="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-base-300 focus:opacity-100 [@media(hover:none)]:opacity-100"
           title="Hide node"
           aria-label={"Hide #{display_node_name(node)}"}
         >
@@ -59,6 +62,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
 
       <div :if={@hidden != []} class="dropdown">
         <button
+          type="button"
           tabindex="0"
           id="hidden-nodes-btn"
           class="flex min-h-11 items-center gap-2 rounded-lg border border-dashed border-line px-3 text-muted hover:bg-base-100"
@@ -78,6 +82,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
               {display_node_name(node)}
             </span>
             <button
+              type="button"
               phx-click="toggle_hidden"
               phx-value-pstopic={node.pubsub_topic}
               class="rounded p-1 text-muted hover:bg-base-300"

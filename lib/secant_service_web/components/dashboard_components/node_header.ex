@@ -57,15 +57,19 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           <dt class="text-muted">URI</dt>
           <dd class="font-mono">{node_id_str(@node)}</dd>
           <dt class="text-muted">UUID</dt>
-          <dd
-            class="cursor-pointer font-mono"
-            id={"uuid-" <> to_string(@node.uuid)}
-            phx-hook="CopyToClipboard"
-            data-copy={@node.uuid}
-            data-tip={@node.uuid}
-            title="Click to copy"
-          >
-            {String.slice(to_string(@node.uuid), 0, 8)}…
+          <dd>
+            <button
+              type="button"
+              class="tooltip cursor-pointer font-mono hover:underline"
+              id={"uuid-" <> to_string(@node.uuid)}
+              phx-hook="CopyToClipboard"
+              data-copy={@node.uuid}
+              data-tip={@node.uuid}
+              title="Click to copy"
+              aria-label={"Copy UUID #{@node.uuid}"}
+            >
+              {String.slice(to_string(@node.uuid), 0, 8)}…
+            </button>
           </dd>
           <dt :if={@cfg_links != []} class="text-muted">Cfg</dt>
           <dd :if={@cfg_links != []} id="cfg-urls" class="flex max-w-[18rem] flex-col font-mono">
@@ -106,6 +110,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         <.system_views_button tree={@systems_tree} view_paths={@view_paths} />
         <button
           :if={@state_map}
+          type="button"
           id="live-updates-toggle"
           phx-click="toggle-conn-state"
           disabled={@state_map.state != :initialized}

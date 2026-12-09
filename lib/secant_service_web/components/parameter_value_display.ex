@@ -5,6 +5,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
   require Logger
 
+  alias Phoenix.LiveView.JS
   alias SecantClient.NodeTable
   alias SecantService.NodeControl
   alias SecantServiceWeb.InFlight
@@ -427,7 +428,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             datainfo={@parameter.datainfo}
             location={@location}
             modal_form={@set_form}
-            parameter_id={@parameter.id}
+            parameter_id={to_string(@parameter.id)}
             show_tooltip={false}
             class="select-sm w-full font-mono text-xs"
           />
@@ -459,7 +460,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         <button
           :if={@is_composite}
           type="button"
-          onclick={"modal_" <> to_string(@parameter.id) <> @location <> ".showModal()"}
           phx-click="open_parameter_value_modal"
           phx-target={@myself}
           class="btn btn-sm btn-ghost shrink-0 border border-line"
@@ -480,6 +480,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         id={"modal_" <> to_string(@parameter.id) <> @location}
         title={"Set #{@module_name}:#{@parameter.name}"}
         show={@show_parameter_value_modal}
+        on_cancel={JS.push("close_parameter_value_modal", target: @myself)}
       >
         <.form
           for={@modal_form}
@@ -520,6 +521,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             id={to_string(@parameter.id) <> @location <> "_preview"}
             name="value"
             type="textarea"
+            aria-label="JSON preview"
             field={@modal_form[:value]}
             value={Phoenix.HTML.Form.input_value(@modal_form, :value)}
             rows="6"

@@ -128,11 +128,15 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
                   </span>
                   <span
                     :if={incomplete?(cycle)}
-                    class="badge badge-soft badge-error badge-sm whitespace-nowrap"
-                    data-marker="incomplete"
-                    title="Some channels' data could not be fetched or stored"
+                    class="tooltip tooltip-left"
+                    data-tip="Some channels' data could not be fetched or stored"
                   >
-                    {incomplete_label(cycle, @expected_roles)}
+                    <span
+                      class="badge badge-soft badge-error badge-sm whitespace-nowrap"
+                      data-marker="incomplete"
+                    >
+                      {incomplete_label(cycle, @expected_roles)}
+                    </span>
                   </span>
                   <span
                     :if={cycle.catch_up}

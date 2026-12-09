@@ -379,12 +379,14 @@ defmodule SecantServiceWeb.SECoPComponents do
   defp proxy_tip(origin), do: "Proxy of " <> origin.module <> " on " <> origin.equipment_id
 
   attr :id, :string, default: "connect-node", doc: "prefix for the ids, unique per instance"
+  attr :in_modal, :boolean, default: false, doc: "whether rendered inside a modal dialog"
+  attr :on_cancel, JS, default: %JS{}
 
   def connect_node(assigns) do
     ~H"""
-    <div class="rounded-box border border-line bg-base-100 p-5">
-      <h3 class="text-base font-semibold">Connect to a SEC node</h3>
-      <p class="mt-1 text-muted">
+    <div class={if(@in_modal, do: "", else: "rounded-box border border-line bg-base-100 p-5")}>
+      <h3 :if={not @in_modal} class="text-base font-semibold">Connect to a SEC node</h3>
+      <p class={["text-muted", if(@in_modal, do: "text-sm", else: "mt-1")]}>
         Nodes on the local network are found automatically. Enter host and port to connect to any other node.
       </p>
 
@@ -418,8 +420,9 @@ defmodule SecantServiceWeb.SECoPComponents do
           />
         </label>
         <button
+          :if={@in_modal}
           type="button"
-          phx-click={JS.dispatch("myapp:close-modal")}
+          phx-click={@on_cancel |> JS.dispatch("myapp:close-modal")}
           class="btn btn-sm btn-ghost"
         >
           Cancel
