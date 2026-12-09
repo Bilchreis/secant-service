@@ -7,11 +7,8 @@ import {
   arrayLineColor,
   escHtml,
   formatAxisNumber,
-  formatBucket,
-  formatTime,
 } from "./common";
-import { gapAt, gapText } from "./gaps.mjs";
-import { indexText, indexTick } from "./labels.mjs";
+import { indexTick } from "./labels.mjs";
 
 export const Arrays = {
   // the array is wider than the chart has room for
@@ -88,97 +85,6 @@ export const Arrays = {
         };
       },
     };
-  },
-
-  // Hover readout for heatmaps: time, index and value of the cell under the
-  // pointer (a canvas image has no per-cell tooltip of its own).
-  _bindHeatTooltip() {
-    if (this._heatTipBound || !this._chart) return;
-    this._heatTipBound = true;
-    // lines mode: remember which array element's line is under the pointer,
-    // so the tooltip can show just that one
-    this._hoverSeries = null;
-    // ECharts keeps the axis tooltip's text while the pointer stays at the
-    // same time; hide and re-show it so the formatter runs again
-    const retip = (p) => {
-      const ev = p.event && p.event.event;
-      if (!ev) return;
-      this._chart.dispatchAction({ type: "hideTip" });
-      this._chart.dispatchAction({ type: "showTip", x: ev.offsetX, y: ev.offsetY });
-    };
-    this._chart.on("mouseover", { seriesType: "line" }, (p) => {
-      this._hoverSeries = p.seriesIndex;
-      retip(p);
-    });
-    this._chart.on("mouseout", { seriesType: "line" }, (p) => {
-      this._hoverSeries = null;
-      retip(p);
-    });
-    const zr = this._chart.getZr();
-    zr.on("mousemove", (e) => {
-      this._pointer = { x: e.offsetX, y: e.offsetY };
-      this._showReadout();
-    });
-    zr.on("globalout", () => {
-      // the class stays until the next move: ECharts fades its tooltip out
-      // after the pointer left, and it would flash up meanwhile
-      this._pointer = null;
-      if (this._heatTip) this._heatTip.style.display = "none";
-    });
-    // after every redraw (a live tick that only moves the axis too): the
-    // region under a resting pointer may have moved or closed
-    this._chart.on("finished", () => this._pointer && this._showReadout());
-  },
-
-  // The readout at the pointer: a heatmap cell's reading, else the gap
-  // region's description (hiding the axis tooltip), else nothing.
-  _showReadout() {
-    const p = this._pointer;
-    const hit = p && this._heatCellAt(p.x, p.y);
-    const gap = p && !hit && this._gapAtPixel(p.x, p.y);
-    this.el.classList.toggle("gap-hover", !!gap);
-    if (!hit && !gap) {
-      if (this._heatTip) this._heatTip.style.display = "none";
-      return;
-    }
-    if (!this._heatTip || !this._heatTip.isConnected) {
-      this._heatTip = document.createElement("div");
-      this._heatTip.className =
-        "pointer-events-none absolute z-10 rounded border border-line bg-base-100 px-2 py-1 font-mono text-[11px] whitespace-pre-wrap shadow-sm";
-      this.el.style.position = this.el.style.position || "relative";
-      this.el.appendChild(this._heatTip);
-    }
-    if (hit) {
-      const time = formatTime(hit.t);
-      const unit = this._arrayUnit ? ` ${this._arrayUnit}` : "";
-      const value = typeof hit.v === "number" ? formatAxisNumber(hit.v) : hit.v;
-      // textContent: a system plot's index label goes in as it is
-      const index = indexText(this._indexLabels, hit.i);
-      this._heatTip.textContent = `${time}  ${index}  ${value}${unit}${hit.label ? `  ${hit.label}` : ""}`;
-    } else {
-      this._heatTip.textContent = gapText(gap, Date.now(), { time: formatTime, duration: formatBucket });
-    }
-    this._heatTip.style.display = "";
-    // within the chart: a gap's long line wraps in a narrow panel. Measured
-    // at the left edge, so the last position doesn't squeeze it.
-    this._heatTip.style.maxWidth = `${Math.max(120, this.el.clientWidth - 8)}px`;
-    this._heatTip.style.left = "0px";
-    const left = Math.min(p.x + 12, this.el.clientWidth - this._heatTip.offsetWidth - 4);
-    this._heatTip.style.left = `${Math.max(0, left)}px`;
-    const top = Math.min(p.y - 30, this.el.clientHeight - this._heatTip.offsetHeight - 4);
-    this._heatTip.style.top = `${Math.max(0, top)}px`;
-  },
-
-  // The marked gap at a pixel inside the plot area of any grid, if any
-  // (./gaps.mjs)
-  _gapAtPixel(x, y) {
-    const regions = this._gapsOn ? this._gapRegions() : [];
-    if (regions.length === 0) return null;
-    const axes = this._timeAxes || [{ xAxisIndex: 0, gridIndex: 0 }];
-    const axis = axes.find(({ gridIndex }) => this._chart.containPixel({ gridIndex }, [x, y]));
-    if (!axis) return null;
-    const t = this._chart.convertFromPixel({ xAxisIndex: axis.xAxisIndex }, x);
-    return Number.isFinite(t) ? gapAt(t, regions) : null;
   },
 
   _heatCellAt(x, y) {

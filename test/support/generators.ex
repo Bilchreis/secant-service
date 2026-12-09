@@ -20,7 +20,9 @@ defmodule SecantService.Generators do
   use Ash.Generator
 
   alias Ash.Resource.Info
+  alias SecantService.SecNodes
   alias SecantService.SecNodes.{Module, Parameter, SecNode}
+  alias SecantService.SecNodes.Reading.Storage
 
   def sec_node(opts \\ []) do
     changeset_generator(SecNode, :create,
@@ -63,6 +65,79 @@ defmodule SecantService.Generators do
     node = generate(sec_node(node_opts))
     module = generate(sec_module(sec_node_id: node.uuid))
     {node, generate(parameter(Keyword.put(parameter_opts, :module_id, module.id)))}
+  end
+
+  @doc """
+  Bulk-inserts `{value, %DateTime{}}` or `{value, %DateTime{}, qualifiers}`
+  readings for `parameter` through `Storage.to_row/4`.
+  """
+  def insert_readings!(parameter, readings) do
+    rows =
+      Enum.map(readings, fn
+        {value, at} -> Storage.to_row(value, parameter, at, %{})
+        {value, at, qualifiers} -> Storage.to_row(value, parameter, at, qualifiers)
+      end)
+
+    %Ash.BulkResult{status: :success} = SecNodes.insert_readings(rows)
+    :ok
+  end
+
+  @doc """
+  Records a `RecordingSpan` for `node_or_uuid` starting at `started_at` and
+  optionally ending at `ended_at`. Accepts `:alive_until` and `:reason` opts.
+  """
+  def record_span!(node_or_uuid, %DateTime{} = started_at, ended_at \\ nil, opts \\ []) do
+    sec_node_id = if is_map(node_or_uuid), do: node_or_uuid.uuid, else: node_or_uuid
+    alive_until = Keyword.get(opts, :alive_until, ended_at || started_at)
+    default_reason = if ended_at, do: :stopped
+
+    SecNodes.record_span!(%{
+      id: Ecto.UUID.generate(),
+      sec_node_id: sec_node_id,
+      started_at: started_at,
+      alive_until: alive_until,
+      ended_at: ended_at,
+      end_reason: Keyword.get(opts, :end_reason, default_reason)
+    })
+  end
+
+  @doc """
+  Runs `fun` and returns `{result, query_count}` where `query_count` is the
+  number of Ecto repo queries executed during `fun`.
+  """
+  def count_queries(fun) when is_function(fun, 0) do
+    ref = make_ref()
+    counter = :counters.new(1, [])
+
+    :telemetry.attach(
+      {__MODULE__, ref},
+      [:secant_service, :repo, :query],
+      fn _event, _measurements, _metadata, _ -> :counters.add(counter, 1, 1) end,
+      nil
+    )
+
+    try do
+      result = fun.()
+      {result, :counters.get(counter, 1)}
+    after
+      :telemetry.detach({__MODULE__, ref})
+    end
+  end
+
+  @doc """
+  Sets `:secant_service` application env `key` to `value` for the duration of
+  the current test and restores its previous state in `on_exit`.
+  """
+  def put_env(key, value) do
+    previous = Application.fetch_env(:secant_service, key)
+    Application.put_env(:secant_service, key, value)
+
+    ExUnit.Callbacks.on_exit(fn ->
+      case previous do
+        {:ok, old} -> Application.put_env(:secant_service, key, old)
+        :error -> Application.delete_env(:secant_service, key)
+      end
+    end)
   end
 
   # `defaults`, plus every other attribute `:create` accepts at its own

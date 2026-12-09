@@ -350,7 +350,7 @@ defmodule SecantService.RecordingTrackerTest do
   # -- the database ----------------------------------------------------------------
 
   test "writes that can't reach the database wait, and nothing is lost", ctx do
-    {:ok, calls} = Agent.start_link(fn -> 0 end)
+    calls = start_supervised!({Agent, fn -> 0 end})
 
     Application.put_env(:secant_service, :record_span, fn _row ->
       Agent.update(calls, &(&1 + 1))

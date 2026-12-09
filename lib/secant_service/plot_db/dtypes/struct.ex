@@ -11,6 +11,7 @@ defmodule SecantService.PlotDB.DTypes.Struct do
   alias SecantService.PlotDB.DTypes.ArrayHeatmap
   alias SecantService.PlotDB.DTypes.Enum, as: EnumDType
   alias SecantService.PlotDB.History.Channels
+  alias SecantService.ValuePath
 
   @impl true
   def supported_type?(%{"type" => "struct", "members" => members} = datainfo)
@@ -35,20 +36,14 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     field_series_indices = Map.get(option, :_fieldSeriesIndices, %{})
     fields = Map.keys(field_dtype_map)
 
-    # Single pass over datapoints: build all per-field lists simultaneously
-    # instead of iterating datapoints once per field.
+    # Single pass over datapoints: build all per-field lists simultaneously.
     field_datapoints_map =
-      Enum.reduce(datapoints, Map.new(fields, fn f -> {f, []} end), fn {struct_val, ts}, acc ->
+      Enum.reduce(datapoints, Map.new(fields, &{&1, []}), fn {struct_val, ts}, acc ->
         Enum.reduce(fields, acc, fn field, acc ->
           v =
-            if is_map(struct_val) do
-              case Map.fetch(struct_val, field) do
-                {:ok, val} ->
-                  val
-
-                :error ->
-                  Enum.find_value(struct_val, fn {k, fv} -> if to_string(k) == field, do: fv end)
-              end
+            case ValuePath.fetch_member(struct_val, field) do
+              {:ok, val} -> val
+              :error -> nil
             end
 
           Map.update!(acc, field, &[{v, ts} | &1])
@@ -208,243 +203,71 @@ defmodule SecantService.PlotDB.DTypes.Struct do
         }
       end)
 
-    # Accumulator fields:
-    #   gs/xs/ys/ss/fdps/esy/em  — standard ECharts option accumulators
-    #   sc                        — total series count so far (for seriesIndex)
-    #   vms                       — visualMap entries for heatmap sub-fields
-    #   ln                        — legend names for scalar sub-fields only
-    #   fsi                       — {series name => series index}, to route array updates
-    #   sci                       — scalar color index (independent of heatmap series count)
-    #   sr                        — scalar region {min_top_pct, max_bottom_pct} for legend position
-    init = {[], [], [], [], [], %{}, %{}, 0, [], [], %{}, 0, {100.0, 0.0}}
+    ctx = %{
+      param_name: param_name,
+      ts: ts,
+      vals: vals,
+      target: target,
+      last_idx: last_idx,
+      top_offset: top_offset,
+      row_h: row_h,
+      row_height: row_height
+    }
 
-    {grids, x_axes, y_axes, all_series, field_dtype_pairs, enum_series_y, enum_members, _sc,
-     visual_maps, legend_names, field_series_indices, _sci, scalar_region} =
+    init = %{
+      grids: [],
+      x_axes: [],
+      y_axes: [],
+      series: [],
+      field_dtypes: [],
+      enum_series_y: %{},
+      enum_members: %{},
+      series_count: 0,
+      visual_maps: [],
+      legend_names: [],
+      field_series_indices: %{},
+      scalar_color_idx: 0
+    }
+
+    acc =
       fields
       |> Enum.with_index()
-      |> Enum.reduce(init, fn {{field, sub_datainfo}, idx},
-                              {gs, xs, ys, ss, fdps, esy, em, sc, vms, ln, fsi, sci, sr} ->
-        dtype_mod = DTypePlot.for_datainfo(sub_datainfo)
-        field_vals = Enum.map(vals, fn v -> if is_map(v), do: Map.get(v, field), else: nil end)
-        val_series_name = "#{param_name}.#{field}"
-        is_enum = sub_datainfo["type"] == "enum"
-        top_pct = top_offset + idx * row_h
-        top = "#{Float.round(top_pct, 1)}%"
-        unit = Map.get(sub_datainfo, "unit")
-
-        {field_series, y_type_opts, new_esy, new_em} =
-          case {is_enum, target} do
-            {true, {t_ts, t_vals}} ->
-              members = sub_datainfo["members"] || %{}
-
-              t_field_vals =
-                Enum.map(t_vals, fn v -> if is_map(v), do: Map.get(v, field), else: nil end)
-
-              v_s = EnumDType.enum_series(val_series_name, ts, field_vals, members, "value")
-
-              t_s =
-                EnumDType.enum_series("target.#{field}", t_ts, t_field_vals, members, "target")
-
-              y_opts = %{
-                type: "category",
-                data: ["target", "value"],
-                axisTick: %{show: false},
-                axisLine: %{show: false}
-              }
-
-              info = EnumDType.enum_int_to_info(members)
-
-              {[v_s, t_s], y_opts, %{val_series_name => "value", "target.#{field}" => "target"},
-               %{val_series_name => info, "target.#{field}" => info}}
-
-            _ ->
-              raw = dtype_mod.build_series(val_series_name, ts, field_vals, sub_datainfo)
-
-              # an enum field's own members, for its later readings
-              em =
-                if is_enum,
-                  do: %{
-                    val_series_name => EnumDType.enum_int_to_info(sub_datainfo["members"] || %{})
-                  },
-                  else: %{}
-
-              extra =
-                case target do
-                  {t_ts, t_vals} ->
-                    t_field_vals =
-                      Enum.map(t_vals, fn v -> if is_map(v), do: Map.get(v, field), else: nil end)
-
-                    dtype_mod.build_series("target.#{field}", t_ts, t_field_vals, sub_datainfo)
-
-                  nil ->
-                    []
-                end
-
-              array_len =
-                max(
-                  Channels.declared_length(sub_datainfo, max: Channels.max_drawn_length()) || 0,
-                  ArrayHeatmap.max_len(field_vals)
-                )
-
-              y_opts =
-                if dtype_mod == ArrayHeatmap do
-                  ArrayHeatmap.index_axis(array_len) |> Map.drop([:name, :nameGap])
-                else
-                  if is_enum,
-                    do: %{type: "value", axisLabel: %{show: false}, splitLine: %{show: false}},
-                    else: %{type: "value", splitNumber: 3, axisLabel: %{hideOverlap: true}}
-                end
-
-              series =
-                if dtype_mod == ArrayHeatmap,
-                  do: array_series(raw, extra, val_series_name, "target.#{field}", array_len),
-                  else: raw ++ extra
-
-              {series, y_opts, %{}, em}
-          end
-
-        indexed_series =
-          Enum.map(field_series, &Map.merge(&1, %{xAxisIndex: idx, yAxisIndex: idx}))
-
-        series_count = length(indexed_series)
-
-        x_axis =
-          if idx == last_idx do
-            %{gridIndex: idx, type: "time"}
-          else
-            %{gridIndex: idx, type: "time", axisLabel: %{show: false}, axisTick: %{show: false}}
-          end
-
-        y_axis =
-          if !is_enum && dtype_mod != ArrayHeatmap && unit && unit != "" do
-            Map.merge(y_type_opts, %{
-              gridIndex: idx,
-              name: unit,
-              nameLocation: "middle",
-              nameRotate: 90,
-              nameGap: 56
-            })
-          else
-            Map.merge(y_type_opts, %{gridIndex: idx})
-          end
-
-        new_vms =
-          if dtype_mod == ArrayHeatmap do
-            vm_indices =
-              if series_count == 1, do: sc, else: Enum.to_list(sc..(sc + series_count - 1))
-
-            [
-              ArrayHeatmap.heatmap_visual_map(vm_indices, top, "#{Float.round(row_height, 1)}%")
-              |> Map.merge(heat_range(indexed_series))
-              |> Map.put(:_row, idx)
-              | vms
-            ]
-          else
-            vms
-          end
-
-        {indexed_series_final, new_ln, new_sci, new_sr} =
-          cond do
-            dtype_mod == ArrayHeatmap ->
-              {indexed_series, ln, sci, sr}
-
-            is_enum ->
-              {indexed_series, ln, sci, sr}
-
-            true ->
-              colored =
-                indexed_series
-                |> Enum.with_index(sci)
-                |> Enum.map(fn {s, ci} ->
-                  Map.put(s, :itemStyle, %{
-                    color: Enum.at(@palette, rem(ci, length(@palette)))
-                  })
-                end)
-
-              new_names = ln ++ Enum.map(indexed_series, & &1.name)
-              {sr_top, sr_bottom} = sr
-              new_sr = {min(sr_top, top_pct), max(sr_bottom, top_pct + row_height)}
-              {colored, new_names, sci + series_count, new_sr}
-          end
-
-        grid_height = row_height
-
-        {
-          [
-            %{
-              show: true,
-              left: 96,
-              right: 90,
-              top: top,
-              height: "#{Float.round(grid_height, 1)}%",
-              containLabel: false,
-              borderWidth: 0
-            }
-            | gs
-          ],
-          [x_axis | xs],
-          [y_axis | ys],
-          ss ++ indexed_series_final,
-          [{field, dtype_mod} | fdps],
-          Map.merge(esy, new_esy),
-          Map.merge(em, new_em),
-          sc + series_count,
-          new_vms,
-          new_ln,
-          indexed_series
-          |> Enum.with_index(sc)
-          |> Enum.reduce(fsi, fn {s, i}, acc -> Map.put(acc, s[:name], i) end),
-          new_sci,
-          new_sr
-        }
-      end)
+      |> Enum.reduce(init, &accumulate_field(&1, &2, ctx))
 
     legend =
-      case {legend_names, scalar_region} do
-        {[], _} ->
+      case acc.legend_names do
+        [] ->
           nil
 
-        {names, _scalar_region} ->
-          # one scrolling row along the bottom, under the x axis
-          %{data: names, type: "scroll", orient: "horizontal", bottom: 0, left: 16, right: 16}
+        names ->
+          right = if acc.visual_maps != [], do: 100, else: 16
+          %{data: names, type: "scroll", orient: "horizontal", bottom: 0, left: 16, right: right}
       end
 
     grids =
-      if visual_maps == [],
-        do: Enum.map(grids, &Map.put(&1, :right, 32)),
-        else: grids
-
-    option = %{
-      backgroundColor: "transparent",
-      animation: false,
-      axisPointer: %{link: [%{xAxisIndex: "all"}], label: %{backgroundColor: "#6a7985"}},
-      title: titles,
-      grid: Enum.reverse(grids),
-      xAxis: Enum.reverse(x_axes),
-      yAxis: Enum.reverse(y_axes),
-      series: all_series,
-      _structFields: Map.new(Enum.reverse(field_dtype_pairs)),
-      _fieldSeriesIndices: field_series_indices
-    }
-
-    # keep the legend clear of a heatmap colour scale (right: 0)
-    legend = legend && if(visual_maps != [], do: %{legend | right: 100}, else: legend)
-    option = if legend, do: Map.put(option, :legend, legend), else: option
+      acc.grids
+      |> Enum.reverse()
+      |> then(fn gs ->
+        if acc.visual_maps == [], do: Enum.map(gs, &Map.put(&1, :right, 32)), else: gs
+      end)
 
     option =
-      if visual_maps != [],
-        do: Map.put(option, :visualMap, Enum.reverse(visual_maps)),
-        else: option
-
-    option =
-      if map_size(enum_series_y) > 0,
-        do: Map.put(option, :_enumSeriesY, enum_series_y),
-        else: option
-
-    option =
-      if map_size(enum_members) > 0,
-        do: Map.put(option, :_enumMembers, enum_members),
-        else: option
+      %{
+        backgroundColor: "transparent",
+        animation: false,
+        axisPointer: %{link: [%{xAxisIndex: "all"}], label: %{backgroundColor: "#6a7985"}},
+        title: titles,
+        grid: grids,
+        xAxis: Enum.reverse(acc.x_axes),
+        yAxis: Enum.reverse(acc.y_axes),
+        series: acc.series,
+        _structFields: Map.new(Enum.reverse(acc.field_dtypes)),
+        _fieldSeriesIndices: acc.field_series_indices
+      }
+      |> maybe_put(:legend, legend)
+      |> maybe_put(:visualMap, acc.visual_maps != [] && Enum.reverse(acc.visual_maps))
+      |> maybe_put(:_enumSeriesY, map_size(acc.enum_series_y) > 0 && acc.enum_series_y)
+      |> maybe_put(:_enumMembers, map_size(acc.enum_members) > 0 && acc.enum_members)
 
     if mode == :live do
       {x_min, x_max, buttons, active} = Builders.default_live_range_ms()
@@ -458,6 +281,189 @@ defmodule SecantService.PlotDB.DTypes.Struct do
       Builders.history_zoom(option, x_axes: length(option.xAxis), keep_outside: true)
     end
   end
+
+  defp accumulate_field({{field, sub_datainfo}, idx}, acc, ctx) do
+    dtype_mod = DTypePlot.for_datainfo(sub_datainfo)
+    is_enum = sub_datainfo["type"] == "enum"
+    val_series_name = "#{ctx.param_name}.#{field}"
+    top = "#{Float.round(ctx.top_offset + idx * ctx.row_h, 1)}%"
+
+    {field_series, y_type_opts, new_esy, new_em} =
+      build_field_series(field, sub_datainfo, dtype_mod, is_enum, val_series_name, ctx)
+
+    indexed = Enum.map(field_series, &Map.merge(&1, %{xAxisIndex: idx, yAxisIndex: idx}))
+    count = length(indexed)
+
+    {final_series, new_legend, new_sci} =
+      colorize_field_series(indexed, dtype_mod, is_enum, acc.legend_names, acc.scalar_color_idx)
+
+    fsi =
+      indexed
+      |> Enum.with_index(acc.series_count)
+      |> Enum.reduce(acc.field_series_indices, fn {s, i}, map -> Map.put(map, s[:name], i) end)
+
+    %{
+      acc
+      | grids: [field_grid(top, ctx.row_height) | acc.grids],
+        x_axes: [field_x_axis(idx, ctx.last_idx) | acc.x_axes],
+        y_axes: [field_y_axis(y_type_opts, idx, sub_datainfo, dtype_mod, is_enum) | acc.y_axes],
+        series: acc.series ++ final_series,
+        field_dtypes: [{field, dtype_mod} | acc.field_dtypes],
+        enum_series_y: Map.merge(acc.enum_series_y, new_esy),
+        enum_members: Map.merge(acc.enum_members, new_em),
+        series_count: acc.series_count + count,
+        visual_maps:
+          maybe_add_visual_map(
+            acc.visual_maps,
+            dtype_mod,
+            acc.series_count,
+            count,
+            indexed,
+            top,
+            ctx.row_height,
+            idx
+          ),
+        legend_names: new_legend,
+        field_series_indices: fsi,
+        scalar_color_idx: new_sci
+    }
+  end
+
+  defp build_field_series(field, sub_datainfo, _dtype_mod, true, val_series_name, %{
+         ts: ts,
+         vals: vals,
+         target: {t_ts, t_vals}
+       }) do
+    members = sub_datainfo["members"] || %{}
+    field_vals = extract_field(vals, field)
+    t_field_vals = extract_field(t_vals, field)
+
+    v_s = EnumDType.enum_series(val_series_name, ts, field_vals, members, "value")
+    t_s = EnumDType.enum_series("target.#{field}", t_ts, t_field_vals, members, "target")
+
+    y_opts = %{
+      type: "category",
+      data: ["target", "value"],
+      axisTick: %{show: false},
+      axisLine: %{show: false}
+    }
+
+    info = EnumDType.enum_int_to_info(members)
+
+    {[v_s, t_s], y_opts, %{val_series_name => "value", "target.#{field}" => "target"},
+     %{val_series_name => info, "target.#{field}" => info}}
+  end
+
+  defp build_field_series(field, sub_datainfo, dtype_mod, is_enum, val_series_name, ctx) do
+    field_vals = extract_field(ctx.vals, field)
+    raw = dtype_mod.build_series(val_series_name, ctx.ts, field_vals, sub_datainfo)
+
+    em =
+      if is_enum,
+        do: %{val_series_name => EnumDType.enum_int_to_info(sub_datainfo["members"] || %{})},
+        else: %{}
+
+    extra =
+      case ctx.target do
+        {t_ts, t_vals} ->
+          dtype_mod.build_series(
+            "target.#{field}",
+            t_ts,
+            extract_field(t_vals, field),
+            sub_datainfo
+          )
+
+        nil ->
+          []
+      end
+
+    if dtype_mod == ArrayHeatmap do
+      array_len =
+        max(
+          Channels.declared_length(sub_datainfo, max: Channels.max_drawn_length()) || 0,
+          ArrayHeatmap.max_len(field_vals)
+        )
+
+      y_opts = ArrayHeatmap.index_axis(array_len) |> Map.drop([:name, :nameGap])
+      {array_series(raw, extra, val_series_name, "target.#{field}", array_len), y_opts, %{}, em}
+    else
+      y_opts =
+        if is_enum,
+          do: %{type: "value", axisLabel: %{show: false}, splitLine: %{show: false}},
+          else: %{type: "value", splitNumber: 3, axisLabel: %{hideOverlap: true}}
+
+      {raw ++ extra, y_opts, %{}, em}
+    end
+  end
+
+  defp extract_field(vals, field),
+    do: Enum.map(vals, fn v -> if is_map(v), do: Map.get(v, field), else: nil end)
+
+  defp field_grid(top, row_height) do
+    %{
+      show: true,
+      left: 96,
+      right: 90,
+      top: top,
+      height: "#{Float.round(row_height, 1)}%",
+      containLabel: false,
+      borderWidth: 0
+    }
+  end
+
+  defp field_x_axis(idx, last_idx) when idx == last_idx, do: %{gridIndex: idx, type: "time"}
+
+  defp field_x_axis(idx, _last_idx),
+    do: %{gridIndex: idx, type: "time", axisLabel: %{show: false}, axisTick: %{show: false}}
+
+  defp field_y_axis(y_type_opts, idx, sub_datainfo, dtype_mod, is_enum) do
+    unit = Map.get(sub_datainfo, "unit")
+
+    if not is_enum and dtype_mod != ArrayHeatmap and unit not in [nil, ""] do
+      Map.merge(y_type_opts, %{
+        gridIndex: idx,
+        name: unit,
+        nameLocation: "middle",
+        nameRotate: 90,
+        nameGap: 56
+      })
+    else
+      Map.put(y_type_opts, :gridIndex, idx)
+    end
+  end
+
+  defp maybe_add_visual_map(vms, ArrayHeatmap, sc, count, indexed, top, row_height, idx) do
+    vm_indices = if count == 1, do: sc, else: Enum.to_list(sc..(sc + count - 1))
+
+    vm =
+      ArrayHeatmap.heatmap_visual_map(vm_indices, top, "#{Float.round(row_height, 1)}%")
+      |> Map.merge(heat_range(indexed))
+      |> Map.put(:_row, idx)
+
+    [vm | vms]
+  end
+
+  defp maybe_add_visual_map(vms, _dtype_mod, _sc, _count, _indexed, _top, _row_height, _idx),
+    do: vms
+
+  defp colorize_field_series(indexed, dtype_mod, is_enum, legend_names, sci)
+       when dtype_mod == ArrayHeatmap or is_enum do
+    {indexed, legend_names, sci}
+  end
+
+  defp colorize_field_series(indexed, _dtype_mod, false, legend_names, sci) do
+    colored =
+      indexed
+      |> Enum.with_index(sci)
+      |> Enum.map(fn {s, ci} ->
+        Map.put(s, :itemStyle, %{color: Enum.at(@palette, rem(ci, length(@palette)))})
+      end)
+
+    {colored, legend_names ++ Enum.map(indexed, & &1.name), sci + length(indexed)}
+  end
+
+  defp maybe_put(map, _key, value) when value in [nil, false], do: map
+  defp maybe_put(map, key, value), do: Map.put(map, key, value)
 
   # ---------------------------------------------------------------------------
 

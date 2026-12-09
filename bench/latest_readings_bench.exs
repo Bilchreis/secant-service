@@ -7,7 +7,7 @@ defmodule SecantService.SecNodes.LatestReadingsBenchTest do
   decompress under 30 000 rows (design.md, *Query count*); so must the
   mount's queries.
 
-  Excluded by default; run with `mix test --only timescale_bench`.
+  Run with `mix test bench/latest_readings_bench.exs`.
   """
   use SecantService.DataCase, async: false
 
@@ -15,7 +15,6 @@ defmodule SecantService.SecNodes.LatestReadingsBenchTest do
   alias SecantService.Repo
   alias SecantService.SecNodes
 
-  @moduletag :timescale_bench
   @moduletag timeout: 600_000
 
   @day 86_400

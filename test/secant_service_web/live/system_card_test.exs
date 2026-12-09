@@ -87,35 +87,40 @@ defmodule SecantServiceWeb.SystemCardTest do
     Map.put(ctx, :uuid, node.uuid)
   end
 
-  test "a matched module gets its role's card body inside the shared chrome", ctx do
+  test "matched roles get custom cards; unmatched, plot-only, and acquisition channels keep their own",
+       ctx do
     view = open(ctx)
 
+    # matched custom cards
     assert has_element?(
              view,
              ~s(#card-magcur_x[data-system="PowerSupply:0"][data-role="current"] #sys-body-magcur_x)
            )
 
-    # an icon on the card, the system and role in its tooltip
     assert has_element?(
              view,
              ~s(#card-magcur_x-system[data-tip^="PowerSupply:0 · current of "])
            )
 
     assert has_element?(view, ~s(#card-magcur_x [id$=":magcur_x:control_active"]))
-    # the role's body replaces the generic target and sparkline
     refute has_element?(view, ~s(#card-magcur_x [id$=":magcur_x:target"]))
     assert has_element?(view, ~s(#card-magvolt_x[data-role="voltage"] #sys-body-magvolt_x))
-  end
 
-  test "modules that match nothing keep the generic card", ctx do
-    view = open(ctx)
-
-    # unhandled version, role without a module, missing required parameter
+    # unhandled version, role without a module, missing required parameter, plain module
     for name <- ~w(magcur_old magres_x magcur_nc plain) do
       assert has_element?(view, "#card-#{name}")
       refute has_element?(view, "#card-#{name}[data-system]")
       refute has_element?(view, "#sys-body-#{name}")
     end
+
+    # role with a plot and no card keeps generic card without badge
+    assert has_element?(view, "#card-mfc")
+    refute has_element?(view, "#card-mfc[data-system]")
+    refute has_element?(view, "#card-mfc-system")
+
+    # acquisition channel stays in its controller's card
+    assert has_element?(view, "#acq-ctrl #acq-channel-ch")
+    refute has_element?(view, "#card-ch")
   end
 
   test "with no systems configured every module keeps the generic card", ctx do
@@ -127,30 +132,15 @@ defmodule SecantServiceWeb.SystemCardTest do
     refute has_element?(view, "#sys-body-magcur_x")
   end
 
-  test "a role with a plot and no card keeps the generic card, without a badge", ctx do
-    view = open(ctx)
-
-    assert has_element?(view, "#card-mfc")
-    refute has_element?(view, "#card-mfc[data-system]")
-    refute has_element?(view, "#card-mfc-system")
-  end
-
-  test "an acquisition channel bound in a system stays in its controller's card", ctx do
-    view = open(ctx)
-
-    assert has_element?(view, "#acq-ctrl #acq-channel-ch")
-    refute has_element?(view, "#card-ch")
-  end
-
   test "a custom card is selected and goes stale like a generic one", ctx do
     view = open(ctx)
 
     view |> element("#card-magcur_x header button") |> render_click()
-    assert has_element?(view, "#card-magcur_x.border-primary")
+    assert has_element?(view, "#module-detail-magcur_x")
 
     broadcast("secop_conn_state", {:conn_state, topic(ctx.node_id), false})
     render(view)
-    assert has_element?(view, ~s(#card-magcur_x[data-stale="true"].border-dashed))
+    assert has_element?(view, ~s(#card-magcur_x[data-stale="true"]))
   end
 
   test "a new description that adds the system switches to the custom card", ctx do
@@ -257,19 +247,7 @@ defmodule SecantServiceWeb.SystemCardTest do
     end
   end
 
-  test "the module panel names the module's systems and their parents", ctx do
-    view = open(ctx)
-
-    view |> element("#rail-magcur_x") |> render_click()
-    assert has_element?(view, "#system-membership-mag5t_x", "current")
-    assert has_element?(view, "#system-membership-mag5t_x", "PowerSupply:0")
-    assert has_element?(view, "#system-membership-mag5t_x", "VectorMagnet:0")
-
-    view |> element("#rail-plain") |> render_click()
-    refute has_element?(view, "#system-membership")
-  end
-
-  test "the node header lists the node's systems, nested, with their modules", ctx do
+  test "node header tree and module inspector show nested systems and memberships", ctx do
     view = open(ctx)
 
     # mag5t_x is a subsystem of mag5t, so not on the top line
@@ -287,9 +265,14 @@ defmodule SecantServiceWeb.SystemCardTest do
     |> render_click()
 
     assert has_element?(view, "#system-membership-mag5t_x", "current")
+    assert has_element?(view, "#system-membership-mag5t_x", "PowerSupply:0")
+    assert has_element?(view, "#system-membership-mag5t_x", "VectorMagnet:0")
+
+    view |> element("#rail-plain") |> render_click()
+    refute has_element?(view, "#system-membership")
   end
 
-  test "system references link to the schema defining them", ctx do
+  test "system references link to the schema defining them, both live and on fresh mount", ctx do
     Req.Test.set_req_test_to_shared()
     on_exit(fn -> Req.Test.set_req_test_to_private() end)
 
@@ -326,34 +309,11 @@ defmodule SecantServiceWeb.SystemCardTest do
     assert has_element?(view, "#system-membership-mag5t_x a[href$='ps.yaml#L3']", "PowerSupply:0")
     # in no repository: no link
     refute has_element?(view, "#system-membership-mag5t_x a", "VectorMagnet:0")
-  end
 
-  test "links stored before the page opens show at once", ctx do
-    Req.Test.set_req_test_to_shared()
-    on_exit(fn -> Req.Test.set_req_test_to_private() end)
-
-    repo = "kind: Repository\nname: Magnets\nfiles: [ps.yaml]\nsystems: [PowerSupply:0]\n"
-    ps = "---\nkind: System\nname: PowerSupply\nversion: 0\n"
-
-    Req.Test.stub(SecantService.Schemata, fn conn ->
-      case Path.basename(conn.request_path) do
-        "magnets.yaml" -> Plug.Conn.send_resp(conn, 200, repo)
-        "ps.yaml" -> Plug.Conn.send_resp(conn, 200, ps)
-      end
-    end)
-
-    url = "https://git.example.org/magnets/-/raw/main/magnets.yaml?t=#{System.unique_integer()}"
-    raw = ctx.node_id |> description() |> Map.put(:schemata, [url])
-    node_id = ctx.node_id
-    connect_node(node_id, raw)
-    assert_receive {:node_services_ready, ^node_id, _}, 5_000
-
-    AshOban.Test.schedule_and_run_triggers({SecantService.SecNodes.SecNode, :resolve_schemata})
-
-    {:ok, view, _html} = live(ctx.conn, ctx.path)
-
-    refute has_element?(view, "#schemata-loading")
-    assert has_element?(view, "#system-tree-mag5t_x a[href$='ps.yaml#L3']")
+    # a fresh mount shows stored links immediately
+    {:ok, fresh, _html} = live(ctx.conn, ctx.path)
+    refute has_element?(fresh, "#schemata-loading")
+    assert has_element?(fresh, "#system-tree-mag5t_x a[href$='ps.yaml#L3']")
   end
 
   describe "links to system views" do

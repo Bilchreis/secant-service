@@ -6,6 +6,7 @@
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line p-2">
         <div role="tablist" class="flex flex-wrap items-center gap-1">
           <button
+            type="button"
             role="tab"
             class={[
               "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
@@ -18,6 +19,7 @@
             <.icon name="hero-server" class="size-4" /> Active
           </button>
           <button
+            type="button"
             role="tab"
             class={[
               "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
@@ -30,6 +32,7 @@
             <.icon name="hero-archive-box" class="size-4" /> Archived
           </button>
           <button
+            type="button"
             role="tab"
             class={[
               "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
@@ -42,6 +45,7 @@
             <.icon name="hero-trash" class="size-4" /> Trashed
           </button>
           <button
+            type="button"
             role="tab"
             class={[
               "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
@@ -54,6 +58,7 @@
             <.icon name="hero-star" class="size-4" /> Favourites
           </button>
           <button
+            type="button"
             role="tab"
             class={[
               "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
@@ -68,6 +73,7 @@
         </div>
         <div class="flex gap-2">
           <button
+            type="button"
             id="cleanup-old-nodes-btn"
             class="btn btn-ghost btn-sm border-line"
             phx-click="trigger_cleanup"
@@ -77,6 +83,7 @@
           </button>
           <%= if @state_filter == :trashed do %>
             <button
+              type="button"
               id="purge-trashed-nodes-btn"
               class="btn btn-error btn-sm"
               phx-click="trigger_purge"
@@ -87,7 +94,7 @@
           <% end %>
         </div>
       </div>
-      <div class="min-h-[600px] overflow-x-auto">
+      <div class="overflow-x-auto">
         <AshPagify.Components.table
           items={@sec_nodes}
           meta={@meta}
@@ -96,6 +103,7 @@
         >
           <:col :let={sec_node} label="" field={nil} class="w-12">
             <button
+              type="button"
               id={"fav-btn-#{sec_node.uuid}"}
               class={[
                 "btn btn-ghost btn-sm btn-circle transition-all duration-200",
@@ -106,6 +114,13 @@
               ]}
               phx-click="toggle_favourite"
               phx-value-uuid={sec_node.uuid}
+              aria-pressed={to_string(sec_node.favourite)}
+              aria-label={
+                if(sec_node.favourite,
+                  do: "Remove #{sec_node.equipment_id} from favourites",
+                  else: "Add #{sec_node.equipment_id} to favourites"
+                )
+              }
               title={
                 if(sec_node.favourite, do: "Remove from favourites", else: "Add to favourites")
               }
@@ -126,10 +141,12 @@
           </:col>
           <:col :let={sec_node} label="UUID" field={:uuid} class="w-28">
             <div class="flex">
-              <div
-                class="tooltip tooltip-right -mx-1 cursor-pointer whitespace-nowrap rounded px-1 py-0.5 transition-colors hover:bg-base-200"
+              <button
+                type="button"
+                class="tooltip tooltip-right -mx-1 cursor-pointer whitespace-nowrap rounded px-1 py-0.5 text-left transition-colors hover:bg-base-200"
                 data-tip={sec_node.uuid}
                 data-copy={sec_node.uuid}
+                aria-label={"Copy UUID #{sec_node.uuid}"}
                 phx-hook="CopyToClipboard"
                 id={"uuid-#{sec_node.uuid}"}
               >
@@ -138,7 +155,7 @@
                   name="hero-clipboard-document"
                   class="w-3 h-3 ml-1 inline-block opacity-50"
                 />
-              </div>
+              </button>
             </div>
           </:col>
           <:col :let={sec_node} label="Equipment ID" field={:equipment_id}>
@@ -202,8 +219,8 @@
                 View data
               </.link>
               <button
+                type="button"
                 id={"json-btn-#{sec_node.uuid}"}
-                onclick="json_modal.showModal()"
                 class="btn btn-ghost btn-xs font-normal"
                 phx-click="open_json_modal"
                 phx-value-uuid={sec_node.uuid}
@@ -213,6 +230,7 @@
               </button>
               <button
                 :if={sec_node.state == :archived}
+                type="button"
                 id={"trash-btn-#{sec_node.uuid}"}
                 class="btn btn-ghost btn-xs btn-square text-muted hover:text-st-error"
                 phx-click="trash_node"
@@ -225,6 +243,7 @@
               </button>
               <button
                 :if={sec_node.state == :trashed}
+                type="button"
                 id={"restore-btn-#{sec_node.uuid}"}
                 class="btn btn-ghost btn-xs btn-square text-muted hover:text-base-content"
                 phx-click="restore_node"
@@ -249,6 +268,7 @@
       id="json_modal"
       title={@json_title}
       show={@show_json_modal}
+      on_cancel={JS.push("close_json_modal")}
     >
       <div class="overflow-auto rounded border border-line bg-base-200 p-2 font-mono text-xs">
         <pre class="whitespace-pre-wrap break-words max-h-[60vh] overflow-y-auto">{@json_content}</pre>

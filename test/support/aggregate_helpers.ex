@@ -15,9 +15,10 @@ defmodule SecantService.AggregateHelpers do
   may use a database at a time.
   """
 
-  import ExUnit.Callbacks, only: [on_exit: 1]
+  import ExUnit.Callbacks, only: [on_exit: 1, on_exit: 2]
 
   alias Ecto.Adapters.SQL.Sandbox
+  alias SecantService.PlotDB.Aggregates
   alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.AggregateViews
@@ -62,22 +63,57 @@ defmodule SecantService.AggregateHelpers do
   @doc """
   A parameter with `datainfo` on a new SEC node, deleted with its readings
   in `on_exit`. Call it inside `unboxed/1`.
+
+  All nodes created in a test share one `on_exit` callback so the continuous
+  aggregate views refresh once per test rather than once per parameter.
   """
   def parameter!(datainfo) do
-    {node, parameter} =
+    {_node, parameter} =
       SecantService.Generators.node_with_parameter(
         node: [equipment_id: "aggregates_#{System.unique_integer([:positive])}"],
         datainfo: datainfo
       )
 
-    on_exit(fn ->
+    on_exit({__MODULE__, :cleanup}, fn ->
       unboxed(fn ->
-        Repo.query!("DELETE FROM sec_nodes WHERE uuid = $1", [Ecto.UUID.dump!(node.uuid)])
+        Repo.query!("DELETE FROM sec_nodes WHERE equipment_id LIKE 'aggregates\\_%'")
         Enum.each(AggregateViews.views(), &refresh!/1)
       end)
     end)
 
     parameter
+  end
+
+  @doc """
+  Inserts `count` readings of `param`, `step_s` seconds apart from `start`,
+  with values from `value_fun`; returns them as `{value, time}`.
+  """
+  def seed(param, %DateTime{} = start, count, step_s, value_fun) do
+    readings =
+      for i <- 0..(count - 1), do: {value_fun.(i), DateTime.add(start, i * step_s, :second)}
+
+    insert!(param, readings)
+    readings
+  end
+
+  @doc """
+  A whole hour strictly after `after_time` (or after `reading_numbers_1m`'s
+  watermark when omitted) and after 2032, so buckets are never materialized
+  by earlier tests.
+  """
+  def fresh_start(after_time \\ :watermark, offset_hours \\ 1) do
+    base =
+      case after_time do
+        :watermark -> Aggregates.materialized_until("reading_numbers_1m")
+        t -> t
+      end
+
+    t =
+      if base && DateTime.after?(base, ~U[2032-01-01 00:00:00Z]),
+        do: base,
+        else: ~U[2032-01-01 00:00:00Z]
+
+    %{DateTime.add(t, offset_hours, :hour) | minute: 0, second: 0, microsecond: {0, 6}}
   end
 
   @doc "Inserts `{value, %DateTime{}}` readings the way the app stores them."

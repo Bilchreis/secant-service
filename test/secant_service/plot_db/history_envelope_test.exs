@@ -12,7 +12,6 @@ defmodule SecantService.PlotDB.HistoryEnvelopeTest do
 
   import SecantService.AggregateHelpers
 
-  alias SecantService.PlotDB.Aggregates
   alias SecantService.PlotDB.History
   alias SecantService.PlotDB.History.Envelope
   alias SecantService.Repo
@@ -25,26 +24,6 @@ defmodule SecantService.PlotDB.HistoryEnvelopeTest do
   @opts [envelope: true, max_raw: 50, max_buckets: 120]
 
   defp ms(%DateTime{} = t), do: DateTime.to_unix(t, :millisecond)
-
-  # a whole hour after the views' watermark and after 2032 (other tests'
-  # readings), so the test's buckets have never been materialized
-  defp fresh_start do
-    t = Aggregates.materialized_until("reading_numbers_1m")
-
-    t =
-      if t && DateTime.after?(t, ~U[2032-01-01 00:00:00Z]), do: t, else: ~U[2032-01-01 00:00:00Z]
-
-    %{DateTime.add(t, 2, :hour) | minute: 0, second: 0, microsecond: {0, 6}}
-  end
-
-  # a reading every `step_s` seconds over `count` steps from `start`
-  defp seed(param, start, count, step_s, value_fun) do
-    readings =
-      for i <- 0..(count - 1), do: {value_fun.(i), DateTime.add(start, i * step_s, :second)}
-
-    insert!(param, readings)
-    readings
-  end
 
   defp refresh(from, to), do: refresh!("reading_numbers_1m", from, to)
 

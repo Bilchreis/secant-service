@@ -214,19 +214,12 @@ defmodule SecantService.PlotDB.Builders do
            parameter.name
          ) do
       {:ok, %{data_report: [value, %{t: ts}]}} when is_number(ts) ->
-        {[stringify_keys(value)], [round(ts * 1000)]}
+        {[SecantService.ValuePath.stringify(value)], [round(ts * 1000)]}
 
       _ ->
         {[], []}
     end
   end
-
-  # Values from the node services carry atom keys; stored readings do not.
-  defp stringify_keys(%{} = map),
-    do: Map.new(map, fn {k, v} -> {to_string(k), stringify_keys(v)} end)
-
-  defp stringify_keys(list) when is_list(list), do: Enum.map(list, &stringify_keys/1)
-  defp stringify_keys(value), do: value
 
   @doc """
   Zoom for a historical plot: mouse-wheel / drag zoom on its time axes, a

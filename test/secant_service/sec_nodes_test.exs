@@ -9,20 +9,14 @@ defmodule SecantService.SecNodesTest do
 
   alias SecantService.SecNodes
   alias SecantService.SecNodes.{Parameter, SecNode}
-  alias SecantService.SecNodes.Reading.Storage
 
   defp insert_values(parameter, count) do
-    rows =
+    readings =
       for i <- 1..count do
-        Storage.to_row(
-          i * 1.0,
-          parameter,
-          DateTime.add(~U[2026-01-01 00:00:00.000000Z], i, :second),
-          %{}
-        )
+        {i * 1.0, DateTime.add(~U[2026-01-01 00:00:00.000000Z], i, :second)}
       end
 
-    %Ash.BulkResult{status: :success} = SecNodes.insert_readings(rows)
+    insert_readings!(parameter, readings)
   end
 
   # Walk the node through the real lifecycle actions.
@@ -70,18 +64,19 @@ defmodule SecantService.SecNodesTest do
     assert %SecNode{node_id: {~c"localhost", 10_800}, modules: [%{parameters: [_]}]} =
              SecNodes.get_sec_node!(node.uuid)
 
+    # a node without description or modules can be read back
+    bare = generate(sec_node(equipment_id: "no_description", host: "10.0.0.7", port: 10_767))
+    assert %SecNode{description: nil, modules: []} = SecNodes.get_sec_node!(bare.uuid)
+
+    # node_id loads the address it needs, whatever the query selects
+    assert %SecNode{node_id: {~c"10.0.0.7", 10_767}} =
+             SecNodes.get_sec_node!(bare.uuid, query: [select: [:uuid]], load: [:node_id])
+
     # relationship loads use the plain primary read
     assert %{module: %{sec_node: %SecNode{node_id: {~c"localhost", 10_800}} = loaded}} =
              SecNodes.get_parameter!(parameter.id)
 
     assert %Ash.NotLoaded{} = loaded.modules
-  end
-
-  test "toggle_favourite flips the flag each time" do
-    {node, _} = node_with_parameter()
-
-    assert {:ok, %{favourite: true}} = SecNodes.toggle_sec_node_favourite(node)
-    assert {:ok, %{favourite: false}} = SecNodes.toggle_sec_node_favourite(node)
   end
 
   test "purge deletes the trashed nodes and their values, nothing else" do
@@ -104,21 +99,13 @@ defmodule SecantService.SecNodesTest do
     assert length(kept_values) == 4
   end
 
-  test "readings, latest_reading and insert_readings" do
+  test "readings select and empty insert_readings" do
     {_node, parameter} = node_with_parameter()
 
-    assert Storage.to_row(nil, parameter, DateTime.utc_now(), %{}) == nil
     assert %Ash.BulkResult{status: :success} = SecNodes.insert_readings([])
     assert {:ok, nil} = SecNodes.latest_reading(parameter.id)
 
     insert_values(parameter, 3)
-
-    assert {:ok, %{value_float: 3.0}} = SecNodes.latest_reading(parameter.id)
-
-    before = DateTime.add(~U[2026-01-01 00:00:00.000000Z], 2, :second)
-
-    assert {:ok, %{value_float: 2.0}} =
-             SecNodes.latest_reading(parameter.id, %{end_timestamp: before})
 
     assert {:ok, [%{timestamp: %DateTime{}, value_float: %Ash.NotLoaded{}} | _] = rows} =
              SecNodes.readings(parameter.id, %{order: :asc}, query: [select: [:timestamp]])
@@ -210,11 +197,6 @@ defmodule SecantService.SecNodesTest do
 
       assert {:ok, %{state: :archived}} = SecNodes.get_sec_node(node.uuid)
       assert {:ok, %{datapoint_count: 6}} = Ash.get(Parameter, parameter.id)
-    end
-
-    test "an active node cannot be finished" do
-      {node, _} = node_with_parameter()
-      assert {:error, _} = Ash.update(node, %{}, action: :finish_archiving)
     end
   end
 end

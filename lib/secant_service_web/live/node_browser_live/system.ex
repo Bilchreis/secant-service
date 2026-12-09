@@ -31,8 +31,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   state changes.
 
   The reader, the clock and the tick interval can be replaced for tests
-  (`:system_view_history_reader`, `:system_view_clock`,
-  `:system_view_tick_ms`).
+  (`:system_view_history_reader`, `:system_view_spans_reader`,
+  `:system_view_clock`, `:system_view_tick_ms`).
   """
   use SecantServiceWeb, :live_view
 
@@ -76,7 +76,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
     with {:ok, node} <- SecNodes.get_sec_node(uuid),
          {:node, match} when match != nil <- {:node, Systems.view(node, local_name)},
-         {:spans, {:ok, spans}} <- {:spans, SecNodes.spans_of_session(uuid)} do
+         {:spans, {:ok, spans}} <- {:spans, spans_reader().(uuid)} do
       slots = slots(match)
       ids = Enum.map(slots, fn {_role, parameter} -> parameter.id end) |> Enum.uniq()
       last = SecNodes.latest_readings(ids)
@@ -424,6 +424,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                     :for={speed <- @speeds}
                     type="button"
                     id={"history-speed-#{speed}"}
+                    aria-pressed={to_string(speed == @speed)}
                     class={["btn btn-xs join-item", speed == @speed && "btn-active"]}
                     phx-click="speed"
                     phx-value-speed={speed}
@@ -479,6 +480,10 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       <% end %>
     </Layouts.app>
     """
+  end
+
+  defp spans_reader do
+    Application.get_env(:secant_service, :system_view_spans_reader, &SecNodes.spans_of_session/1)
   end
 
   defp unavailable_title(:nothing_recorded, _name), do: "Nothing was recorded"

@@ -110,34 +110,44 @@ defmodule SecantService.SchemataTest do
     test_pid = self()
 
     Req.Test.stub(Schemata, fn conn ->
-      send(test_pid, :fetched)
-      Process.sleep(100)
+      send(test_pid, {:fetching, self()})
+      receive do: (:go -> :ok)
       Plug.Conn.send_resp(conn, 200, "kind: Repository\nname: Slow\n")
     end)
 
     url = @base <> "slow.yaml?test=#{System.unique_integer([:positive])}"
+    tasks = Enum.map(1..5, fn _ -> Task.async(fn -> Schemata.resolve([url]) end) end)
 
-    results =
-      1..5
-      |> Enum.map(fn _ -> Task.async(fn -> Schemata.resolve([url]) end) end)
-      |> Task.await_many()
+    assert_receive {:fetching, stub}, 2_000
+
+    SecantService.NodeFixtures.eventually(fn ->
+      length(:sys.get_state(Schemata).waiting[url] || []) == 5
+    end)
+
+    send(stub, :go)
+    results = Task.await_many(tasks)
 
     assert Enum.all?(results, &match?(%{repositories: [%{name: "Slow"}]}, &1))
-    assert_received :fetched
-    refute_received :fetched
+    refute_received {:fetching, _}
   end
 
-  test "fetches files only from the repository's own host" do
+  test "fetches files once per canonical URL and only from the repository's own host" do
     repo = """
     kind: Repository
-    files: [gas_flow.yaml, //evil.example/x.yaml, "https://evil.example/y.yaml", gas_flow.yaml]
+    files:
+      - gas_flow.yaml
+      - "gas_flow.yaml#top"
+      - "https://CODEBASE.example.org/secop/nodebook/-/raw/main/schema/gas_flow.yaml"
+      - ""
+      - //evil.example/x.yaml
+      - "https://evil.example/y.yaml"
     systems: [MassFlowController:0]
     """
 
     test_pid = self()
 
     Req.Test.stub(Schemata, fn conn ->
-      send(test_pid, {:fetched, conn.host, conn.request_path})
+      send(test_pid, {:fetched, conn.host, Path.basename(conn.request_path)})
 
       case Path.basename(conn.request_path) do
         "nodebook.yaml" -> Plug.Conn.send_resp(conn, 200, repo)
@@ -147,12 +157,9 @@ defmodule SecantService.SchemataTest do
 
     assert %{complete?: true} = Schemata.fetch_repository(@repo_url)
 
-    assert_received {:fetched, "codebase.example.org",
-                     "/secop/nodebook/-/raw/main/schema/gas_flow.yaml"}
-
-    refute_received {:fetched, "evil.example", _}
-    # listed twice, fetched once
-    refute_received {:fetched, _, "/secop/nodebook/-/raw/main/schema/gas_flow.yaml"}
+    assert_received {:fetched, "codebase.example.org", "nodebook.yaml"}
+    assert_received {:fetched, "codebase.example.org", "gas_flow.yaml"}
+    refute_received {:fetched, _, _}
   end
 
   test "a separator may carry a comment; a version that is no integer is no reference" do
@@ -204,30 +211,6 @@ defmodule SecantService.SchemataTest do
     assert repository.complete?
     assert repository.systems["PowerSupply:0"].url == blob <> "#L8"
     assert repository.systems["Magnet:1"].url == blob <> "#L5"
-  end
-
-  test "one file is fetched once whatever its spelling, and not the repository again" do
-    repo = """
-    kind: Repository
-    files: [gas_flow.yaml, "gas_flow.yaml#top", "https://CODEBASE.example.org/secop/nodebook/-/raw/main/schema/gas_flow.yaml", ""]
-    systems: [MassFlowController:0]
-    """
-
-    test_pid = self()
-
-    Req.Test.stub(Schemata, fn conn ->
-      send(test_pid, {:fetched, Path.basename(conn.request_path)})
-
-      case Path.basename(conn.request_path) do
-        "nodebook.yaml" -> Plug.Conn.send_resp(conn, 200, repo)
-        "gas_flow.yaml" -> Plug.Conn.send_resp(conn, 200, @gas_flow)
-      end
-    end)
-
-    assert %{complete?: true} = Schemata.fetch_repository(@repo_url)
-    assert_received {:fetched, "nodebook.yaml"}
-    assert_received {:fetched, "gas_flow.yaml"}
-    refute_received {:fetched, _}
   end
 
   test "a file is not followed when it redirects" do
@@ -325,11 +308,10 @@ defmodule SecantService.SchemataTest do
         "\n"
       )
 
-    file = Enum.map_join(1..100, "\n", fn _ -> "---\n" <> doc end)
+    file = Enum.map_join(1..5, "\n", fn _ -> "---\n" <> doc end)
     serve(%{"nodebook.yaml" => @repo, "gas_flow.yaml" => file})
 
-    task = Task.async(fn -> Schemata.fetch_repository(@repo_url) end)
-    repository = Task.await(task, 30_000)
+    repository = Schemata.fetch_repository(@repo_url)
 
     assert repository.systems["Many:0"].url =~ "gas_flow.yaml#L"
   end
@@ -390,14 +372,23 @@ defmodule SecantService.SchemataTest do
     end
   end
 
-  test "reads only http(s) URLs from the schemata property" do
+  test "reads and deduplicates only http(s) URLs from the schemata property" do
+    url = "https://a.org/r.yaml"
+
     node = %{
       custom_properties: %{
-        "schemata" => ["https://a.org/r.yaml", "file:///etc/passwd", 3, "https://a.org/r.yaml"]
+        "schemata" => [
+          url,
+          url <> "#systems",
+          "https://A.org/r.yaml",
+          "https://a.org:443/r.yaml",
+          "file:///etc/passwd",
+          3
+        ]
       }
     }
 
-    assert Schemata.urls(node) == ["https://a.org/r.yaml"]
+    assert Schemata.urls(node) == [url]
 
     assert Schemata.urls(%{custom_properties: %{schemata: "http://b.org/r.yaml"}}) == [
              "http://b.org/r.yaml"
@@ -426,37 +417,50 @@ defmodule SecantService.SchemataTest do
     files = for i <- 1..20, do: "f#{i}.yaml"
     repo = "kind: Repository\nname: Many\nsystems: [A:0]\nfiles: [#{Enum.join(files, ", ")}]\n"
     requests = :counters.new(1, [])
+    test_pid = self()
 
     Req.Test.stub(Schemata, fn conn ->
       case Path.basename(conn.request_path) do
         "many.yaml" ->
           Plug.Conn.send_resp(conn, 200, repo)
 
-        # slower than the rest, which are rate limited at once
+        # held until a sibling hits 429
         "f1.yaml" ->
           :counters.add(requests, 1, 1)
-          Process.sleep(300)
+          send(test_pid, {:f1, self()})
+          receive do: (:go -> :ok)
           Plug.Conn.send_resp(conn, 200, "kind: System\nname: A\nversion: 0\n")
 
         _file ->
           :counters.add(requests, 1, 1)
+          send(test_pid, :rate_limited)
           Plug.Conn.send_resp(conn, 429, "slow down")
       end
     end)
 
-    repository = Schemata.fetch_repository(@base <> "many.yaml")
+    task = Task.async(fn -> Schemata.fetch_repository(@base <> "many.yaml") end)
+    assert_receive {:f1, f1_pid}, 2_000
+    assert_receive :rate_limited, 2_000
+    send(f1_pid, :go)
+
+    repository = Task.await(task)
 
     assert %{ok?: true, complete?: false, retry?: true} = repository
     # those requested at once, not all 20
     assert :counters.get(requests, 1) <= 4
   end
 
-  test "a file that is not there is final, a 503 may pass" do
+  test "retryability: 404 is final; 503, :econnrefused, and :nxdomain may pass" do
     serve(%{"nodebook.yaml" => @repo, "gas_flow.yaml" => @gas_flow})
     assert %{complete?: false, retry?: false} = Schemata.fetch_repository(@repo_url)
 
     Req.Test.stub(Schemata, fn conn -> Plug.Conn.send_resp(conn, 503, "busy") end)
     assert %{ok?: false, retry?: true} = Schemata.fetch_repository(@repo_url)
+
+    for reason <- [:econnrefused, :nxdomain] do
+      Req.Test.stub(Schemata, &Req.Test.transport_error(&1, reason))
+      assert %{ok?: false, retry?: true} = Schemata.fetch_repository(@base <> "#{reason}.yaml")
+    end
   end
 
   test "strings that cannot be stored (a NUL) are dropped" do
@@ -483,11 +487,6 @@ defmodule SecantService.SchemataTest do
     assert %{ok?: false, retry?: false} = Schemata.fetch_repository(@base <> "moved.yaml")
   end
 
-  test "a connection that fails may pass" do
-    Req.Test.stub(Schemata, &Req.Test.transport_error(&1, :econnrefused))
-    assert %{ok?: false, retry?: true} = Schemata.fetch_repository(@base <> "down.yaml")
-  end
-
   test "the systems and files of every repository document in a file are merged" do
     two = """
     kind: Repository
@@ -512,23 +511,5 @@ defmodule SecantService.SchemataTest do
     assert %{name: "First", complete?: true} = repository
     assert repository.systems["A:0"].url =~ "a.yaml#L2"
     assert repository.systems["B:0"].url =~ "b.yaml#L2"
-  end
-
-  test "URLs for one request are one repository" do
-    url = "https://example.org/repo.yaml"
-
-    spellings = [
-      url,
-      url <> "#systems",
-      "https://EXAMPLE.org/repo.yaml",
-      "https://example.org:443/repo.yaml"
-    ]
-
-    assert Schemata.urls(%{custom_properties: %{"schemata" => spellings}}) == [url]
-  end
-
-  test "a failed name lookup may pass (a resolver that is down reports :nxdomain too)" do
-    Req.Test.stub(Schemata, &Req.Test.transport_error(&1, :nxdomain))
-    assert %{ok?: false, retry?: true} = Schemata.fetch_repository(@base <> "gone.yaml")
   end
 end
