@@ -11,34 +11,14 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
   @state_types "('enum','bool')"
   @element_types "('double','int','scaled','enum','bool')"
 
-  # Nonzero JSON numbers whose magnitude is at most this round to zero as
-  # float8, and the cast raises: half the smallest subnormal double, rounded
-  # up in the last digit. The exact bound, 2^-1075, would need over a thousand
-  # digits, and the band between them can't occur: stored numbers come from
-  # Elixir floats, written as the shortest decimal of a double (5.0e-324 and up).
+  # Bounds preventing float8 underflow/overflow casts from JSON numbers.
   @float8_min "2.4703282292062328e-324"
-  # the largest finite double as an exact integer, the bound Reading.Storage
-  # uses for integers in a float column
   @float8_max "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368"
 
-  # The reading's time in epoch microseconds, as an exact float8 (until
-  # 2106-02-07, when epoch seconds reach 2^32). `date_part` keeps this in
-  # float8; `extract` would compute in numeric, at twice the cost.
+  # Epoch microseconds in float8 (`extract` uses numeric at twice the cost).
   @t ~S|round(date_part('epoch', r."timestamp") * 1e6)|
 
-  # Refresh batches, in buckets: 6 hours of readings for the 1-minute views,
-  # a day for the 1-hour views. Each batch commits on its own, and a run works
-  # through all pending batches. Timed with one policy run (`CALL run_job`) of
-  # a copy of reading_numbers_1m on the bench database (72 h, 8 parameters,
-  # 1.07 M readings including a 50-element array):
-  #
-  #   buckets_per_batch   batches   dense 72 h   + 30 days of sparse readings
-  #   60                  72        16.5 s       17.5 s
-  #   360                 12        12.3 s       12.6 s
-  #   1440                3         13.6 s
-  #
-  # The 1-hour view's run over the same 72 h took 0.35 s with 24 and 0.30 s
-  # with 168 buckets per batch.
+  # Buckets per policy refresh batch: 6 hours for 1m views, 1 day for 1h views.
   @minute_batch 360
   @hour_batch 24
 
@@ -82,10 +62,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     ]
   end
 
-  # The 1-minute view over readings, with its columnstore and a refresh
-  # policy. Policies process the whole range (start_offset NULL), oldest
-  # first, and as many batches per run as are pending: see design decision 7
-  # of add-reading-aggregates.
+  # 1-minute views with columnstore and oldest-first refresh policy.
   defp minute_view(name, select) do
     view(name, select, [
       """
@@ -118,9 +95,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # The 1-hour rollups (design decision 5). `count` is cast back to bigint,
-  # since sum(bigint) is numeric. The bucket is grouped by its expression:
-  # `bucket` alone would be the 1-minute column.
+  # 1-hour rollups: cast count back to bigint and group by the bucket expression.
   defp number_rollup(keys) do
     """
     SELECT
@@ -183,20 +158,9 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
   # migration code that runs one SQL command
   defp execute(sql), do: ~s|execute(~S"""\n#{String.trim(sql)}\n""")\n|
 
-  # Unpacks the direct members of a struct or tuple reading: one row per
-  # member value, with `idx` 1 for a scalar member, 1.. for the elements of an
-  # array member, and 0 (type `length`) for an array member's length. `type`
-  # is the declared (element) type. Members of any other type, members the
-  # datainfo doesn't declare, and readings or members of the wrong JSON shape
-  # yield nothing. An array member yields nothing either unless every element
-  # fits its type, as a top-level array that doesn't is kept as JSON and not
-  # aggregated (see Reading.Storage). Scalar members are checked by the views.
-  #
-  # One SELECT, not STRICT, so Postgres can inline it into the view's query.
-  # The argument is not called `value`: `jsonb_each` and
-  # `jsonb_array_elements` have a `value` column that would shadow it. Every
-  # call that fails on the wrong JSON type is inside a CASE that checks it
-  # first, since Postgres may evaluate WHERE conditions in any order.
+  # Unpacks direct struct/tuple members (idx 1 for scalars, 0 for array length,
+  # 1.. for array elements). Single non-STRICT SELECT so Postgres can inline it;
+  # JSON type checks stay inside CASE since WHERE order is unspecified.
   defp member_values_function do
     array_ok = """
     CASE WHEN m.di ->> 'type' = 'array'
@@ -246,12 +210,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Whether the JSON value `v` fits the declared type `type` (both SQL), as
-  # Reading.Storage decides for a top-level value: a double within float8, an
-  # int, scaled or enum a whole number within bigint, a bool a boolean. A
-  # whole-number float counts as an integer: once in jsonb it can't reliably
-  # be told from one (Jason writes 1000.0 as 1.0e3), unlike a top-level value, whose
-  # Elixir type Reading.Storage sees.
+  # Whether JSON value `v` fits declared `type` (whole-number floats count as int).
   defp fits(type, v) do
     """
     CASE
@@ -274,11 +233,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Numbers of double, int and scaled parameters and arrays of them, and the
-  # length (idx 0) of every aggregated array. `e.elements` is one array per
-  # reading: the scalar alone (idx 1), or the length followed by the
-  # elements (idx 0..). The length comes from the typed array columns only,
-  # so a reading kept as JSON gets no length, and NULLs fail the range guard.
+  # Scalar numbers (idx 1), numeric array lengths (idx 0) and elements (idx 1..).
   defp numbers_1m do
     """
     SELECT
@@ -386,11 +341,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # A member's number, or NULL. Every cast comes after the checks that make
-  # it safe, in nested CASEs, because Postgres doesn't guarantee the order in
-  # which AND conditions are evaluated. JSON holds numbers float8 can't, such
-  # as 1e400 and 1e-400, so the range is checked as numeric first; ints and
-  # scaled must be whole numbers within bigint (see fits/2).
+  # Guarded JSON-to-float8 cast (nested CASE enforces check order before casting).
   defp member_number do
     """
     CASE WHEN jsonb_typeof(m.v) = 'number' THEN
@@ -429,9 +380,8 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # The number columns: extremes as [value, time, id] keys and first and last
-  # as [time, id, value] keys, so ties go to the earliest reading and then the
-  # lower id (design decision 5), and the float8 sum and count for the mean.
+  # Extremes as [value, time, id] and first/last as [time, id, value] so ties
+  # go to earliest timestamp then lowest id.
   defp number_aggregates(v, id) do
     """
     min(ARRAY[#{v}, #{@t}, #{id}::float8]) AS lo,

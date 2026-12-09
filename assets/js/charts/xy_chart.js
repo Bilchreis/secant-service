@@ -1,22 +1,7 @@
 import * as echarts from "echarts";
 import { CHART_PALETTE, ThemeWatch, formatAxisNumber, isDarkTheme } from "./common";
 
-// ---------------------------------------------------------------------------
-// XYChart: one quantity against another (the sv_xy_plot widget of system
-// views), one line per series. The server sends all points once a load is
-// done (xy-data-<id>, replacing everything), then the new live points
-// (xy-add-<id>, appended per series), and xy-reset-<id> when a new segment
-// starts. A live plot loads again as it grows or its window moves on; that
-// xy-data comes with `keep`. Each series comes with its colour index `c`
-// (0..11) and whether it is muted (older than the latest 12: drawn faint,
-// not in the legend).
-// Redraws are throttled to one per animation frame. New live points keep
-// the zoomed window (by value) and the series hidden in the legend, and so
-// does a reload; other new data or a reset does not.
-// ---------------------------------------------------------------------------
-
-// the page palette without its grey (too close to the muted colour), then
-// five more that stay apart in both themes: twelve colours
+// ECharts hook for sv_xy_plot (one quantity vs another, throttled to rAF).
 const XY_PALETTE = [
   ...CHART_PALETTE.filter((c) => c !== "#a3a3a8"),
   "#06b6d4",

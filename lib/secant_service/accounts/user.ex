@@ -40,7 +40,6 @@ defmodule SecantService.Accounts.User do
 
         resettable do
           sender SecantService.Accounts.User.Senders.SendPasswordResetEmail
-          # these configurations will be the default in a future release
           password_reset_action_name :reset_password_with_token
           request_password_reset_action_name :request_password_reset_token
         end
@@ -69,9 +68,6 @@ defmodule SecantService.Accounts.User do
     end
 
     update :change_password do
-      # Use this action to allow users to change their password by providing
-      # their current password and a new password.
-
       require_atomic? false
       accept []
       argument :current_password, :string, sensitive?: true, allow_nil?: false
@@ -106,7 +102,6 @@ defmodule SecantService.Accounts.User do
         sensitive? true
       end
 
-      # validates the provided email and password and generates a token
       prepare AshAuthentication.Strategy.Password.SignInPreparation
 
       metadata :token, :string do
@@ -116,14 +111,6 @@ defmodule SecantService.Accounts.User do
     end
 
     read :sign_in_with_token do
-      # In the generated sign in components, we validate the
-      # email and password directly in the LiveView
-      # and generate a short-lived token that can be used to sign in over
-      # a standard controller action, exchanging it for a standard token.
-      # This action performs that exchange. If you do not use the generated
-      # liveviews, you may remove this action, and set
-      # `sign_in_tokens_enabled? false` in the password strategy.
-
       description "Attempt to sign in using a short-lived sign in token."
       get? true
 
@@ -133,7 +120,6 @@ defmodule SecantService.Accounts.User do
         sensitive? true
       end
 
-      # validates the provided sign in token and generates a token
       prepare AshAuthentication.Strategy.Password.SignInWithTokenPreparation
 
       metadata :token, :string do
@@ -162,16 +148,9 @@ defmodule SecantService.Accounts.User do
         sensitive? true
       end
 
-      # Sets the email from the argument
       change set_attribute(:email, arg(:email))
-
-      # Hashes the provided password
       change AshAuthentication.Strategy.Password.HashPasswordChange
-
-      # Generates an authentication token for the user
       change AshAuthentication.GenerateTokenChange
-
-      # validates that the password matches the confirmation
       validate AshAuthentication.Strategy.Password.PasswordConfirmationValidation
 
       metadata :token, :string do
@@ -187,7 +166,6 @@ defmodule SecantService.Accounts.User do
         allow_nil? false
       end
 
-      # creates a reset token and invokes the relevant senders
       run {AshAuthentication.Strategy.Password.RequestPasswordReset, action: :get_by_email}
     end
 
@@ -215,16 +193,9 @@ defmodule SecantService.Accounts.User do
         sensitive? true
       end
 
-      # validates the provided reset token
       validate AshAuthentication.Strategy.Password.ResetTokenValidation
-
-      # validates that the password matches the confirmation
       validate AshAuthentication.Strategy.Password.PasswordConfirmationValidation
-
-      # Hashes the provided password
       change AshAuthentication.Strategy.Password.HashPasswordChange
-
-      # Generates an authentication token for the user
       change AshAuthentication.GenerateTokenChange
     end
 

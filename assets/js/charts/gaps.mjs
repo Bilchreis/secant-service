@@ -1,36 +1,15 @@
-// Gaps: time in which a session was not recorded. The server sends them as
-// intervals [g0, g1] or [g0, g1, reason] (ms; g1 null when no recording
-// followed; reason: why recording stopped) with every
-// load of a number-line or numeric array plot (`_gaps` on the option, `gaps`
-// on window, overview and range replies), and live plots get
-// `gap-chart-<id>` events when recording stops or resumes. The lines break
-// there, and heatmap rows end there, once, on the data as drawn: after the
-// overview, the zoomed detail, live backfill and live readings are merged,
-// so no seam between them can erase or invent a break. Each gap the plot
-// shows that way is marked with a shaded region, which the pointer readout
-// describes. See SecantService.PlotDB.Gaps.
-//
-// The functions below are pure (tested with `node --test`); `Gaps` is the
-// part of the EChartsChart hook (see ./echarts_chart.js) that feeds them.
+// Recording-gap merging, line/band/heatmap breaking, and shaded region helpers.
+// Pure functions are tested via `node --test`; see SecantService.PlotDB.Gaps.
 
 const MIN_GAP_MS = 2000;
-// fallback for sessions without spans: a spacing this many poll intervals
-// wide, and at least this long, is a gap
 const FALLBACK_FACTOR = 5;
 const FALLBACK_MIN_MS = 60_000;
-// the size of a line's markers (Scalar's @markersize)
 const GAP_MARKER_SIZE = 5;
 
 const end = (g) => (g[1] == null ? Infinity : g[1]);
-
-// a gap, with its reason when there is one
 const gapOf = (g0, g1, reason) => (reason == null ? [g0, g1] : [g0, g1, reason]);
 
-// The gaps to draw: every gap ever received, with the live transitions on
-// top. An open gap ends at a finite gap with the same start (a later load
-// knows how it ended) or at a live close at or after its start; gaps that
-// overlap are joined, never clipped. A gap keeps its reason; joined gaps
-// keep the earliest one known.
+// Merges stored gap sets with live open/close transitions, joining overlaps.
 export function mergeGaps(sets, liveEvents = []) {
   let gaps = [];
   sets.forEach((set) => (set || []).forEach(([g0, g1, r]) => gaps.push(gapOf(g0, g1 == null ? null : g1, r))));
@@ -89,14 +68,7 @@ export function spacingGaps(data, pollMs, widthAt = () => 0) {
 
 const overlap = (a, b, g) => Math.min(b, end(g)) - Math.max(a, g[0]);
 
-// A line other than a setpoint, with a break where a gap lies between two
-// consecutive points: per gap the pair whose time between them overlaps it
-// most, if that overlap is at least the width the gap is judged at (2 s, or
-// the bucket width of the part it lies in). The line holds the last value
-// up to the gap start, then breaks. A pair breaks once, at its earliest gap.
-// Returns {data, breaks}: the times of the breaks, for the band. `used`
-// collects every gap that qualifies at a pair, also one whose pair already
-// broke at an earlier gap: the line shows them all.
+// Breaks a line series at qualifying gaps; collects matching gaps in `used`.
 export function breakLine(data, gaps, { widthAt = () => 0, used } = {}) {
   if (gaps.length === 0 || data.length < 2) return { data, breaks: [] };
   const breakAt = new Map(); // pair index -> gap
@@ -152,11 +124,7 @@ function firstPairFrom(data, t) {
   return Math.max(0, lo - 1);
 }
 
-// A setpoint (step line) breaks at every gap: it ends at the gap start with
-// the value in force, draws nothing inside the gap (a reading stamped
-// inside takes effect at its end) and resumes at the gap end with the value
-// in force there. A gap without an end ends the line. `used` collects the
-// gaps it ended the line at (a value was in force).
+// Breaks a step/setpoint line across each qualifying gap, resuming at gap end.
 export function breakHeld(data, gaps, { widthAt = () => 0, used } = {}) {
   const qualifying = gaps.filter((g) => end(g) - g[0] >= Math.max(MIN_GAP_MS, widthAt(g[0], end(g))));
   if (qualifying.length === 0 || data.length === 0) return data;
@@ -203,12 +171,7 @@ export function breakRows(rows, breaks) {
   return out;
 }
 
-// A heatmap's row ends ([times[k], ends[k]] is the hold of reading k), each
-// ended at the start of the earliest gap its hold overlaps by at least the
-// width the gap is judged at (2 s, or the bucket width), or of an open gap
-// it reaches (recording stopped). A row never ends before its reading and
-// is never longer than before. Rows and gaps are in time order. `used`
-// collects each gap that ends a row or qualifies inside a row's hold.
+// Clips heatmap row hold-ends at the earliest qualifying or open gap.
 export function clipRowEnds(times, ends, gaps, { widthAt = () => 0, used } = {}) {
   if (gaps.length === 0) return ends;
   const out = ends.slice();

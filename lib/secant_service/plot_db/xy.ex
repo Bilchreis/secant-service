@@ -87,11 +87,7 @@ defmodule SecantService.PlotDB.XY do
 
   defp one_parameter?([lead | rest]), do: Enum.all?(rest, &(&1.parameter_id == lead.parameter_id))
 
-  # -- exact pairing ---------------------------------------------------------
-
-  # The lead's readings joined on equal timestamps with each other
-  # parameter's; quantities of one parameter read the same row. Counting,
-  # numbering and the stride run in the same statement.
+  # Joins lead readings on equal timestamps with each other parameter and applies stride.
   defp exact_sql([lead | _] = quantities, positive) do
     aliases = aliases(quantities)
 
@@ -129,19 +125,8 @@ defmodule SecantService.PlotDB.XY do
     {sql, params}
   end
 
-  # -- as-of pairing ---------------------------------------------------------
-
-  # The lead's readings are thinned first (a count, then every n-th in one
-  # streaming pass). One pass in time order over the kept ones and every
-  # other quantity's readings (from the tolerance before the span on) then
-  # carries each other quantity's latest reading forward to the lead's rows
-  # with a running max of `[t, value]` arrays; a lead row keeps it if it is
-  # recent enough. The scans come out of the index in time order, so the
-  # window needs no sort. A lookup per lead row instead decompresses a
-  # compressed batch again for every row (4.5 s for a day of 10 Hz
-  # readings; see the bench). Quantities of the lead's own parameter read
-  # its row. A lead row without a partner is dropped after thinning, so a
-  # load can hold fewer than `max` rows.
+  # Thins the lead first, then merges time-ordered scans with running max `[t, value]`
+  # arrays to avoid per-row chunk decompression on compressed chunks.
   defp asof_sql([lead | _] = quantities, positive, ms) do
     indexed = Enum.with_index(quantities)
     {own, others} = Enum.split_with(indexed, fn {q, _} -> q.parameter_id == lead.parameter_id end)
@@ -267,13 +252,8 @@ defmodule SecantService.PlotDB.XY do
     {v_cur, params} = state_expr(q, "c", params)
     n = length(params)
 
-    # The latest reading, then back from it to the last one with another
-    # value: both walk the index newest first and stop at their first row
-    # (`max` would read the parameter's whole history). The run's first
-    # reading is the earliest between the two; as scalar subqueries, the
-    # bounds are known when the scan starts, so only the current run's
-    # compressed batches are read (an ascending `LIMIT 1` would decompress
-    # the whole chunk: compressed batches are ordered newest first).
+    # Scalar subqueries bound the scan so only the current run's compressed
+    # batches (ordered newest-first) are decompressed.
     sql = """
     WITH cur AS MATERIALIZED (
       SELECT r.timestamp AS ts, #{v} AS v FROM readings r

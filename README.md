@@ -1,72 +1,168 @@
-# ![# secant-service](https://github.com/Bilchreis/secant-service/blob/main/priv/static/images/secant-service.svg)
+# ![secant-service](https://github.com/Bilchreis/secant-service/blob/main/priv/static/images/secant-service.svg)
 
-To start your Phoenix server:
+A web interface and data historian for [SECoP](https://sampleenvironment.github.io/secop-site/)
+(Sample Environment Communication Protocol) nodes.
 
-  * Start the development database with `docker compose -f compose.dev.yml up -d`
-  * Run `mix setup` to install and setup dependencies
-  * Start Phoenix endpoint with `mix phx.server` or inside IEx with `iex -S mix phx.server`
+`secant-service` discovers and connects to SEC nodes over TCP, builds live
+controls directly from each node's self-description, streams parameter updates
+to the browser, and stores every reading in [TimescaleDB](https://docs.tigerdata.com/)
+for interactive plotting and export.
 
-Now you can visit [`localhost:4000`](http://localhost:4000) from your browser.
+## Key features
 
-## Database
+- **Live dashboard (`/dashboard`)**: Automatic UDP broadcast discovery (port
+  `10767`) plus manual `host:port` connections, dynamically generated module
+  cards, parameter controls, commands, live plots, and acquisition progress.
+- **Data browser (`/browse`)**: Browse active, archived, trashed, and
+  favourited recording sessions; inspect historical plots (with TimescaleDB
+  continuous aggregates and recording-gap markers); download per-parameter CSV,
+  full-session NeXus (HDF5), or generated `ophyd` Python classes.
+- **SECoP systems (`/systems`)**: Custom cards, module plots, and live +
+  historical whole-system views driven by RFC-104 `systems` declarations and
+  hot-reloaded Elixir definitions (`SECANT_SYSTEMS_DIR`).
+- **Background checks**: Automatic SECoP conformance checking (`secop-check`),
+  schema repository link resolution, and scheduled data retention / cleanup.
 
-Parameter values are stored in [TimescaleDB](https://docs.tigerdata.com/)
-hypertables with compression, so Postgres needs the `timescaledb` extension
-installed and preloaded (`shared_preload_libraries = 'timescaledb'`). The
-migrations fail on a plain Postgres.
+## Quick start (Docker Compose)
 
-`compose.dev.yml` runs one for development: the official
-`timescale/timescaledb` image (Postgres 18 + TimescaleDB, telemetry off) on
-`127.0.0.1:5435`, which is where `config/dev.exs` and `config/test.exs` connect
-by default. It restarts with Docker and keeps its data in the
-`secant-pgdata-pg18` volume. It is a separate
-compose project from `docker-compose.yml`, so the two never share containers
-or data.
+> [!IMPORTANT]
+> Authentication is not currently enforced on web or export routes. Run
+> `secant-service` on a trusted lab network or behind an authenticating reverse
+> proxy.
 
-To use your own Postgres with TimescaleDB instead, set `PGPORT` to its port
-(e.g. `export PGPORT=5432`).
+1. Copy `.env.example` to `.env` and replace the placeholder secrets
+   (`docker compose` refuses to start while `POSTGRES_PASSWORD`,
+   `SECRET_KEY_BASE` or `TOKEN_SIGNING_SECRET` is unset):
 
-The production setup in `docker-compose.yml` uses the same image.
+   ```bash
+   cp .env.example .env
+   # Generate random 64-byte secrets for SECRET_KEY_BASE and TOKEN_SIGNING_SECRET:
+   openssl rand -base64 48
+   openssl rand -base64 48
+   ```
 
-Ready to run in production? Please [check our deployment guides](https://hexdocs.pm/phoenix/deployment.html).
+2. Start TimescaleDB and `secant-service`:
+
+   ```bash
+   docker compose up -d
+   ```
+
+3. Open <http://localhost:4001>.
+
+**Linux vs. macOS / Windows networking:** `docker-compose.yml` uses
+`network_mode: host` so SECoP UDP broadcast discovery (port `10767`) reaches the
+physical LAN. On Linux this exposes the web UI directly on host port `4001` and
+TimescaleDB on `127.0.0.1:5433`. On macOS and Windows Docker Desktop, host
+networking does not forward LAN broadcasts the same way — map port `4001`
+explicitly and connect nodes manually via **Connect node** on `/dashboard`.
+
+## Try it without hardware (FRAPPY simulator)
+
+You can run a simulated SECoP cryostat locally using
+[FRAPPY](https://github.com/SampleEnvironment/frappy):
+
+```bash
+uvx --from frappy-core==0.20.9 frappy-server -c cryo -p 10769
+# or, with pipx:
+# pipx run --spec frappy-core==0.20.9 frappy-server -c cryo -p 10769
+```
+
+`secant-service` will either discover the simulated node automatically or you
+can add `127.0.0.1:10769` via **Connect node** on `/dashboard`.
+
+## Local development
+
+### Prerequisites
+
+- **Erlang / Elixir**: versions pinned in `.tool-versions` (Erlang `29.0.1`,
+  Elixir `1.20.1`).
+- **Docker**: for the TimescaleDB development database (`compose.dev.yml`).
+- **Node.js & npm**: installs `echarts` in `assets/` and runs the JS chart unit
+  tests.
+- **Git & internet access on first compile/boot**: `pythonx` automatically
+  fetches Python 3.13 and installs `secop-check`, `secop-ophyd`, and
+  `secop-to-nexus` via `uv` into its cache. Subsequent starts use the local
+  cache.
+
+### Setup & run
+
+```bash
+# 1. Start TimescaleDB on 127.0.0.1:5435 (separate from production compose)
+docker compose -f compose.dev.yml up -d
+
+# 2. Fetch Elixir + JS dependencies, create/migrate the database, build assets
+mix setup
+
+# 3. Start the Phoenix dev server on http://localhost:4000
+mix phx.server
+```
+
+To use an existing Postgres instance that already has the `timescaledb`
+extension preloaded (`shared_preload_libraries = 'timescaledb'`), override the
+port with `export PGPORT=5432`. Plain Postgres without TimescaleDB will fail
+during migrations.
+
+### Checks & tests
+
+```bash
+# Full precommit check (compile --warnings-as-errors, deps.unlock, usage_rules,
+# format, credo --strict, ash.codegen --check, dialyzer, mix test)
+mix precommit
+
+# JavaScript chart & timeline unit tests (no browser required)
+node --test assets/js/charts/gaps.test.mjs \
+            assets/js/charts/labels.test.mjs \
+            assets/js/charts/layout.test.mjs \
+            assets/js/charts/cursor.test.mjs \
+            assets/js/system_timeline.test.mjs
+
+# Build ExDoc documentation locally (output in doc/index.html)
+mix docs --warnings-as-errors
+```
+
+End-to-end reconnect tests (`:frappy`) run automatically when `frappy-server`
+or `uvx` is on `PATH` and are skipped locally otherwise.
+
+## Configuration
+
+| Variable | Default | Where | Purpose |
+| --- | --- | --- | --- |
+| `DATABASE_URL` | *(required)* | prod | Postgres/TimescaleDB connection URI (`ecto://USER:PASS@HOST:PORT/DB`) |
+| `SECRET_KEY_BASE` | *(required)* | prod | Phoenix cookie/session signing secret (`mix phx.gen.secret`) |
+| `TOKEN_SIGNING_SECRET` | *(required)* | prod | AshAuthentication token signing secret |
+| `PORT` | `4000` (`4001` in Compose) | prod | HTTP listen port |
+| `PHX_HOST` | `example.com` | prod | Public hostname used in generated URLs |
+| `PHX_SERVER` | unset (`true` in image) | release | Starts the HTTP endpoint when set |
+| `POOL_SIZE` | `10` | prod | Ecto database connection pool size |
+| `ECTO_IPV6` | unset | prod | Enable IPv6 database sockets (`true` or `1`) |
+| `DNS_CLUSTER_QUERY` | unset | prod | Optional DNS cluster discovery query |
+| `DATA_RETENTION_DAYS` | `30` | prod | Days before non-favourite archived sessions move to trash |
+| `TRASH_RETENTION_DAYS` | `7` | prod | Days before trashed sessions are permanently purged |
+| `SECANT_SYSTEMS_DIR` | unset | dev/prod | Directory of hot-reloaded SECoP system definition `.ex` files (empty string disables dev default) |
+| `PGPORT` | `5435` | dev/test | Local TimescaleDB port used by `config/dev.exs` and `config/test.exs` |
+
+See the [Getting Started & Operations guide](guides/getting-started.md) for
+data exports, retention lifecycle details, Docker networking, and
+troubleshooting.
 
 ## SECoP systems
 
 Nodes declare their SECoP systems in the `systems` node property (RFC-104).
-*System definitions* give a schema custom dashboard cards and module plots
-for its roles, and a view of the whole system: one page that shows and
-operates all of its modules, live and, for any recorded session, at a moment
-picked on a timeline. The *Systems* page (`/systems`) lists the systems of
-the connected nodes and opens their views.
+*System definitions* provide custom dashboard cards, module plots, and live +
+historical whole-system views:
 
-A deployment keeps its definitions as Elixir source in a directory of its
-own (`SECANT_SYSTEMS_DIR`), which the running service compiles and reloads
-when it changes. See the guides:
+- [Getting started & operations](guides/getting-started.md): running in Docker
+  or locally, connecting nodes, exports, retention, and troubleshooting.
+- [System definitions](guides/system-definitions.md): writing definitions,
+  loading from `SECANT_SYSTEMS_DIR`, checking a directory, and trust.
+- [System views](guides/system-views.md): writing views, widgets, single-member
+  writes, SVG drawings, and historical playback.
 
-  * [System definitions](guides/system-definitions.md): writing definitions,
-    loading them from a directory, checking a directory, and trust;
-  * [System views](guides/system-views.md): writing a view, the widgets,
-    writing single struct members, drawings, setups whose devices vary, and
-    the historical view.
+## Documentation & releasing
 
-## Documentation
+Full documentation (guides and moduledocs) is published from `main` to
+<https://bilchreis.github.io/secant-service/>.
 
-The documentation, with these guides and the moduledocs, is published at
-<https://bilchreis.github.io/secant-service/> from `main`. Build it locally
-with `mix docs` (open `doc/index.html`). The service is not a library and is
-not published on Hex.
-
-## Releasing
-
-Bump `@version` in `mix.exs` and merge to `main`. The release workflow then
-runs the CI checks, pushes the Docker image tagged `<version>` and `latest`, and
-creates the `v<version>` tag and GitHub release. Pushes that don't change the
-version release nothing.
-
-## Learn more
-
-  * Official website: https://www.phoenixframework.org/
-  * Guides: https://hexdocs.pm/phoenix/overview.html
-  * Docs: https://hexdocs.pm/phoenix
-  * Forum: https://elixirforum.com/c/phoenix-forum
-  * Source: https://github.com/phoenixframework/phoenix
+To cut a release, bump `@version` in `mix.exs` and merge to `main`. The release
+workflow runs CI checks, pushes the Docker image tagged `<version>` and
+`latest`, and creates the `v<version>` tag and GitHub release.

@@ -67,6 +67,7 @@ defmodule SecantService.MixProject do
       logo: "priv/static/images/logo.svg",
       extras: [
         "README.md": [title: "Overview"],
+        "guides/getting-started.md": [title: "Getting started & operations"],
         "guides/system-definitions.md": [title: "System definitions"],
         "guides/system-views.md": [title: "System views"]
       ],
@@ -228,7 +229,14 @@ defmodule SecantService.MixProject do
   # See the documentation for `Mix` for more info on aliases.
   defp aliases do
     [
-      setup: ["deps.get", "ash.setup", "assets.setup", "assets.build", "run priv/repo/seeds.exs"],
+      setup: [
+        "deps.get",
+        "ash.setup",
+        "assets.setup",
+        "cmd --cd assets npm install",
+        "assets.build",
+        "run priv/repo/seeds.exs"
+      ],
       "ecto.setup": ["ecto.create", "ecto.migrate", "run priv/repo/seeds.exs"],
       "ecto.reset": ["ecto.drop", "ecto.setup"],
       test: ["ash.setup --quiet", "test"],

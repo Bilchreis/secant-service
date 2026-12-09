@@ -5,10 +5,6 @@ defmodule SecantServiceWeb.Layouts do
   """
   use SecantServiceWeb, :html
 
-  # Embed all files in layouts/* within this module.
-  # The default root.html.heex file contains the HTML
-  # skeleton of your application, namely HTML headers
-  # and other static content.
   embed_templates "layouts/*"
 
   # The dev server gets an orange favicon, so its tabs stand apart from
