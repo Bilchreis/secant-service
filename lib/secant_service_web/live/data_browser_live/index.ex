@@ -38,63 +38,59 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
 
   @impl true
   def handle_event("toggle_favourite", %{"uuid" => uuid}, socket) do
-    node = Enum.find(socket.assigns.sec_nodes, fn n -> n.uuid == uuid end)
-
-    case SecNodes.toggle_sec_node_favourite(node) do
-      {:ok, _updated} ->
-        {:noreply, push_patch(socket, to: current_path(socket))}
-
-      {:error, _error} ->
-        {:noreply, put_flash(socket, :error, "Failed to toggle favourite.")}
+    with %{} = node <- find_node(socket, uuid),
+         {:ok, _updated} <- SecNodes.toggle_sec_node_favourite(node) do
+      {:noreply, push_patch(socket, to: current_path(socket))}
+    else
+      nil -> {:noreply, socket}
+      {:error, _error} -> {:noreply, put_flash(socket, :error, "Failed to toggle favourite.")}
     end
   end
 
   @impl true
   def handle_event("trash_node", %{"uuid" => uuid}, socket) do
-    node = Enum.find(socket.assigns.sec_nodes, fn n -> n.uuid == uuid end)
-
-    case SecNodes.trash_sec_node(node) do
-      {:ok, _updated} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Node moved to trash.")
-         |> push_patch(to: current_path(socket))}
-
-      {:error, _error} ->
-        {:noreply, put_flash(socket, :error, "Failed to trash node.")}
+    with %{} = node <- find_node(socket, uuid),
+         {:ok, _updated} <- SecNodes.trash_sec_node(node) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Node moved to trash.")
+       |> push_patch(to: current_path(socket))}
+    else
+      nil -> {:noreply, socket}
+      {:error, _error} -> {:noreply, put_flash(socket, :error, "Failed to trash node.")}
     end
   end
 
   @impl true
   def handle_event("restore_node", %{"uuid" => uuid}, socket) do
-    node = Enum.find(socket.assigns.sec_nodes, fn n -> n.uuid == uuid end)
-
-    case SecNodes.restore_sec_node(node) do
-      {:ok, _updated} ->
-        {:noreply,
-         socket
-         |> put_flash(:info, "Node restored.")
-         |> push_patch(to: current_path(socket))}
-
-      {:error, _error} ->
-        {:noreply, put_flash(socket, :error, "Failed to restore node.")}
+    with %{} = node <- find_node(socket, uuid),
+         {:ok, _updated} <- SecNodes.restore_sec_node(node) do
+      {:noreply,
+       socket
+       |> put_flash(:info, "Node restored.")
+       |> push_patch(to: current_path(socket))}
+    else
+      nil -> {:noreply, socket}
+      {:error, _error} -> {:noreply, put_flash(socket, :error, "Failed to restore node.")}
     end
   end
 
   @impl true
   def handle_event("open_json_modal", %{"uuid" => uuid}, socket) do
-    # Find the node with the matching UUID
-    node = Enum.find(socket.assigns.sec_nodes, fn n -> n.uuid == uuid end)
+    case find_node(socket, uuid) do
+      %{} = node ->
+        formatted_json = Jason.encode!(node.describe_message, pretty: true)
 
-    # Format the JSON nicely
-    formatted_json = Jason.encode!(node.describe_message, pretty: true)
+        {:noreply,
+         assign(socket,
+           show_json_modal: true,
+           json_content: formatted_json,
+           json_title: "JSON Description: #{node.equipment_id} #{node.host}:#{node.port}"
+         )}
 
-    {:noreply,
-     assign(socket,
-       show_json_modal: true,
-       json_content: formatted_json,
-       json_title: "JSON Description: #{node.equipment_id} #{node.host}:#{node.port}"
-     )}
+      nil ->
+        {:noreply, socket}
+    end
   end
 
   @impl true
@@ -136,6 +132,10 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
      socket
      |> put_flash(elem(flash, 0), elem(flash, 1))
      |> push_patch(to: current_path(socket))}
+  end
+
+  defp find_node(socket, uuid) do
+    Enum.find(socket.assigns.sec_nodes, fn n -> n.uuid == uuid end)
   end
 
   defp list_sec_nodes(params, state_filter, opts),

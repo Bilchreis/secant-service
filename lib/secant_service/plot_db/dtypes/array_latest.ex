@@ -43,13 +43,23 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
     end
   end
 
+  @min_unix_ms -62_135_596_800_000
+  @max_unix_ms 253_402_300_799_999
+
   @doc """
   Reading of `param` at `ms` (or the last one before it) as `{list, ms}`, or
   nil. Timestamps are stored in microseconds; the browser only has ms.
   """
-  def fetch_at(param, ms) when is_integer(ms) do
-    until = ms |> DateTime.from_unix!(:millisecond) |> DateTime.add(999, :microsecond)
+  def fetch_at(param, ms) when is_integer(ms) and ms >= @min_unix_ms and ms <= @max_unix_ms do
+    case DateTime.from_unix(ms, :millisecond) do
+      {:ok, dt} -> fetch_latest_before(param, DateTime.add(dt, 999, :microsecond))
+      _ -> nil
+    end
+  end
 
+  def fetch_at(_param, _ms), do: nil
+
+  defp fetch_latest_before(param, until) do
     param.id
     |> SecNodes.latest_reading(%{end_timestamp: until})
     |> case do

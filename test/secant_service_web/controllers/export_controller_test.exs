@@ -205,6 +205,64 @@ defmodule SecantServiceWeb.ExportControllerTest do
 
       assert get(build_conn(), "/export/node/#{node.uuid}").status == 404
     end
+
+    test "responds with 400 on invalid or out-of-range from/to timestamps" do
+      node = create_node()
+
+      assert get(build_conn(), "/export/node/#{node.uuid}", %{from: "not-a-number"}).status == 400
+
+      assert get(build_conn(), "/export/node/#{node.uuid}", %{to: "99999999999999999999"}).status ==
+               400
+    end
+  end
+
+  describe "GET /export/parameter/:id" do
+    test "streams parameter readings as CSV with unit header and range filtering" do
+      node = create_node()
+      {:ok, loaded} = SecNodes.get_sec_node(node.uuid, load: [modules: [:parameters]])
+      [mod] = loaded.modules
+      value_param = Enum.find(mod.parameters, &(&1.name == "value"))
+      curve_param = Enum.find(mod.parameters, &(&1.name == "curve"))
+
+      conn = get(build_conn(), "/export/parameter/#{value_param.id}")
+      assert conn.status == 200
+      assert get_resp_header(conn, "x-content-type-options") == ["nosniff"]
+
+      lines = String.split(conn.resp_body, "\n", trim: true)
+      assert hd(lines) == ~s(timestamp_utc,"value [K]")
+      assert length(lines) == 4
+      assert Enum.at(lines, 1) == "2026-01-01T12:00:00.000000Z,4.2"
+
+      from = DateTime.to_unix(@start, :millisecond) + 500
+
+      ranged =
+        get(build_conn(), "/export/parameter/#{value_param.id}", %{from: from, to: from + 1000})
+
+      assert ranged.status == 200
+
+      assert String.split(ranged.resp_body, "\n", trim: true) == [
+               ~s(timestamp_utc,"value [K]"),
+               "2026-01-01T12:00:01.000000Z,4.3"
+             ]
+
+      array_conn = get(build_conn(), "/export/parameter/#{curve_param.id}")
+      assert array_conn.status == 200
+      assert array_conn.resp_body =~ ~s("[1.0,2.0,3.0]")
+    end
+
+    test "responds with 404 on unknown/non-integer id and 400 on invalid timestamps" do
+      node = create_node()
+      {:ok, loaded} = SecNodes.get_sec_node(node.uuid, load: [modules: [:parameters]])
+      param = loaded.modules |> hd() |> Map.fetch!(:parameters) |> hd()
+
+      assert get(build_conn(), "/export/parameter/not-an-int").status == 404
+      assert get(build_conn(), "/export/parameter/999999999").status == 404
+
+      assert get(build_conn(), "/export/parameter/#{param.id}", %{from: "9999999999999999999"}).status ==
+               400
+
+      assert get(build_conn(), "/export/parameter/#{param.id}", %{to: "abc"}).status == 400
+    end
   end
 
   describe "GET /export/parameter/:id" do
