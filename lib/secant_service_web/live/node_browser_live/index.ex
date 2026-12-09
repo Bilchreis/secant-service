@@ -6,12 +6,15 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   """
   use SecantServiceWeb, :live_view
 
+  require Ash.Query
+
   alias SecantService.SecNodes
   alias SecantServiceWeb.DashboardComponents
 
   import SecantServiceWeb.DashboardComponents.NodeHeader
   import SecantServiceWeb.DashboardComponents.ModuleRail
   import SecantServiceWeb.DashboardComponents.ModuleDetail
+  import SecantServiceWeb.NodeBrowserLive.AcquisitionCycles
 
   @impl true
   def mount(params, _session, socket) do
@@ -32,6 +35,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
       |> assign(:page_title, if(node, do: node.equipment_id, else: "Node not found"))
+      |> stream_configure(:cycles, dom_id: &"cycle-#{&1.id}")
+      |> follow_cycles(node)
 
     {:ok, socket}
   end
@@ -79,8 +84,47 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     {:noreply, assign(socket, :plot_param, plot_param)}
   end
 
-  # The SECoP check of a node stored moments ago is done
+  def handle_event("more_cycles", _params, %{assigns: %{cycles_after: after_key}} = socket)
+      when is_binary(after_key) do
+    {:noreply, load_cycles(socket, socket.assigns.node, after: after_key)}
+  end
+
+  def handle_event("more_cycles", _params, socket), do: {:noreply, socket}
+
+  # A cycle of this session started, ended or got its data
   @impl true
+  def handle_info({:acquisition_cycle, uuid, id}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
+    case SecNodes.get_acquisition_cycle(id, load: [:channel_roles]) do
+      {:ok, cycle} ->
+        {:noreply, insert_cycle(socket, cycle)}
+
+      {:error, _reason} ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_info({:acquisition_cycle, _uuid, _id}, socket), do: {:noreply, socket}
+
+  # This session's services stopped or started: when that changed its state,
+  # its cycles are shown again from the first page.
+  def handle_info(
+        {:node_services_stopped, node_id},
+        %{assigns: %{node: %{node_id: node_id}}} = socket
+      ),
+      do: {:noreply, refresh_session_state(socket)}
+
+  # (a node reconnecting with a new uuid archives this session: it is ready
+  # under the new one)
+  def handle_info(
+        {:node_services_ready, node_id, _uuid},
+        %{assigns: %{node: %{node_id: node_id}}} = socket
+      ),
+      do: {:noreply, refresh_session_state(socket)}
+
+  def handle_info({:node_services_stopped, _node_id}, socket), do: {:noreply, socket}
+  def handle_info({:node_services_ready, _node_id, _uuid}, socket), do: {:noreply, socket}
+
+  # The SECoP check of a node stored moments ago is done
   def handle_info({:secop_check, uuid, check_result}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
     {:noreply, assign(socket, :node, %{socket.assigns.node | check_result: check_result})}
   end
@@ -180,6 +224,117 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   defp follow_schemata(socket, node),
     do: assign(socket, :schemata, SecantService.Schemata.load(node.schemata))
+
+  # The session's acquisition cycles, a page at a time (no samples are read).
+  # Subscribe before the first page, so a cycle changing in between is not
+  # missed; a live session's first cycle shows the section.
+  defp follow_cycles(socket, nil) do
+    socket
+    |> assign(has_cycles?: false, cycles_after: nil, cycles_oldest: nil, expected_roles: %{})
+    |> stream(:cycles, [])
+  end
+
+  defp follow_cycles(socket, node) do
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(
+        SecantService.PubSub,
+        SecantService.Topics.acquisition_cycles(node.uuid)
+      )
+
+      # the session going inactive (or active again) changes how its
+      # unfinished cycles read
+      Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
+    end
+
+    expected_roles =
+      for {controller, channels} <- SecantService.Acquisition.recordable_controllers(node.modules),
+          into: %{},
+          do: {controller.name, Enum.map(channels, & &1.role)}
+
+    socket
+    |> assign(
+      has_cycles?: false,
+      cycles_after: nil,
+      cycles_oldest: nil,
+      expected_roles: expected_roles
+    )
+    |> stream(:cycles, [])
+    |> load_cycles(node, [])
+  end
+
+  # The first page is read before anything is replaced: when it can't be
+  # read, the page keeps what it shows, and the next broadcast tries again.
+  defp refresh_session_state(%{assigns: %{node: node}} = socket) do
+    query =
+      SecantService.SecNodes.SecNode
+      |> Ash.Query.filter(uuid == ^node.uuid)
+      |> Ash.Query.select([:uuid, :state])
+
+    with {:ok, %{state: state}} when state != node.state <- Ash.read_one(query),
+         {:ok, page} <- read_cycles(node, []) do
+      socket
+      |> assign(:node, %{node | state: state})
+      |> show_cycles(page, reset: true)
+    else
+      _unchanged_or_unreadable -> socket
+    end
+  end
+
+  defp load_cycles(socket, node, page) do
+    case read_cycles(node, page) do
+      {:ok, cycles} -> show_cycles(socket, cycles, reset: false)
+      :error -> socket
+    end
+  end
+
+  defp read_cycles(node, page) do
+    case SecNodes.acquisition_cycles_of_session(node.uuid, page: [limit: 50] ++ page) do
+      {:ok, %{results: _, more?: _} = cycles} -> {:ok, cycles}
+      {:error, _reason} -> :error
+    end
+  end
+
+  # a page of cycles, after the ones shown or (`reset: true`) in their place
+  defp show_cycles(socket, %{results: results, more?: more?}, reset: reset?) do
+    cursor =
+      case List.last(results) do
+        %{__metadata__: %{keyset: keyset}} when more? -> keyset
+        _ -> nil
+      end
+
+    oldest =
+      case List.last(results) do
+        %{started_at: started_at, id: id} -> {started_at, id}
+        nil -> if reset?, do: nil, else: socket.assigns.cycles_oldest
+      end
+
+    socket
+    |> assign(:has_cycles?, (socket.assigns.has_cycles? and not reset?) or results != [])
+    |> assign(:cycles_after, cursor)
+    |> assign(:cycles_oldest, oldest)
+    |> stream(:cycles, results, reset: reset?)
+  end
+
+  # A changed cycle is shown, or updated in place, unless it comes after the
+  # pages loaded so far (in their order: started_at, then id, descending):
+  # its own page shows it once loaded.
+  defp insert_cycle(%{assigns: %{cycles_after: after_key, cycles_oldest: oldest}} = socket, cycle)
+       when is_binary(after_key) and oldest != nil do
+    if after_loaded?(cycle, oldest),
+      do: socket,
+      else: socket |> assign(:has_cycles?, true) |> stream_insert(:cycles, cycle, at: 0)
+  end
+
+  defp insert_cycle(socket, cycle),
+    do: socket |> assign(:has_cycles?, true) |> stream_insert(:cycles, cycle, at: 0)
+
+  defp after_loaded?(%{started_at: started_at, id: id}, {oldest_at, oldest_id}) do
+    case DateTime.compare(started_at, oldest_at) do
+      :lt -> true
+      :eq -> id < oldest_id
+      :gt -> false
+    end
+  end
 
   def plot_id(node, module_name, plot_param) do
     "hplot:#{node.uuid}:#{module_name}:#{plot_param || "module"}"

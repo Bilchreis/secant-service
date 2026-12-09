@@ -55,6 +55,14 @@
           />
         </section>
       </div>
+
+      <.acquisition_cycles
+        :if={@has_cycles?}
+        cycles={@streams.cycles}
+        more?={@cycles_after != nil}
+        live?={@node.state == :active}
+        expected_roles={@expected_roles}
+      />
     </div>
   <% else %>
     <div class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center">

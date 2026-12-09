@@ -55,6 +55,79 @@ defmodule SecantService.Acquisition do
     end)
   end
 
+  @doc """
+  The channels of `controller` whose full data can be recorded, as maps
+  with the keys `role`, `channel` (module name), `command`, `kind`,
+  `result` (the command's result datainfo) and `unit`, the `t` role first.
+
+  A channel qualifies when it is an AcquisitionChannel and has a `get_data`
+  command without argument that returns a `matrix` (`kind: :matrix`) or an
+  array of `double` or `int` members (`kind: {:array, :f8 | :i8}`). frappy
+  nodes that don't know `get_data` yet export it as `_get_data`, which
+  counts too; `get_data` wins when a channel has both. `command` is the name
+  found, the one to send.
+
+  `unit` is the array members' unit. A matrix has none in its datainfo, so
+  its unit is the one of the channel's `value`, a reduction of the same
+  quantity: a best guess.
+
+  `modules` must have their `commands` loaded (and `parameters`, for the unit
+  of a matrix).
+  """
+  def recordable_channels(controller, modules) do
+    for {role, name, %{} = module} <- channels(controller, modules),
+        "AcquisitionChannel" in List.wrap(module.interface_classes),
+        recordable = recordable(module),
+        do: Map.merge(recordable, %{role: role, channel: name})
+  end
+
+  @doc "The controllers in `modules` with at least one recordable channel, as `{controller, channels}`."
+  def recordable_controllers(modules) do
+    for module <- modules,
+        controller?(module),
+        channels = recordable_channels(module, modules),
+        channels != [],
+        do: {module, channels}
+  end
+
+  defp recordable(module) do
+    commands = loaded(module, :commands)
+
+    with %{} = command <-
+           Enum.find(commands, &(&1.name == "get_data")) ||
+             Enum.find(commands, &(&1.name == "_get_data")),
+         true <- command.argument in [nil, %{}],
+         {:ok, kind, unit} <- result_kind(command.result, module) do
+      %{command: command.name, kind: kind, result: command.result, unit: unit}
+    else
+      _ -> nil
+    end
+  end
+
+  defp result_kind(%{"type" => "matrix"}, module), do: {:ok, :matrix, value_unit(module)}
+
+  defp result_kind(%{"type" => "array", "members" => %{"type" => "double"} = members}, _),
+    do: {:ok, {:array, :f8}, members["unit"]}
+
+  defp result_kind(%{"type" => "array", "members" => %{"type" => "int"} = members}, _),
+    do: {:ok, {:array, :i8}, members["unit"]}
+
+  defp result_kind(_result, _module), do: :error
+
+  defp value_unit(module) do
+    case Enum.find(loaded(module, :parameters), &(&1.name == "value")) do
+      %{datainfo: %{"unit" => unit}} when is_binary(unit) -> unit
+      _ -> nil
+    end
+  end
+
+  defp loaded(module, key) do
+    case Map.get(module, key) do
+      list when is_list(list) -> list
+      _ -> []
+    end
+  end
+
   defp channel_map(%{custom_properties: props}) when is_map(props) do
     case Map.get(props, "acquisition_channels") || Map.get(props, :acquisition_channels) do
       channels when is_map(channels) ->

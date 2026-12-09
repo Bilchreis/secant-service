@@ -46,6 +46,19 @@ defmodule SecantService.SecNodes do
       define :spans_of_session, action: :for_session, args: [:sec_node_id]
     end
 
+    resource SecantService.SecNodes.AcquisitionCycle do
+      # writes a cycle whole, by id; see SecantService.AcquisitionRecorder
+      define :record_acquisition_cycle, action: :record
+      define :get_acquisition_cycle, action: :read, get_by: [:id]
+      # the session page: newest first, paginated
+      define :acquisition_cycles_of_session, action: :for_session, args: [:sec_node_id]
+      define :unfinished_acquisition_cycles, action: :unfinished_for_session, args: [:sec_node_id]
+    end
+
+    resource SecantService.SecNodes.AcquisitionChannelData do
+      define :store_acquisition_channel_data, action: :store
+    end
+
     resource SecantService.SecNodes.Parameter do
       define :get_parameter,
         action: :read,

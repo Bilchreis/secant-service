@@ -12,7 +12,7 @@ defmodule SecantService.RecordingTracker do
   Records when a session's node was being recorded, as
   `SecantService.SecNodes.RecordingSpan`s, so the plots can break their lines
   where nothing was recorded (see `SecantService.PlotDB.Gaps`). One per
-  session, the last child of `SecantService.NodeServices`.
+  session, a child of `SecantService.NodeServices` after its `PlotCache`.
 
   ## When a span is open
 

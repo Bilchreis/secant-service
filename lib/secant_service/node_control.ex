@@ -6,6 +6,7 @@ defmodule SecantService.NodeControl do
 
   require Logger
   alias SecantClient.NodeStatem
+  alias SecantService.AcquisitionData.Decode
   alias SecantService.ValuePath
 
   def change(unsigned_params) do
@@ -646,46 +647,8 @@ defmodule SecantService.NodeControl do
     error || {:ok, value}
   end
 
-  # A matrix is sent as a JSON object with "len" and "blob" fields.
-  def validate_matrix(_datainfo, value) when not is_map(value),
-    do: {:error, "Matrix must be a JSON object"}
-
-  def validate_matrix(datainfo, %{"len" => len, "blob" => blob} = value) do
-    with :ok <- validate_matrix_len(datainfo, len),
-         :ok <- validate_matrix_blob(blob) do
-      {:ok, value}
-    end
-  end
-
-  def validate_matrix(_datainfo, _value),
-    do: {:error, "Matrix must have 'len' and 'blob' fields"}
-
-  defp validate_matrix_len(_datainfo, len) when not is_list(len),
-    do: {:error, "Matrix 'len' field must be an array"}
-
-  defp validate_matrix_len(datainfo, len) do
-    expected_dimensions = length(datainfo["names"])
-    actual_dimensions = length(len)
-
-    if expected_dimensions == actual_dimensions do
-      # each dimension's length against its maxlen
-      case Enum.find(Enum.zip(len, datainfo["maxlen"]), fn {actual, max} -> actual > max end) do
-        nil -> :ok
-        {actual, max} -> {:error, "Matrix dimension exceeds maximum length (#{actual} > #{max})"}
-      end
-    else
-      {:error,
-       "Matrix has wrong number of dimensions (expected #{expected_dimensions}, got #{actual_dimensions})"}
-    end
-  end
-
-  # decoded only to check that it is valid base64
-  defp validate_matrix_blob(blob) do
-    _decoded = Base.decode64!(blob)
-    :ok
-  rescue
-    _ -> {:error, "Invalid base64 encoded matrix data"}
-  end
+  @doc "Checks a matrix value typed in by a user (see `SecantService.AcquisitionData.Decode.check_matrix/2`)."
+  def validate_matrix(datainfo, value), do: Decode.check_matrix(datainfo, value)
 
   # `{:ok, value}`, or the first error of the results
   defp first_error(results, value) do
