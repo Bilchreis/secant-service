@@ -35,7 +35,8 @@ export const XYChart = {
   mounted() {
     this.box = this.el.querySelector("[data-role=chart]");
     this.empty = this.el.querySelector("[data-role=empty]");
-    // name -> {c, muted, data: [[x, y], …]}, in order of first appearance
+    // key -> {name, c, muted, data: [[x, y], …]}, in order of first
+    // appearance; the key `k` tells series apart whose names read the same
     this.series = new Map();
     this.chart = null;
     this._frame = null;
@@ -53,8 +54,8 @@ export const XYChart = {
       this._schedule();
     });
     this.handleEvent(`xy-add-${id}`, ({ series, mute }) => {
-      (mute || []).forEach((name) => {
-        const s = this.series.get(name);
+      (mute || []).forEach((k) => {
+        const s = this.series.get(k);
         if (s) s.muted = true;
       });
       this._add(series || []);
@@ -95,13 +96,13 @@ export const XYChart = {
   },
 
   _add(series) {
-    series.forEach(({ name, c, muted, points }) => {
-      const s = this.series.get(name);
+    series.forEach(({ k, name, c, muted, points }) => {
+      const s = this.series.get(k);
       if (s) {
         s.muted = muted;
         for (const p of points) s.data.push(p);
       } else {
-        this.series.set(name, { c, muted, data: points.slice() });
+        this.series.set(k, { name, c, muted, data: points.slice() });
       }
     });
   },
@@ -151,7 +152,7 @@ export const XYChart = {
     const line = cssVar("--sc-line", "#ddd");
     const dark = isDarkTheme();
     const named = [...this.series.entries()];
-    const legendNames = named.filter(([, s]) => !s.muted).map(([name]) => name);
+    const legendNames = named.filter(([, s]) => !s.muted).map(([, s]) => s.name);
     const showLegend = named.length > 1;
     const { x, y } = this._axes();
 
@@ -206,10 +207,11 @@ export const XYChart = {
         lineStyle: { color: muted, type: "dashed" },
         crossStyle: { color: muted },
       },
-      series: named.map(([name, s]) => {
+      series: named.map(([k, s]) => {
         const color = s.muted ? muted : XY_PALETTE[s.c % XY_PALETTE.length];
         return {
-          name,
+          id: `s${k}`,
+          name: s.name,
           type: "line",
           data: s.data,
           showSymbol: false,

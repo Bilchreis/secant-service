@@ -18,7 +18,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   (they advance the series in force), then `x` and `y`, paired as the load
   pairs them: by the stored timestamp (`trunc(t * 1_000_000)`), keeping an
   unmatched reading until its partner arrives in a later batch, or as-of
-  against the latest `x`. Reports at or before what the load covered
+  against the latest `x` at or before the `y` (of the latest 2 000). Reports at or before what the load covered
   (`until`) are skipped, and so are those of a quantity at or before its
   newest report applied: the readings a load took from the node's writer
   come again in the next batches, and a reading is never drawn twice.
@@ -28,7 +28,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   alias SecantServiceWeb.ValueFormat
 
   @colours 12
-  # unmatched readings kept for a partner in a later batch, at most
+  # unmatched readings kept for a partner in a later batch, and x readings
+  # kept for as-of pairing, at most
   @max_pending 2_000
 
   defstruct until: 0,
@@ -42,7 +43,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
             muted: 0,
             pending_x: %{},
             pending_y: %{},
-            last_x: nil,
+            # the latest x readings, oldest first, for as-of pairing
+            recent_x: [],
             sent: 0
 
   @doc """
@@ -55,7 +57,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
       from: info[:from] || 0,
       segment: info[:segment],
       series_value: info[:series_value],
-      last_x: info[:last_x]
+      recent_x: if(info[:last_x], do: [info[:last_x]], else: [])
     }
 
     {state, groups} = group(state, rows)
@@ -68,7 +70,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   Extends the plot with one batch of live reports, `%{x: reports, y: …,
   series: …, segment: …}`. Returns `{state, events}`, events in order:
   `:reset` (the segment changed; the chart empties) and `{:add, series,
-  muted_names}`.
+  muted_keys}` (the `k` of the series muted since).
   """
   def apply_batch(%__MODULE__{} = state, reports, config) do
     {state, events} = segments(state, Map.get(reports, :segment, []), config)
@@ -94,8 +96,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
         muted = max(state.count - @colours, 0)
         state = %{state | muted: muted, sent: state.sent + length(points)}
 
-        newly_muted =
-          if muted > before, do: names_of(config, state, before..(muted - 1)//1), else: []
+        newly_muted = Enum.to_list(before..(muted - 1)//1)
 
         {state, events ++ [{:add, entries(config, state, groups), newly_muted}]}
     end
@@ -213,28 +214,28 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
       else: pending
   end
 
-  # x before y at equal times: a reading at the same time is "at or before"
+  # each y with the latest x at or before it, within the tolerance: a merged
+  # walk of the x readings kept from earlier batches and this one's (x is
+  # in time order, as its reports are), so a y that comes late still finds
+  # the x read before it
   defp asof(state, xs, ys, tolerance) do
-    events =
-      Enum.sort_by(
-        Enum.map(xs, fn {t, v} -> {t, 0, v} end) ++ Enum.map(ys, fn {t, v} -> {t, 1, v} end),
-        fn {t, kind, _} -> {t, kind} end
-      )
+    candidates = state.recent_x ++ xs
 
-    {last_x, pairs} =
-      Enum.reduce(events, {state.last_x, []}, fn
-        {t, 0, x}, {_last, pairs} ->
-          {{t, x}, pairs}
+    {_rest, _current, pairs} =
+      Enum.reduce(ys, {candidates, nil, []}, fn {t, y}, {rest, current, pairs} ->
+        {rest, current} = latest_x(rest, current, t)
 
-        {t, 1, y}, {{tx, x} = last, pairs} when t >= tx and t - tx <= tolerance ->
-          {last, [{t, x, y} | pairs]}
-
-        {_t, 1, _y}, acc ->
-          acc
+        case current do
+          {tx, x} when t - tx <= tolerance -> {rest, current, [{t, x, y} | pairs]}
+          _ -> {rest, current, pairs}
+        end
       end)
 
-    {%{state | last_x: last_x}, Enum.reverse(pairs)}
+    {%{state | recent_x: Enum.take(candidates, -@max_pending)}, Enum.reverse(pairs)}
   end
+
+  defp latest_x([{tx, _} = x | rest], _current, t) when tx <= t, do: latest_x(rest, x, t)
+  defp latest_x(rest, current, _t), do: {rest, current}
 
   # the values of a role newer than the load and than the role's newest
   # report applied, and the state with that mark moved on; one mark per
@@ -306,20 +307,12 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
       ordinal = Map.fetch!(state.ordinals, key)
 
       %{
+        k: ordinal,
         name: series_name(config, key),
         c: rem(ordinal, @colours),
         muted: ordinal < muted,
         points: points
       }
     end)
-  end
-
-  defp names_of(config, state, range) do
-    by_ordinal = Map.new(state.ordinals, fn {key, ordinal} -> {ordinal, key} end)
-
-    for ordinal <- range,
-        key = Map.get(by_ordinal, ordinal, :none),
-        key != :none,
-        do: series_name(config, key)
   end
 end

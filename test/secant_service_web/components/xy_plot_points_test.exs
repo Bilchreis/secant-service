@@ -147,13 +147,17 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       assert added(events) == [{"current", [[10.0, 120.0], [10.5, 118.0]]}]
     end
 
-    test "an x read after a y does not pair with it" do
+    test "a y that comes after a newer x pairs with the x read before it" do
       config = config(pair: {:asof, 5_000})
       state = start(config, %{last_x: {us(-1), 1.0}})
 
       # x at 8 s came in an earlier batch than the y read at 4 s
-      {state, [_]} = Points.apply_batch(state, %{x: [r(8, 8.0)], y: [r(9, 9.0)]}, config)
-      {_state, events} = Points.apply_batch(state, %{y: [r(4, 4.0)]}, config)
+      {state, []} = Points.apply_batch(state, %{x: [r(8, 8.0)]}, config)
+      {state, events} = Points.apply_batch(state, %{y: [r(4, 4.0)]}, config)
+      assert added(events) == [{"current", [[1.0, 4.0]]}]
+
+      # and one read past the tolerance of every earlier x pairs with none
+      {_state, events} = Points.apply_batch(state, %{y: [r(7, 7.0)]}, config)
       assert events == []
     end
 
@@ -207,6 +211,13 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       assert state.series_value == 1
     end
 
+    test "series whose names read the same stay apart by key" do
+      config = config(series: quantity(%{"type" => "double"}, nil, :state), series_name: "B")
+      rows = [{us(1), 1.0, 1.0, 1.00000001}, {us(2), 2.0, 2.0, 1.00000002}]
+      {_state, series} = Points.loaded(config, rows, %{until: us(2)})
+      assert [%{k: 0, name: name}, %{k: 1, name: name}] = series
+    end
+
     test "the latest 12 series have their own colours, older ones are muted" do
       cycle = quantity(%{"type" => "int"}, nil, :state)
       config = config(series: cycle, series_name: "cycle")
@@ -221,7 +232,7 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       # a 31st cycle mutes cycle 18
       batch = %{series: [r(31, 30)], x: [r(32, 1.0)], y: [r(32, 1.0)]}
 
-      {_state, [{:add, [%{name: "cycle 30", c: 6, muted: false}], ["cycle 18"]}]} =
+      {_state, [{:add, [%{k: 30, name: "cycle 30", c: 6, muted: false}], [18]}]} =
         Points.apply_batch(state, batch, config)
     end
   end

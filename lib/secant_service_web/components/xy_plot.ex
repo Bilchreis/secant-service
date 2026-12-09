@@ -175,31 +175,18 @@ defmodule SecantServiceWeb.Components.XYPlot do
     pending = if at == nil, do: pending_reports(config), else: %{}
     to = if at, do: at * 1000 + 999, else: System.os_time(:microsecond)
 
-    {from, segment} =
-      case config.segment && XY.segment_start(config.segment, to) do
-        {start, value} -> {start - 1, {start, value}}
-        nil -> {to - config.window_us, nil}
-      end
-
-    positive =
-      Enum.filter([{0, config.y_log}, {1, config.x_log}], &elem(&1, 1)) |> Enum.map(&elem(&1, 0))
+    {from, segment} = span(config, to)
 
     rows =
       XY.aligned([config.y, config.x],
         from: from,
         to: to,
         pair: config.pair,
-        max: if(at, do: @max_points, else: @live_points),
-        positive: positive
+        max: max_points(at),
+        positive: positive(config)
       )
 
     {rows, series_value} = with_series(config, rows, from, to)
-
-    last_x =
-      case config.pair do
-        {:asof, _} -> XY.latest(config.x, to)
-        :exact -> nil
-      end
 
     # live reports at or before the newest loaded point were in the load;
     # not `to`, the server's clock, which a node's clock may lag
@@ -215,10 +202,29 @@ defmodule SecantServiceWeb.Components.XYPlot do
       from: from,
       segment: segment,
       series_value: series_value,
-      last_x: last_x,
+      last_x: last_x(config, to),
       pending: pending
     }
   end
+
+  # from the latest change of the segment value on, or the window
+  defp span(config, to) do
+    case config.segment && XY.segment_start(config.segment, to) do
+      {start, value} -> {start - 1, {start, value}}
+      nil -> {to - config.window_us, nil}
+    end
+  end
+
+  defp max_points(nil), do: @live_points
+  defp max_points(_at), do: @max_points
+
+  # the indices of the quantities on a log axis (y first, as loaded)
+  defp positive(config),
+    do: for({i, true} <- [{0, config.y_log}, {1, config.x_log}], do: i)
+
+  # as-of pairing starts from the x read at or before the end
+  defp last_x(%{pair: {:asof, _}} = config, to), do: XY.latest(config.x, to)
+  defp last_x(_config, _to), do: nil
 
   # what the node's writer has received but not stored, as live reports
   defp pending_reports(%{node: nil}), do: %{}
