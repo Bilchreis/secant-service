@@ -217,55 +217,6 @@ defmodule SecantServiceWeb.ExportControllerTest do
   end
 
   describe "GET /export/parameter/:id" do
-    test "streams parameter readings as CSV with unit header and range filtering" do
-      node = create_node()
-      {:ok, loaded} = SecNodes.get_sec_node(node.uuid, load: [modules: [:parameters]])
-      [mod] = loaded.modules
-      value_param = Enum.find(mod.parameters, &(&1.name == "value"))
-      curve_param = Enum.find(mod.parameters, &(&1.name == "curve"))
-
-      conn = get(build_conn(), "/export/parameter/#{value_param.id}")
-      assert conn.status == 200
-      assert get_resp_header(conn, "x-content-type-options") == ["nosniff"]
-
-      lines = String.split(conn.resp_body, "\n", trim: true)
-      assert hd(lines) == ~s(timestamp_utc,"value [K]")
-      assert length(lines) == 4
-      assert Enum.at(lines, 1) == "2026-01-01T12:00:00.000000Z,4.2"
-
-      from = DateTime.to_unix(@start, :millisecond) + 500
-
-      ranged =
-        get(build_conn(), "/export/parameter/#{value_param.id}", %{from: from, to: from + 1000})
-
-      assert ranged.status == 200
-
-      assert String.split(ranged.resp_body, "\n", trim: true) == [
-               ~s(timestamp_utc,"value [K]"),
-               "2026-01-01T12:00:01.000000Z,4.3"
-             ]
-
-      array_conn = get(build_conn(), "/export/parameter/#{curve_param.id}")
-      assert array_conn.status == 200
-      assert array_conn.resp_body =~ ~s("[1.0,2.0,3.0]")
-    end
-
-    test "responds with 404 on unknown/non-integer id and 400 on invalid timestamps" do
-      node = create_node()
-      {:ok, loaded} = SecNodes.get_sec_node(node.uuid, load: [modules: [:parameters]])
-      param = loaded.modules |> hd() |> Map.fetch!(:parameters) |> hd()
-
-      assert get(build_conn(), "/export/parameter/not-an-int").status == 404
-      assert get(build_conn(), "/export/parameter/999999999").status == 404
-
-      assert get(build_conn(), "/export/parameter/#{param.id}", %{from: "9999999999999999999"}).status ==
-               400
-
-      assert get(build_conn(), "/export/parameter/#{param.id}", %{to: "abc"}).status == 400
-    end
-  end
-
-  describe "GET /export/parameter/:id" do
     test "exports scalar readings as CSV with unit header and respects from/to", %{conn: conn} do
       {node, param} =
         node_with_parameter(
@@ -283,6 +234,7 @@ defmodule SecantServiceWeb.ExportControllerTest do
       res = get(conn, "/export/parameter/#{param.id}")
       assert res.status == 200
       assert get_resp_header(res, "content-type") == ["text/csv; charset=utf-8"]
+      assert get_resp_header(res, "x-content-type-options") == ["nosniff"]
 
       assert get_resp_header(res, "content-disposition") == [
                ~s(attachment; filename="test-cryo_#{String.slice(node.uuid, 0, 8)}_m_temp.csv")
@@ -330,9 +282,16 @@ defmodule SecantServiceWeb.ExportControllerTest do
              ]
     end
 
-    test "responds with 404 for unknown or non-integer parameter id", %{conn: conn} do
+    test "responds with 404 on unknown/non-integer id and 400 on invalid timestamps", %{
+      conn: conn
+    } do
       assert get(conn, "/export/parameter/999999999").status == 404
       assert get(conn, "/export/parameter/not-an-int").status == 404
+
+      {_node, param} = node_with_parameter(name: "temp", datainfo: %{"type" => "double"})
+      path = "/export/parameter/#{param.id}"
+      assert get(conn, path, %{from: "9999999999999999999"}).status == 400
+      assert get(conn, path, %{to: "abc"}).status == 400
     end
   end
 end
