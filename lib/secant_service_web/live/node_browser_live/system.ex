@@ -424,6 +424,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                     :for={speed <- @speeds}
                     type="button"
                     id={"history-speed-#{speed}"}
+                    aria-pressed={to_string(speed == @speed)}
                     class={["btn btn-xs join-item", speed == @speed && "btn-active"]}
                     phx-click="speed"
                     phx-value-speed={speed}

@@ -8,6 +8,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
 
   require Logger
 
+  alias Phoenix.LiveView.JS
   alias SecantService.NodeControl
   alias SecantServiceWeb.InFlight
   import SecantServiceWeb.CoreComponents
@@ -211,7 +212,6 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
         <%= if @has_arg do %>
           <button
             type="button"
-            onclick={"arg_modal_" <> to_string(@command.id) <> @location <> ".showModal()"}
             phx-click="open_arg_modal"
             phx-target={@myself}
             class={["cmd-btn btn btn-sm shrink-0 border bg-transparent font-mono", @tone]}
@@ -261,6 +261,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
         id={"arg_modal_" <> to_string(@command.id) <> @location}
         title={"#{@module_name}:#{@command.name}"}
         show={@show_arg_modal}
+        on_cancel={JS.push("close_arg_modal", target: @myself)}
       >
         <div class="mb-2 text-sm text-muted">{@command.description}</div>
         <div class="mb-1 text-xs text-muted">Argument datatype</div>

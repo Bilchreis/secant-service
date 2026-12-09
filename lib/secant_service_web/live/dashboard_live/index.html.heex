@@ -2,6 +2,7 @@
   <:actions>
     <button
       id="scan-btn"
+      type="button"
       phx-click="trigger-node-scan"
       class="btn btn-sm border-line bg-transparent font-normal"
       title="Send a SECoP discovery broadcast"
@@ -10,7 +11,7 @@
     </button>
     <button
       id="connect-btn"
-      onclick="connect_modal.showModal()"
+      type="button"
       phx-click="open_connect_modal"
       class="btn btn-sm btn-primary"
     >
@@ -116,7 +117,16 @@
     </div>
   <% end %>
 
-  <.modal id="connect_modal" title="" show={@show_connect_modal}>
-    <.connect_node id="connect-node-modal" />
+  <.modal
+    id="connect_modal"
+    title="Connect to a SEC node"
+    show={@show_connect_modal}
+    on_cancel={JS.push("close_connect_modal")}
+  >
+    <.connect_node
+      id="connect-node-modal"
+      in_modal={true}
+      on_cancel={JS.push("close_connect_modal")}
+    />
   </.modal>
 </Layouts.app>
