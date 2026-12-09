@@ -15,7 +15,7 @@ defmodule SecantService.SecNodes.Actions.PurgeTrashed do
   @impl true
   def run(_input, _opts, context) do
     trashed = Ash.Query.for_read(SecNode, :read_trashed, %{}, scope: context)
-    total = Ash.count!(trashed, scope: context)
+    total = Ash.count!(trashed)
 
     result =
       Ash.bulk_destroy(trashed, :destroy, %{},
@@ -24,7 +24,7 @@ defmodule SecantService.SecNodes.Actions.PurgeTrashed do
         scope: context
       )
 
-    remaining = Ash.count!(trashed, scope: context)
+    remaining = Ash.count!(trashed)
 
     if remaining > 0 do
       Logger.warning(

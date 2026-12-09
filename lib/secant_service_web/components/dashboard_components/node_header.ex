@@ -4,6 +4,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   historical), and the banner shown while its values are not live.
   """
   use Phoenix.Component
+  use SecantServiceWeb, :verified_routes
 
   alias SecantService.Util
 
@@ -143,7 +144,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         </a>
         <a
           id="nexus-export"
-          href={"/export/node/#{@node.uuid}"}
+          href={~p"/export/node/#{@node.uuid}"}
           download
           class="btn btn-sm border-line bg-transparent font-normal"
           title="Download everything recorded for this node as a NeXus (HDF5) file"
@@ -183,7 +184,12 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
     >
       <.icon
         name={if(@conn_state == :paused, do: "hero-pause-circle", else: "hero-signal-slash")}
-        class={"size-5 shrink-0 " <> if(@conn_state == :paused, do: "text-st-busy", else: "text-st-error")}
+        class={
+          if(@conn_state == :paused,
+            do: "size-5 shrink-0 text-st-busy",
+            else: "size-5 shrink-0 text-st-error"
+          )
+        }
       />
       <%= if @conn_state == :paused do %>
         <span>

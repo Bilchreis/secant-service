@@ -12,11 +12,8 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
 
     params = %{"form_type" => "simple", "value" => "1.0", "parameter" => "target"}
 
-    assert {:ok, socket} =
-             ParameterValueDisplay.update(
-               %{control: :set_parameter, unsigned_params: params},
-               socket
-             )
+    assert {:noreply, socket} =
+             ParameterValueDisplay.handle_event("set_parameter", params, socket)
 
     assert socket.assigns.set_feedback == {:error, "This parameter is read-only"}
   end
