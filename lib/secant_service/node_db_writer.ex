@@ -78,6 +78,18 @@ defmodule SecantService.NodeDBWriter do
     )
   end
 
+  @doc """
+  The readings of `parameter_ids` received but not yet stored (buffered or
+  being written), oldest first, as rows (`Reading.Storage.to_row/4`). A
+  plot that loads from the database adds them, so it does not miss the
+  last seconds before the next write. Empty when the node has no writer.
+  """
+  def pending(uuid, parameter_ids) do
+    GenServer.call({:via, Registry, {Registry.NodeDBWriter, uuid}}, {:pending, parameter_ids})
+  catch
+    :exit, _ -> []
+  end
+
   def child_spec(node_db) do
     %{
       id: __MODULE__,
@@ -123,6 +135,17 @@ defmodule SecantService.NodeDBWriter do
        retry_delay: nil,
        retry_pending?: false
      }}
+  end
+
+  @impl true
+  def handle_call({:pending, ids}, _from, state) do
+    ids = MapSet.new(ids)
+    in_flight = if state.in_flight, do: state.in_flight.rows, else: []
+
+    rows =
+      Enum.filter(in_flight ++ :queue.to_list(state.queue), &MapSet.member?(ids, &1.parameter_id))
+
+    {:reply, rows, state}
   end
 
   @impl true

@@ -10,7 +10,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       (`"valves.v3"`, `"composition.2"`);
     * `sv_command` names a `role` and a `command` the view declares;
     * `sv_plot` names only a `role`; `sv_sparkline` a `role` and optionally
-      a `param` (the `value` unless given), which the view need not declare.
+      a `param` (the `value` unless given), which the view need not declare;
+    * `sv_xy_plot` names two quantities `x` and `y` (and optionally a
+      `series` and a `segment`), each a role, `{role, param}` or `{role,
+      param, path}`; the roles must be declared, their parameters need not.
 
   They read from `sys.values`, so one body renders live and recorded state
   alike. Anything that does not resolve (an absent optional role, a
@@ -36,6 +39,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   import SecantServiceWeb.SystemView, only: [role_path: 2]
 
   alias SecantService.PlotDB
+  alias SecantService.PlotDB.XY.Quantity
   alias SecantService.SecNodes.Module
   alias SecantService.ValuePath
   alias SecantServiceWeb.ValueFormat
@@ -1012,6 +1016,153 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   def sparkline_id(uuid, role, param \\ "value") do
     "svspark-#{uuid}-#{Base.encode16(role, case: :lower)}-#{Base.encode16(param, case: :lower)}"
   end
+
+  attr :sys, :map, required: true
+
+  attr :x, :any,
+    required: true,
+    doc: "a quantity: `role`, `{role, param}` or `{role, param, path}`"
+
+  attr :y, :any, required: true, doc: "a quantity, as `x`"
+  attr :series, :any, default: nil, doc: "a quantity whose value picks a point's line"
+  attr :segment, :any, default: nil, doc: "a quantity whose latest change starts the plot"
+  attr :pair, :any, default: :exact, doc: "`:exact` or `{:asof, ms}`; anything else pairs exactly"
+  attr :window, :integer, default: 3600, doc: "seconds shown without a `segment` (at least 60)"
+  attr :x_scale, :string, default: "linear", values: ~w(linear log)
+  attr :y_scale, :string, default: "linear", values: ~w(linear log)
+  attr :height, :integer, default: 260
+
+  @doc """
+  One quantity (`y`) against another (`x`), e.g. current against potential.
+
+  A quantity is a role (its `value`), `{role, param}` or `{role, param,
+  path}`, the path dotted as for the value widgets; `x` and `y` must lead
+  to numbers, and may be two members of one parameter. The plot loads its
+  own readings, so the view need not declare the parameters; it must
+  declare the roles, as only declared roles are in `sys.modules` (an
+  empty list will do: `optional: %{"cycle" => []}`).
+
+    * `pair`: `:exact` pairs readings with the same timestamp, as a node
+      stamps quantities it measured together (and as two members of one
+      value always are). `{:asof, ms}` pairs each `y` reading with the
+      latest `x` reading at or before it, at most `ms` older: for modules
+      polled separately (an ordinary node stamps each at its own poll),
+      and for a setpoint reported only when it changes.
+    * `series`: a quantity (number, enum, bool or string) whose value at
+      each point picks the point's line, e.g. a cycle number. The latest 12
+      lines have their own colours and legend entries; older ones are
+      muted.
+    * `segment`: a quantity whose latest change of value starts the plot,
+      e.g. a run number or a queue's current item; the plot starts afresh
+      when it changes, but not at an empty value (`""`). Without
+      one (or before its first reading) the plot shows `window` seconds.
+    * `x_scale`, `y_scale`: `"linear"` or `"log"`; on a log axis, points
+      at or below zero are left out.
+
+  Live in a live view; in a historical view what was recorded up to the
+  chosen time, which it follows. Shows "No plot" when `x` or `y` does not
+  resolve to a number. One per `x` and `y`.
+
+      <.sv_xy_plot sys={@sys} x="potential" y="current" series="cycle" segment="sequence" />
+      <.sv_xy_plot sys={@sys} x={{"heater", "target"}} y="resistance" pair={{:asof, 5_000}} />
+  """
+  def sv_xy_plot(assigns) do
+    assigns =
+      derive(assigns, [:x, :y, :series, :segment, :pair, :window, :x_scale, :y_scale], fn a ->
+        x = xy_quantity(a.sys, a.x, :number)
+        y = xy_quantity(a.sys, a.y, :number)
+        series = xy_quantity(a.sys, a.series, :state)
+        segment = xy_quantity(a.sys, a.segment, :state)
+        resolved = %{x: x, y: y, series: series, segment: segment}
+
+        %{
+          id: xy_plot_id(a.sys, a.x, a.y),
+          plottable: x != nil and y != nil,
+          quantities: Map.new(resolved, fn {k, v} -> {k, xy_field(v, :quantity)} end),
+          wants: for({k, %{want: want}} <- resolved, into: %{}, do: {k, want}),
+          names: %{x: xy_field(x, :label), y: xy_field(y, :label)},
+          units: %{x: xy_field(x, :unit), y: xy_field(y, :unit)},
+          series_name: xy_field(series, :label),
+          scales: %{x: a.x_scale, y: a.y_scale},
+          at: if(a.sys.mode == :historical, do: a.sys.at),
+          node: if(a.sys.mode == :live, do: a.sys.node[:uuid]),
+          missing:
+            [{a.x, x}, {a.y, y}]
+            |> Enum.filter(fn {_, resolved} -> resolved == nil end)
+            |> Enum.map_join(" / ", fn {given, _} -> xy_label(given) end)
+        }
+      end)
+
+    ~H"""
+    <.live_component
+      :if={@plottable}
+      module={SecantServiceWeb.Components.XYPlot}
+      id={@id}
+      quantities={@quantities}
+      wants={@wants}
+      names={@names}
+      units={@units}
+      series_name={@series_name}
+      scales={@scales}
+      pair={@pair}
+      window={@window}
+      at={@at}
+      node={@node}
+      height={@height}
+    />
+    <div
+      :if={!@plottable}
+      id={@id}
+      class="rounded-box border border-dashed border-line px-3 py-6 text-center text-sm text-muted"
+    >
+      <.icon name="hero-chart-bar-micro" class="size-4" /> No plot for {@missing}
+    </div>
+    """
+  end
+
+  @doc "The DOM and component id of the x–y plot of `x` and `y` (quantities) in `sys`."
+  def xy_plot_id(sys, x, y), do: dom_id(sys, [:xy, xy_label(x), xy_label(y)])
+
+  defp xy_field(nil, _key), do: nil
+  defp xy_field(resolved, key), do: Map.fetch!(resolved, key)
+
+  # a quantity as `role.param.path`
+  defp xy_label({role, param, path}),
+    do: Enum.join(Enum.reject([role, param, path], &is_nil/1), ".")
+
+  defp xy_label({role, param}), do: xy_label({role, param, nil})
+  defp xy_label(role), do: xy_label({role, "value", nil})
+
+  # the quantity a widget attribute names, with what the plot needs of it,
+  # or nil when it does not resolve to one of `kind`
+  defp xy_quantity(_sys, nil, _kind), do: nil
+
+  defp xy_quantity(sys, {role, param, path}, kind) when is_binary(role) and is_binary(param) do
+    with %{} = module <- Map.get(sys.modules, role),
+         %{} = parameter <- Module.get_parameter(module, param),
+         {:ok, quantity} <- Quantity.new(parameter, path, kind) do
+      label =
+        [module.name, if(param != "value", do: param), path]
+        |> Enum.reject(&(&1 in [nil, ""]))
+        |> Enum.join(" ")
+
+      %{
+        quantity: quantity,
+        want: {module.name, param},
+        label: label,
+        unit: ValueFormat.unit(quantity.datainfo)
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  defp xy_quantity(sys, {role, param}, kind), do: xy_quantity(sys, {role, param, nil}, kind)
+
+  defp xy_quantity(sys, role, kind) when is_binary(role),
+    do: xy_quantity(sys, {role, "value", nil}, kind)
+
+  defp xy_quantity(_sys, _other, _kind), do: nil
 
   ## SVG
 
