@@ -87,6 +87,11 @@ defmodule SecantService.SecNodes do
         get_by: [:uuid],
         default_options: [query: [select: [:uuid, :check_result, :schemata]]]
 
+      define :get_sec_node_state,
+        action: :read,
+        get_by: [:uuid],
+        default_options: [query: [select: [:uuid, :state]]]
+
       define :upsert_sec_node, action: :upsert
       define :active_sec_nodes, action: :active
       define :ended_sec_nodes_among, action: :ended_among, args: [:uuids]
@@ -138,6 +143,14 @@ defmodule SecantService.SecNodes do
 
   @doc "Schedule the cleanup trigger now (old sessions move to the trash in the background)."
   def schedule_cleanup, do: AshOban.schedule(SecNode, :cleanup_old_nodes)
+
+  @doc "Queue schema resolution for a stored node now."
+  def run_resolve_schemata(%SecNode{} = node), do: AshOban.run_trigger(node, :resolve_schemata)
+
+  @doc "Returns the `started_at` timestamp of the session owning `parameter`."
+  def parameter_session_started_at(%SecantService.SecNodes.Parameter{} = parameter) do
+    Ash.load!(parameter, :session_started_at).session_started_at
+  end
 
   @doc """
   The newest stored reading of each of the given parameters, as

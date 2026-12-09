@@ -1,12 +1,7 @@
 defmodule SecantServiceWeb.NodeBrowserAcquisitionsTest do
-  use SecantService.DataCase, async: true
-
-  import Phoenix.ConnTest
-  import Phoenix.LiveViewTest
+  use SecantServiceWeb.ConnCase, async: true
 
   alias SecantService.SecNodes
-
-  @endpoint SecantServiceWeb.Endpoint
 
   @t0 ~U[2026-12-08 10:00:00.000000Z]
 

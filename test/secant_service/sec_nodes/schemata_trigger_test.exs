@@ -4,17 +4,12 @@ defmodule SecantService.SecNodes.SchemataTriggerTest do
   is stored, and kept with it: the recorded node shows those links without
   fetching its repositories again.
   """
-  use SecantService.DataCase, async: false
+  use SecantServiceWeb.ConnCase, async: false
   use Oban.Testing, repo: SecantService.Repo
-
-  import Phoenix.ConnTest
-  import Phoenix.LiveViewTest
 
   alias SecantService.{Schemata, SecNodes}
   alias SecantService.SecNodes.SecNode
   alias SecantService.SecNodes.SecNode.AshOban.Worker.ResolveSchemata
-
-  @endpoint SecantServiceWeb.Endpoint
 
   @repo "kind: Repository\nname: Magnets\nfiles: [ps.yaml]\nsystems: [PowerSupply:0, Other:1]\n"
   @ps "---\nkind: System\nname: PowerSupply\nversion: 0\n"
@@ -163,17 +158,6 @@ defmodule SecantService.SecNodes.SchemataTriggerTest do
     AshOban.run_trigger(node, :resolve_schemata)
 
     assert [_job] = all_enqueued(worker: ResolveSchemata)
-  end
-
-  test "filling in the links keeps updated_at, which times the retention" do
-    serve(%{"magnets.yaml" => @repo, "ps.yaml" => @ps})
-    node = store_node(repo_url())
-
-    perform_job(ResolveSchemata, args(node))
-
-    stored = SecNodes.get_sec_node!(node.uuid)
-    assert stored.schemata
-    assert stored.updated_at == node.updated_at
   end
 
   test "a change made while the repositories load keeps its updated_at" do

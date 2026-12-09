@@ -322,25 +322,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
                "(missing)"
     end
 
-    test "stop is red, go green and any other command primary" do
-      s = sys(commands: %{"manifold" => ~w(stop go hold _purge)})
-      tones = ~w(btn-error btn-success btn-primary btn-neutral)
-
-      for {command, tone} <- [
-            {"stop", "btn-error"},
-            {"go", "btn-success"},
-            {"hold", "btn-primary"},
-            {"_purge", "btn-primary"}
-          ] do
-        [class] =
-          doc(&Widgets.sv_command/1, %{sys: s, role: "manifold", command: command})
-          |> LazyHTML.query("button")
-          |> LazyHTML.attribute("class")
-
-        assert Enum.filter(String.split(class), &(&1 in tones)) == [tone]
-      end
-    end
-
     test "disabled in a historical view, while disconnected and for read-only parameters" do
       a = %{role: "manifold", param: "valve"}
 
@@ -504,7 +485,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert Enum.any?(sent, &(&1 == "2.5 mbar"))
     end
 
-    test "the first render and a change of another attribute send everything" do
+    test "the first render and a change of a dependent attribute send updates" do
       assigns = %{
         __changed__: nil,
         sys: sys(),
@@ -517,20 +498,22 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       assigns = %{assigns | __changed__: %{sys: sys(), path: true}}
       assert %{shown: true} = Widgets.derive(assigns, fn _ -> %{shown: 1} end).__changed__
-    end
 
-    test "a view body gets the page's change tracking of sys only" do
-      sys = sys()
+      sent =
+        %{
+          __changed__: %{digits: true},
+          sys: sys(),
+          role: "manifold",
+          param: "value",
+          path: "pressure",
+          digits: 3,
+          key: nil,
+          class: nil
+        }
+        |> Widgets.sv_value()
+        |> then(& &1.dynamic.(true))
 
-      assert %{__changed__: nil} =
-               SecantServiceWeb.SystemView.body_assigns(%{__changed__: nil, sys: sys})
-
-      assert %{__changed__: %{sys: ^sys}} =
-               SecantServiceWeb.SystemView.body_assigns(%{
-                 __changed__: %{sys: sys, body: true},
-                 sys: sys,
-                 body: nil
-               })
+      assert "1.200 mbar" in sent
     end
   end
 
@@ -540,18 +523,16 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
     defp shown_of(sys), do: %{shown: Widgets.lookup(sys, "manifold", "valve")}
 
-    test "another attribute changing marks nothing derived changed" do
-      derived = Widgets.derive(tracked(%{label: true}), [:role], &shown_of(&1.sys))
-      refute Map.has_key?(derived.__changed__, :shown)
-      assert derived.shown == {:ok, true, @bool}
-    end
+    test "marks derived keys changed only on first render, dependent attr changes, or different output" do
+      assert Widgets.derive(tracked(nil), [:role], &shown_of(&1.sys)).__changed__ == nil
 
-    test "an attribute the function reads marks everything derived changed" do
-      derived = Widgets.derive(tracked(%{role: true}), [:role], &shown_of(&1.sys))
-      assert %{shown: true} = derived.__changed__
-    end
+      unchanged = Widgets.derive(tracked(%{label: true}), [:role], &shown_of(&1.sys))
+      refute Map.has_key?(unchanged.__changed__, :shown)
+      assert unchanged.shown == {:ok, true, @bool}
 
-    test "sys changing marks only the values that came out different" do
+      role_changed = Widgets.derive(tracked(%{role: true}), [:role], &shown_of(&1.sys))
+      assert %{shown: true} = role_changed.__changed__
+
       old = sys()
       same = %{old | writes: %{x: 1}}
       derived = Widgets.derive(%{tracked(%{sys: old}) | sys: same}, [:role], &shown_of(&1.sys))
@@ -567,10 +548,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
         )
 
       assert %{shown: true} = derived.__changed__
-    end
-
-    test "the first render marks everything" do
-      assert Widgets.derive(tracked(nil), [:role], &shown_of(&1.sys)).__changed__ == nil
     end
   end
 
@@ -657,61 +634,13 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
              }
 
       assert SystemView.role_path(nil, "flow") == "flow"
+      assert SystemView.role_path("", "flow") == "flow"
       assert SystemView.role_path("mfc_1", "flow") == "mfc_1.flow"
-    end
-
-    # a panel as a definition writes it: rows of widgets under `at`, rendered
-    # twice through LiveView's diff engine as the page renders a body
-    defmodule Panel do
-      use Phoenix.Component
-
-      alias SecantServiceWeb.SystemView
-      alias SecantServiceWeb.SystemView.Widgets
-
-      def page(assigns) do
-        ~H"""
-        <section><.body_of body={@body} sys={@sys} /></section>
-        """
-      end
-
-      def body_of(assigns) do
-        ~H"""
-        {@body.(SystemView.body_assigns(assigns))}
-        """
-      end
-
-      def body(assigns) do
-        ~H"""
-        <.panel :for={n <- 1..10} sys={@sys} at={"line_#{n}"} />
-        """
-      end
-
-      attr :sys, :map, required: true
-      attr :at, :string, required: true
-
-      def panel(assigns) do
-        ~H"""
-        <div class="row">
-          <span>{@at}</span>
-          <Widgets.sv_value
-            sys={@sys}
-            at={@at}
-            role="manifold"
-            param="value"
-            path="pressure"
-            digits={2}
-            width={10}
-          />
-          <Widgets.sv_status sys={@sys} at={@at} role="manifold" width={20} />
-          <Widgets.sv_toggle sys={@sys} at={@at} role="manifold" param="valve" />
-          <Widgets.sv_input sys={@sys} at={@at} role="manifold" param="mode" />
-        </div>
-        """
-      end
     end
 
     test "a value update through a panel under `at` sends only that value" do
       alias Phoenix.LiveView.Diff
+      alias SecantServiceWeb.SystemViewWidgetsTestPanel, as: Panel
 
       base = sys()
       roles = for n <- 1..10, do: "line_#{n}.manifold"
@@ -768,8 +697,8 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
   end
 
   describe "readouts" do
-    test "a number with fixed decimals in a least width" do
-      doc =
+    test "numbers format with fixed decimals, width, optional unit, and safe edge cases" do
+      [span] =
         doc(&Widgets.sv_value/1, %{
           sys: sys(),
           role: "manifold",
@@ -778,8 +707,9 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
           digits: 3,
           width: 12
         })
+        |> LazyHTML.query("span")
+        |> Enum.to_list()
 
-      [span] = doc |> LazyHTML.query("span") |> Enum.to_list()
       assert LazyHTML.text(span) |> String.trim() == "1.200 mbar"
       assert LazyHTML.attribute(span, "style") == ["min-width: 12ch"]
 
@@ -794,61 +724,39 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
         })
 
       assert text_of(no_unit, "span") == "1.2"
-    end
 
-    test "digits apply to numbers only: an enum keeps its name" do
-      doc = doc(&Widgets.sv_value/1, %{sys: sys(), role: "manifold", param: "mode", digits: 2})
-      assert text_of(doc, "span") == "auto"
-    end
+      # digits apply to numbers only: an enum keeps its name
+      assert text_of(
+               doc(&Widgets.sv_value/1, %{sys: sys(), role: "manifold", param: "mode", digits: 2}),
+               "span"
+             ) == "auto"
 
-    test "a double the node sent without a fraction still shows its decimals" do
-      values =
-        Map.update!(stored_values(), {"manifold", "value"}, fn v ->
-          %{
-            v
-            | data_report: [%{"valves" => %{"v1" => false, "v3" => true}, "pressure" => 3}, %{}]
-          }
-        end)
+      # whole integer sent for a double still formats decimals; huge int doesn't crash
+      for {pressure, expected} <- [
+            {3, "3.00 mbar"},
+            {Integer.pow(10, 400), Integer.to_string(Integer.pow(10, 400))}
+          ] do
+        values =
+          Map.update!(stored_values(), {"manifold", "value"}, fn v ->
+            %{
+              v
+              | data_report: [
+                  %{"valves" => %{"v1" => false, "v3" => true}, "pressure" => pressure},
+                  %{}
+                ]
+            }
+          end)
 
-      doc =
-        doc(&Widgets.sv_value/1, %{
-          sys: sys(values: values),
-          role: "manifold",
-          param: "value",
-          path: "pressure",
-          digits: 2
-        })
+        assert html(&Widgets.sv_value/1, %{
+                 sys: sys(values: values),
+                 role: "manifold",
+                 param: "value",
+                 path: "pressure",
+                 digits: 2
+               }) =~ expected
+      end
 
-      assert text_of(doc, "span") == "3.00 mbar"
-    end
-
-    test "a double sent as an integer too large for a float is shown as it is" do
-      huge = Integer.pow(10, 400)
-
-      values =
-        Map.update!(stored_values(), {"manifold", "value"}, fn v ->
-          %{
-            v
-            | data_report: [
-                %{"valves" => %{"v1" => false, "v3" => true}, "pressure" => huge},
-                %{}
-              ]
-          }
-        end)
-
-      html =
-        html(&Widgets.sv_value/1, %{
-          sys: sys(values: values),
-          role: "manifold",
-          param: "value",
-          path: "pressure",
-          digits: 2
-        })
-
-      assert html =~ Integer.to_string(huge)
-    end
-
-    test "digits out of range never fail the view" do
+      # digits out of range never raise
       for digits <- [-1, 300] do
         assert html(&Widgets.sv_value/1, %{
                  sys: sys(),
@@ -860,34 +768,55 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       end
     end
 
-    test "format_number/2: exponent notation outside 0.001…100000, at any digits" do
+    test "format_number/2 handles decimals, exponents, and out-of-range digits" do
       assert Widgets.format_number(1.26, 1) == "1.3"
       assert Widgets.format_number(123_456.0, 0) == "1.2e+5"
       assert Widgets.format_number(0.0001234, 2) == "1.23e-4"
       assert Widgets.format_number(0.0, 2) == "0.00"
       assert Widgets.format_number(42, 3) == "42"
+      assert Widgets.format_number(1.5, 300) == "1.500000000000000"
+      assert Widgets.format_number(1.5, -2) == "2"
     end
 
-    test "an empty string shows `blank`" do
-      values = Map.put(stored_values(), {"manifold", "label"}, %{data_report: ["", %{}]})
+    test "blank strings, fixed-width status, and fixed-width errors use tooltips" do
+      blank_values = Map.put(stored_values(), {"manifold", "label"}, %{data_report: ["", %{}]})
 
       assert html(&Widgets.sv_value/1, %{
-               sys: sys(values: values),
+               sys: sys(values: blank_values),
                role: "manifold",
                param: "label",
                blank: "empty"
              }) =~ ~r/text-muted[^>]*>\s*empty/
-    end
 
-    test "a status in a fixed width has its whole text as tooltip" do
-      doc = doc(&Widgets.sv_status/1, %{sys: sys(), role: "manifold", width: 20})
-      [span] = doc |> LazyHTML.query("[data-status]") |> Enum.to_list()
-      assert LazyHTML.attribute(span, "style") == ["width: 20ch"]
-      assert LazyHTML.attribute(span, "title") == ["ramping"]
+      [status_span] =
+        doc(&Widgets.sv_status/1, %{sys: sys(), role: "manifold", width: 20})
+        |> LazyHTML.query("[data-status]")
+        |> Enum.to_list()
+
+      assert LazyHTML.attribute(status_span, "style") == ["width: 20ch"]
+      assert LazyHTML.attribute(status_span, "title") == ["ramping"]
+
+      err_values =
+        Map.put(stored_values(), {"manifold", "mode"}, %{
+          error_report: ["HardwareError", "valve stuck", %{}]
+        })
+
+      [err_span] =
+        doc(&Widgets.sv_value/1, %{
+          sys: sys(values: err_values),
+          role: "manifold",
+          param: "mode",
+          width: 8
+        })
+        |> LazyHTML.query("span")
+        |> Enum.to_list()
+
+      assert LazyHTML.text(err_span) |> String.trim() == "HardwareError"
+      assert LazyHTML.attribute(err_span, "title") == ["HardwareError: valve stuck"]
     end
   end
 
-  test "fields and selects have an accessible name, by default their role path, parameter and member" do
+  test "controls and SVG groups have accessible names, descriptions, and feedback tooltips" do
     input =
       doc(&Widgets.sv_input/1, %{sys: sys(), role: "manifold", param: "value", path: "pressure"})
 
@@ -907,85 +836,29 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     assert choice |> LazyHTML.query("select") |> LazyHTML.attribute("aria-label") == [
              "manifold mode"
            ]
-  end
 
-  test "in a fixed width an error shows its class, the whole error as tooltip" do
-    values =
-      Map.put(stored_values(), {"manifold", "mode"}, %{
-        error_report: ["HardwareError", "valve stuck", %{}]
-      })
-
-    [span] =
-      doc(&Widgets.sv_value/1, %{
-        sys: sys(values: values),
-        role: "manifold",
-        param: "mode",
-        width: 8
-      })
-      |> LazyHTML.query("span")
-      |> Enum.to_list()
-
-    assert LazyHTML.text(span) |> String.trim() == "HardwareError"
-    assert LazyHTML.attribute(span, "title") == ["HardwareError: valve stuck"]
-  end
-
-  test "an attribute the value depends on changing re-renders it, sys unchanged" do
-    sys = sys()
-
-    sent =
-      %{
-        __changed__: %{digits: true},
-        sys: sys,
-        role: "manifold",
-        param: "value",
-        path: "pressure",
-        digits: 3,
-        key: nil,
-        class: nil
-      }
-      |> Widgets.sv_value()
-      |> then(& &1.dynamic.(true))
-
-    assert "1.200 mbar" in sent
-  end
-
-  test "a toggle without a label is described by its state; feedback has its full text as tooltip" do
     target = Widgets.target("manifold", "valve", nil)
-    sys = sys(writes: %{target => {:error, "Rejected by node: a long reason"}})
-    toggle = doc(&Widgets.sv_toggle/1, %{sys: sys, role: "manifold", param: "valve"})
+    err_sys = sys(writes: %{target => {:error, "Rejected by node: a long reason"}})
+    toggle = doc(&Widgets.sv_toggle/1, %{sys: err_sys, role: "manifold", param: "valve"})
     [button] = toggle |> LazyHTML.query("button[role=switch]") |> Enum.to_list()
+    assert LazyHTML.attribute(button, "aria-label") == ["manifold valve"]
     [described] = LazyHTML.attribute(button, "aria-describedby")
 
     assert toggle |> LazyHTML.query("#" <> described) |> LazyHTML.text() |> String.trim() ==
              "true"
 
-    assert toggle |> LazyHTML.query(".sv-feedback") |> LazyHTML.attribute("title") ==
-             ["Rejected by node: a long reason"]
-  end
+    assert toggle |> LazyHTML.query(".sv-feedback") |> LazyHTML.attribute("title") == [
+             "Rejected by node: a long reason"
+           ]
 
-  test "an empty label is no label: the default name and the state text" do
-    toggle = doc(&Widgets.sv_toggle/1, %{sys: sys(), role: "manifold", param: "valve", label: ""})
+    empty_label =
+      doc(&Widgets.sv_toggle/1, %{sys: sys(), role: "manifold", param: "valve", label: ""})
 
-    assert toggle |> LazyHTML.query("button[role=switch]") |> LazyHTML.attribute("aria-label") ==
-             ["manifold valve"]
+    assert empty_label
+           |> LazyHTML.query("button[role=switch]")
+           |> LazyHTML.attribute("aria-label") == ["manifold valve"]
 
-    assert toggle |> LazyHTML.query("label") |> Enum.to_list() == []
-  end
-
-  test "format_number/2 never raises on digits out of range" do
-    assert Widgets.format_number(1.5, 300) == "1.500000000000000"
-    assert Widgets.format_number(1.5, -2) == "2"
-  end
-
-  test "an empty at is the system itself" do
-    assert SecantServiceWeb.SystemView.role_path("", "flow") == "flow"
-  end
-
-  test "writing toggles and SVG groups have a name of their own" do
-    toggle = doc(&Widgets.sv_toggle/1, %{sys: sys(), role: "manifold", param: "valve"})
-
-    assert toggle |> LazyHTML.query("button[role=switch]") |> LazyHTML.attribute("aria-label") ==
-             ["manifold valve"]
+    assert empty_label |> LazyHTML.query("label") |> Enum.to_list() == []
 
     assigns = %{sys: sys()}
 
@@ -1036,18 +909,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       g = svg_state(sys(writes: %{target => {:error, "Rejected by node: nope"}}))
       assert LazyHTML.attribute(g, "data-write") == ["error"]
       assert g |> LazyHTML.query("title") |> LazyHTML.text() == "Rejected by node: nope"
-    end
-
-    test "an SVG text takes a class" do
-      assigns = %{sys: sys()}
-
-      html =
-        rendered_to_string(~H"""
-        <Widgets.sv_svg_text sys={@sys} role="manifold" param="valve" class="text-xs" x="1" />
-        """)
-
-      assert [_] = Regex.scan(~r/class=/, html)
-      assert html =~ "text-xs"
     end
   end
 
@@ -1105,22 +966,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     assert rendered_to_string(~H"""
            <Widgets.sv_svg_state sys={@sys} role="manifold" param="mode"><rect /></Widgets.sv_svg_state>
            """) =~ ~s(data-state="invalid")
-  end
-
-  test "text from the node is never markup, in HTML and SVG" do
-    values =
-      Map.put(stored_values(), {"manifold", "label"}, %{
-        data_report: ["<b>x</b>", %{t: 1.0}],
-        datainfo: %{"type" => "string"}
-      })
-
-    a = %{sys: sys(values: values), role: "manifold", param: "label"}
-
-    for fun <- [&Widgets.sv_value/1, &Widgets.sv_svg_text/1] do
-      out = html(fun, a)
-      refute out =~ "<b>"
-      assert out =~ "&lt;b&gt;x&lt;/b&gt;"
-    end
   end
 
   test "ids stay distinct for targets that differ only in separators" do

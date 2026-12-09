@@ -11,7 +11,8 @@ defmodule SecantService.AcquisitionData do
   require Ash.Query
 
   alias SecantService.AcquisitionData.Decode
-  alias SecantService.SecNodes.{AcquisitionChannelData, AcquisitionCycle}
+  alias SecantService.SecNodes
+  alias SecantService.SecNodes.AcquisitionChannelData
 
   @doc """
   The channels of `roles` of a cycle as rows `[t_us, v1, ..., vn]`, one per
@@ -41,9 +42,12 @@ defmodule SecantService.AcquisitionData do
       |> Ash.Query.filter(role in ^["t" | roles])
       |> Ash.Query.load([column])
 
-    case Ash.get(AcquisitionCycle, cycle_id, load: [channel_data: channels]) do
-      {:ok, cycle} -> rows(cycle, roles, column)
-      {:error, _} -> {:error, :not_found}
+    case SecNodes.get_acquisition_cycle(cycle_id,
+           load: [channel_data: channels],
+           not_found_error?: false
+         ) do
+      {:ok, %{} = cycle} -> rows(cycle, roles, column)
+      _ -> {:error, :not_found}
     end
   end
 

@@ -66,53 +66,77 @@ export function arrayLineColor(i, n) {
   return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * f)).join(", ")})`;
 }
 
-// Single shared timer driving all mounted EChartsChart flushes, instead of
-// one setInterval per chart — keeps per-tick cost bounded/coordinated rather
-// than scaling with the number of plots on the page.
-export const ChartFlushDriver = {
-  _instances: new Set(),
-  _timer: null,
-  register(hook) {
-    this._instances.add(hook);
-    if (!this._timer) this._timer = setInterval(() => this._tick(), 1000);
-  },
-  unregister(hook) {
-    this._instances.delete(hook);
-    if (this._instances.size === 0 && this._timer) {
-      clearInterval(this._timer);
-      this._timer = null;
-    }
-  },
-  _tick() {
-    for (const hook of this._instances) {
-      try {
-        hook._flushBuffer();
-      } catch (error) {
-        console.error("ECharts flush error:", error);
+// Shared interval driver: runs `onTick(hook)` for all registered hooks using
+// a single timer, stopping it automatically when the last hook unregisters.
+export function createTickDriver(intervalMs, onTick) {
+  return {
+    _instances: new Set(),
+    _timer: null,
+    register(hook) {
+      this._instances.add(hook);
+      if (!this._timer) this._timer = setInterval(() => this._tick(), intervalMs);
+    },
+    unregister(hook) {
+      this._instances.delete(hook);
+      if (this._instances.size === 0 && this._timer) {
+        clearInterval(this._timer);
+        this._timer = null;
       }
-    }
-  },
-};
+    },
+    _tick() {
+      for (const hook of this._instances) {
+        try {
+          onTick(hook);
+        } catch (error) {
+          console.error("Chart tick error:", error);
+        }
+      }
+    },
+  };
+}
 
-// Single shared IntersectionObserver so fully off-screen charts skip their
-// setOption work entirely (data keeps buffering; the next visible tick
-// recomputes everything correctly from current state, so no catch-up logic
-// is needed).
-export const ChartVisibilityObserver = new IntersectionObserver((entries) => {
-  entries.forEach((entry) => {
-    if (entry.target._echartsHook) {
-      entry.target._echartsHook._isVisible = entry.isIntersecting;
-    }
-  });
+// Shared IntersectionObserver wrapper keyed by DOM element.
+export function createVisibilityObserver(onChange) {
+  const callbacks = new WeakMap();
+  const observer =
+    typeof IntersectionObserver !== "undefined"
+      ? new IntersectionObserver((entries) => {
+          entries.forEach((entry) => {
+            const hook = callbacks.get(entry.target);
+            if (hook) onChange(hook, entry.isIntersecting);
+          });
+        })
+      : null;
+
+  return {
+    observe(el, hook) {
+      callbacks.set(el, hook);
+      observer && observer.observe(el);
+    },
+    unobserve(el) {
+      callbacks.delete(el);
+      observer && observer.unobserve(el);
+    },
+  };
+}
+
+export const ChartFlushDriver = createTickDriver(1000, (hook) => hook._flushBuffer());
+
+export const ChartVisibilityObserver = createVisibilityObserver((hook, visible) => {
+  hook._isVisible = visible;
 });
 
 // ---------------------------------------------------------------------------
 // Theme helpers: charts follow the light/dark theme of the page
 // ---------------------------------------------------------------------------
 
-export const prefersDark = window.matchMedia("(prefers-color-scheme: dark)");
+export const prefersDark =
+  typeof window !== "undefined" && window.matchMedia
+    ? window.matchMedia("(prefers-color-scheme: dark)")
+    : { matches: false, addEventListener() {} };
 
 export function isDarkTheme() {
+  if (typeof document === "undefined") return false;
   const theme = document.documentElement.getAttribute("data-theme");
   if (theme === "dark") return true;
   if (theme === "light") return false;
@@ -130,10 +154,13 @@ export const ThemeWatch = {
   remove(fn) { this._listeners.delete(fn); },
   _fire() { this._listeners.forEach((fn) => fn()); },
 };
-new MutationObserver(() => ThemeWatch._fire()).observe(document.documentElement, {
-  attributes: true,
-  attributeFilter: ["data-theme"],
-});
+
+if (typeof MutationObserver !== "undefined" && typeof document !== "undefined") {
+  new MutationObserver(() => ThemeWatch._fire()).observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ["data-theme"],
+  });
+}
 prefersDark.addEventListener("change", () => ThemeWatch._fire());
 
 // Width of a time bucket for the resolution label: 900000 → "15 min"

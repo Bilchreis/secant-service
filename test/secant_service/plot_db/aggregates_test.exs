@@ -10,6 +10,7 @@ defmodule SecantService.PlotDB.AggregatesTest do
   use ExUnit.Case, async: false
 
   import SecantService.AggregateHelpers
+  import SecantService.Generators, only: [count_queries: 1]
 
   alias SecantService.PlotDB.Aggregates
 
@@ -19,24 +20,6 @@ defmodule SecantService.PlotDB.AggregatesTest do
   @double %{"type" => "double"}
 
   defp ms(%DateTime{} = t), do: DateTime.to_unix(t, :millisecond)
-
-  # the next whole hour after `t`, and after 2032 (other tests' readings)
-  defp next_hour(t) do
-    t =
-      if t && DateTime.after?(t, ~U[2032-01-01 00:00:00Z]), do: t, else: ~U[2032-01-01 00:00:00Z]
-
-    %{DateTime.add(t, 1, :hour) | minute: 0, second: 0, microsecond: {0, 6}}
-  end
-
-  # `count` readings of `param`, `step_s` apart from `start`, with values
-  # from `value_fun`; returns them as {value, time}
-  defp seed(param, start, count, step_s, value_fun) do
-    readings =
-      for i <- 0..(count - 1), do: {value_fun.(i), DateTime.add(start, i * step_s, :second)}
-
-    insert!(param, readings)
-    readings
-  end
 
   # The buckets computed in Elixir from the raw readings, as `numbers/4`
   # returns them for a scalar.
@@ -226,7 +209,7 @@ defmodule SecantService.PlotDB.AggregatesTest do
     unboxed(fn ->
       # after every bucket materialized so far, so this test's refresh moves
       # the watermark (it never moves back, and the test database keeps it)
-      start = next_hour(Aggregates.materialized_until("reading_numbers_1m"))
+      start = fresh_start()
       p = parameter!(@double)
       seed(p, start, 22, 60, &(&1 * 1.0))
       refresh!("reading_numbers_1m")
@@ -293,28 +276,13 @@ defmodule SecantService.PlotDB.AggregatesTest do
       seed(p, start, 60, 60, &(&1 * 1.0))
       refresh!("reading_numbers_1m")
 
-      ref = make_ref()
-      test_pid = self()
-      id = "aggregates-#{inspect(ref)}"
-
-      # only this process's queries: the handler sees every process's
-      :telemetry.attach(
-        id,
-        [:secant_service, :repo, :query],
-        fn _event, _measurements, _meta, _ ->
-          if self() == test_pid, do: send(test_pid, {ref, :query})
-        end,
-        nil
-      )
-
-      on_exit(fn -> :telemetry.detach(id) end)
-
-      result = Aggregates.numbers(p, ms(start), ms(DateTime.add(start, 1, :hour)), @minute_ms)
-      :telemetry.detach(id)
+      {result, queries} =
+        count_queries(fn ->
+          Aggregates.numbers(p, ms(start), ms(DateTime.add(start, 1, :hour)), @minute_ms)
+        end)
 
       assert {:ok, %{buckets: [_ | _]}} = result
-      assert_received {^ref, :query}
-      refute_received {^ref, :query}
+      assert queries == 1
     end)
   end
 end

@@ -91,17 +91,18 @@ defmodule SecantServiceWeb.Layouts do
       class="sticky top-0 z-30 border-b border-line bg-base-100/95 backdrop-blur"
     >
       <div class="mx-auto flex max-w-[2560px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2">
-        <a href="/" class="flex items-center gap-2" id="home-link">
+        <.link navigate={~p"/"} class="flex items-center gap-2" id="home-link">
           <.logo class="size-[26px]" />
           <span class="text-[15px] font-bold tracking-wide">secant</span>
           <span class="font-mono text-[11px] text-muted">
             v{Application.spec(:secant_service, :vsn)}
           </span>
-        </a>
+        </.link>
         <nav class="flex items-center gap-1" aria-label="Main">
           <.link
             id="nav-dashboard"
             navigate={~p"/dashboard"}
+            aria-current={@active == :dashboard && "page"}
             class={[
               "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
               if(@active == :dashboard,
@@ -115,6 +116,7 @@ defmodule SecantServiceWeb.Layouts do
           <.link
             id="nav-browse"
             navigate={~p"/browse"}
+            aria-current={@active == :browse && "page"}
             class={[
               "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
               if(@active == :browse,
@@ -128,6 +130,7 @@ defmodule SecantServiceWeb.Layouts do
           <.link
             id="nav-systems"
             navigate={~p"/systems"}
+            aria-current={@active == :systems && "page"}
             class={[
               "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
               if(@active == :systems,
@@ -174,7 +177,7 @@ defmodule SecantServiceWeb.Layouts do
       <.flash
         id="client-error"
         kind={:error}
-        title={gettext("We can't find the internet")}
+        title={gettext("Connection to server lost")}
         phx-disconnected={show(".phx-client-error #client-error") |> JS.remove_attribute("hidden")}
         phx-connected={hide("#client-error") |> JS.set_attribute({"hidden", ""})}
         hidden
@@ -213,6 +216,7 @@ defmodule SecantServiceWeb.Layouts do
       <div class="absolute left-0 h-full w-1/3 rounded-md border border-line bg-base-100 transition-[left] [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3" />
 
       <button
+        type="button"
         class="relative flex w-1/3 cursor-pointer p-2"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="system"
@@ -223,6 +227,7 @@ defmodule SecantServiceWeb.Layouts do
       </button>
 
       <button
+        type="button"
         class="relative flex w-1/3 cursor-pointer p-2"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="light"
@@ -233,6 +238,7 @@ defmodule SecantServiceWeb.Layouts do
       </button>
 
       <button
+        type="button"
         class="relative flex w-1/3 cursor-pointer p-2"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="dark"

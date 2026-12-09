@@ -13,8 +13,6 @@ exclude =
       [:frappy]
   end
 
-# The query performance checks build millions of readings; run them with
-# `mix test --only timescale_bench`.
-ExUnit.start(exclude: [:timescale_bench | exclude])
+ExUnit.start(exclude: exclude)
 
 Ecto.Adapters.SQL.Sandbox.mode(SecantService.Repo, :manual)

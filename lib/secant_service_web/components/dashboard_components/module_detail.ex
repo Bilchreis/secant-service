@@ -4,6 +4,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   panel, and the resizable side panel around it.
   """
   use Phoenix.Component
+  use SecantServiceWeb, :verified_routes
 
   alias SecantService.Acquisition
   alias SecantService.SecNodes.Module
@@ -111,6 +112,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           Channel <span class="font-mono font-semibold">{elem(@acq_controller, 1)}</span>
           of acquisition
           <button
+            type="button"
             phx-click="select_module"
             phx-value-module={elem(@acq_controller, 0).name}
             class="font-semibold text-base-content hover:underline"
@@ -173,6 +175,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <%= for {role, name, channel} <- @acq_channels do %>
             <button
               :if={channel}
+              type="button"
               phx-click="select_module"
               phx-value-module={name}
               class="inline-flex items-baseline gap-1.5 rounded border border-line px-2 py-0.5 text-xs transition-colors hover:bg-base-200"
@@ -200,12 +203,13 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           </span>
           <button
             :if={@plot_parameter}
+            type="button"
             phx-click="plot_parameter"
             phx-value-param=""
-            class="rounded px-1 hover:bg-base-300"
+            class="inline-flex items-center gap-0.5 rounded px-1 hover:bg-base-300"
             title="Back to the module plot"
           >
-            ✕ module plot
+            <.icon name="hero-x-mark-micro" class="size-3.5" /> module plot
           </button>
         </div>
         <%= if @plot_parameter || @has_value do %>
@@ -297,7 +301,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
               <.link
                 :if={is_map(@origin_node)}
                 id="proxy-origin-link"
-                patch={"/dashboard?" <> URI.encode_query(node: node_id_str(@origin_node), module: @origin.module)}
+                patch={~p"/dashboard?#{[node: node_id_str(@origin_node), module: @origin.module]}"}
                 class="link font-semibold"
               >
                 {@origin.module} on {@origin.equipment_id}
@@ -405,7 +409,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
     ~H"""
     <aside
       id={@id}
-      class="flex max-h-[calc(100vh-5.5rem)] w-full shrink-0 scroll-mt-[4.25rem] overflow-hidden rounded-box border border-line bg-base-100 lg:sticky lg:top-[4.25rem] lg:w-(--inspector-w) lg:max-w-[calc(100vw-18rem)] xl:max-w-[calc(100vw-34rem)]"
+      class="flex max-h-[calc(100vh-5.5rem)] w-full shrink-0 scroll-mt-[calc(var(--app-bar-h,3.25rem)+1rem)] overflow-hidden rounded-box border border-line bg-base-100 lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:w-(--inspector-w) lg:max-w-[calc(100vw-18rem)] xl:max-w-[calc(100vw-34rem)]"
       aria-label="Selected module"
     >
       <div

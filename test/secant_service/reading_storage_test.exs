@@ -193,4 +193,22 @@ defmodule SecantService.ReadingStorageTest do
     assert Storage.column(%{"type" => "struct"}) == :value_json
     assert Storage.column(%{}) == :value_json
   end
+
+  test "display_value rejects unsafe or malformed node fmtstr values" do
+    reading = %Reading{value_float: 3.14159}
+
+    for bad_fmt <- ["%s%s", "%99999999f", "%d", "hello %f %f"] do
+      param = %SecantService.SecNodes.Parameter{
+        datainfo: %{"type" => "double", "fmtstr" => bad_fmt, "unit" => "K"}
+      }
+
+      assert Storage.display_value(reading, param) == "3.14159 K"
+    end
+
+    good = %SecantService.SecNodes.Parameter{
+      datainfo: %{"type" => "double", "fmtstr" => "%.2f", "unit" => "K"}
+    }
+
+    assert Storage.display_value(reading, good) == "3.14 K"
+  end
 end

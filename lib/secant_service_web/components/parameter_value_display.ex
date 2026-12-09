@@ -5,6 +5,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
   require Logger
 
+  alias Phoenix.LiveView.JS
   alias SecantClient.NodeTable
   alias SecantService.NodeControl
   alias SecantServiceWeb.InFlight
@@ -167,100 +168,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     {:ok, socket}
   end
 
-  def update(%{control: :validate, unsigned_params: unsigned_params} = _assigns, socket) do
-    # the user is editing again; the pending Set's reply must not replace this draft
-    socket = if socket.assigns.set_pending, do: assign(socket, :draft_dirty, true), else: socket
-
-    updated_socket =
-      case unsigned_params["form_type"] do
-        "simple" ->
-          Logger.info(
-            "Simple Form: Validating parameter #{unsigned_params["parameter"]} with value #{unsigned_params["value"]}"
-          )
-
-          updated_set_form =
-            NodeControl.validate(
-              unsigned_params,
-              socket.assigns.parameter.datainfo,
-              socket.assigns.set_form
-            )
-
-          socket
-          |> assign(:set_form, updated_set_form)
-          |> assign(:set_feedback, nil)
-
-        "modal" ->
-          Logger.info(
-            "Modal Form: Validating parameter #{unsigned_params["parameter"]} with value #{unsigned_params["value"]}"
-          )
-
-          updated_modal_form =
-            NodeControl.validate_modal(
-              unsigned_params,
-              socket.assigns.parameter.datainfo,
-              socket.assigns.modal_form
-            )
-
-          socket
-          |> assign(:modal_form, updated_modal_form)
-          |> assign(:set_feedback, nil)
-      end
-
-    {:ok, updated_socket}
-  end
-
-  def update(%{control: :set_parameter} = _assigns, %{assigns: %{set_pending: true}} = socket) do
-    # a change for this parameter is still in flight; ignore double submits
-    {:ok, socket}
-  end
-
-  def update(%{control: :set_parameter}, %{assigns: %{parameter: %{readonly: true}}} = socket) do
-    {:ok, assign(socket, :set_feedback, {:error, "This parameter is read-only"})}
-  end
-
-  def update(%{control: :set_parameter, unsigned_params: unsigned_params} = _assigns, socket) do
-    # What to change comes from the component's own assigns, never from the
-    # (client-editable) hidden form fields.
-    unsigned_params = Map.merge(unsigned_params, target_params(socket))
-    form_key = form_key(unsigned_params["form_type"])
-    form = Map.fetch!(socket.assigns, form_key)
-
-    # errors on member fields of the modal (anything but the whole value)
-    # must block the Set: the value field still holds the last valid merge
-    member_errors = Enum.reject(form.errors, &match?({:value, _}, &1))
-
-    validated_form =
-      cond do
-        blank?(unsigned_params["value"]) ->
-          %{form | errors: [value: {"Enter a value", []}]}
-
-        member_errors != [] ->
-          form
-
-        true ->
-          NodeControl.validate(unsigned_params, socket.assigns.parameter.datainfo, form)
-      end
-
-    if validated_form.errors != [] do
-      {:ok, socket |> assign(form_key, validated_form) |> assign(:set_feedback, nil)}
-    else
-      # remove pretty formatting for sending to NodeControl.change
-      not_pretty_value = Jason.decode!(validated_form.params["value"]) |> Jason.encode!()
-      unsigned_params = Map.put(unsigned_params, "value", not_pretty_value)
-
-      if InFlight.claim(op_key(unsigned_params)) do
-        start_change(socket, form_key, validated_form, unsigned_params)
-      else
-        {:ok,
-         assign(
-           socket,
-           :set_feedback,
-           {:error, "Another change to this parameter is still being sent"}
-         )}
-      end
-    end
-  end
-
   def update(%{set_result: result, unsigned_params: unsigned_params}, socket) do
     InFlight.release(op_key(unsigned_params))
     form_key = form_key(unsigned_params["form_type"])
@@ -316,11 +223,98 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   defp set_summary(value, datainfo), do: "Accepted: " <> ValueFormat.short(value, datainfo)
 
   @impl true
+  def handle_event("validate_parameter", unsigned_params, socket) do
+    # the user is editing again; the pending Set's reply must not replace this draft
+    socket = if socket.assigns.set_pending, do: assign(socket, :draft_dirty, true), else: socket
+
+    updated_socket =
+      case unsigned_params["form_type"] do
+        "simple" ->
+          updated_set_form =
+            NodeControl.validate(
+              unsigned_params,
+              socket.assigns.parameter.datainfo,
+              socket.assigns.set_form
+            )
+
+          socket
+          |> assign(:set_form, updated_set_form)
+          |> assign(:set_feedback, nil)
+
+        "modal" ->
+          updated_modal_form =
+            NodeControl.validate_modal(
+              unsigned_params,
+              socket.assigns.parameter.datainfo,
+              socket.assigns.modal_form
+            )
+
+          socket
+          |> assign(:modal_form, updated_modal_form)
+          |> assign(:set_feedback, nil)
+
+        _ ->
+          socket
+      end
+
+    {:noreply, updated_socket}
+  end
+
+  def handle_event("set_parameter", _unsigned_params, %{assigns: %{set_pending: true}} = socket) do
+    {:noreply, socket}
+  end
+
+  def handle_event(
+        "set_parameter",
+        _unsigned_params,
+        %{assigns: %{parameter: %{readonly: true}}} = socket
+      ) do
+    {:noreply, assign(socket, :set_feedback, {:error, "This parameter is read-only"})}
+  end
+
+  def handle_event("set_parameter", unsigned_params, socket) do
+    # What to change comes from the component's own assigns, never from client params.
+    unsigned_params = Map.merge(unsigned_params, target_params(socket))
+    form_key = form_key(unsigned_params["form_type"])
+    form = Map.fetch!(socket.assigns, form_key)
+
+    member_errors = Enum.reject(form.errors, &match?({:value, _}, &1))
+
+    validated_form =
+      cond do
+        blank?(unsigned_params["value"]) ->
+          %{form | errors: [value: {"Enter a value", []}]}
+
+        member_errors != [] ->
+          form
+
+        true ->
+          NodeControl.validate(unsigned_params, socket.assigns.parameter.datainfo, form)
+      end
+
+    if validated_form.errors != [] do
+      {:noreply, socket |> assign(form_key, validated_form) |> assign(:set_feedback, nil)}
+    else
+      not_pretty_value = Jason.decode!(validated_form.params["value"]) |> Jason.encode!()
+      unsigned_params = Map.put(unsigned_params, "value", not_pretty_value)
+
+      if InFlight.claim(op_key(unsigned_params)) do
+        {:noreply, start_change(socket, form_key, validated_form, unsigned_params)}
+      else
+        {:noreply,
+         assign(
+           socket,
+           :set_feedback,
+           {:error, "Another change to this parameter is still being sent"}
+         )}
+      end
+    end
+  end
+
   def handle_event("close_parameter_value_modal", _params, socket) do
     {:noreply, assign(socket, show_parameter_value_modal: false)}
   end
 
-  @impl true
   def handle_event("open_parameter_value_modal", _params, socket) do
     {:noreply, assign(socket, show_parameter_value_modal: true)}
   end
@@ -402,6 +396,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         id={"set-form:" <> @id_str}
         phx-submit="set_parameter"
         phx-change="validate_parameter"
+        phx-target={@myself}
         class="form-row mt-1.5 flex items-start gap-1.5"
       >
         <input
@@ -424,7 +419,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             datainfo={@parameter.datainfo}
             location={@location}
             modal_form={@set_form}
-            parameter_id={@parameter.id}
+            parameter_id={to_string(@parameter.id)}
             show_tooltip={false}
             class="select-sm w-full font-mono text-xs"
           />
@@ -456,7 +451,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         <button
           :if={@is_composite}
           type="button"
-          onclick={"modal_" <> to_string(@parameter.id) <> @location <> ".showModal()"}
           phx-click="open_parameter_value_modal"
           phx-target={@myself}
           class="btn btn-sm btn-ghost shrink-0 border border-line"
@@ -477,12 +471,14 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         id={"modal_" <> to_string(@parameter.id) <> @location}
         title={"Set #{@module_name}:#{@parameter.name}"}
         show={@show_parameter_value_modal}
+        on_cancel={JS.push("close_parameter_value_modal", target: @myself)}
       >
         <.form
           for={@modal_form}
           id={"set-modal-form:" <> @id_str}
           phx-submit="set_parameter"
           phx-change="validate_parameter"
+          phx-target={@myself}
         >
           <input
             type="hidden"
@@ -517,6 +513,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             id={to_string(@parameter.id) <> @location <> "_preview"}
             name="value"
             type="textarea"
+            aria-label="JSON preview"
             field={@modal_form[:value]}
             value={Phoenix.HTML.Form.input_value(@modal_form, :value)}
             rows="6"
@@ -637,7 +634,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     pid = self()
     id = socket.assigns.id_str
 
-    Task.start(fn ->
+    Task.Supervisor.start_child(SecantService.TaskSupervisor, fn ->
       result =
         try do
           NodeControl.change(unsigned_params)
@@ -654,11 +651,10 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
       )
     end)
 
-    {:ok,
-     socket
-     |> assign(form_key, validated_form)
-     |> assign(:set_pending, true)
-     |> assign(:draft_dirty, false)
-     |> assign(:set_feedback, nil)}
+    socket
+    |> assign(form_key, validated_form)
+    |> assign(:set_pending, true)
+    |> assign(:draft_dirty, false)
+    |> assign(:set_feedback, nil)
   end
 end

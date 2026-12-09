@@ -151,7 +151,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
                 aria-expanded={
                   to_string(MapSet.member?(@expanded, key(group.address, row.local_name)))
                 }
-                title={"#{row.subsystems} subsystems"}
+                aria-label={"Toggle subsystems of #{row.local_name}"}
+                title={"#{row.subsystems} #{if(row.subsystems == 1, do: "subsystem", else: "subsystems")}"}
                 data-toggle
                 class="btn btn-ghost btn-xs btn-square -ml-1 text-muted"
               >

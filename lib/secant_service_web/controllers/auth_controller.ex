@@ -3,7 +3,7 @@ defmodule SecantServiceWeb.AuthController do
   use AshAuthentication.Phoenix.Controller
 
   def success(conn, activity, user, _token) do
-    return_to = get_session(conn, :return_to) || ~p"/"
+    return_to = safe_return_to(get_session(conn, :return_to))
 
     message =
       case activity do
@@ -47,11 +47,17 @@ defmodule SecantServiceWeb.AuthController do
   end
 
   def sign_out(conn, _params) do
-    return_to = get_session(conn, :return_to) || ~p"/"
+    return_to = safe_return_to(get_session(conn, :return_to))
 
     conn
     |> clear_session(:secant_service)
     |> put_flash(:info, "You are now signed out")
     |> redirect(to: return_to)
   end
+
+  defp safe_return_to("/" <> rest = path) do
+    if String.starts_with?(rest, "/") or String.contains?(path, "\\"), do: ~p"/", else: path
+  end
+
+  defp safe_return_to(_), do: ~p"/"
 end

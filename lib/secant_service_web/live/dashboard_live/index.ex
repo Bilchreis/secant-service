@@ -67,6 +67,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
       |> assign(:status_map, %{})
+      |> assign(:flash_timer, nil)
       |> assign(:page_title, "Dashboard")
 
     {:ok, socket}
@@ -368,9 +369,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   def handle_info({:new_node, pubsub_topic, :connection_failed}, socket) do
     Logger.info("connection to: #{pubsub_topic} could not be established")
-    send(self(), {:put_flash, [:error, "Connection to node '#{pubsub_topic}' failed."]})
-
-    {:noreply, socket}
+    {:noreply, put_timed_flash(socket, :error, "Connection to node '#{pubsub_topic}' failed.")}
   end
 
   def handle_info({:new_node, pubsub_topic, state}, socket) do
@@ -382,10 +381,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     socket =
       if socket.assigns.show_connect_modal do
-        socket |> assign(show_connect_modal: false)
+        assign(socket, show_connect_modal: false)
       else
-        send(self(), {:put_flash, [:info, "New node '#{pubsub_topic}' discovered."]})
-        socket
+        put_timed_flash(socket, :info, "New node '#{pubsub_topic}' discovered.")
       end
 
     {:noreply, assign(socket, active_nodes: active_nodes)}
@@ -400,13 +398,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   @impl true
-  def handle_info({:put_flash, [type, message]}, socket) do
-    Process.send_after(self(), :clear_flash, 5000)
-    {:noreply, put_flash(socket, type, message)}
-  end
-
   def handle_info(:clear_flash, socket) do
-    {:noreply, clear_flash(socket)}
+    {:noreply, socket |> assign(:flash_timer, nil) |> clear_flash()}
   end
 
   # The system definitions directory was loaded again: a node with systems
@@ -493,7 +486,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_event("toggle-conn-state", _unsigned_params, socket) do
     with %{node_id: node_id} <- socket.assigns.current_node,
          %{node_id: node_id, active: active} <- socket.assigns.active_nodes[node_id] do
-      Task.start(fn ->
+      Task.Supervisor.start_child(SecantService.TaskSupervisor, fn ->
         if active, do: NodeStatem.deactivate(node_id), else: NodeStatem.activate(node_id)
       end)
     end
@@ -503,17 +496,22 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_event("toggle_hidden", %{"pstopic" => pubsub_topic}, socket) do
-    node_id = pubsubtopic_to_node_id(pubsub_topic)
-    hidden = socket.assigns.hidden_node_ids
+    case parse_node_param(pubsub_topic) do
+      {:ok, node_id} ->
+        hidden = socket.assigns.hidden_node_ids
 
-    updated =
-      if MapSet.member?(hidden, node_id) do
-        MapSet.delete(hidden, node_id)
-      else
-        MapSet.put(hidden, node_id)
-      end
+        updated =
+          if MapSet.member?(hidden, node_id) do
+            MapSet.delete(hidden, node_id)
+          else
+            MapSet.put(hidden, node_id)
+          end
 
-    {:noreply, assign(socket, :hidden_node_ids, updated)}
+        {:noreply, assign(socket, :hidden_node_ids, updated)}
+
+      :error ->
+        {:noreply, socket}
+    end
   end
 
   @impl true
@@ -526,35 +524,17 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   @impl true
-  def handle_event("set_parameter", unsigned_params, socket) do
-    send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-      id: "#{unsigned_params["location"]}:" <> path_from_unsigned_params(unsigned_params),
-      control: :set_parameter,
-      unsigned_params: unsigned_params
-    )
-
-    {:noreply, socket}
-  end
-
-  @impl true
-  def handle_event("validate_parameter", unsigned_params, socket) do
-    send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-      id: "#{unsigned_params["location"]}:" <> path_from_unsigned_params(unsigned_params),
-      control: :validate,
-      unsigned_params: unsigned_params
-    )
-
-    {:noreply, socket}
-  end
-
-  @impl true
   def handle_event("select_module", %{"module" => module}, socket) do
-    node = socket.assigns.current_node
+    case socket.assigns.current_node do
+      %{host: host, port: port} ->
+        {:noreply,
+         socket
+         |> push_patch(to: ~p"/dashboard?node=#{"#{host}:#{port}"}&module=#{module}")
+         |> push_event("reveal-panel", %{id: "inspector"})}
 
-    {:noreply,
-     socket
-     |> push_patch(to: ~p"/dashboard?node=#{"#{node.host}:#{node.port}"}&module=#{module}")
-     |> push_event("reveal-panel", %{id: "inspector"})}
+      _ ->
+        {:noreply, socket}
+    end
   end
 
   @impl true
@@ -582,22 +562,42 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, socket}
   end
 
+  @default_max_nodes 50
+
   def handle_event("connect-node", params, socket) do
     host = String.trim(params["host"] || "")
+    port = String.trim(params["port"] || "")
 
-    case parse_node_param("#{host}:#{String.trim(params["port"] || "")}") do
-      {:ok, {host, port}} ->
-        NodeSupervisor.start_child(%{
-          host: host,
-          port: port,
-          manual: true,
-          reconnect_backoff: 5000
-        })
+    with {:ok, {host_cl, port_num}} <- parse_node_param("#{host}:#{port}"),
+         :ok <- check_node_capacity() do
+      NodeSupervisor.start_child(%{
+        host: host_cl,
+        port: port_num,
+        manual: true,
+        reconnect_backoff: 5000
+      })
 
-        {:noreply, socket}
+      {:noreply, socket}
+    else
+      {:error, :limit_reached} ->
+        {:noreply, put_flash(socket, :error, "Maximum number of connected nodes reached")}
 
       :error ->
         {:noreply, put_flash(socket, :error, "Enter a host and a port between 1 and 65535")}
+    end
+  end
+
+  defp check_node_capacity do
+    max = Application.get_env(:secant_service, :max_connected_nodes, @default_max_nodes)
+
+    case Process.whereis(NodeSupervisor) do
+      nil ->
+        :ok
+
+      _pid ->
+        if DynamicSupervisor.count_children(NodeSupervisor).active < max,
+          do: :ok,
+          else: {:error, :limit_reached}
     end
   end
 
@@ -708,12 +708,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     )
   end
 
-  defp path_from_unsigned_params(unsigned_params) do
-    host = unsigned_params["host"]
-    port = unsigned_params["port"]
-    module = unsigned_params["module"]
-    parameter = unsigned_params["parameter"]
+  defp put_timed_flash(socket, type, message) do
+    if ref = socket.assigns.flash_timer, do: Process.cancel_timer(ref)
+    ref = Process.send_after(self(), :clear_flash, 5000)
 
-    "#{host}:#{port}:#{module}:#{parameter}"
+    socket
+    |> assign(:flash_timer, ref)
+    |> put_flash(type, message)
   end
 end
