@@ -176,7 +176,7 @@ defmodule SecantService.PlotDB.Builders do
   and the plot begins at that reading instead, so no recorded data is hidden.
   """
   def plot_start_ms(param) do
-    %{session_started_at: started} = Ash.load!(param, :session_started_at)
+    started = SecNodes.parameter_session_started_at(param)
     started_ms = DateTime.to_unix(started, :millisecond)
 
     case second_reading_ms(param) do

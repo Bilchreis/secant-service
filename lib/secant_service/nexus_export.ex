@@ -99,22 +99,13 @@ defmodule SecantService.NexusExport do
   end
 
   defp write(describe, series) do
-    null = File.open!("/dev/null", [:write])
+    {result, _globals} =
+      SecantService.Python.eval_quietly(@python, %{"describe" => describe, "series" => series})
 
-    try do
-      {result, _globals} =
-        Pythonx.eval(@python, %{"describe" => describe, "series" => series},
-          stdout_device: null,
-          stderr_device: null
-        )
-
-      {:ok, Pythonx.decode(result)}
-    rescue
-      e in Pythonx.Error ->
-        Logger.error("NeXus export failed: #{Exception.message(e)}")
-        {:error, :failed}
-    after
-      File.close(null)
-    end
+    {:ok, Pythonx.decode(result)}
+  rescue
+    e in Pythonx.Error ->
+      Logger.error("NeXus export failed: #{Exception.message(e)}")
+      {:error, :failed}
   end
 end

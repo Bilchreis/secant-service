@@ -4,6 +4,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   panel, and the resizable side panel around it.
   """
   use Phoenix.Component
+  use SecantServiceWeb, :verified_routes
 
   alias SecantService.Acquisition
   alias SecantService.SecNodes.Module
@@ -297,7 +298,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
               <.link
                 :if={is_map(@origin_node)}
                 id="proxy-origin-link"
-                patch={"/dashboard?" <> URI.encode_query(node: node_id_str(@origin_node), module: @origin.module)}
+                patch={~p"/dashboard?#{[node: node_id_str(@origin_node), module: @origin.module]}"}
                 class="link font-semibold"
               >
                 {@origin.module} on {@origin.equipment_id}

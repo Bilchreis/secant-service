@@ -406,7 +406,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     pid = self()
     id = socket.assigns.id_str
 
-    Task.start(fn ->
+    Task.Supervisor.start_child(SecantService.TaskSupervisor, fn ->
       return_val =
         try do
           NodeControl.execute_command(params)

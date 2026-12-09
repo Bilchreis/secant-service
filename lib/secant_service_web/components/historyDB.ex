@@ -5,6 +5,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   """
 
   use Phoenix.LiveComponent
+  use SecantServiceWeb, :verified_routes
   import SecantServiceWeb.CoreComponents
   require Logger
   alias Phoenix.LiveView.AsyncResult
@@ -846,7 +847,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         <a
           :if={@parameter}
           id={"csv-export-#{@id}"}
-          href={"/export/parameter/#{@parameter.id}"}
+          href={~p"/export/parameter/#{@parameter.id}"}
           download
           class="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted hover:bg-base-200 hover:text-base-content"
           title={"Download all recorded values of #{@parameter.name} as CSV"}
