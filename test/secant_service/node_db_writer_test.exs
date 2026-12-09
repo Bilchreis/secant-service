@@ -417,7 +417,10 @@ defmodule SecantService.NodeDBWriterTest do
       assert_receive {:dropped, 2}, 1_000
       state = :sys.get_state(writer(uuid))
       assert state.queued == 2
-      assert Enum.all?(:queue.to_list(state.queue), &(&1.parameter_id == temp.id))
+
+      assert Enum.all?(:queue.to_list(state.queue), fn {row, _w} ->
+               row.parameter_id == temp.id
+             end)
 
       flush_messages()
       send(writer(uuid), :flush_parameter_batch)

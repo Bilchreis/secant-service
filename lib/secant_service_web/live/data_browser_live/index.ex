@@ -116,11 +116,17 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
 
   @impl true
   def handle_event("trigger_purge", _params, socket) do
-    %{success: success, failure: failure} = SecNodes.purge_trashed_sec_nodes!()
+    {:noreply,
+     socket
+     |> put_flash(:info, "Purging trashed nodes in the background…")
+     |> start_async(:purge_trashed, fn -> SecNodes.purge_trashed_sec_nodes!() end)}
+  end
 
+  @impl true
+  def handle_async(:purge_trashed, {:ok, %{success: success, failure: failure}}, socket) do
     total = success + failure
 
-    flash =
+    {kind, message} =
       cond do
         failure > 0 ->
           {:error, "Purge finished with #{failure} failure(s) and #{success} success(es)."}
@@ -129,13 +135,17 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
           {:info, "Purge completed. #{total} node(s) permanently deleted."}
 
         true ->
-          {:info, "Purge triggered. No trashed nodes to delete."}
+          {:info, "Purge finished. No trashed nodes to delete."}
       end
 
     {:noreply,
      socket
-     |> put_flash(elem(flash, 0), elem(flash, 1))
+     |> put_flash(kind, message)
      |> push_patch(to: current_path(socket))}
+  end
+
+  def handle_async(:purge_trashed, {:exit, _reason}, socket) do
+    {:noreply, put_flash(socket, :error, "Purging trashed nodes failed.")}
   end
 
   defp list_sec_nodes(params, state_filter, opts),

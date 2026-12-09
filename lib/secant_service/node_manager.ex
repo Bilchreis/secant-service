@@ -456,15 +456,29 @@ defmodule SecantService.NodeManager do
   # state machine can neither block nor crash the sync of all others.
   # Returns the states by node_id and the set of node_ids that did not answer.
   defp fetch_node_states do
+    timeout = get_state_timeout()
+
     Registry.select(SecantClient.Registry.NodeStatem, [
       {{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}
     ])
-    |> Enum.reduce({%{}, MapSet.new()}, fn {node_id, pid}, {states, unreachable} ->
-      case get_state(pid) do
-        {:ok, state} -> {Map.put(states, state.node_id, state), unreachable}
-        :gone -> {states, unreachable}
-        :error -> {states, MapSet.put(unreachable, node_id)}
-      end
+    |> Task.async_stream(
+      fn {node_id, pid} -> {node_id, get_state(pid)} end,
+      timeout: timeout + 200,
+      on_timeout: :kill_task,
+      ordered: false
+    )
+    |> Enum.reduce({%{}, MapSet.new()}, fn
+      {:ok, {_node_id, {:ok, state}}}, {states, unreachable} ->
+        {Map.put(states, state.node_id, state), unreachable}
+
+      {:ok, {_node_id, :gone}}, acc ->
+        acc
+
+      {:ok, {node_id, :error}}, {states, unreachable} ->
+        {states, MapSet.put(unreachable, node_id)}
+
+      {:exit, _reason}, acc ->
+        acc
     end)
   end
 

@@ -213,6 +213,7 @@ defmodule SecantService.SecNodes.Reading.Storage do
   defp value_of(reading, column) do
     case Map.get(reading, column) do
       nil -> nil
+      %Ash.NotLoaded{} -> nil
       value when column == :value_json -> {:json, value}
       value -> {column, value}
     end

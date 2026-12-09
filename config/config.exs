@@ -22,8 +22,8 @@ config :secant_service, Oban,
     sec_node_run_secop_check: 2,
     sec_node_resolve_schemata: 2,
     sec_node_purge_trashed_nodes: 10,
-    sec_node_recalculate_storage_active: 10,
-    sec_node_recalculate_storage_on_archive: 10
+    sec_node_recalculate_storage_active: 2,
+    sec_node_recalculate_storage_on_archive: 2
   ],
   repo: SecantService.Repo
 
