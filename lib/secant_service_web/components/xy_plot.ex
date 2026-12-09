@@ -210,6 +210,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
         series_value: series && elem(series, 1),
         series_since: series && elem(series, 0),
         recent_x: recent_x(config, at, until, to),
+        unmatched: unmatched(config, at, until, to),
         pending: pending
       }
     end)
@@ -237,6 +238,18 @@ defmodule SecantServiceWeb.Components.XYPlot do
     do: XY.recent(config.x, until - ms * 1000, to, Points.max_recent_x())
 
   defp recent_x(_config, _at, _until, _to), do: []
+
+  # exact pairing of live readings: the stored readings after the newest
+  # loaded point have no stored partner (the newest pair is always kept);
+  # theirs may still be in the writer
+  defp unmatched(%{pair: :exact} = config, nil, until, to) do
+    %{
+      x: XY.recent(config.x, until + 1, to, Points.max_recent_x()),
+      y: XY.recent(config.y, until + 1, to, Points.max_recent_x())
+    }
+  end
+
+  defp unmatched(_config, _at, _until, _to), do: %{x: [], y: []}
 
   # what the node's writer has received but not stored, as live reports
   defp pending_reports(%{node: nil}), do: %{}

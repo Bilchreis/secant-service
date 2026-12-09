@@ -72,6 +72,19 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       assert added(events) == [{"current", [[2.0, 3.0]]}]
     end
 
+    # the writer stored y at 5 s, but still held its x when the plot loaded
+    test "a stored reading without a partner waits for the writer's" do
+      config = config()
+      state = start(config, %{until: us(4), unmatched: %{x: [], y: [{us(5), 50.0}]}})
+
+      {state, events} = Points.apply_batch(state, %{x: [[0.5, %{t_us: us(5)}]]}, config)
+      assert added(events) == [{"current", [[0.5, 50.0]]}]
+
+      # the y again (the writer still held it when the plot asked) is skipped
+      {_state, events} = Points.apply_batch(state, %{y: [[50.0, %{t_us: us(5)}]]}, config)
+      assert events == []
+    end
+
     test "two members of one value pair in their own report" do
       loop = %{
         "type" => "struct",
@@ -243,6 +256,22 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       batch = %{series: [r(4, 2)], x: [r(6, 6.0)], y: [r(6, 6.0)]}
       {_state, events} = Points.apply_batch(state, batch, config)
       assert added(events) == [{"cycle 2", [[6.0, 6.0]]}]
+    end
+
+    test "a point that comes after a newer change is in the series of its time" do
+      cycle = quantity(%{"type" => "int"}, nil, :state)
+      config = config(series: cycle, series_name: "cycle")
+      state = start(config, %{series_value: 0, series_since: us(-10)})
+
+      # the change at 10 s comes with the x of 8 s; the y of 8 s, from a
+      # slower module, a batch later
+      {state, []} = Points.apply_batch(state, %{series: [r(10, 1)], x: [r(8, 8.0)]}, config)
+      {state, events} = Points.apply_batch(state, %{y: [r(8, 8.0)]}, config)
+      assert added(events) == [{"cycle 0", [[8.0, 8.0]]}]
+      assert state.series_value == 1
+
+      {_state, events} = Points.apply_batch(state, %{x: [r(11, 11.0)], y: [r(11, 11.0)]}, config)
+      assert added(events) == [{"cycle 1", [[11.0, 11.0]]}]
     end
 
     test "a reload of the same plot keeps the series' keys and colours" do
