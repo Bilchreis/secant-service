@@ -25,7 +25,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
     <aside
       id="module-rail"
       class={[
-        "w-full rounded-box border border-line bg-base-100 p-2 max-lg:columns-2 max-lg:gap-x-4 sm:max-lg:columns-3 lg:sticky lg:top-[4.25rem] lg:z-[1] lg:max-h-[calc(100vh-5.5rem)] lg:w-60 lg:shrink-0 lg:overflow-y-auto",
+        "w-full rounded-box border border-line bg-base-100 p-2 max-lg:columns-2 max-lg:gap-x-4 sm:max-lg:columns-3 lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:z-[1] lg:max-h-[calc(100vh-5.5rem)] lg:w-60 lg:shrink-0 lg:overflow-y-auto",
         @class
       ]}
       aria-label="Modules"
@@ -37,6 +37,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
         <div :if={label} class="break-after-avoid px-1.5 pb-1 text-xs text-muted">{label}</div>
         <button
           :for={module <- modules}
+          type="button"
           id={"rail-" <> module.name}
           phx-click="select_module"
           phx-value-module={module.name}
