@@ -141,9 +141,9 @@ defmodule SecantService.NodeDBWriter do
   def handle_call({:pending, ids}, _from, state) do
     ids = MapSet.new(ids)
     in_flight = if state.in_flight, do: state.in_flight.rows, else: []
+    queued_rows = state.queue |> :queue.to_list() |> Enum.map(&elem(&1, 0))
 
-    rows =
-      Enum.filter(in_flight ++ :queue.to_list(state.queue), &MapSet.member?(ids, &1.parameter_id))
+    rows = Enum.filter(in_flight ++ queued_rows, &MapSet.member?(ids, &1.parameter_id))
 
     {:reply, rows, state}
   end
@@ -241,7 +241,9 @@ defmodule SecantService.NodeDBWriter do
           unsent(state, task, rows, in_flight, deadline)
       end
 
-    case write_by(unsent ++ :queue.to_list(state.queue), deadline, state) do
+    queued_rows = state.queue |> :queue.to_list() |> Enum.map(&elem(&1, 0))
+
+    case write_by(unsent ++ queued_rows, deadline, state) do
       0 ->
         :ok
 
@@ -324,11 +326,13 @@ defmodule SecantService.NodeDBWriter do
          true <- keep?(source, fingerprint, last) do
       # `last` is the newest reading received and not dropped: a buffered
       # reading is retried until it is stored, so a repeat of it is a repeat.
+      w = weight(row)
+
       %{
         state
-        | queue: :queue.in(row, state.queue),
+        | queue: :queue.in({row, w}, state.queue),
           queued: state.queued + 1,
-          weight: state.weight + weight(row),
+          weight: state.weight + w,
           last: Map.put(state.last, parameter.id, fingerprint)
       }
       |> limit_buffer()
@@ -376,7 +380,7 @@ defmodule SecantService.NodeDBWriter do
     do: {state, count}
 
   defp drop_oldest(state, target, count) do
-    {{:value, row}, queue} = :queue.out(state.queue)
+    {{:value, {row, w}}, queue} = :queue.out(state.queue)
 
     # never stored: a resend of it must not count as a repeat
     last =
@@ -388,7 +392,7 @@ defmodule SecantService.NodeDBWriter do
       state
       | queue: queue,
         queued: state.queued - 1,
-        weight: state.weight - weight(row),
+        weight: state.weight - w,
         last: last
     }
 
@@ -429,7 +433,8 @@ defmodule SecantService.NodeDBWriter do
   defp flush(state) do
     count = min(state.queued, @max_batch_size)
     {taken, rest} = :queue.split(count, state.queue)
-    rows = :queue.to_list(taken)
+    entries = :queue.to_list(taken)
+    {rows, weights} = Enum.unzip(entries)
     equipment_id = state.equipment_id
     parent = self()
 
@@ -442,7 +447,7 @@ defmodule SecantService.NodeDBWriter do
       state
       | queue: rest,
         queued: state.queued - count,
-        weight: state.weight - Enum.sum_by(rows, &weight/1),
+        weight: state.weight - Enum.sum(weights),
         in_flight: %{task: task, rows: rows, settled: 0, rejected: []}
     }
   end
@@ -480,15 +485,17 @@ defmodule SecantService.NodeDBWriter do
 
     Process.send_after(self(), :retry_write, delay)
 
+    entries = Enum.map(rows, &{&1, weight(&1)})
+
     %{
       state
       | in_flight: nil,
         retry_delay: delay,
         retry_pending?: true,
         # back in front of the buffer: they are older than anything in it
-        queue: :queue.join(:queue.from_list(rows), state.queue),
-        queued: state.queued + length(rows),
-        weight: state.weight + Enum.sum_by(rows, &weight/1)
+        queue: :queue.join(:queue.from_list(entries), state.queue),
+        queued: state.queued + length(entries),
+        weight: state.weight + Enum.sum_by(entries, &elem(&1, 1))
     }
     |> limit_buffer()
   end
@@ -535,17 +542,18 @@ defmodule SecantService.NodeDBWriter do
           state
           | queue: :queue.from_list(buffered),
             queued: length(buffered),
-            weight: Enum.sum_by(buffered, &weight/1)
+            weight: Enum.sum_by(buffered, &elem(&1, 1))
         }
     end
   end
 
-  # The rows that are not of a deleted parameter; the others are dropped
-  defp without_deleted(%{deleted: deleted} = state, rows) do
+  # The rows (or `{row, weight}` entries) that are not of a deleted parameter;
+  # the others are dropped
+  defp without_deleted(%{deleted: deleted} = state, entries) do
     if MapSet.size(deleted) == 0 do
-      rows
+      entries
     else
-      {gone, kept} = Enum.split_with(rows, &(&1.parameter_id in deleted))
+      {gone, kept} = Enum.split_with(entries, &(entry_parameter_id(&1) in deleted))
 
       if gone != [] do
         Logger.warning(
@@ -558,6 +566,9 @@ defmodule SecantService.NodeDBWriter do
       kept
     end
   end
+
+  defp entry_parameter_id({row, _weight}), do: row.parameter_id
+  defp entry_parameter_id(row), do: row.parameter_id
 
   defp dropped(state, reason, count) do
     :telemetry.execute([:secant_service, :node_db_writer, :dropped], %{count: count}, %{

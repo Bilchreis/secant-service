@@ -383,27 +383,32 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   # points grouped by series in order of first appearance; new series get
   # the next ordinals
   defp group(state, points) do
-    Enum.reduce(points, {state, []}, fn {_t, x, y, key}, {state, groups} ->
-      state =
-        if Map.has_key?(state.ordinals, key),
-          do: state,
-          else: %{
-            state
-            | ordinals: Map.put(state.ordinals, key, state.count),
-              count: state.count + 1
-          }
+    {state, by_key, order} =
+      Enum.reduce(points, {state, %{}, []}, fn {_t, x, y, key}, {state, by_key, order} ->
+        state =
+          if Map.has_key?(state.ordinals, key),
+            do: state,
+            else: %{
+              state
+              | ordinals: Map.put(state.ordinals, key, state.count),
+                count: state.count + 1
+            }
 
-      groups =
-        case List.keyfind(groups, key, 0) do
-          nil -> groups ++ [{key, [[x, y]]}]
-          {^key, ps} -> List.keyreplace(groups, key, 0, {key, [[x, y] | ps]})
-        end
+        {by_key, order} =
+          case Map.fetch(by_key, key) do
+            {:ok, ps} -> {Map.put(by_key, key, [[x, y] | ps]), order}
+            :error -> {Map.put(by_key, key, [[x, y]]), [key | order]}
+          end
 
-      {state, groups}
-    end)
-    |> then(fn {state, groups} ->
-      {state, Enum.map(groups, fn {key, ps} -> {key, Enum.reverse(ps)} end)}
-    end)
+        {state, by_key, order}
+      end)
+
+    groups =
+      order
+      |> Enum.reverse()
+      |> Enum.map(fn key -> {key, by_key |> Map.fetch!(key) |> Enum.reverse()} end)
+
+    {state, groups}
   end
 
   defp entries(config, state, groups) do

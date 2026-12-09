@@ -158,8 +158,10 @@ defmodule SecantService.PlotDB.Builders do
       |> maybe_put(:start_timestamp, from_ms && DateTime.from_unix!(trunc(from_ms), :millisecond))
       |> maybe_put(:end_timestamp, to_ms && DateTime.from_unix!(trunc(to_ms), :millisecond))
 
+    select = Enum.uniq([:timestamp, Storage.column(param), :value_json])
+
     param.id
-    |> SecNodes.readings!(args)
+    |> SecNodes.readings!(args, query: [select: select])
     |> Storage.value_timestamp_lists()
   end
 

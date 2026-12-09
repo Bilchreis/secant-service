@@ -28,6 +28,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
   require Logger
 
   alias SecantService.PlotDB.Builders
+  alias SecantService.PlotDB.History
   alias SecantService.PlotDB.Thinning
   alias SecantServiceWeb.ValueFormat
 
@@ -135,7 +136,16 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
     Map.new(params, fn {series, param} ->
       from = now - @window_ms
-      {values, timestamps} = Builders.fetch_param_data_in_range(param, from, now)
+
+      {values, timestamps} =
+        if History.thinnable?(param) do
+          %{values: vs, timestamps: ts} =
+            History.window(param, from, now, max_raw: @buckets * 2, max_buckets: @buckets)
+
+          {vs, ts}
+        else
+          Builders.fetch_param_data_in_range(param, from, now)
+        end
 
       # a setpoint or setting is only recorded when it changes: start with
       # the one in force
@@ -191,12 +201,23 @@ defmodule SecantServiceWeb.Components.Sparkline do
   # the hook announces itself; history goes out once both sides are ready
   @impl true
   def handle_event("spark-ready", _params, socket) do
-    {:noreply, socket |> assign(:client_ready, true) |> maybe_push_history()}
+    socket = assign(socket, :client_ready, true)
+
+    socket =
+      if socket.assigns.history == nil and socket.assigns.loading == nil do
+        load(socket, socket.assigns.at)
+      else
+        maybe_push_history(socket)
+      end
+
+    {:noreply, socket}
   end
 
   defp maybe_push_history(%{assigns: %{client_ready: true, history: history}} = socket)
        when is_map(history) do
-    push_event(socket, "spark-init-#{socket.assigns.id}", history)
+    socket
+    |> assign(:history, nil)
+    |> push_event("spark-init-#{socket.assigns.id}", history)
   end
 
   defp maybe_push_history(socket), do: socket

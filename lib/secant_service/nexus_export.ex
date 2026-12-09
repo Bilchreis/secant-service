@@ -15,7 +15,6 @@ defmodule SecantService.NexusExport do
   """
 
   alias SecantService.SecNodes
-  alias SecantService.SecNodes.Reading
   alias SecantService.SecNodes.Reading.Storage
   alias SecantService.SecNodes.SecNode
 
@@ -73,9 +72,9 @@ defmodule SecantService.NexusExport do
   end
 
   defp read_values(parameter, time_range) do
-    SecNodes.readings!(parameter.id, Map.put(time_range, :order, :asc),
-      query: [select: [:timestamp | Reading.value_columns()]]
-    )
+    select = Enum.uniq([:timestamp, Storage.column(parameter), :value_json])
+
+    SecNodes.readings!(parameter.id, Map.put(time_range, :order, :asc), query: [select: select])
   end
 
   defp pack_timestamps(values) do

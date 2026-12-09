@@ -37,17 +37,44 @@ defmodule SecantService.NodeValues do
   def get_snapshot(node_id), do: call(node_id, :get_snapshot)
 
   def get_value(node_id, module, parameter) do
-    case get_values(node_id) do
-      {:ok, values} ->
-        case get_in(values, [module, parameter]) do
-          nil -> {:error, :not_found}
-          value -> {:ok, value}
-        end
+    case lookup_service_ets(node_id, module, parameter) do
+      {:ok, value} ->
+        {:ok, value}
 
-      error ->
-        error
+      :fallback ->
+        case get_values(node_id) do
+          {:ok, values} ->
+            case get_in(values, [module, parameter]) do
+              nil -> {:error, :not_found}
+              value -> {:ok, value}
+            end
+
+          error ->
+            error
+        end
     end
   end
+
+  defp lookup_service_ets(node_id, module, parameter)
+       when is_binary(module) and is_binary(parameter) do
+    case Registry.lookup(Registry.NodeValues, node_id) do
+      [{_pid, _}] ->
+        mod_atom = String.to_existing_atom(module)
+        param_atom = String.to_existing_atom(parameter)
+
+        case NodeTable.lookup({:service, node_id}, {:data_report, mod_atom, param_atom}) do
+          {:ok, value} -> {:ok, value}
+          _ -> :fallback
+        end
+
+      [] ->
+        :fallback
+    end
+  rescue
+    ArgumentError -> :fallback
+  end
+
+  defp lookup_service_ets(_node_id, _module, _parameter), do: :fallback
 
   # The services of a node are stopped and restarted whenever its description
   # changes, so the process may vanish between the lookup and the call. Treat

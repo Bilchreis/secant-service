@@ -118,6 +118,9 @@ defmodule SecantService.SecNodes do
   and paginated by the AshPagify `params`.
   """
   def browse_readings(parameter, params, opts \\ []) do
+    select = Enum.uniq([:id, :timestamp, Reading.Storage.column(parameter), :value_json])
+    opts = Keyword.put_new(opts, :query, select: select)
+
     AshPagify.validate_and_run(Reading, params, [action: :for_parameter] ++ opts, %{
       parameter_id: parameter.id
     })
