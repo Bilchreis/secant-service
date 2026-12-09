@@ -1,6 +1,4 @@
-// Long arrays: the latest reading as a line over the index, and a time
-// slider to step through the stored readings.
-// Methods of the EChartsChart hook (see ./echarts_chart.js).
+import { formatTime } from "./common.js";
 
 export const ArrayLatest = {
   // Server events of a long-array plot (see the time slider below).
@@ -116,11 +114,9 @@ export const ArrayLatest = {
     range.value = String(idx);
     prev.disabled = idx <= 0;
     next.disabled = idx >= last;
-    const d = new Date(times[idx]);
-    const today = d.toDateString() === new Date().toDateString();
     label.textContent = this._beforeFirst
       ? "before the first reading"
-      : `${idx + 1}/${times.length} · ${today ? d.toLocaleTimeString([], { hour12: false }) : d.toLocaleString([], { hour12: false })}`;
+      : `${idx + 1}/${times.length} · ${formatTime(times[idx])}`;
     const following = this._scrubIndex == null;
     live.textContent = following ? "latest" : "latest ›";
     live.disabled = following;
@@ -160,9 +156,7 @@ export const ArrayLatest = {
     const a = this._arrayLatest;
     if (!a || a.t == null) return { text: "no reading yet" };
     const which = this._scrubIndex == null ? "latest" : "reading";
-    const d = new Date(a.t);
-    const today = d.toDateString() === new Date().toDateString();
-    const time = today ? d.toLocaleTimeString([], { hour12: false }) : d.toLocaleString([], { hour12: false });
+    const time = formatTime(a.t);
     const reduced = a.shown < a.n ? ` (min/max, ${a.shown.toLocaleString()} shown)` : "";
     return { text: `${which} ${time} · ${a.n.toLocaleString()} pts${reduced}` };
   },

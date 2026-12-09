@@ -3,6 +3,8 @@
 // Methods of the EChartsChart hook (see ./echarts_chart.js); the pure parts
 // are exported for tests (./cursor.test.mjs).
 
+import { scopeVisualMap } from "./layout.mjs";
+
 // the series that draw the cursor line, one per time axis
 export const CURSOR = "time-cursor";
 
@@ -108,16 +110,10 @@ export const Cursor = {
       : null;
   },
 
-  // A system view's plot: its time axes fixed to the session, and its cursor
-  // series (both nothing outside a system view)
   _withCursor(option) {
     if (!this._cursorOn()) return option;
     const bounded = boundAxes(option, this._cursorBounds());
-    // a heatmap's colour scale covers its own series, not the cursor's
-    const scoped = (vm) => (vm && vm.seriesIndex == null ? { ...vm, seriesIndex: 0 } : vm);
-    const visualMap = Array.isArray(bounded.visualMap)
-      ? bounded.visualMap.map(scoped)
-      : bounded.visualMap && scoped(bounded.visualMap);
+    const visualMap = scopeVisualMap(bounded.visualMap);
     return {
       ...bounded,
       ...(visualMap ? { visualMap } : {}),

@@ -9,6 +9,7 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   """
 
   alias SecantService.PlotDB.DTypes.ArrayHeatmap
+  alias SecantService.PlotDB.Thinning
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Parameter
   alias SecantService.SecNodes.Reading.Storage
@@ -180,25 +181,11 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   `[[index, value], ...]`; above `@max_points` elements the min and max of
   each of `@max_points / 2` chunks, in index order.
   """
-  def points(arr) when length(arr) <= @max_points do
-    for {v, i} <- Enum.with_index(arr), is_number(v), do: [i, v]
-  end
-
   def points(arr) do
-    size = ceil(length(arr) / div(@max_points, 2))
-
     arr
     |> Enum.with_index()
-    |> Enum.reject(fn {v, _} -> not is_number(v) end)
-    |> Enum.chunk_every(size)
-    |> Enum.flat_map(fn chunk ->
-      lo = Enum.min_by(chunk, &elem(&1, 0))
-      hi = Enum.max_by(chunk, &elem(&1, 0))
-
-      [lo, hi]
-      |> Enum.uniq()
-      |> Enum.sort_by(&elem(&1, 1))
-      |> Enum.map(fn {v, i} -> [i, v] end)
-    end)
+    |> Enum.flat_map(fn {v, i} -> if is_number(v), do: [{i, v}], else: [] end)
+    |> Thinning.minmax(div(@max_points, 2))
+    |> Enum.map(fn {i, v} -> [i, v] end)
   end
 end
