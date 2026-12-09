@@ -33,6 +33,27 @@ defmodule SecantService.ValuePath do
   end
 
   @doc """
+  The keys `path` leads through in a stored value, as strings: struct
+  members by name, tuple and array elements by index (`"f1"` becomes
+  `"1"`). `{:ok, keys}` or `:error`, read from the datainfo alone. They
+  address the value as JSON (`value_json #> keys`).
+  """
+  def keys(datainfo, path) do
+    parse(path)
+    |> Enum.reduce_while({:ok, datainfo, []}, fn segment, {:ok, info, keys} ->
+      case member_info(info, segment) do
+        {:ok, member, {:struct, name}} -> {:cont, {:ok, member, [name | keys]}}
+        {:ok, member, {:index, index}} -> {:cont, {:ok, member, [to_string(index) | keys]}}
+        :error -> {:halt, :error}
+      end
+    end)
+    |> case do
+      {:ok, _info, keys} -> {:ok, Enum.reverse(keys)}
+      :error -> :error
+    end
+  end
+
+  @doc """
   The member `path` leads to in `value`, with its datainfo:
   `{:ok, member_value, member_datainfo}` or `:error`.
   """

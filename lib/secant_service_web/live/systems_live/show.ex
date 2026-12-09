@@ -73,6 +73,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:body, nil)
       |> assign(:sys, nil)
       |> assign(:index, %{})
+      |> assign(:xy_plots, %{})
       |> assign(:locks, %{})
       |> assign(:sent, %{})
       |> assign(:connected, false)
@@ -114,6 +115,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     case NodeValues.get_snapshot(node_id) do
       {:ok, {node, values}} ->
         views = Systems.views(node)
+        socket = forget_xy_plots(socket, node.uuid)
 
         case Map.get(views, socket.assigns.local_name) do
           nil ->
@@ -151,6 +153,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         assign(socket, :status, status)
     end
   end
+
+  # x–y plot ids contain the node's uuid: with another uuid the plots mount
+  # anew and register again, and the old registrations would only be sent
+  # to components that are gone
+  defp forget_xy_plots(%{assigns: %{node: %{uuid: uuid}}} = socket, uuid), do: socket
+  defp forget_xy_plots(socket, _uuid), do: assign(socket, :xy_plots, %{})
 
   defp connected?(node_id, uuid, timeout \\ 2_000),
     do:
@@ -357,8 +365,15 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       end
     end
 
+    forward_to_xy_plots(socket.assigns.xy_plots, batch)
     {:noreply, socket}
   end
+
+  # an x–y plot asks for the reports of its quantities' parameters; a plot
+  # registers again when they change, and a send_update to a plot that has
+  # left the page is dropped, so registrations are only ever replaced
+  def handle_info({:sv_xy_plot, id, wants}, socket) when is_binary(id) and is_map(wants),
+    do: {:noreply, assign(socket, :xy_plots, Map.put(socket.assigns.xy_plots, id, wants))}
 
   # recording of the node stopped or resumed: the open plots break their lines
   def handle_info({:recording, kind, ms, reason}, %{assigns: %{sys: sys}} = socket)
@@ -461,6 +476,28 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   defp own_state_change(socket, _state), do: socket
+
+  # each x–y plot gets one update per batch, with the reports of its own
+  # quantities only
+  defp forward_to_xy_plots(plots, _batch) when map_size(plots) == 0, do: :ok
+
+  defp forward_to_xy_plots(plots, batch) do
+    by_param = Enum.group_by(batch, fn {module, param, _} -> {module, param} end, &elem(&1, 2))
+
+    for {id, wants} <- plots do
+      reports =
+        for {key, want} <- wants,
+            reports = by_param |> Map.get(want, []) |> Enum.concat(),
+            reports != [],
+            into: %{},
+            do: {key, reports}
+
+      if reports != %{},
+        do: send_update(SecantServiceWeb.Components.XYPlot, id: id, reports: reports)
+    end
+
+    :ok
+  end
 
   defp roles_by_module(sys) do
     Enum.reduce(sys.modules, %{}, fn {role, %{name: name}}, acc ->

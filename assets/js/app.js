@@ -25,6 +25,7 @@ import topbar from "../vendor/topbar";
 
 import { EChartsChart } from "./charts/echarts_chart";
 import { ArraySpark, Sparkline } from "./charts/sparkline";
+import { XYChart } from "./charts/xy_chart";
 
 let csrfToken = document
   .querySelector("meta[name='csrf-token']")
@@ -107,6 +108,7 @@ Hooks.ResizablePanel = {
 Hooks.EChartsChart = EChartsChart;
 Hooks.Sparkline = Sparkline;
 Hooks.ArraySpark = ArraySpark;
+Hooks.XYChart = XYChart;
 
 window.addEventListener("phx:reveal-panel", (e) => {
   if (window.innerWidth >= 1024) return;
