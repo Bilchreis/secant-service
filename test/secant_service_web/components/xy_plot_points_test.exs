@@ -99,6 +99,28 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       {_state, events} = Points.apply_batch(start(config), batch, config)
       assert added(events) == [{"current", [[0.5, 5.0]]}]
     end
+
+    # the page's batches carry them again: they were not yet published when
+    # the load asked the writer
+    test "are not drawn again when a batch brings them" do
+      for pair <- [:exact, {:asof, 5000}] do
+        config = config(pair: pair)
+        stored = fn s, v -> [v, %{t_us: us(s)}] end
+
+        pending = %{
+          x: [stored.(1, 0.1), stored.(2, 0.2), stored.(3, 0.3)],
+          y: [stored.(1, 1.0), stored.(2, 2.0)]
+        }
+
+        {state, events} = Points.apply_batch(start(config), pending, config)
+        assert added(events) == [{"current", [[0.1, 1.0], [0.2, 2.0]]}]
+
+        # x of 2 and 3 again; y of 3 is new, and pairs with the x it waited for
+        batch = %{x: [r(2, 0.2), r(3, 0.3), r(4, 0.4)], y: [r(2, 2.0), r(3, 3.0), r(4, 4.0)]}
+        {_state, events} = Points.apply_batch(state, batch, config)
+        assert added(events) == [{"current", [[0.3, 3.0], [0.4, 4.0]]}], inspect(pair)
+      end
+    end
   end
 
   describe "a live window" do

@@ -6,10 +6,13 @@ import { CHART_PALETTE, ThemeWatch, formatAxisNumber, isDarkTheme } from "./comm
 // views), one line per series. The server sends all points once a load is
 // done (xy-data-<id>, replacing everything), then the new live points
 // (xy-add-<id>, appended per series), and xy-reset-<id> when a new segment
-// starts. Each series comes with its colour index `c` (0..11) and whether
-// it is muted (older than the latest 12: drawn faint, not in the legend).
+// starts. A live plot loads again as it grows or its window moves on; that
+// xy-data comes with `keep`. Each series comes with its colour index `c`
+// (0..11) and whether it is muted (older than the latest 12: drawn faint,
+// not in the legend).
 // Redraws are throttled to one per animation frame. New live points keep
-// the zoom and the series hidden in the legend; new data or a reset does not.
+// the zoomed window (by value) and the series hidden in the legend, and so
+// does a reload; other new data or a reset does not.
 // ---------------------------------------------------------------------------
 
 // the page palette without its grey (too close to the muted colour), then
@@ -40,10 +43,13 @@ export const XYChart = {
     this._fresh = true;
 
     const id = this.el.id;
-    this.handleEvent(`xy-data-${id}`, ({ series }) => {
+    this.emptyText = this.empty.textContent;
+    // `keep`: a reload of the same live plot, whose view stays as it is
+    this.handleEvent(`xy-data-${id}`, ({ series, keep, failed }) => {
       this.series = new Map();
       this._add(series || []);
-      this._fresh = true;
+      this.empty.textContent = failed ? "Could not load the readings" : this.emptyText;
+      if (!keep) this._fresh = true;
       this._schedule();
     });
     this.handleEvent(`xy-add-${id}`, ({ series, mute }) => {
@@ -114,9 +120,20 @@ export const XYChart = {
     if (!this.chart) this.chart = echarts.init(this.box, isDarkTheme() ? "dark" : null, { renderer: "canvas" });
     // live points replace only the series: the zoom and the legend's
     // selection stay as the user left them
-    const opts = this._fresh ? { notMerge: true } : { replaceMerge: ["series"] };
+    const fresh = this._fresh;
     this._fresh = false;
-    this.chart.setOption(this._option(), { ...opts, lazyUpdate: true });
+    const option = this._option(fresh ? null : this._zoomed());
+    this.chart.setOption(option, { ...(fresh ? { notMerge: true } : { replaceMerge: ["series"] }), lazyUpdate: true });
+  },
+
+  // the value window of each zoomed axis: the inside zoom settles a window
+  // in percent, which the next option (by value) would otherwise drop, and
+  // which would drift as the data grows
+  _zoomed() {
+    const zooms = (this.chart && this.chart.getOption().dataZoom) || [];
+    return zooms.map((z) =>
+      z.start > 0 || z.end < 100 ? { startValue: z.startValue, endValue: z.endValue } : {},
+    );
   },
 
   // read on each draw: the attributes follow the server's names and units
@@ -128,7 +145,8 @@ export const XYChart = {
     };
   },
 
-  _option() {
+  // `zoom`: per dataZoom, the value window to keep (none on a fresh view)
+  _option(zoom) {
     const muted = cssVar("--sc-muted", "#888");
     const line = cssVar("--sc-line", "#ddd");
     const dark = isDarkTheme();
@@ -174,7 +192,7 @@ export const XYChart = {
           zoomOnMouseWheel: "shift",
           rangeMode: ["value", "value"],
         },
-      ],
+      ].map((z, i) => ({ ...z, ...((zoom && zoom[i]) || {}) })),
       // a crosshair whose axis labels read x and y under the cursor: the
       // lines draw no symbols, so there is no point to show a tooltip for
       tooltip: { trigger: "none", axisPointer: { type: "cross" } },

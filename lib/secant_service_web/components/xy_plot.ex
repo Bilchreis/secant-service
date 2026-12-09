@@ -50,6 +50,10 @@ defmodule SecantServiceWeb.Components.XYPlot do
   alias SecantServiceWeb.Components.XYPlot.Points
 
   @max_points 20_000
+  # a live load keeps half, so live points have room before the next one
+  @live_points div(@max_points, 2)
+  # a live load that failed loads again with a batch at least this much later
+  @retry_ms 10_000
   # live batches kept while a load runs or the hook is not ready (5 min)
   @max_queued 100
 
@@ -64,6 +68,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
        state: nil,
        data: nil,
        queued: [],
+       failed_at: nil,
        registered: nil
      )}
   end
@@ -99,7 +104,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
     cond do
       socket.assigns.config != config ->
         socket
-        |> assign(config: config, at: at, state: nil, data: nil, queued: [])
+        |> assign(config: config, at: at, state: nil, data: nil, queued: [], failed_at: nil)
         |> load(at)
         |> then(&{:ok, &1})
 
@@ -151,11 +156,13 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
   # -- loading ----------------------------------------------------------------
 
-  defp load(socket, at) do
+  # `keep`: the points replace live points of the same plot, and the chart
+  # keeps its view (zoom, legend selection)
+  defp load(socket, at, keep \\ false) do
     config = socket.assigns.config
 
     socket
-    |> assign(:loading, {at})
+    |> assign(:loading, {at, keep})
     |> start_async(:load, fn -> load_points(config, at) end)
   end
 
@@ -182,7 +189,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
         from: from,
         to: to,
         pair: config.pair,
-        max: @max_points,
+        max: if(at, do: @max_points, else: @live_points),
         positive: positive
       )
 
@@ -263,24 +270,29 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
   def handle_async(:load, {:exit, reason}, socket) do
     Logger.warning("x–y plot load failed: #{inspect(reason)}")
-    {:noreply, loaded(socket, nil)}
+    {:noreply, socket |> assign(:failed_at, System.monotonic_time(:millisecond)) |> loaded(nil)}
   end
 
   # a load for a time chosen before the current one is dropped unshown,
   # and the current time loads
-  defp loaded(%{assigns: %{loading: {at}, at: current}} = socket, _result) when at != current,
-    do: socket |> assign(:loading, nil) |> load(current)
+  defp loaded(%{assigns: %{loading: {at, _keep}, at: current}} = socket, _result)
+       when at != current,
+       do: socket |> assign(:loading, nil) |> load(current)
 
   # shows what was loaded, then the readings not yet stored and the live
   # reports that came meanwhile
   defp loaded(socket, result) do
-    {at} = socket.assigns.loading
+    {at, keep} = socket.assigns.loading
     config = socket.assigns.config
 
-    {state, series} =
+    {state, data} =
       case result do
-        nil -> {nil, []}
-        result -> Points.loaded(config, result.rows, result)
+        nil ->
+          {nil, %{series: [], failed: true}}
+
+        result ->
+          {state, series} = Points.loaded(config, result.rows, result)
+          {state, %{series: series, keep: keep}}
       end
 
     queued =
@@ -288,8 +300,10 @@ defmodule SecantServiceWeb.Components.XYPlot do
         do: [result.pending | socket.assigns.queued],
         else: []
 
+    failed_at = if state, do: nil, else: socket.assigns.failed_at
+
     socket
-    |> assign(loading: nil, state: state, data: %{series: series}, queued: queued)
+    |> assign(loading: nil, state: state, data: data, queued: queued, failed_at: failed_at)
     |> flush()
   end
 
@@ -313,7 +327,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
   defp drain(socket, rest), do: update(socket, :queued, &(rest ++ &1))
 
-  defp apply_reports(%{assigns: %{state: nil}} = socket, _reports), do: socket
+  defp apply_reports(%{assigns: %{state: nil}} = socket, _reports), do: retry(socket)
 
   defp apply_reports(socket, reports) do
     %{state: state, config: config, id: id} = socket.assigns
@@ -331,9 +345,19 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
     # past the budget, or the window moved on by a tenth: load again
     if state.sent > @max_points or window_moved?(state, config),
+      do: load(socket, nil, true),
+      else: socket
+  end
+
+  # a live load that failed loads again with a later batch, at most every
+  # @retry_ms: while the node reports, the plot comes back by itself
+  defp retry(%{assigns: %{failed_at: failed_at}} = socket) when is_integer(failed_at) do
+    if System.monotonic_time(:millisecond) - failed_at >= @retry_ms,
       do: load(socket, nil),
       else: socket
   end
+
+  defp retry(socket), do: socket
 
   @doc false
   # a live window without a segment has moved on by more than a tenth

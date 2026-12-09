@@ -198,14 +198,15 @@ defmodule SecantServiceWeb.SystemViewXYLiveTest do
     main = id(view, "x", "y")
     render_async(view, 2_000)
 
-    # a batch before the hook is ready waits for the loaded points
+    # a batch before the hook is ready waits for the loaded points; it
+    # carries the writer's readings again, as the page's batches do
     batch(view, [
-      {"xy_x", "value", [[0.6, %{t: t + 1}]]},
-      {"xy_y", "value", [[6.0, %{t: t + 1}]]}
+      {"xy_x", "value", [[0.5, %{t: t}], [0.6, %{t: t + 1}]]},
+      {"xy_y", "value", [[5.0, %{t: t}], [6.0, %{t: t + 1}]]}
     ])
 
     # the database has nothing; the writer's readings follow the loaded
-    # points, then the waiting batch
+    # points, then what is new in the waiting batch
     assert %{series: []} = ready(view, main)
     assert_push_event(view, "xy-add-" <> ^main, %{series: [%{points: [[0.5, 5.0]]}]})
     assert_push_event(view, "xy-add-" <> ^main, %{series: [%{points: [[0.6, 6.0]]}]})
@@ -216,7 +217,7 @@ defmodule SecantServiceWeb.SystemViewXYLiveTest do
     view = open(ctx)
     main = id(view, "x", "y")
     render_async(view, 2_000)
-    ready(view, main)
+    assert %{keep: false} = ready(view, main)
     t = now()
     reports = for i <- 0..20_000, do: [i * 1.0, %{t: t + i / 1000}]
     batch(view, [{"xy_x", "value", reports}, {"xy_y", "value", reports}])
@@ -224,7 +225,8 @@ defmodule SecantServiceWeb.SystemViewXYLiveTest do
     assert_push_event(view, "xy-add-" <> ^main, %{series: [%{points: points}]}, 2_000)
     assert length(points) == 20_001
     render_async(view, 2_000)
-    assert_push_event(view, "xy-data-" <> ^main, %{series: _}, 2_000)
+    # a reload of the same plot: the chart keeps its zoom
+    assert_push_event(view, "xy-data-" <> ^main, %{series: _, keep: true}, 2_000)
   end
 
   test "pairs as-of against a setpoint's target, and two members of one struct", ctx do

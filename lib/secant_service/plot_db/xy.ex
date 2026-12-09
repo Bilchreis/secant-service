@@ -30,6 +30,8 @@ defmodule SecantService.PlotDB.XY do
   alias SecantService.Repo
 
   @default_max 20_000
+  # a load of a long run may take seconds (the pool's default is 15 s)
+  @timeout 60_000
 
   @doc """
   Rows `[t_us, v1, …, vn]` of `quantities`, in time order, for the span
@@ -47,11 +49,15 @@ defmodule SecantService.PlotDB.XY do
     # is analysed again; it then takes them for a row or two and joins in a
     # nested loop, which is quadratic (5 s for 8 000 pairs). Both pairings
     # are linear as merge joins and ordered scans, whatever the statistics.
+    # the deadline of the transaction's connection is the one that counts
     {:ok, rows} =
-      Repo.transaction(fn ->
-        SQL.query!(Repo, "SET LOCAL enable_nestloop = off", [])
-        SQL.query!(Repo, sql, params, timeout: 60_000).rows
-      end)
+      Repo.transaction(
+        fn ->
+          SQL.query!(Repo, "SET LOCAL enable_nestloop = off", [])
+          SQL.query!(Repo, sql, params, timeout: @timeout).rows
+        end,
+        timeout: @timeout
+      )
 
     rows
   end

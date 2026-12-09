@@ -19,7 +19,9 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   pairs them: by the stored timestamp (`trunc(t * 1_000_000)`), keeping an
   unmatched reading until its partner arrives in a later batch, or as-of
   against the latest `x`. Reports at or before what the load covered
-  (`until`) are skipped, so a reading is never drawn twice.
+  (`until`) are skipped, and so are those of a quantity at or before its
+  newest report applied: the readings a load took from the node's writer
+  come again in the next batches, and a reading is never drawn twice.
   """
 
   alias SecantService.PlotDB.XY.Quantity
@@ -30,6 +32,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   @max_pending 2_000
 
   defstruct until: 0,
+            # per role, the time of the newest report applied
+            seen: %{},
             from: 0,
             segment: nil,
             series_value: nil,
@@ -68,7 +72,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   """
   def apply_batch(%__MODULE__{} = state, reports, config) do
     {state, events} = segments(state, Map.get(reports, :segment, []), config)
-    changes = series_changes(state, Map.get(reports, :series, []), config)
+    {state, changes} = series_changes(state, Map.get(reports, :series, []), config)
     {state, pairs} = pair(state, Map.get(reports, :x, []), Map.get(reports, :y, []), config)
 
     from = segment_start(state)
@@ -121,10 +125,9 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
   # a change of the segment value resets the plot: what is older goes
   defp segments(state, reports, config) do
-    reports
-    |> values(config.segment)
-    |> Enum.reject(fn {t, _} -> t <= state.until end)
-    |> Enum.reduce({state, []}, fn {t, v}, {state, events} ->
+    {state, values} = fresh(state, :segment, values(reports, config.segment))
+
+    Enum.reduce(values, {state, []}, fn {t, v}, {state, events} ->
       case state.segment do
         {_start, ^v} ->
           {state, events}
@@ -151,13 +154,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
   # -- series -------------------------------------------------------------------
 
-  defp series_changes(_state, _reports, %{series: nil}), do: []
-
-  defp series_changes(state, reports, config) do
-    reports
-    |> values(config.series)
-    |> Enum.reject(fn {t, _} -> t <= state.until end)
-  end
+  defp series_changes(state, reports, config),
+    do: fresh(state, :series, values(reports, config.series))
 
   # the series in force at `t`: the latest change at or before it
   defp series_at(current, changes, t) do
@@ -173,8 +171,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   # -- pairing ----------------------------------------------------------------
 
   defp pair(state, x_reports, y_reports, config) do
-    xs = x_reports |> values(config.x) |> Enum.reject(fn {t, _} -> t <= state.until end)
-    ys = y_reports |> values(config.y) |> Enum.reject(fn {t, _} -> t <= state.until end)
+    {state, xs} = fresh(state, :x, values(x_reports, config.x))
+    {state, ys} = fresh(state, :y, values(y_reports, config.y))
 
     case config.pair do
       :exact -> exact(state, xs, ys)
@@ -236,6 +234,18 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
       end)
 
     {%{state | last_x: last_x}, Enum.reverse(pairs)}
+  end
+
+  # the values of a role newer than the load and than the role's newest
+  # report applied, and the state with that mark moved on; one mark per
+  # role, as a partner of an exact pair may come a batch later
+  defp fresh(state, role, values) do
+    mark = Map.get(state.seen, role, state.until)
+
+    case Enum.reject(values, fn {t, _} -> t <= mark end) do
+      [] -> {state, []}
+      new -> {%{state | seen: Map.put(state.seen, role, new |> List.last() |> elem(0))}, new}
+    end
   end
 
   defp drawable?(x, y, config),

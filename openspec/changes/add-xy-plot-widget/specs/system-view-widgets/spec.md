@@ -97,7 +97,7 @@ In a live view the x–y plot SHALL extend with the node's new readings as the o
 - **THEN** the plot draws that point once the `y` reading arrives
 
 ### Requirement: Long x–y plots are thinned
-An x–y plot SHALL draw at most a fixed number of points per load. It SHALL keep every n-th point, and always the first and the last, when there are more. A live plot SHALL load again, thinned, once its points exceed that number.
+An x–y plot SHALL draw at most a fixed number of points per load. It SHALL keep every n-th point, and always the first and the last, when there are more. A live plot SHALL load at most half that number, and SHALL load again, thinned, once its points exceed that number.
 
 #### Scenario: A long run
 - **WHEN** the segment holds 200 000 paired readings
