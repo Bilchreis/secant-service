@@ -204,6 +204,9 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
           socket
           |> assign(:modal_form, updated_modal_form)
           |> assign(:set_feedback, nil)
+
+        _ ->
+          socket
       end
 
     {:ok, updated_socket}

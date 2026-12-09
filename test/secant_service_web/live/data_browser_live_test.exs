@@ -53,4 +53,13 @@ defmodule SecantServiceWeb.DataBrowserLiveTest do
     view |> element("#restore-btn-#{node.uuid}") |> render_click()
     assert {:ok, %{state: :archived}} = SecNodes.get_sec_node(node.uuid)
   end
+
+  test "unknown UUID events do not crash the view", %{conn: conn} do
+    {:ok, view, _html} = live(conn, "/browse?state_filter=active&limit=100")
+    missing = Ecto.UUID.generate()
+
+    for event <- ~w(toggle_favourite trash_node restore_node open_json_modal) do
+      assert is_binary(render_click(view, event, %{"uuid" => missing}))
+    end
+  end
 end
