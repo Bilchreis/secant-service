@@ -4,6 +4,8 @@ defmodule SecantServiceWeb.ValueFormat do
   strings. Shared by the live dashboard and the data browser.
   """
 
+  alias SecantService.PlotDB.Thinning
+
   @numeric ["double", "int", "scaled"]
 
   @doc "Formats a number the way the dashboard shows it (no unit)."
@@ -181,20 +183,11 @@ defmodule SecantServiceWeb.ValueFormat do
 
       _ ->
         {lo, hi} = indexed |> Enum.map(&elem(&1, 1)) |> Enum.min_max()
-        chunk = max(1, ceil(length(indexed) / max(div(max_points, 2), 1)))
 
         points =
-          if chunk == 1 do
-            Enum.map(indexed, fn {i, v} -> [i, v] end)
-          else
-            indexed
-            |> Enum.chunk_every(chunk)
-            |> Enum.flat_map(fn part ->
-              a = Enum.min_by(part, &elem(&1, 1))
-              b = Enum.max_by(part, &elem(&1, 1))
-              [a, b] |> Enum.uniq() |> Enum.sort() |> Enum.map(fn {i, v} -> [i, v] end)
-            end)
-          end
+          indexed
+          |> Thinning.minmax(max(div(max_points, 2), 1))
+          |> Enum.map(fn {i, v} -> [i, v] end)
 
         {points, lo, hi}
     end

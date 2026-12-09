@@ -503,17 +503,22 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_event("toggle_hidden", %{"pstopic" => pubsub_topic}, socket) do
-    node_id = pubsubtopic_to_node_id(pubsub_topic)
-    hidden = socket.assigns.hidden_node_ids
+    case parse_node_param(pubsub_topic) do
+      {:ok, node_id} ->
+        hidden = socket.assigns.hidden_node_ids
 
-    updated =
-      if MapSet.member?(hidden, node_id) do
-        MapSet.delete(hidden, node_id)
-      else
-        MapSet.put(hidden, node_id)
-      end
+        updated =
+          if MapSet.member?(hidden, node_id) do
+            MapSet.delete(hidden, node_id)
+          else
+            MapSet.put(hidden, node_id)
+          end
 
-    {:noreply, assign(socket, :hidden_node_ids, updated)}
+        {:noreply, assign(socket, :hidden_node_ids, updated)}
+
+      :error ->
+        {:noreply, socket}
+    end
   end
 
   @impl true
@@ -549,12 +554,16 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_event("select_module", %{"module" => module}, socket) do
-    node = socket.assigns.current_node
+    case socket.assigns.current_node do
+      %{host: host, port: port} ->
+        {:noreply,
+         socket
+         |> push_patch(to: ~p"/dashboard?node=#{"#{host}:#{port}"}&module=#{module}")
+         |> push_event("reveal-panel", %{id: "inspector"})}
 
-    {:noreply,
-     socket
-     |> push_patch(to: ~p"/dashboard?node=#{"#{node.host}:#{node.port}"}&module=#{module}")
-     |> push_event("reveal-panel", %{id: "inspector"})}
+      _ ->
+        {:noreply, socket}
+    end
   end
 
   @impl true
@@ -582,22 +591,42 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, socket}
   end
 
+  @default_max_nodes 50
+
   def handle_event("connect-node", params, socket) do
     host = String.trim(params["host"] || "")
+    port = String.trim(params["port"] || "")
 
-    case parse_node_param("#{host}:#{String.trim(params["port"] || "")}") do
-      {:ok, {host, port}} ->
-        NodeSupervisor.start_child(%{
-          host: host,
-          port: port,
-          manual: true,
-          reconnect_backoff: 5000
-        })
+    with {:ok, {host_cl, port_num}} <- parse_node_param("#{host}:#{port}"),
+         :ok <- check_node_capacity() do
+      NodeSupervisor.start_child(%{
+        host: host_cl,
+        port: port_num,
+        manual: true,
+        reconnect_backoff: 5000
+      })
 
-        {:noreply, socket}
+      {:noreply, socket}
+    else
+      {:error, :limit_reached} ->
+        {:noreply, put_flash(socket, :error, "Maximum number of connected nodes reached")}
 
       :error ->
         {:noreply, put_flash(socket, :error, "Enter a host and a port between 1 and 65535")}
+    end
+  end
+
+  defp check_node_capacity do
+    max = Application.get_env(:secant_service, :max_connected_nodes, @default_max_nodes)
+
+    case Process.whereis(NodeSupervisor) do
+      nil ->
+        :ok
+
+      _pid ->
+        if DynamicSupervisor.count_children(NodeSupervisor).active < max,
+          do: :ok,
+          else: {:error, :limit_reached}
     end
   end
 

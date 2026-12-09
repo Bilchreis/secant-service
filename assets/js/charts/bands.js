@@ -5,6 +5,7 @@ import {
   CHART_PALETTE,
   escHtml,
   formatAxisNumber,
+  formatTime,
   isDarkTheme,
   readBandPref,
   writeBandPref,
@@ -150,7 +151,7 @@ export const Bands = {
     const esc = escHtml;
     const fmt = (v) => (typeof v === "number" ? formatAxisNumber(v) : esc(String(v)));
     const t = ps[0].value && ps[0].value[0];
-    const head = `<div>${esc(new Date(t).toLocaleString([], { hour12: false }))}</div>`;
+    const head = `<div>${esc(formatTime(t))}</div>`;
     const seen = new Set();
     const rows = [];
     ps.forEach((p) => {
