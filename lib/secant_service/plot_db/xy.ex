@@ -42,6 +42,9 @@ defmodule SecantService.PlotDB.XY do
   `positive:` (the indices into `quantities` whose values must be above
   zero, for log axes).
   """
+  # The SQL interpolates only fixed fragments: table aliases, a column atom
+  # from Storage.column/1 and $n placeholders; every value is a parameter.
+  # sobelow_skip ["SQL.Query"]
   def aligned([%Quantity{} | _] = quantities, opts) do
     {sql, params} = aligned_query(quantities, opts)
 
@@ -245,6 +248,8 @@ defmodule SecantService.PlotDB.XY do
   nil when nothing was read up to `to`. Repeated equal readings do not
   start a run.
   """
+  # Fixed fragments and placeholders only (see aligned/2).
+  # sobelow_skip ["SQL.Query"]
   def segment_start(%Quantity{} = q, to) do
     {sql, params} = segment_start_query(q, to)
 
@@ -295,6 +300,8 @@ defmodule SecantService.PlotDB.XY do
   reading before, as `[{t_us, value}]` in time order. The first reading of
   the span always counts.
   """
+  # Fixed fragments and placeholders only (see aligned/2).
+  # sobelow_skip ["SQL.Query"]
   def changes(%Quantity{} = q, from, to) do
     {v, params} = state_expr(q, "r", [q.parameter_id])
     n = length(params)
@@ -336,6 +343,8 @@ defmodule SecantService.PlotDB.XY do
     do: q |> readings(from, to, limit) |> Enum.reverse()
 
   # newest first
+  # Fixed fragments and placeholders only (see aligned/2).
+  # sobelow_skip ["SQL.Query"]
   defp readings(q, from, to, limit) do
     {v, params} =
       case q.kind do
