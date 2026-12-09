@@ -37,17 +37,13 @@ defmodule SecantService.NodeManagerTest do
   end
 
   describe "new node" do
-    test "is stored and gets services serving its description", %{node_id: node_id} do
+    test "is stored and gets services and plot cache for every parameter", %{node_id: node_id} do
       state = connect(node_id, @desc_a)
 
       assert NodeSupervisor.running_uuid(node_id) == state.uuid
       assert served_modules(node_id) == sorted(@desc_a)
       assert [%{uuid: uuid}] = active_records(node_id)
       assert uuid == state.uuid
-    end
-
-    test "starts a plot cache for every parameter", %{node_id: node_id} do
-      connect(node_id, @desc_a)
 
       expected =
         for {module, params} <- @desc_a, param <- params, into: MapSet.new(), do: {module, param}
@@ -88,7 +84,8 @@ defmodule SecantService.NodeManagerTest do
     # Regression: the description change used to be ignored for nodes that
     # were first seen through :new_node, leaving the services (and the UI) on
     # the old description until the app was restarted.
-    test "restarts the services from the new description", %{node_id: node_id} do
+    test "restarts services, archives the replaced record, and updates plot caches",
+         %{node_id: node_id} do
       old = connect(node_id, @desc_a)
       old_pid = NodeSupervisor.get_services_pid(node_id)
 
@@ -101,22 +98,10 @@ defmodule SecantService.NodeManagerTest do
       assert NodeSupervisor.running_uuid(node_id) == new.uuid
       assert NodeSupervisor.get_services_pid(node_id) != old_pid
       assert served_modules(node_id) == sorted(@desc_b)
-    end
-
-    test "archives the replaced record, keeping one active record", %{node_id: node_id} do
-      old = connect(node_id, @desc_a)
-      new = change_description(node_id, raw_description("eq-b", @desc_b))
-      assert_receive {:node_services_ready, ^node_id, _}, 5_000
 
       assert record_state(old.uuid) != :active
       assert [%{uuid: uuid}] = active_records(node_id)
       assert uuid == new.uuid
-    end
-
-    test "plot caches follow the new parameters", %{node_id: node_id} do
-      connect(node_id, @desc_a)
-      change_description(node_id, raw_description("eq-b", @desc_b))
-      assert_receive {:node_services_ready, ^node_id, _}, 5_000
 
       parameters = PlotCache.parameters(node_id)
       assert {"flow", "value"} in parameters

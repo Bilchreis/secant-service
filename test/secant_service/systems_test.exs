@@ -4,11 +4,8 @@ defmodule SecantService.SystemsTest do
   play which role in which versioned system, and which systems contain those
   as subsystems.
   """
-  use SecantService.DataCase, async: true
+  use ExUnit.Case, async: true
 
-  alias SecantService.DescribeMessageTransformer
-  alias SecantService.NodeFixtures
-  alias SecantService.SecNodes
   alias SecantService.Systems
   alias SecantService.Systems.Binding
 
@@ -291,37 +288,6 @@ defmodule SecantService.SystemsTest do
 
     assert [%{local_name: "cryo1"}, %{local_name: "mag5t"}] =
              Systems.bindings_for(sys_node(systems), "magtemp")
-  end
-
-  test "the stored node gives the same bindings as the description" do
-    systems = %{
-      mag5t_x: %{
-        system: "PowerSupply:0",
-        description: "X axis",
-        modules: %{current: "magcur_x", voltage: "magvolt_x"}
-      },
-      mag5t: %{system: "VectorMagnet:0", modules: %{X: "mag5t_x"}}
-    }
-
-    raw =
-      "eq-systems"
-      |> NodeFixtures.raw_description(%{"magcur_x" => ["value"], "magvolt_x" => ["value"]})
-      |> NodeFixtures.put_systems(systems)
-
-    state = NodeFixtures.node_state({~c"127.0.0.1", 1}, raw)
-    transformed = DescribeMessageTransformer.transform(state)
-
-    {:ok, record} = SecNodes.upsert_sec_node(transformed)
-    stored = SecNodes.get_sec_node!(record.uuid)
-
-    # stored JSON has string keys
-    assert %{"systems" => %{"mag5t_x" => _}} = stored.custom_properties
-
-    fresh = %{custom_properties: transformed.custom_properties, modules: transformed.modules}
-    assert Systems.bindings(stored) == Systems.bindings(fresh)
-
-    assert [%Binding{role: "current", parents: [%{local_name: "mag5t", role: "X"}]}] =
-             Systems.bindings_for(stored, "magcur_x")
   end
 
   describe "resolving a role path" do

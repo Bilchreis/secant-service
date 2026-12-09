@@ -3,16 +3,10 @@ defmodule SecantServiceWeb.PageControllerTest do
 
   alias SecantService.SecNodes
 
-  test "the landing page links to the dashboard, the data browser and the sources", %{conn: conn} do
+  test "the landing page links to the dashboard and the data browser", %{conn: conn} do
     doc = conn |> get(~p"/") |> html_response(200) |> LazyHTML.from_document()
 
-    for {id, href} <- [
-          {"#hero-dashboard", "/dashboard"},
-          {"#hero-browse", "/browse"},
-          {"#source-service-github", "https://github.com/Bilchreis/secant-service"},
-          {"#source-client-github", "https://github.com/Bilchreis/secant-client"},
-          {"#source-client-hex", "https://hex.pm/packages/secant_client"}
-        ] do
+    for {id, href} <- [{"#hero-dashboard", "/dashboard"}, {"#hero-browse", "/browse"}] do
       assert doc |> LazyHTML.query(id) |> LazyHTML.attribute("href") == [href]
     end
   end

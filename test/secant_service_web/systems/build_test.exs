@@ -378,12 +378,16 @@ defmodule SecantServiceWeb.Systems.BuildTest do
         assert message =~ expected
         Build.rollback(Build.empty(), [definition, role])
         refute loaded?(definition)
-
-        # corrected, the directory loads
-        write(dir, "def.ex", definition_source(definition, role))
-        write(dir, "def/role.ex", role_source(role))
-        assert {:ok, %{definitions: [^definition]}} = load(dir)
       end
+
+      # once corrected, the directory loads cleanly
+      File.rm_rf!(dir)
+      File.mkdir_p!(dir)
+      definition = unique_module("Def")
+      role = Module.concat(definition, Role)
+      write(dir, "def.ex", definition_source(definition, role))
+      write(dir, "def/role.ex", role_source(role))
+      assert {:ok, %{definitions: [^definition]}} = load(dir)
     end
   end
 

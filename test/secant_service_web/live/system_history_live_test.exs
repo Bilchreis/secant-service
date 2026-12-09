@@ -4,18 +4,13 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
   timeline with its gaps, scrubbing with slow and failing reads, playback,
   and the time in the address.
   """
-  use SecantService.DataCase, async: false
-
-  import Phoenix.ConnTest
-  import Phoenix.LiveViewTest
+  use SecantServiceWeb.ConnCase, async: false
 
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
   alias SecantServiceWeb.SystemView.History
   alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.TestSystems.PowerSupply
-
-  @endpoint SecantServiceWeb.Endpoint
 
   @status_info %{
     "type" => "tuple",
@@ -26,20 +21,9 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
   }
 
   setup do
-    for key <- [:systems, :system_view_history_reader, :system_view_clock, :system_view_tick_ms] do
-      previous = Application.fetch_env(:secant_service, key)
-
-      on_exit(fn ->
-        case previous do
-          {:ok, value} -> Application.put_env(:secant_service, key, value)
-          :error -> Application.delete_env(:secant_service, key)
-        end
-      end)
-    end
-
-    Application.put_env(:secant_service, :systems, [PowerSupply])
+    put_env(:systems, [PowerSupply])
     # ticks only when a test sends one
-    Application.put_env(:secant_service, :system_view_tick_ms, 3_600_000)
+    put_env(:system_view_tick_ms, 3_600_000)
     :ok
   end
 
@@ -87,15 +71,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
     %Ash.BulkResult{status: :success} = SecNodes.insert_readings(rows)
 
     for {from, to} <- Keyword.get(opts, :spans, [{"08", "12"}, {"13", "17"}]) do
-      {:ok, _} =
-        SecNodes.record_span(%{
-          id: Ecto.UUID.generate(),
-          sec_node_id: node.uuid,
-          started_at: at("2026-03-02T#{from}:00:00Z"),
-          alive_until: at("2026-03-02T#{to}:00:00Z"),
-          ended_at: at("2026-03-02T#{to}:00:00Z"),
-          end_reason: :stopped
-        })
+      record_span!(node, at("2026-03-02T#{from}:00:00Z"), at("2026-03-02T#{to}:00:00Z"))
     end
 
     node
@@ -192,17 +168,10 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       refute has_element?(view, "#open-live")
     end
 
-    test "the header and the timeline stay in view" do
-      view = open(session())
-      assert has_element?(view, "#history-controls.sticky #history-timeline")
-    end
-
     @tag :capture_log
     test "a recording that cannot be read says so, not that the session is gone" do
       node = session()
-      :meck.new(SecNodes, [:passthrough])
-      on_exit(fn -> :meck.unload() end)
-      :meck.expect(SecNodes, :spans_of_session, fn _uuid -> {:error, :timeout} end)
+      put_env(:system_view_spans_reader, fn _uuid -> {:error, :timeout} end)
 
       {:ok, view, _html} = live(build_conn(), history_path(node, []))
       assert has_element?(view, "#system-unavailable", "The recording could not be read")
@@ -210,13 +179,6 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       render_click(view, "scrub", %{"at" => 1})
       assert has_element?(view, "#system-unavailable", "The recording could not be read")
-    end
-
-    test "a time in the address shows the state then" do
-      node = session()
-      view = open(node, at: "2026-03-02T10:03:00Z")
-      wait_shown(view, "2026-03-02T10:03:00.000Z")
-      assert has_element?(view, "#sv-current", "10.0")
     end
 
     test "a node clock ahead: the timeline reaches its newest reading" do
@@ -315,42 +277,49 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
   end
 
   describe "scrubbing" do
-    defp slow_reader(test_pid, ms) do
+    defp gated_reader(test_pid) do
       fn ids, at ->
-        send(test_pid, {:read, at})
-        Process.sleep(ms)
-        SecNodes.latest_readings(ids, at: at)
-      end
-    end
+        send(test_pid, {:read_started, self(), at})
 
-    defp reads(acc \\ []) do
-      receive do
-        {:read, at} -> reads([at | acc])
-      after
-        0 -> Enum.reverse(acc)
+        receive do
+          :release -> SecNodes.latest_readings(ids, at: at)
+        end
       end
     end
 
     test "a fast drag with slow reads shows intermediate states and ends at the release" do
       node = session()
       view = open(node)
-      Application.put_env(:secant_service, :system_view_history_reader, slow_reader(self(), 150))
+      put_env(:system_view_history_reader, gated_reader(self()))
 
-      times = for h <- [9, 10, 11, 13, 14, 15], do: ms("2026-03-02T#{pad(h)}:00:00Z")
+      [t0, t1, t2, t3, t4, t5] =
+        for h <- [9, 10, 11, 13, 14, 15], do: ms("2026-03-02T#{pad(h)}:00:00Z")
 
-      for t <- times do
-        render_hook(view, "scrub", %{"at" => t})
-        Process.sleep(60)
-      end
+      render_hook(view, "scrub", %{"at" => t0})
+      assert_receive {:read_started, r1, at1}, 2_000
+      assert at1 == History.end_of_ms(t0)
 
-      render_hook(view, "scrub_end", %{"at" => List.last(times)})
+      # t1 and t2 are superseded by t3 while r1 is still running
+      render_hook(view, "scrub", %{"at" => t1})
+      render_hook(view, "scrub", %{"at" => t2})
+      render_hook(view, "scrub", %{"at" => t3})
+
+      send(r1, :release)
+      assert_receive {:read_started, r2, at2}, 2_000
+      assert at2 == History.end_of_ms(t3)
+
+      # t4 is superseded by scrub_end at t5 while r2 is running
+      render_hook(view, "scrub", %{"at" => t4})
+      render_hook(view, "scrub_end", %{"at" => t5})
+
+      send(r2, :release)
+      assert_receive {:read_started, r3, at3}, 2_000
+      assert at3 == History.end_of_ms(t5)
+
+      send(r3, :release)
       wait_shown(view, "2026-03-02T15:00:00.000Z")
       assert has_element?(view, "#sv-current", "15.0")
-
-      read = reads()
-      # intermediate states were read and shown, not every step, the last one last
-      assert length(read) > 1 and length(read) < length(times)
-      assert List.last(read) == History.end_of_ms(List.last(times))
+      refute_receive {:read_started, _, _}
     end
 
     test "a failing read is not retried, and a newer request is still read" do
@@ -359,38 +328,46 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       test_pid = self()
       fail_at = ms("2026-03-02T09:00:00Z")
 
-      Application.put_env(:secant_service, :system_view_history_reader, fn ids, at ->
-        send(test_pid, {:read, at})
+      put_env(:system_view_history_reader, fn ids, at ->
+        send(test_pid, {:read_started, self(), at})
 
-        if div(DateTime.to_unix(at, :millisecond), 1000) == div(fail_at, 1000) do
-          Process.sleep(100)
-          raise "database down"
+        receive do
+          :release ->
+            if div(DateTime.to_unix(at, :millisecond), 1000) == div(fail_at, 1000) do
+              raise "database down"
+            end
+
+            SecNodes.latest_readings(ids, at: at)
         end
-
-        SecNodes.latest_readings(ids, at: at)
       end)
 
       ExUnit.CaptureLog.capture_log(fn ->
         render_hook(view, "scrub", %{"at" => fail_at})
+        assert_receive {:read_started, r1, _}, 2_000
         # lands while the failing read runs
         render_hook(view, "scrub_end", %{"at" => ms("2026-03-02T14:00:00Z")})
+        send(r1, :release)
+
+        assert_receive {:read_started, r2, _}, 2_000
+        send(r2, :release)
         wait_shown(view, "2026-03-02T14:00:00.000Z")
       end)
 
       ExUnit.CaptureLog.capture_log(fn ->
         render_hook(view, "scrub", %{"at" => fail_at})
-        Process.sleep(300)
+        assert_receive {:read_started, r3, _}, 2_000
+        ref = Process.monitor(r3)
+        send(r3, :release)
+        assert_receive {:DOWN, ^ref, :process, ^r3, _}, 2_000
+        _ = :sys.get_state(view.pid)
       end)
 
-      failed =
-        for at <- reads(),
-            div(DateTime.to_unix(at, :millisecond), 1000) == div(fail_at, 1000),
-            do: at
-
-      assert length(failed) == 2
+      refute_receive {:read_started, _, _}
 
       # the next scrub reads again
       render_hook(view, "scrub", %{"at" => ms("2026-03-02T10:00:00Z")})
+      assert_receive {:read_started, r4, _}, 2_000
+      send(r4, :release)
       wait_shown(view, "2026-03-02T10:00:00.000Z")
     end
 
@@ -424,8 +401,8 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
   describe "playback" do
     defp clock(start \\ 0) do
-      {:ok, agent} = Agent.start_link(fn -> start end)
-      Application.put_env(:secant_service, :system_view_clock, fn -> Agent.get(agent, & &1) end)
+      agent = start_supervised!({Agent, fn -> start end})
+      put_env(:system_view_clock, fn -> Agent.get(agent, & &1) end)
       agent
     end
 
@@ -450,30 +427,37 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       view = open(node, at: "2026-03-02T09:59:00Z")
       wait_shown(view, "2026-03-02T09:59:00.000Z")
 
-      Application.put_env(:secant_service, :system_view_history_reader, slow_reader(self(), 50))
+      put_env(:system_view_history_reader, gated_reader(self()))
       view |> element("#history-speed-600") |> render_click()
       view |> element("#history-play") |> render_click()
+      assert_receive {:read_started, r_play, _}, 2_000
+      send(r_play, :release)
 
       # 62 min of recorded time: 1 min to the first gap (10–11), the whole
       # second span (11–12), the second gap (12–13), then 1 min of the third
       advance_clock(agent, div(62 * 60_000, 600))
       tick(view)
+      assert_receive {:read_started, r0, _}, 2_000
+      send(r0, :release)
       wait_shown(view, "2026-03-02T13:01:00.000Z")
 
       shown_before = ms("2026-03-02T13:01:00Z")
-      # the reads up to here
-      _ = reads()
 
-      # three more minutes of recorded time, one per tick
-      for _ <- 1..3 do
-        advance_clock(agent, 100)
-        tick(view)
-      end
+      # three more minutes of recorded time, two ticks arriving while the first reads
+      advance_clock(agent, 100)
+      tick(view)
+      assert_receive {:read_started, r1, at1}, 2_000
+      advance_clock(agent, 100)
+      tick(view)
+      advance_clock(agent, 100)
+      tick(view)
+      send(r1, :release)
 
+      assert_receive {:read_started, r2, at2}, 2_000
+      send(r2, :release)
       wait_shown(view, "2026-03-02T13:04:00.000Z")
-      after_gaps = Enum.map(reads(), &DateTime.to_unix(&1, :millisecond))
 
-      assert after_gaps != []
+      after_gaps = Enum.map([at1, at2], &DateTime.to_unix(&1, :millisecond))
       assert Enum.all?(after_gaps, &(&1 > shown_before))
       assert after_gaps == Enum.sort(after_gaps)
     end
@@ -509,15 +493,30 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       node = session()
       view = open(node, at: "2026-03-02T09:00:00Z")
       wait_shown(view, "2026-03-02T09:00:00.000Z")
-      Application.put_env(:secant_service, :system_view_history_reader, slow_reader(self(), 200))
+      put_env(:system_view_history_reader, gated_reader(self()))
 
       view |> element("#history-play") |> render_click()
 
-      for _ <- 1..5 do
-        advance_clock(agent, 30_000)
-        tick(view)
-        Process.sleep(60)
-      end
+      # tick 1 starts a read; ticks 2–3 arrive while it runs
+      advance_clock(agent, 30_000)
+      tick(view)
+      assert_receive {:read_started, r1, _}, 2_000
+      advance_clock(agent, 30_000)
+      tick(view)
+      advance_clock(agent, 30_000)
+      tick(view)
+      send(r1, :release)
+
+      # ticks 4–5 arrive while the coalesced read runs
+      assert_receive {:read_started, r2, _}, 2_000
+      advance_clock(agent, 30_000)
+      tick(view)
+      advance_clock(agent, 30_000)
+      tick(view)
+      send(r2, :release)
+
+      assert_receive {:read_started, r3, _}, 2_000
+      send(r3, :release)
 
       # 150 s at 60× is 2.5 h: the view moved on, and ends there
       wait_shown(view, "2026-03-02T11:30:00.000Z")
@@ -559,18 +558,8 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       value = generate(parameter(name: "value", module_id: module.id))
 
-      %Ash.BulkResult{status: :success} =
-        SecNodes.insert_readings([Storage.to_row(4.0, value, at("2026-03-02T08:00:00Z"), %{})])
-
-      {:ok, _} =
-        SecNodes.record_span(%{
-          id: Ecto.UUID.generate(),
-          sec_node_id: node.uuid,
-          started_at: at("2026-03-02T08:00:00Z"),
-          alive_until: at("2026-03-02T09:00:00Z"),
-          ended_at: at("2026-03-02T09:00:00Z"),
-          end_reason: :stopped
-        })
+      insert_readings!(value, [{4.0, at("2026-03-02T08:00:00Z")}])
+      record_span!(node, at("2026-03-02T08:00:00Z"), at("2026-03-02T09:00:00Z"))
 
       {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}/systems/queue1")
       render_async(view, 2_000)

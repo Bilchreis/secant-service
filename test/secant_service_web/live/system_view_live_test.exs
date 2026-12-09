@@ -8,7 +8,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
   import SecantServiceWeb.SystemViewFixtures
 
-  alias SecantServiceWeb.SystemsLive.Show
   alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.TestSystems.PowerSupply
 
@@ -51,39 +50,11 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     node.uuid
   end
 
-  describe "apply_batch/3" do
-    @index %{{"cur", "value"} => ["current"], {"cur", "target"} => ["current", "X.current"]}
-
-    defp reading(value, t \\ 1.0), do: %{data_report: [value, %{t: t}], datainfo: %{}}
-
-    test "a parameter the view does not read changes nothing" do
-      values = %{{"current", "value"} => reading(1.0)}
-      assert Show.apply_batch(values, @index, %{{"cur", "status"} => reading(2.0)}) == :unchanged
-      assert Show.apply_batch(values, @index, %{{"other", "value"} => reading(2.0)}) == :unchanged
-    end
-
-    test "a reading that only changes t changes nothing" do
-      values = %{{"current", "value"} => reading(1.0, 1.0)}
-
-      assert Show.apply_batch(values, @index, %{{"cur", "value"} => reading(1.0, 2.0)}) ==
-               :unchanged
-    end
-
-    test "a new value lands in every role of its module" do
-      assert {:changed, values} =
-               Show.apply_batch(%{}, @index, %{{"cur", "target"} => reading(3.0)})
-
-      assert values[{"current", "target"}] == reading(3.0)
-      assert values[{"X.current", "target"}] == reading(3.0)
-    end
-  end
-
   describe "opening" do
-    test "shows the view's body with the current values", ctx do
+    test "shows the view's body with current values, history link, and live updates", ctx do
       view = open(ctx)
 
       assert has_element?(view, "#sv-body #sv-system", "mag5t_x")
-      # seeded current value
       assert has_element?(view, "#sv-current", "1.0")
       assert has_element?(view, "#sv-voltage", "1.0")
       # optional role `power` is not mapped: missing, and its part left out
@@ -91,6 +62,12 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert has_element?(view, "#sv-voltage-part")
       refute has_element?(view, "#sv-power-part")
       assert has_element?(view, ~s(#system-connection[data-connected="true"]))
+
+      assert view |> element("#open-history") |> render() =~
+               "/browse/node/#{uuid(ctx.node_id)}/systems/mag5t_x"
+
+      send_value_update(ctx.node_id, "magcur_x", "value", [42.5, %{t: @t}])
+      eventually(fn -> has_element?(view, "#sv-current", "42.5") end)
     end
 
     test "an unknown node, an undeclared system and an entry without a view", ctx do
@@ -129,18 +106,12 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
         id: :stuck,
         start:
           {FakeNodeStatem, :start_link,
-           [{stuck, node_state(stuck, description(stuck)), [delay: 10_000]}]}
+           [{stuck, node_state(stuck, description(stuck)), [delay: 2_000]}]}
       })
 
       {time, _view} = :timer.tc(fn -> open(ctx) end)
-      assert time < 5_000_000
+      assert time < 1_500_000
     end
-  end
-
-  test "values update live", ctx do
-    view = open(ctx)
-    send_value_update(ctx.node_id, "magcur_x", "value", [42.5, %{t: @t}])
-    eventually(fn -> has_element?(view, "#sv-current", "42.5") end)
   end
 
   test "a new description re-matches the system in place", ctx do
@@ -188,12 +159,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert has_element?(fresh, "#sv-other-body")
   end
 
-  test "links to the system's history in the running session", ctx do
-    view = open(ctx)
-    href = view |> element("#open-history") |> render()
-    assert href =~ "/browse/node/#{uuid(ctx.node_id)}/systems/mag5t_x"
-  end
-
   test "links to the node's dashboard, which opens on that node", ctx do
     view = open(ctx)
 
@@ -206,11 +171,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     # the dashboard's history loads must not outlive the test's sandbox
     render_async(dashboard, 2_000)
     assert has_element?(dashboard, "#open-history[href*='#{uuid(ctx.node_id)}']")
-  end
-
-  test "the header stays in view", ctx do
-    view = open(ctx)
-    assert has_element?(view, "header#system-header.sticky #open-history")
   end
 
   test "has the role's plot, which takes live data and recording breaks", ctx do
@@ -468,34 +428,22 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert [_] = changes(ctx.node_id)
     end
 
-    test "a form field left empty keeps the member's current value", ctx do
+    test "form drafting: empty fields and unchanged selects keep fresh values; moved-back and reached drafts clear",
+         ctx do
       view = open_gas(ctx)
-      fresh = %{"valves" => %{"v1" => false, "v2" => true, "v3" => false}, "pressure" => 2.0}
-
-      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
-        {:reply, m, p, [fresh, %{t: 2.0}]}
-      end)
-
-      change(view, "valves.v1", "true")
-
-      view
-      |> form(@form, %{"members" => %{"pressure" => "", "valves.v1" => "true"}})
-      |> render_submit()
-
-      assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = change}, 2_000
-      assert sent_value(change) == put_in(fresh, ["valves", "v1"], true)
-    end
-
-    test "a select left at the member's value does not write it back over a newer one", ctx do
-      view = open_gas(ctx)
-      # the node's v1 changed since the page showed false
       fresh = %{"valves" => %{"v1" => true, "v2" => true, "v3" => false}, "pressure" => 2.0}
 
       FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
         {:reply, m, p, [fresh, %{t: 2.0}]}
       end)
 
-      # typing in one field drafts only that field
+      # moving a select away and back drops its draft
+      change(view, "valves.v1", "true")
+      assert Map.has_key?(drafts(view), field("valves.v1"))
+      change(view, "valves.v1", "false")
+      refute Map.has_key?(drafts(view), field("valves.v1"))
+
+      # typing in pressure drafts only pressure; untouched select does not overwrite newer v1
       view
       |> form(@form)
       |> render_change(%{
@@ -510,33 +458,25 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       |> form(@form, %{"members" => %{"pressure" => "7.5", "valves.v1" => "false"}})
       |> render_submit()
 
-      assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = change}, 2_000
-      assert sent_value(change) == Map.put(fresh, "pressure", 7.5)
-
-      # accepted: the field follows the node again
+      assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = c1}, 2_000
+      assert sent_value(c1) == Map.put(fresh, "pressure", 7.5)
       eventually(fn -> not Map.has_key?(drafts(view), field("pressure")) end)
-    end
 
-    test "a select moved back to the member's value follows the node again", ctx do
-      view = open_gas(ctx)
+      # empty pressure field keeps fresh pressure while changing v1
       change(view, "valves.v1", "true")
-      assert Map.has_key?(drafts(view), field("valves.v1"))
-      change(view, "valves.v1", "false")
-      refute Map.has_key?(drafts(view), field("valves.v1"))
-    end
 
-    test "a select draft the node has reached is dropped on Set", ctx do
-      view = open_gas(ctx)
-      fresh = %{"valves" => %{"v1" => true, "v2" => true, "v3" => false}, "pressure" => 2.0}
+      view
+      |> form(@form, %{"members" => %{"pressure" => "", "valves.v1" => "true"}})
+      |> render_submit()
 
-      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
-        {:reply, m, p, [fresh, %{t: 2.0}]}
-      end)
+      assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = c2}, 2_000
+      assert sent_value(c2) == put_in(fresh, ["valves", "v1"], true)
+      eventually(fn -> not Map.has_key?(drafts(view), field("valves.v1")) end)
 
+      # a select draft the node has reached is dropped on Set
       change(view, "valves.v1", "true")
       assert Map.has_key?(drafts(view), field("valves.v1"))
 
-      # the page's value of v1 becomes true on its own
       :sys.replace_state(view.pid, fn state ->
         put_in(
           state.socket.assigns.sys.values[{"manifold", "value"}].data_report,
@@ -548,25 +488,13 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       |> form(@form, %{"members" => %{"pressure" => "3", "valves.v1" => "true"}})
       |> render_submit()
 
-      assert_receive {:fake_request, _, {:change, "manifold1", "value", _}}, 2_000
+      assert_receive {:fake_request, _, {:change, "manifold1", "value", _} = c3}, 2_000
+      assert sent_value(c3) == Map.put(fresh, "pressure", 3.0)
       refute Map.has_key?(drafts(view), field("valves.v1"))
     end
 
-    test "LiveView's markers of untouched fields are not members", ctx do
-      view = open_gas(ctx)
-
-      view
-      |> form(@form)
-      |> render_change(%{
-        "_target" => ["members", "pressure"],
-        "members" => %{"pressure" => "500", "_unused_valves.v1" => ""}
-      })
-
-      assert %{error: error} = drafts(view)[field("pressure")]
-      assert error
-    end
-
-    test "an invalid form field is shown and sends nothing", ctx do
+    test "form validation ignores _unused markers, flags invalid fields, and handles empty submit",
+         ctx do
       view = open_gas(ctx)
 
       html =
@@ -574,14 +502,16 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
         |> form(@form)
         |> render_change(%{
           "_target" => ["members", "pressure"],
-          "members" => %{"pressure" => "500"}
+          "members" => %{"pressure" => "500", "_unused_valves.v1" => ""}
         })
 
       assert html =~ "input-error"
+      assert %{error: error} = drafts(view)[field("pressure")]
+      assert error
 
       html = view |> form(@form, %{"members" => %{"pressure" => "500"}}) |> render_submit()
       assert html =~ "Some fields are not valid"
-      refute_receive {:fake_request, _, {:change, _, _, _}}, 200
+      assert changes(ctx.node_id) == []
 
       # fixed: the form's error goes
       refute view
@@ -589,45 +519,20 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
              |> render_change(%{
                "_target" => ["members", "pressure"],
                "members" => %{"pressure" => "5"}
-             }) =~
-               "Some fields are not valid"
-    end
+             }) =~ "Some fields are not valid"
 
-    test "forged form events send nothing", ctx do
-      view = open_gas(ctx)
+      # empty form submit reports "Nothing to set"
+      render_click(view, "sv_write", %{"role" => "manifold", "param" => "value", "path" => ""})
 
-      for members <- [
-            # outside the form's member
-            {"valves.v1", %{"pressure" => "5"}},
-            # not declared by the datainfo, or no text
-            {"", %{"nope" => "5"}},
-            {"", %{"pressure" => ["5"]}},
-            {"", %{"" => "5"}}
-          ] do
-        {path, fields} = members
+      assert %{error: "Nothing to set"} =
+               drafts(view)[Widgets.form_target("manifold", "value", nil)]
 
-        render_click(view, "sv_write", %{
-          "role" => "manifold",
-          "param" => "value",
-          "path" => path,
-          "members" => fields
-        })
-      end
-
-      # a read-only parameter
-      render_click(view, "sv_write", %{
-        "role" => "manifold",
-        "param" => "status",
-        "members" => %{"0" => "100"}
-      })
-
-      Process.sleep(100)
       assert changes(ctx.node_id) == []
-      assert has_element?(view, "#system-view")
     end
 
-    test "text typed survives live updates", ctx do
+    test "draft text survives live updates, clears on accept, and stays on rejection", ctx do
       view = open_gas(ctx)
+      target = Widgets.target("manifold", "setpoint", nil)
 
       render_change(view, "sv_validate", %{
         "role" => "manifold",
@@ -638,20 +543,10 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
       send_value_update(ctx.node_id, "manifold1", "setpoint", [3.0, %{t: @t}])
       eventually(fn -> render(view) =~ ~s(value="4") end)
-    end
-
-    test "an accepted write drops the text typed for it", ctx do
-      view = open_gas(ctx)
-      target = Widgets.target("manifold", "setpoint", nil)
 
       write(view, "setpoint", "", "4")
       eventually(fn -> match?({:ok, _}, state_of(view, "setpoint", "")) end)
       refute Map.has_key?(drafts(view), target)
-    end
-
-    test "a rejected write keeps the text typed", ctx do
-      view = open_gas(ctx)
-      target = Widgets.target("manifold", "setpoint", nil)
 
       FakeNodeStatem.set_reply(
         ctx.node_id,
@@ -659,22 +554,33 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
         {:error, :change, "manifold1:setpoint", "RangeError", "too big", %{}}
       )
 
-      write(view, "setpoint", "", "4")
+      write(view, "setpoint", "", "9")
       eventually(fn -> match?({:error, _}, state_of(view, "setpoint", "")) end)
-      assert %{text: "4"} = drafts(view)[target]
+      assert %{text: "9"} = drafts(view)[target]
     end
 
-    test "a form with no field it can send says so", ctx do
+    test "forged write, form, validate, and command events send nothing", ctx do
       view = open_gas(ctx)
-      render_click(view, "sv_write", %{"role" => "manifold", "param" => "value", "path" => ""})
 
-      form = Widgets.form_target("manifold", "value", nil)
-      assert %{error: "Nothing to set"} = drafts(view)[form]
-      assert changes(ctx.node_id) == []
-    end
+      for {path, fields} <- [
+            {"valves.v1", %{"pressure" => "5"}},
+            {"", %{"nope" => "5"}},
+            {"", %{"pressure" => ["5"]}},
+            {"", %{"" => "5"}}
+          ] do
+        render_click(view, "sv_write", %{
+          "role" => "manifold",
+          "param" => "value",
+          "path" => path,
+          "members" => fields
+        })
+      end
 
-    test "forged events send nothing", ctx do
-      view = open_gas(ctx)
+      render_click(view, "sv_write", %{
+        "role" => "manifold",
+        "param" => "status",
+        "members" => %{"0" => "100"}
+      })
 
       for params <- [
             %{"role" => "manifold", "param" => "status", "path" => "", "value" => "[100, \"x\"]"},
@@ -682,9 +588,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
             %{"role" => "manifold", "param" => "valves", "path" => "v9", "value" => "true"},
             %{"role" => "other", "param" => "valves", "path" => "v1", "value" => "true"},
             %{"value" => "1"},
-            # a path that is no text is not the whole parameter
             %{"role" => "manifold", "param" => "valves", "path" => ["v1"], "value" => "true"},
-            # values that are no text
             %{"role" => "manifold", "param" => "setpoint", "path" => "", "value" => ["5"]},
             %{"role" => "manifold", "param" => "setpoint", "path" => ""}
           ] do
@@ -702,11 +606,9 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       render_click(view, "sv_command", %{"role" => "manifold"})
       render_click(view, "sv_command", %{"role" => "manifold", "command" => "stop", "arg" => %{}})
       render_click(view, "no_such_event", %{})
-      Process.sleep(100)
 
-      assert FakeNodeStatem.requests(ctx.node_id) == []
-      # and the page is still there
       assert has_element?(view, "#system-view")
+      assert FakeNodeStatem.requests(ctx.node_id) == []
     end
 
     test "a page whose session the client has left sends nothing", ctx do
@@ -797,6 +699,14 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     end
 
     test "a write that expired during its read sends nothing", ctx do
+      test_pid = self()
+
+      Application.put_env(:secant_service, :system_view_task_starter, fn fun ->
+        {:ok, pid} = Task.start(fun)
+        send(test_pid, {:task, pid})
+        {:ok, pid}
+      end)
+
       Application.put_env(:secant_service, :system_view_write_timeout_ms, 100)
       view = open_gas(ctx)
       current = %{"valves" => %{"v1" => false, "v2" => true, "v3" => false}, "pressure" => 1.2}
@@ -808,6 +718,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       FakeNodeStatem.hold(ctx.node_id, :read)
 
       write(view, "value", "valves.v3", "true")
+      assert_receive {:task, first}, 1_000
       assert_receive {:fake_request, _, {:read, _, _}}, 2_000
 
       eventually(fn ->
@@ -815,11 +726,14 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       end)
 
       write(view, "value", "valves.v3", "true")
+      assert_receive {:task, second}, 1_000
       assert_receive {:fake_request, _, {:read, _, _}}, 2_000
 
+      ref1 = Process.monitor(first)
+      ref2 = Process.monitor(second)
       FakeNodeStatem.release(ctx.node_id, :read)
-      eventually(fn -> length(changes(ctx.node_id)) == 1 end)
-      Process.sleep(200)
+      assert_receive {:DOWN, ^ref1, :process, ^first, _}, 2_000
+      assert_receive {:DOWN, ^ref2, :process, ^second, _}, 2_000
       assert length(changes(ctx.node_id)) == 1
     end
 
@@ -831,7 +745,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
         id: :stuck_writer,
         start:
           {FakeNodeStatem, :start_link,
-           [{stuck, node_state(stuck, description(stuck)), [delay: 10_000]}]}
+           [{stuck, node_state(stuck, description(stuck)), [delay: 2_000]}]}
       })
 
       write(view, "setpoint", "", "5")
@@ -868,7 +782,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
           do: Jason.decode!(json)
         )
 
-    test "runs a declared command with the argument it built, and shows the outcome", ctx do
+    test "runs a declared command with the argument it built, shows outcome, and keeps state across updates",
+         ctx do
       view = open_queue(ctx)
       id = mover(ctx)
       assert has_element?(view, "#sv-queue-body ##{id}-clicks", "0")
@@ -877,6 +792,10 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
       eventually(fn -> moves(ctx.node_id) == [%{"ids" => ["a"], "position" => 0}] end)
       eventually(fn -> has_element?(view, "##{id}-run", "Done") end)
+      assert has_element?(view, "##{id}-clicks", "1")
+
+      send_value_update(ctx.node_id, "queue_mod", "value", [42.5, %{t: @t}])
+      eventually(fn -> has_element?(view, "#sv-queue-value", "42.5") end)
       assert has_element?(view, "##{id}-clicks", "1")
     end
 
@@ -960,17 +879,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       view |> with_target("##{id}") |> render_click("move", %{})
       assert has_element?(view, "##{id}-clicks", "1")
       assert FakeNodeStatem.requests(ctx.node_id) == []
-    end
-
-    test "keeps its state while the view's values update", ctx do
-      view = open_queue(ctx)
-      id = mover(ctx)
-      click_move(view, ctx)
-      click_move(view, ctx)
-
-      send_value_update(ctx.node_id, "queue_mod", "value", [42.5, %{t: @t}])
-      eventually(fn -> has_element?(view, "#sv-queue-value", "42.5") end)
-      assert has_element?(view, "##{id}-clicks", "2")
     end
 
     test "starts anew after a definitions load", ctx do

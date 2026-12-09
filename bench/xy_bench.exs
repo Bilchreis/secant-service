@@ -9,7 +9,7 @@ defmodule SecantService.PlotDB.XYBenchTest do
   value that changed with every one of a day's readings took about 45 ms
   (mostly planning); it fails above 100 ms.
 
-  Excluded by default; run with `mix test --only timescale_bench`.
+  Run with `mix test bench/xy_bench.exs`.
   """
   use SecantService.DataCase, async: false
 
@@ -17,7 +17,6 @@ defmodule SecantService.PlotDB.XYBenchTest do
   alias SecantService.PlotDB.XY.Quantity
   alias SecantService.Repo
 
-  @moduletag :timescale_bench
   @moduletag timeout: 600_000
 
   @day 86_400

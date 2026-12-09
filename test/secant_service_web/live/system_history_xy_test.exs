@@ -1,33 +1,19 @@
-defmodule SecantServiceWeb.SystemHistoryXYPlots do
+defmodule SecantServiceWeb.SystemHistoryXYTest do
   @moduledoc """
   The x–y plot widget in the historical view of a recorded session: the
   segment in force at the chosen time, up to that time, following the time
   as it moves (two quick moves end with the second), the window ending at
   the chosen time without a segment, and no live reports.
   """
-  use SecantService.DataCase, async: false
-
-  import Phoenix.ConnTest
-  import Phoenix.LiveViewTest
+  use SecantServiceWeb.ConnCase, async: false
 
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
   alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.TestSystems.XYPlots
 
-  @endpoint SecantServiceWeb.Endpoint
-
   setup do
-    previous = Application.fetch_env(:secant_service, :systems)
-
-    on_exit(fn ->
-      case previous do
-        {:ok, value} -> Application.put_env(:secant_service, :systems, value)
-        :error -> Application.delete_env(:secant_service, :systems)
-      end
-    end)
-
-    Application.put_env(:secant_service, :systems, [XYPlots])
+    put_env(:systems, [XYPlots])
     :ok
   end
 
@@ -89,15 +75,7 @@ defmodule SecantServiceWeb.SystemHistoryXYPlots do
     rows = for {param, v, t} <- readings, do: Storage.to_row(v, param, at(t), %{})
     %Ash.BulkResult{status: :success} = SecNodes.insert_readings(rows)
 
-    {:ok, _} =
-      SecNodes.record_span(%{
-        id: Ecto.UUID.generate(),
-        sec_node_id: node.uuid,
-        started_at: at("2026-03-02T10:00:00Z"),
-        alive_until: at("2026-03-02T12:00:00Z"),
-        ended_at: at("2026-03-02T12:00:00Z"),
-        end_reason: :stopped
-      })
+    record_span!(node, at("2026-03-02T10:00:00Z"), at("2026-03-02T12:00:00Z"))
 
     node
   end

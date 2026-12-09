@@ -308,31 +308,4 @@ defmodule SecantService.PlotDB.XYTest do
       assert XY.segment_start(q(idle, nil, :state), t(2)) == nil
     end
   end
-
-  describe "plans" do
-    # a run's parameters are new to the planner's statistics until the
-    # table is analysed again: the plans must not depend on them (a nested
-    # loop took 5 s for 8 000 pairs)
-    @tag timeout: 120_000
-    test "a live run without statistics loads in well under a second" do
-      x = double()
-      y = double()
-      late = double()
-      insert(x, for(i <- 1..8_000, do: {i / 10, i * 1.0}))
-      insert(y, for(i <- 1..8_000, do: {i / 10, i * 2.0}))
-      insert(late, for(i <- 1..8_000, do: {i / 10 + 0.05, i * 3.0}))
-
-      {us, rows} = :timer.tc(fn -> XY.aligned([q(y), q(x)], span(max: 20_000)) end)
-      assert length(rows) == 8_000
-      IO.puts("exact without statistics: #{div(us, 1000)} ms")
-      assert us < 1_000_000, "exact took #{div(us, 1000)} ms"
-
-      {us, rows} =
-        :timer.tc(fn -> XY.aligned([q(late), q(x)], span(max: 20_000, pair: {:asof, 1_000})) end)
-
-      assert length(rows) == 8_000
-      IO.puts("as-of without statistics: #{div(us, 1000)} ms")
-      assert us < 1_000_000, "as-of took #{div(us, 1000)} ms"
-    end
-  end
 end

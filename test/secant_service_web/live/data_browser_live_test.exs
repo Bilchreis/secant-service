@@ -1,6 +1,6 @@
 defmodule SecantServiceWeb.DataBrowserLiveTest do
   @moduledoc "The data browser: tabs, descriptions, favourite, trash and restore."
-  use SecantServiceWeb.ConnCase, async: false
+  use SecantServiceWeb.ConnCase, async: true
 
   alias SecantService.SecNodes
 

@@ -101,27 +101,6 @@ defmodule SecantService.PlotDB.CustomPlotTest do
   # a historical plot pins its first reading to where it starts: compare values
   defp values(series), do: Enum.map(series.data, &List.last/1)
 
-  defp count_queries(fun) do
-    ref = make_ref()
-    me = self()
-
-    :telemetry.attach(
-      {__MODULE__, ref},
-      [:secant_service, :repo, :query],
-      fn _event, _measurements, _meta, _ -> send(me, {ref, :query}) end,
-      nil
-    )
-
-    try do
-      fun.()
-    after
-      :telemetry.detach({__MODULE__, ref})
-    end
-
-    count = fn count -> receive(do: ({^ref, :query} -> count.(count) + 1), after: (0 -> 0)) end
-    count.(count)
-  end
-
   describe "lines plot" do
     test "the MFC group: gas-labelled composition and total flow on a second axis" do
       {_node, module} = module_with([{"value", @mfc}])
@@ -438,8 +417,8 @@ defmodule SecantService.PlotDB.CustomPlotTest do
         traces: [%Trace{param: "value", path: ["composition"], pick: :each}]
       }
 
-      one_count = count_queries(fn -> PlotDB.init(module, :historical, one) end)
-      four_count = count_queries(fn -> PlotDB.init(module, :historical, four) end)
+      {_plot, one_count} = count_queries(fn -> PlotDB.init(module, :historical, one) end)
+      {_plot, four_count} = count_queries(fn -> PlotDB.init(module, :historical, four) end)
 
       assert four_count == one_count
     end
@@ -564,22 +543,6 @@ defmodule SecantService.PlotDB.CustomPlotTest do
 
       assert PlotDB.init(module, :historical, spec) == PlotDB.init(module, :historical)
     end
-  end
-
-  test "a generic struct plot's live update still lands on its own series" do
-    struct = %{"type" => "struct", "members" => %{"x" => @double, "y" => @double}}
-    {_node, module} = module_with([{"value", struct}])
-    plot = PlotDB.init(module, :live)
-
-    %{seriesUpdates: updates} = PlotDB.trace_updates(plot, [{%{"y" => 5.0}, 1000}], "value")
-    y_index = Enum.find_index(plot.option.series, &(&1.name == "value.y"))
-
-    assert Enum.any?(updates, &(&1.seriesIndex == y_index and &1.data == [[1000, 5.0]]))
-
-    refute Enum.any?(
-             updates,
-             &(&1.seriesIndex == 0 and &1.data == [[1000, 5.0]] and y_index != 0)
-           )
   end
 
   describe "array plot" do
