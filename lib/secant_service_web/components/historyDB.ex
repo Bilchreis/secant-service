@@ -500,47 +500,36 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   end
 
   @impl true
-  def handle_event("paginate", %{"offset" => offset}, socket) do
-    %{parameter_values: _paramerter_values, meta: current_meta} = socket.assigns.table_data.result
-    old_params = current_meta.params
+  def handle_event("paginate", %{"offset" => offset}, socket) when is_binary(offset) do
+    with %AsyncResult{ok?: true, result: %{meta: current_meta}} <- socket.assigns.table_data,
+         {offset, ""} when offset >= 0 <- Integer.parse(offset) do
+      params = Map.put(current_meta.params, :offset, offset)
+      secop_obj = socket.assigns.parameter
 
-    offset = Integer.parse(offset) |> elem(0)
-
-    # Update the meta with new sort params
-    params = Map.put(old_params, :offset, offset)
-
-    secop_obj = socket.assigns.parameter
-
-    # Fetch data with new sort parameters
-    socket =
-      assign_async(socket, :table_data, fn ->
-        get_tabledata(secop_obj, params)
-      end)
-
-    {:noreply, socket}
+      {:noreply, assign_async(socket, :table_data, fn -> get_tabledata(secop_obj, params) end)}
+    else
+      _ -> {:noreply, socket}
+    end
   end
+
+  def handle_event("paginate", _params, socket), do: {:noreply, socket}
 
   @impl true
-  def handle_event("sort", %{"order" => field}, socket) do
-    %{parameter_values: _paramerter_values, meta: current_meta} = socket.assigns.table_data.result
+  def handle_event("sort", %{"order" => field}, socket) when is_binary(field) do
+    case socket.assigns.table_data do
+      %AsyncResult{ok?: true, result: %{meta: current_meta}} ->
+        ash_pagify = AshPagify.push_order(current_meta.ash_pagify, field)
+        params = Map.put(current_meta.params, :order_by, ash_pagify.order_by)
+        secop_obj = socket.assigns.parameter
 
-    old_params = current_meta.params
+        {:noreply, assign_async(socket, :table_data, fn -> get_tabledata(secop_obj, params) end)}
 
-    ash_pagify = AshPagify.push_order(current_meta.ash_pagify, field)
-
-    # Update the meta with new sort params
-    params =
-      Map.put(old_params, :order_by, ash_pagify.order_by)
-
-    secop_obj = socket.assigns.parameter
-
-    socket =
-      assign_async(socket, :table_data, fn ->
-        get_tabledata(secop_obj, params)
-      end)
-
-    {:noreply, socket}
+      _ ->
+        {:noreply, socket}
+    end
   end
+
+  def handle_event("sort", _params, socket), do: {:noreply, socket}
 
   @impl true
   # no table for a module without a `value`, which a role plot can still draw

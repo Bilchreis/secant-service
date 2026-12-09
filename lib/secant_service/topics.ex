@@ -64,6 +64,8 @@ defmodule SecantService.Topics do
   @spec node_address(node_id) :: String.t()
   def node_address({host, port}), do: "#{host}:#{port}"
 
+  @valid_host ~r/\A[A-Za-z0-9._:\[\]-]{1,253}\z/
+
   @doc """
   Parses a `"host:port"` address back into a node id `{host_charlist, port}`,
   the port after the last colon so IPv6 hosts work too: `{:ok, node_id}` or
@@ -72,6 +74,7 @@ defmodule SecantService.Topics do
   @spec parse_node_address(String.t()) :: {:ok, node_id} | :error
   def parse_node_address(address) when is_binary(address) do
     with [_, host, port] <- Regex.run(~r/^(.+):(\d{1,5})$/, address),
+         true <- Regex.match?(@valid_host, host),
          port = String.to_integer(port),
          true <- port in 1..65_535 do
       {:ok, {String.to_charlist(host), port}}

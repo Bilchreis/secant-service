@@ -13,40 +13,56 @@ defmodule SecantServiceWeb.ExportController do
   """
   use SecantServiceWeb, :controller
 
+  import Ecto.Query, only: [from: 2]
+
   alias SecantService.NexusExport
+  alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Parameter
+  alias SecantService.SecNodes.Reading
   alias SecantService.SecNodes.Reading.Storage
   alias SecantService.SecNodes.SecNode
 
+  # Calendar.ISO valid DateTime range in Unix milliseconds (0001-01-01..9999-12-31)
+  @min_unix_ms -62_135_596_800_000
+  @max_unix_ms 253_402_300_799_999
+  @csv_chunk_rows 500
+
   def parameter(conn, %{"id" => id} = params) do
     with {id, ""} <- Integer.parse(id),
-         %Parameter{} = parameter <- get_parameter(id) do
-      values = SecNodes.readings!(parameter.id, read_args(params))
+         %Parameter{} = parameter <- get_parameter(id),
+         {:ok, range} <- time_range(params) do
+      conn =
+        conn
+        |> put_resp_content_type("text/csv")
+        |> put_resp_header("x-content-type-options", "nosniff")
+        |> put_resp_header(
+          "content-disposition",
+          ~s(attachment; filename="#{filename(parameter)}")
+        )
+        |> send_chunked(200)
 
-      conn
-      |> put_resp_content_type("text/csv")
-      |> put_resp_header(
-        "content-disposition",
-        ~s(attachment; filename="#{filename(parameter)}")
-      )
-      |> send_resp(200, to_csv(values, parameter))
+      stream_csv(conn, parameter, range)
     else
+      {:error, :invalid_time} -> send_resp(conn, 400, "invalid time range")
       _ -> send_resp(conn, 404, "parameter not found")
     end
   end
 
   def node(conn, %{"uuid" => uuid} = params) do
     with {:ok, %SecNode{} = node} <- SecNodes.get_sec_node(uuid, not_found_error?: false),
-         {:ok, file} <- NexusExport.node_file(node, time_range(params)) do
+         {:ok, range} <- time_range(params),
+         {:ok, file} <- NexusExport.node_file(node, range) do
       conn
       |> put_resp_content_type("application/x-hdf5", nil)
+      |> put_resp_header("x-content-type-options", "nosniff")
       |> put_resp_header(
         "content-disposition",
         ~s(attachment; filename="#{node_filename(node)}")
       )
       |> send_resp(200, file)
     else
+      {:error, :invalid_time} -> send_resp(conn, 400, "invalid time range")
       {:error, :failed} -> send_resp(conn, 500, "NeXus export failed")
       {:error, :no_description} -> send_resp(conn, 404, "node has no describe message")
       _ -> send_resp(conn, 404, "node not found")
@@ -60,22 +76,85 @@ defmodule SecantServiceWeb.ExportController do
     end
   end
 
-  defp read_args(params), do: Map.put(time_range(params), :order, :asc)
-
   defp time_range(params) do
-    %{}
-    |> put_time(:start_timestamp, params["from"])
-    |> put_time(:end_timestamp, params["to"])
-  end
-
-  defp put_time(args, key, ms) when is_binary(ms) do
-    case Integer.parse(ms) do
-      {ms, ""} -> Map.put(args, key, DateTime.from_unix!(ms, :millisecond))
-      _ -> args
+    with {:ok, range} <- put_time(%{}, :start_timestamp, params["from"]) do
+      put_time(range, :end_timestamp, params["to"])
     end
   end
 
-  defp put_time(args, _key, _), do: args
+  defp put_time(args, _key, value) when value in [nil, ""], do: {:ok, args}
+
+  defp put_time(args, key, ms) when is_binary(ms) do
+    with {ms, ""} <- Integer.parse(ms),
+         true <- ms in @min_unix_ms..@max_unix_ms,
+         {:ok, dt} <- DateTime.from_unix(ms, :millisecond) do
+      {:ok, Map.put(args, key, dt)}
+    else
+      _ -> {:error, :invalid_time}
+    end
+  end
+
+  defp put_time(_args, _key, _), do: {:error, :invalid_time}
+
+  defp stream_csv(conn, parameter, range) do
+    unit = parameter.datainfo["unit"]
+    value_header = if unit in [nil, ""], do: parameter.name, else: "#{parameter.name} [#{unit}]"
+    header = ["timestamp_utc,", csv_field(value_header), "\n"]
+
+    case chunk(conn, header) do
+      {:ok, conn} ->
+        query = csv_query(parameter, range)
+
+        {:ok, conn} =
+          Repo.transaction(
+            fn ->
+              query
+              |> Repo.stream(max_rows: @csv_chunk_rows)
+              |> Stream.chunk_every(@csv_chunk_rows)
+              |> Enum.reduce_while(conn, fn rows, conn ->
+                data = Enum.map(rows, &csv_row/1)
+
+                case chunk(conn, data) do
+                  {:ok, conn} -> {:cont, conn}
+                  {:error, _reason} -> {:halt, conn}
+                end
+              end)
+            end,
+            timeout: :infinity
+          )
+
+        conn
+
+      {:error, _reason} ->
+        conn
+    end
+  end
+
+  defp csv_query(parameter, range) do
+    col = Storage.column(parameter)
+    select_cols = Enum.uniq([:timestamp, col, :value_json])
+
+    base =
+      from r in Reading,
+        where: r.parameter_id == ^parameter.id,
+        order_by: [asc: r.timestamp, asc: r.id],
+        select: struct(r, ^select_cols)
+
+    base =
+      case range[:start_timestamp] do
+        nil -> base
+        start_ts -> from r in base, where: r.timestamp >= ^start_ts
+      end
+
+    case range[:end_timestamp] do
+      nil -> base
+      end_ts -> from r in base, where: r.timestamp <= ^end_ts
+    end
+  end
+
+  defp csv_row(pv) do
+    [timestamp(pv.timestamp), ",", csv_field(Storage.raw_value(pv)), "\n"]
+  end
 
   defp filename(parameter) do
     node_parts(parameter.module.sec_node)
@@ -91,23 +170,6 @@ defmodule SecantServiceWeb.ExportController do
 
   defp join_filename(parts, extension) do
     Enum.map_join(parts, "_", &String.replace(to_string(&1), ~r/[^\w.-]+/, "-")) <> extension
-  end
-
-  defp to_csv(values, parameter) do
-    unit = parameter.datainfo["unit"]
-    value_header = if unit in [nil, ""], do: parameter.name, else: "#{parameter.name} [#{unit}]"
-
-    rows =
-      Enum.map(values, fn pv ->
-        [
-          timestamp(pv.timestamp),
-          ",",
-          csv_field(Storage.raw_value(pv)),
-          "\n"
-        ]
-      end)
-
-    IO.iodata_to_binary(["timestamp_utc,", csv_field(value_header), "\n" | rows])
   end
 
   defp timestamp(%DateTime{} = ts), do: DateTime.to_iso8601(ts)
