@@ -220,7 +220,9 @@ The same logic runs whenever recording becomes possible again after a reconnect:
   reading's `t` (the resent original timestamp), then fetched with `catch_up: true`.
 - A cycle that ends live is fetched with `catch_up: true` only when its end status is a
   resend: it arrives within 10 s of recording becoming possible and is stamped before that
-  moment. A live end with an old timestamp (a node clock behind ours) is not flagged.
+  moment. A live end with an old timestamp (a node clock behind ours) is not flagged after
+  those 10 s; within them it is, since nothing in a status tells a resend from a live report.
+  This affects only the marker.
 - A pending cycle with the controller not BUSY is fetched with `catch_up: true`.
 - A pending cycle with the controller BUSY again is marked `:done`, incomplete, with no
   channels.

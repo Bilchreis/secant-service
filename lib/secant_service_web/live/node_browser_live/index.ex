@@ -248,7 +248,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
         oldest =
           case List.last(results) do
-            %{started_at: started_at} -> started_at
+            %{started_at: started_at, id: id} -> {started_at, id}
             nil -> socket.assigns.cycles_oldest
           end
 
@@ -263,17 +263,26 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     end
   end
 
-  # A changed cycle is shown, or updated in place, unless it is older than
-  # the pages loaded so far: its own page shows it once loaded.
+  # A changed cycle is shown, or updated in place, unless it comes after the
+  # pages loaded so far (in their order: started_at, then id, descending):
+  # its own page shows it once loaded.
   defp insert_cycle(%{assigns: %{cycles_after: after_key, cycles_oldest: oldest}} = socket, cycle)
        when is_binary(after_key) and oldest != nil do
-    if DateTime.before?(cycle.started_at, oldest),
+    if after_loaded?(cycle, oldest),
       do: socket,
       else: socket |> assign(:has_cycles?, true) |> stream_insert(:cycles, cycle, at: 0)
   end
 
   defp insert_cycle(socket, cycle),
     do: socket |> assign(:has_cycles?, true) |> stream_insert(:cycles, cycle, at: 0)
+
+  defp after_loaded?(%{started_at: started_at, id: id}, {oldest_at, oldest_id}) do
+    case DateTime.compare(started_at, oldest_at) do
+      :lt -> true
+      :eq -> id < oldest_id
+      :gt -> false
+    end
+  end
 
   def plot_id(node, module_name, plot_param) do
     "hplot:#{node.uuid}:#{module_name}:#{plot_param || "module"}"

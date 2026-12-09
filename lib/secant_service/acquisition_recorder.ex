@@ -67,7 +67,7 @@ defmodule SecantService.AcquisitionRecorder do
   ## Catch-up
 
   At start, the session's unfinished cycles are read back (again, with
-  backoff, until the database answers) and settled against the controllers'
+  backoff, while the database can't be reached) and settled against the controllers'
   current status (`NodeValues`). Only the newest unfinished cycle of a
   controller is kept; an older one can't get data any more. An open cycle of a
   controller no longer BUSY ends at that status reading, a pending one of a
@@ -79,8 +79,10 @@ defmodule SecantService.AcquisitionRecorder do
   acquisition another client started meanwhile. The last is
   a status the node resends with its original timestamp when activated
   again: an end stamped before recording became possible that arrives
-  within #{div(@resend_window, 1000)} s after it (so a node clock running
-  behind doesn't make live ends look like catch-ups).
+  within #{div(@resend_window, 1000)} s after it. Outside that window a node
+  clock running behind doesn't make live ends look like catch-ups; inside it,
+  a live end stamped by a clock lagging more than the time since then is
+  marked too (nothing in a status tells a resend from a live report).
 
   ## Writing
 
@@ -226,8 +228,12 @@ defmodule SecantService.AcquisitionRecorder do
   def handle_info({:conn_state, _address, _active}, state), do: {:noreply, state}
 
   # The fetch task asks whether it may store what it fetched. A superseded
-  # task was stopped, so a running one of this cycle may.
-  def handle_info({:may_store, pid, cycle_id}, %{fetch: %{cycle: %{id: cycle_id}}} = state) do
+  # task was stopped, so the running one may. A question of a stopped task
+  # (still queued) is answered no, also when its cycle is fetched again.
+  def handle_info(
+        {:may_store, pid, cycle_id},
+        %{fetch: %{task: %{pid: pid}, cycle: %{id: cycle_id}}} = state
+      ) do
     send(pid, {:may_store, cycle_id, true})
     {:noreply, put_in(state.fetch.granted?, true)}
   end
@@ -277,11 +283,28 @@ defmodule SecantService.AcquisitionRecorder do
 
   @impl true
   def terminate(_reason, state) do
-    # an unfinished fetch leaves its cycle pending, for a catch-up
-    if state.fetch, do: Task.shutdown(state.fetch.task, :brutal_kill)
-    drain(state)
+    deadline = System.monotonic_time(:millisecond) + @stop_budget
+    state |> stop_fetch(deadline) |> drain(deadline)
     :ok
   end
+
+  # A fetch storing its data may finish within the stop budget, and its cycle
+  # is done; any other leaves its cycle pending, for a catch-up.
+  defp stop_fetch(%{fetch: %{granted?: true, task: task}} = state, deadline) do
+    case Task.yield(task, remaining(deadline)) || Task.shutdown(task, :brutal_kill) do
+      {:ok, result} -> fetched(state, result)
+      _ -> %{state | fetch: nil}
+    end
+  end
+
+  defp stop_fetch(%{fetch: %{task: task}} = state, _deadline) do
+    Task.shutdown(task, :brutal_kill)
+    %{state | fetch: nil}
+  end
+
+  defp stop_fetch(state, _deadline), do: state
+
+  defp remaining(deadline), do: max(deadline - System.monotonic_time(:millisecond), 0)
 
   # -- the node ---------------------------------------------------------------------
 
@@ -386,15 +409,25 @@ defmodule SecantService.AcquisitionRecorder do
         |> open_busy_controllers()
 
       {:error, error} ->
-        delay = next_settle_retry(state.settle_retry)
+        if DBErrors.transient?(error) do
+          delay = next_settle_retry(state.settle_retry)
 
-        Logger.warning(
-          "Could not read the acquisition cycles of #{state.uuid}, trying again in " <>
-            "#{delay} ms: " <> inspect(error, limit: 5)
-        )
+          Logger.warning(
+            "Could not read the acquisition cycles of #{state.uuid}, trying again in " <>
+              "#{delay} ms: " <> inspect(error, limit: 5)
+          )
 
-        Process.send_after(self(), :settle, delay)
-        %{state | settle_retry: delay}
+          Process.send_after(self(), :settle, delay)
+          %{state | settle_retry: delay}
+        else
+          # it would fail again: record new cycles without the old ones
+          Logger.error(
+            "Could not read the acquisition cycles of #{state.uuid}, recording them without: " <>
+              inspect(error, limit: 5)
+          )
+
+          %{state | started?: true, settle_retry: nil}
+        end
     end
   end
 
@@ -888,15 +921,11 @@ defmodule SecantService.AcquisitionRecorder do
   end
 
   # On stop: the queued rows are written within the budget
-  defp drain(state) do
-    deadline = System.monotonic_time(:millisecond) + @stop_budget
-
+  defp drain(state, deadline) do
     rows =
       case state.in_flight do
         %{task: task, row: row} ->
-          remaining = max(deadline - System.monotonic_time(:millisecond), 0)
-
-          case Task.yield(task, remaining) || Task.shutdown(task, :brutal_kill) do
+          case Task.yield(task, remaining(deadline)) || Task.shutdown(task, :brutal_kill) do
             {:ok, {:ok, _}} -> done_writing(state, row).writes
             _ -> state.writes
           end
@@ -906,9 +935,8 @@ defmodule SecantService.AcquisitionRecorder do
       end
 
     Enum.each(rows, fn row ->
-      remaining = max(deadline - System.monotonic_time(:millisecond), 0)
       task = Task.async(fn -> safely(fn -> SecNodes.record_acquisition_cycle(row) end) end)
-      Task.yield(task, remaining) || Task.shutdown(task, :brutal_kill)
+      Task.yield(task, remaining(deadline)) || Task.shutdown(task, :brutal_kill)
     end)
   end
 end

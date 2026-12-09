@@ -534,7 +534,7 @@ defmodule SecantService.AcquisitionRecorderTest do
         :counters.add(calls, 1, 1)
 
         if :counters.get(calls, 1) == 1,
-          do: {:error, :connection_refused},
+          do: {:error, %DBConnection.ConnectionError{message: "connection refused"}},
           else: SecNodes.unfinished_acquisition_cycles(uuid)
       end)
 
@@ -556,6 +556,85 @@ defmodule SecantService.AcquisitionRecorderTest do
 
       assert log =~ "trying again"
       assert :counters.get(calls, 1) == 2
+    end
+
+    test "a read error that would repeat is not retried: new cycles are recorded", ctx do
+      Application.put_env(:secant_service, :acquisition_read_unfinished, fn _uuid ->
+        {:error, %RuntimeError{message: "bad row"}}
+      end)
+
+      on_exit(fn -> Application.delete_env(:secant_service, :acquisition_read_unfinished) end)
+      start_statem(ctx)
+
+      log =
+        capture_log(fn ->
+          pid = start_recorder(ctx)
+          status(ctx, pid, 100, @t0)
+          status(ctx, pid, 300, @t0 + 1)
+          assert [%{state: :open}] = cycles(ctx, pid)
+        end)
+
+      assert log =~ "recording them without"
+      refute log =~ "trying again"
+    end
+
+    test "a stale may_store of a stopped fetch doesn't grant the next one", ctx do
+      start_statem(ctx)
+      pid = start_recorder(ctx)
+      FakeNodeStatem.hold(ctx.node_id, :do)
+
+      status(ctx, pid, 100, @t0)
+      status(ctx, pid, 300, @t0 + 1)
+      status(ctx, pid, 100, @t0 + 2)
+      eventually(fn -> gets(ctx) != [] end)
+      %{fetch: %{cycle: %{id: cycle_id}, task: first}} = :sys.get_state(pid)
+
+      # the stopped task's question arrives after the next fetch started
+      conn_state(ctx, pid, false)
+      conn_state(ctx, pid, true)
+      %{fetch: %{task: second}} = :sys.get_state(pid)
+      assert second.pid != first.pid
+      send(pid, {:may_store, first.pid, cycle_id})
+
+      assert %{fetch: %{granted?: false}} = :sys.get_state(pid)
+      FakeNodeStatem.release(ctx.node_id, :do)
+      assert [%{state: :done, complete: true}] = cycles(ctx, pid)
+    end
+
+    test "stopping lets a fetch that is storing finish", ctx do
+      start_statem(ctx)
+      test_pid = self()
+
+      Application.put_env(:secant_service, :acquisition_store_channel, fn row ->
+        send(test_pid, {:storing, self()})
+        receive do: (:go_on -> :ok)
+        SecNodes.store_acquisition_channel_data(row)
+      end)
+
+      on_exit(fn -> Application.delete_env(:secant_service, :acquisition_store_channel) end)
+      pid = start_recorder(ctx)
+
+      status(ctx, pid, 100, @t0)
+      status(ctx, pid, 300, @t0 + 1)
+      status(ctx, pid, 100, @t0 + 2)
+      assert_receive {:storing, task}
+
+      ref = Process.monitor(pid)
+      stopper = Task.async(fn -> GenServer.stop(pid) end)
+
+      for _ <- 1..3 do
+        send(task, :go_on)
+        receive do: ({:storing, ^task} -> :ok), after: (100 -> :ok)
+      end
+
+      Task.await(stopper)
+      assert_receive {:DOWN, ^ref, :process, ^pid, _}
+
+      assert [%{state: :done, complete: true, channel_roles: ["i", "t", "u"]}] =
+               AcquisitionCycle
+               |> Ash.Query.filter(sec_node_id == ^ctx.node.uuid)
+               |> Ash.Query.load(:channel_roles)
+               |> Ash.read!()
     end
 
     @tag :capture_log

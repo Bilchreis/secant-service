@@ -240,6 +240,30 @@ defmodule SecantServiceWeb.NodeBrowserAcquisitionsTest do
     assert has_element?(view, "#cycle-#{old.id}")
   end
 
+  test "a change to a cycle of the next page with the same start is not shown at the top" do
+    node = acquisition_node()
+    [low, high] = Enum.sort([Ecto.UUID.generate(), Ecto.UUID.generate()])
+
+    for minutes <- 1..49,
+        do: done(node, started_at: DateTime.add(@t0, minutes, :minute), ended_at: nil)
+
+    # same start; page order puts the higher id first, so `low` is on page 2
+    done(node, id: high, controller: "a", started_at: @t0, ended_at: nil)
+    done(node, id: low, controller: "b", started_at: @t0, ended_at: nil)
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+    assert has_element?(view, "#cycle-#{high}")
+    refute has_element?(view, "#cycle-#{low}")
+
+    Phoenix.PubSub.broadcast(
+      SecantService.PubSub,
+      SecantService.Topics.acquisition_cycles(node.uuid),
+      {:acquisition_cycle, node.uuid, low}
+    )
+
+    refute has_element?(view, "#cycle-#{low}")
+  end
+
   defp rows(view) do
     view
     |> render()
