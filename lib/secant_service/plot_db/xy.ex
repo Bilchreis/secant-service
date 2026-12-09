@@ -240,29 +240,48 @@ defmodule SecantService.PlotDB.XY do
   start a run.
   """
   def segment_start(%Quantity{} = q, to) do
+    {sql, params} = segment_start_query(q, to)
+
+    case SQL.query!(Repo, sql, params).rows do
+      [[start, value]] when is_integer(start) -> {start, Quantity.state(q, Jason.decode!(value))}
+      _ -> nil
+    end
+  end
+
+  @doc false
+  # the statement of `segment_start/2` and its parameters, for EXPLAIN in the bench
+  def segment_start_query(q, to) do
     {v, params} = state_expr(q, "r", [q.parameter_id])
     {v_cur, params} = state_expr(q, "c", params)
     n = length(params)
 
+    # The latest reading, then back from it to the last one with another
+    # value: both walk the index newest first and stop at their first row
+    # (`max` would read the parameter's whole history). The run's first
+    # reading is the earliest between the two; as scalar subqueries, the
+    # bounds are known when the scan starts, so only the current run's
+    # compressed batches are read (an ascending `LIMIT 1` would decompress
+    # the whole chunk: compressed batches are ordered newest first).
     sql = """
-    WITH cur AS (
+    WITH cur AS MATERIALIZED (
       SELECT r.timestamp AS ts, #{v} AS v FROM readings r
       WHERE r.parameter_id = $1 AND r.timestamp <= $#{n + 1} AND #{v} IS NOT NULL
       ORDER BY r.timestamp DESC LIMIT 1
-    ), prev AS (
-      SELECT max(c.timestamp) AS ts FROM readings c, cur
-      WHERE c.parameter_id = $1 AND c.timestamp <= cur.ts AND #{v_cur} IS NOT NULL
-        AND #{v_cur} IS DISTINCT FROM cur.v
+    ), prev AS MATERIALIZED (
+      SELECT (
+        SELECT c.timestamp FROM readings c
+        WHERE c.parameter_id = $1 AND c.timestamp <= cur.ts AND #{v_cur} IS NOT NULL
+          AND #{v_cur} IS DISTINCT FROM cur.v
+        ORDER BY c.timestamp DESC LIMIT 1
+      ) AS ts FROM cur
     )
-    SELECT #{epoch_us("min(r.timestamp)")}, min(cur.v::text) FROM readings r, cur, prev
-    WHERE r.parameter_id = $1 AND r.timestamp <= cur.ts AND #{v} IS NOT NULL
-      AND (prev.ts IS NULL OR r.timestamp > prev.ts)
+    SELECT #{epoch_us("min(r.timestamp)")}, (SELECT v::text FROM cur) FROM readings r
+    WHERE r.parameter_id = $1 AND #{v} IS NOT NULL
+      AND r.timestamp <= (SELECT ts FROM cur)
+      AND r.timestamp > (SELECT coalesce(ts, '-infinity'::timestamp) FROM prev)
     """
 
-    case SQL.query!(Repo, sql, params ++ [naive(to)]).rows do
-      [[start, value]] when is_integer(start) -> {start, Quantity.state(q, Jason.decode!(value))}
-      _ -> nil
-    end
+    {sql, params ++ [naive(to)]}
   end
 
   @doc """

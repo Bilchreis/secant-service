@@ -1085,7 +1085,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           scales: %{x: a.x_scale, y: a.y_scale},
           at: if(a.sys.mode == :historical, do: a.sys.at),
           node: if(a.sys.mode == :live, do: a.sys.node[:uuid]),
-          missing: Enum.map_join([a.x, a.y], " / ", &xy_label/1)
+          missing:
+            [{a.x, x}, {a.y, y}]
+            |> Enum.filter(fn {_, resolved} -> resolved == nil end)
+            |> Enum.map_join(" / ", fn {given, _} -> xy_label(given) end)
         }
       end)
 

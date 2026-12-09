@@ -30,7 +30,7 @@ See proposal.md. The relevant parts of the service as they are:
 **Goals:**
 
 - One query shape for aligned values of several quantities, so that later uses (more `y` traces, a colour channel, recorded acquisition data as a second source) add to it instead of replacing it.
-- A load's cost and payload are bounded by the number of points drawn, not by the length of the run or recording.
+- A load's payload is bounded by the number of points drawn. Its cost grows with the run or window shown (the pairing and the series changes scan its readings through the index), never with the rest of the recording.
 - The page's existing live batches are the only live data path: no new subscription and no polling.
 
 **Non-Goals:**
@@ -99,10 +99,10 @@ ORDER BY timestamp
 `XY.segment_start(quantity, to)` returns `{start, value}`: the timestamp of the first reading of the run of equal values that is in force at `to`, and that value (which seeds the live extension, so a later report of the same value does not reset). It is nil when nothing was read up to then. It is one statement of three indexed steps:
 
 1. The latest reading at or before `to`, which gives the value `v` (through the quantity's value expression).
-2. `max(timestamp)` of a reading at or before that one whose value `IS DISTINCT FROM v`.
+2. The latest reading at or before that one whose value `IS DISTINCT FROM v`.
 3. The first reading after it, or the first reading of all when there is none.
 
-Query 2 scans backwards through the readings of the current run of `v`, one per update of the segment module. That is bounded by the run's length, and every row is read through the index without returning it.
+Each step is an index walk that stops at its first row (`ORDER BY … LIMIT 1`, not `max`/`min`, which would read the parameter's whole history): step 2 scans backwards through the readings of the current run of `v`, one per update of the segment module, so it is bounded by the run's length; step 3 stops at once. The run's first reading is then the earliest reading between the change and the latest; the two bounds are scalar subqueries, known when the scan starts, so only the current run's compressed batches are read (an ascending `LIMIT 1` would decompress the whole chunk, as compressed batches are ordered newest first). On a segment parameter that changes with every one of 864 000 compressed readings, this takes about 45 ms, mostly planning; with `max`, 756 ms (`xy_bench_test.exs`).
 
 The span loaded is `(start - 1 µs, to]` with a segment, and `(to - window, to]` without one or when the segment quantity has no reading up to `to`. `to` is the last microsecond of the millisecond `at` in a historical view and now in a live one.
 

@@ -86,9 +86,14 @@ defmodule SecantServiceWeb.SystemViewXYLiveTest do
 
     assert has_element?(view, ~s(##{id(view, "setpoint", "y")}[data-y-scale="log"]))
 
-    for {x, y} <- [{"absent", "y"}, {"x", {"loop", "value", "label"}}] do
+    # the box names only what does not resolve
+    for {x, y, missing} <- [
+          {"absent", "y", "absent"},
+          {"x", {"loop", "value", "label"}, "loop.value.label"}
+        ] do
       no_plot = id(view, x, y)
-      assert has_element?(view, "##{no_plot}", "No plot")
+      assert has_element?(view, "##{no_plot}", "No plot for #{missing}")
+      refute has_element?(view, "##{no_plot}", " / ")
       refute has_element?(view, ~s(##{no_plot}[phx-hook]))
     end
   end
