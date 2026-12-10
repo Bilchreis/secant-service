@@ -13,19 +13,24 @@ A controller is incremental only when all its recordable channels are. Mixing pe
 The recorder's single `fetch` slot now holds a `:fetch` (end of cycle, `get_data`), a `:poll` (`_get_data_since`) or a `:finalise` (joining chunks). Like a fetch, a poll waits until the cycle rows are written, since chunks reference them. Only one task writes chunks at a time, so joining never races a poll that is still storing. A poll is due every 2 s (`:acquisition_poll_interval`), and at once when a cycle closes.
 
 ### 3. Storage: append-only chunks (option 7a of #239)
-Rewriting the whole `bytea` on each poll costs O(n²) over a long run, and keeping chunks in memory loses data on a crash. Each reply is a row of `acquisition_channel_chunks` `(cycle_id, role, start, count, elementtype, len, data)`, unique on `(cycle_id, role, start)`. At the end, each channel's chunks are read (one channel at a time, so memory stays at one channel's data, as with `get_data`), joined, stored as before, and deleted once every joined channel is stored.
+Rewriting the whole `bytea` on each poll costs O(n²) over a long run, and keeping chunks in memory loses data on a crash. Each reply is a row of `acquisition_channel_chunks` `(cycle_id, role, acquisition, start, count, elementtype, len, data)`, unique on `(cycle_id, role, start)`. At the end, each channel's chunks of the cycle's acquisition are read (one channel at a time, so memory stays at one channel's data, as with `get_data`), joined, and cut at the shortest channel (rule 5). They are stored as before. The task then writes the done cycle row itself, and deletes the chunks only after that and only if every channel that had chunks was stored. A stop between the two steps leaves chunks of a done cycle, not a done cycle without data.
 
 Joining sorts by `start` and takes each index once, stopping at a gap. Overlaps happen when a poll is cancelled after storing chunks the recorder didn't learn about: it then re-reads the positions from the stored chunks and may fetch a range again.
 
 ### 4. Positions
-The next index per role is kept on the cycle in memory. It is nil after a restart or a cancelled poll; the poll task then derives it from the stored chunks (`Decode.joined_end/1`). The cycle's `sample_count` is the smallest index over its roles (rule 5: channels line up by index), written to the cycle row when it changes.
+The next index per role is kept on the cycle in memory. It is nil after a restart or a cancelled poll; the poll task then derives it from the stored chunks (`Decode.joined_end/1`), and takes the acquisition from them when the cycle row has none yet, so it can't continue a cycle with another acquisition's samples. The cycle's `sample_count` is the smallest index over its roles (rule 5: channels line up by index), written to the cycle row when it changes.
 
-### 5. Late replies
-A reply whose `start` is not `min(pos, total)` is ignored and the request repeated, at most 3 times per request. A first reply for a cycle without an id whose id is not newer than the controller's newest known id is treated the same way: it is a late answer from the previous acquisition.
+### 5. Late replies and the first id
+A reply whose `start` is not `min(pos, total)`, or whose id is older than the cycle's, is ignored and the request repeated, at most 3 times per request. Ids only grow, so only a newer id means another acquisition.
+
+A cycle without an id asks the recorder before it takes the id of its first reply (`{:may_adopt, ...}`, like the `may_store` question of the end-of-cycle fetch). The recorder says no when the cycle has been replaced by a new one, when the id is not newer than the controller's newest, or when the id (a start time) is after the cycle's end. The parser hands this process a BUSY status before a later reply, so a cycle a new `go` replaced is refused. A yes records the id at once and writes it to the cycle row.
 
 ### 6. End of a cycle
 - All roles `complete` and caught up: an ended cycle is finalised. An open one ends first, at the controller's current status, unless that is BUSY and not Preparing. A complete node while BUSY waits for the status (rule 4 says the node sets `complete` before it leaves BUSY).
-- Another `acquisition` id: the cycle is finalised with what it has (`complete: false`). An open one ends at the new id's time with no end status, and a cycle opens for the new acquisition, starting at that time.
+- A newer `acquisition` id: the cycle is finalised with what it has (`complete: false`). An open one ends at the new id's time with no end status, and a cycle opens for the new acquisition, starting at that time.
+- Id 0 (the node restarted and has no acquisition): the cycle is finalised with what it has; no cycle opens.
+- A cycle that ends (status) with every channel already done is finalised at once, without another poll.
+- An acquisition without samples: the final empty reply is stored as a chunk, so the cycle is complete with empty channels, as with `get_data`.
 - A new cycle of the controller (status BUSY again) or an old unfinished cycle found at start: finalised with what it has, instead of "done without data".
 - An ended cycle still not complete after 3 polls (a channel failing): finalised without the missing samples.
 
@@ -44,6 +49,9 @@ A cycle whose tail was missed is `complete: false`, which the session page shows
 A nodebook potentiostat with 9 channels gives 9 requests and at most 9 chunk inserts per 2 s poll, about 107 kB per scalar chunk. A 10 M-sample run produces about 1000 chunk rows per channel, deleted at the end. Joining reads them per channel: one query per channel plus one for their positions.
 
 ## Risks
+
+- A session whose node never becomes recordable again under the same uuid keeps its open or ended cycle's chunks unjoined: the cycle shows as unfinished and its samples are only in `acquisition_channel_chunks`. Joining them without the node is a follow-up.
+- Chunks of a cycle whose final delete failed stay until the session is purged.
 
 - A node that never reports `complete` keeps an ended cycle polled for 3 more polls, then finalised as incomplete.
 - `_get_data_since` replies use the client's normal 5 s command timeout; a chunk is small, so this is far from the limit.

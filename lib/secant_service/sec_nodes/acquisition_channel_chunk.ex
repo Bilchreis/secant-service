@@ -2,7 +2,7 @@ defmodule SecantService.SecNodes.AcquisitionChannelChunk do
   @moduledoc """
   A part of one channel's data in a running `SecantService.SecNodes.AcquisitionCycle`,
   as one `_get_data_since` reply returned it: the samples from index `start`
-  on, `count` of them, in `elementtype` with `len` per dimension (the sample
+  on, `count` of them, of the node's acquisition `acquisition`, in `elementtype` with `len` per dimension (the sample
   count last, see `SecantService.AcquisitionData.Decode`).
 
   The recorder appends a chunk per channel and poll while the acquisition
@@ -33,10 +33,10 @@ defmodule SecantService.SecNodes.AcquisitionChannelChunk do
 
     create :store do
       description "Stores a chunk; one with the same cycle, role and start replaces it."
-      accept [:cycle_id, :role, :start, :count, :elementtype, :len, :data]
+      accept [:cycle_id, :role, :acquisition, :start, :count, :elementtype, :len, :data]
       upsert? true
       upsert_identity :cycle_role_start
-      upsert_fields [:count, :elementtype, :len, :data]
+      upsert_fields [:acquisition, :count, :elementtype, :len, :data]
     end
 
     read :for_cycle do
@@ -55,6 +55,12 @@ defmodule SecantService.SecNodes.AcquisitionChannelChunk do
     uuid_primary_key :id
 
     attribute :role, :string do
+      allow_nil? false
+      public? true
+    end
+
+    attribute :acquisition, :float do
+      description "The node's id of the acquisition the samples belong to."
       allow_nil? false
       public? true
     end

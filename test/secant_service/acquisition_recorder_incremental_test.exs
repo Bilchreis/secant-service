@@ -37,7 +37,9 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     # what the node holds: the current acquisition and its samples so far
     {:ok, fake} =
-      Agent.start_link(fn -> %{acquisition: @t0, n: 0, complete: false, late: 0} end)
+      Agent.start_link(fn ->
+        %{acquisition: @t0, n: 0, complete: false, late: 0, older: 0, fail: []}
+      end)
 
     ctx = %{node: node, node_id: node_id, node_db: node_db, fake: fake}
     start_statem(ctx)
@@ -109,8 +111,22 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
   defp reply(fake, module, "_get_data_since", value) do
     asked = String.to_integer(value)
 
-    %{acquisition: id, n: n, complete: complete, late: late} =
-      Agent.get_and_update(fake, fn s -> {s, %{s | late: max(s.late - 1, 0)}} end)
+    s =
+      Agent.get_and_update(fake, fn s ->
+        {s, %{s | late: max(s.late - 1, 0), older: max(s.older - 1, 0)}}
+      end)
+
+    if module in s.fail,
+      do: {:error, :timeout},
+      else: since_reply(s, module, asked)
+  end
+
+  defp reply(_fake, _module, _command, _value), do: {:error, :not_found}
+
+  # `late`: the next reply is a late one, from index 0; `older`: the next
+  # reply is a late one of the previous acquisition
+  defp since_reply(%{acquisition: id, n: n, complete: complete, late: late} = s, module, asked) do
+    id = if s.older > 0, do: id - 1, else: id
 
     # a late reply to an earlier request: from index 0
     start = if late > 0, do: 0, else: min(asked, n)
@@ -134,8 +150,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
        %{t: @t0}
      ]}
   end
-
-  defp reply(_fake, _module, _command, _value), do: {:error, :not_found}
 
   defp node(ctx, changes), do: Agent.update(ctx.fake, &Map.merge(&1, Map.new(changes)))
 
@@ -299,18 +313,17 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     poll(pid)
 
     # another client stopped and started again; the recorder missed the statuses
-    node(ctx, acquisition: @t0 + 1, n: 3)
-    poll(pid)
+    node(ctx, acquisition: @t0 + 2, n: 3)
     poll(pid)
 
     assert [old, new] = cycles(ctx, pid)
     assert %{state: :done, complete: false, sample_count: 5, ended_at: ended} = old
-    assert ended == dt(@t0 + 1)
+    assert ended == dt(@t0 + 2)
     assert values(old.id, "u") == [0.0, 1.0, 2.0, 3.0, 4.0]
 
     assert %{state: :open, acquisition: id, sample_count: 3, started_at: started} = new
-    assert id == @t0 + 1
-    assert started == dt(@t0 + 1)
+    assert id == @t0 + 2
+    assert started == dt(@t0 + 2)
   end
 
   @tag :capture_log
@@ -353,6 +366,153 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     assert [%{state: :done, complete: true} = cycle] = cycles(ctx, pid)
     assert values(cycle.id, "t") == Enum.map(0..17, &(&1 / 2))
+    # the late reply (start 0) was not taken: index 15 was asked again
+    assert starts(ctx, "queue_t") == [0, 10, 15, 15]
+  end
+
+  test "a late reply of the previous acquisition is ignored", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    node(ctx, n: 8, older: 1)
+    poll(pid)
+
+    assert [%{state: :open, acquisition: @t0, sample_count: 8}] = cycles(ctx, pid)
+  end
+
+  @tag :capture_log
+  test "a cycle without an id doesn't take the acquisition of the cycle that replaced it", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+
+    # it ends before any poll; its end poll waits for the node
+    FakeNodeStatem.hold(ctx.node_id, :do)
+    send_value_update(ctx.node_id, "queue", "status", [[100, "done"], %{t: @t0 + 2}])
+    eventually(fn -> FakeNodeStatem.requests(ctx.node_id) != [] end)
+
+    # meanwhile another client starts the next acquisition
+    send_value_update(ctx.node_id, "queue", "status", [[300, "busy"], %{t: @t0 + 3}])
+    :sys.get_state(pid)
+    node(ctx, acquisition: @t0 + 3, n: 2)
+    FakeNodeStatem.release(ctx.node_id, :do)
+    quiet(pid)
+    poll(pid)
+
+    assert [old, new] = cycles(ctx, pid)
+    assert %{state: :done, complete: false, acquisition: nil, channel_roles: []} = old
+    assert %{state: :open, acquisition: id, sample_count: 2} = new
+    assert id == @t0 + 3
+  end
+
+  @tag :capture_log
+  test "after a restart a cycle without a stored id keeps to its chunks' acquisition", ctx do
+    cycle =
+      SecNodes.record_acquisition_cycle!(%{
+        id: Ecto.UUID.generate(),
+        sec_node_id: ctx.node.uuid,
+        controller: "queue",
+        started_at: dt(@t0),
+        state: :open
+      })
+
+    for {role, module} <- @roles do
+      blob = for k <- 0..4, into: <<>>, do: <<sample(module, k, 0)::float-little-64>>
+
+      SecNodes.store_acquisition_chunk!(%{
+        cycle_id: cycle.id,
+        role: role,
+        acquisition: @t0,
+        start: 0,
+        count: 5,
+        elementtype: "<f8",
+        len: [5],
+        data: blob
+      })
+    end
+
+    # the node started another acquisition while the recorder was down
+    node(ctx, acquisition: @t0 + 1, n: 8)
+    pid = start_recorder(ctx)
+    poll(pid)
+
+    assert [old, new] = cycles(ctx, pid)
+    assert %{id: id, state: :done, complete: false, sample_count: 5} = old
+    assert id == cycle.id
+    assert values(old.id, "u") == [0.0, 1.0, 2.0, 3.0, 4.0]
+    assert %{state: :open, acquisition: new_id} = new
+    assert new_id == @t0 + 1
+  end
+
+  @tag :capture_log
+  test "a node that restarted (acquisition 0) ends the cycle without opening another", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    node(ctx, acquisition: 0.0, n: 0, complete: true)
+    poll(pid)
+
+    assert [%{state: :done, complete: false, sample_count: 5}] = cycles(ctx, pid)
+  end
+
+  test "an acquisition without samples is complete with empty channels", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 0, complete: true)
+    status(ctx, pid, 100, @t0 + 2)
+
+    assert [%{state: :done, complete: true, sample_count: 0, channel_roles: ["i", "t", "u"]}] =
+             cycles(ctx, pid)
+  end
+
+  @tag :capture_log
+  test "a cycle ended early is cut at its shortest channel", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    node(ctx, n: 8, fail: ["queue_i"])
+    poll(pid)
+    node(ctx, acquisition: @t0 + 2, n: 1, fail: [])
+    poll(pid)
+
+    assert [old, _new] = cycles(ctx, pid)
+    assert %{state: :done, complete: false, sample_count: 5} = old
+    assert {:ok, rows} = AcquisitionData.aligned_rows(old.id, ["u", "i"])
+    assert length(rows) == 5
+  end
+
+  test "a channel that gave its last sample stays done when a later poll fails", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 4, complete: true, fail: ["queue_i"])
+    status(ctx, pid, 100, @t0 + 2)
+
+    node(ctx, fail: ["queue_t"])
+    poll(pid)
+
+    assert [%{state: :done, complete: true, sample_count: 4}] = cycles(ctx, pid)
+  end
+
+  test "a controller with one channel without _get_data_since is fetched at the end" do
+    [controller, first | rest] = modules()
+    plain = %{first | interface_classes: ["AcquisitionChannel", "Readable"]}
+
+    channels =
+      SecantService.Acquisition.recordable_channels(controller, [controller, plain | rest])
+
+    assert length(channels) == 3
+    refute SecantService.Acquisition.incremental?(channels)
   end
 
   test "a full buffer ends the cycle truncated", ctx do

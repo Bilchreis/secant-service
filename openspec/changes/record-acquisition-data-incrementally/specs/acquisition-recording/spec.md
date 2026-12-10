@@ -10,7 +10,7 @@ A controller SHALL be fetched incrementally when every one of its recordable cha
 - **THEN** the controller is fetched once at cycle end with `get_data`
 
 ### Requirement: Incremental fetching
-While a cycle of an incrementally fetched controller is open, and after it ended until it is finalised, the service SHALL call `_get_data_since` on each channel every 2 seconds and when the cycle ends. It SHALL start at the next index it has not stored, and ask again at once while `start + n < total`. It SHALL store every reply's samples with the cycle as they arrive, so they survive a restart. A reply whose `start` is not `min(index asked for, total)` SHALL be ignored as a late reply.
+While a cycle of an incrementally fetched controller is open, and after it ended until it is finalised, the service SHALL call `_get_data_since` on each channel every 2 seconds and when the cycle ends. It SHALL start at the next index it has not stored, and ask again at once while `start + n < total`. It SHALL store every reply's samples with the cycle as they arrive, so they survive a restart.
 
 #### Scenario: Chunks while BUSY
 - **WHEN** a cycle is open, the node holds 25 samples and its `_max_chunk` is 10
@@ -20,27 +20,46 @@ While a cycle of an incrementally fetched controller is open, and after it ended
 - **WHEN** the controller is held (Prepared) and the node holds more samples than were stored
 - **THEN** the next poll stores the new samples, and the cycle stays open
 
-#### Scenario: Late reply
-- **WHEN** a reply for index 0 arrives to a request for index 15
-- **THEN** it is ignored, the request is sent again, and no sample is stored twice
 
 #### Scenario: Restart
 - **WHEN** the service restarts while a cycle with 25 stored samples per channel is open
 - **THEN** the next poll asks each channel for index 25
 
+### Requirement: Late replies
+A `_get_data_since` reply whose `start` is not `min(index asked for, total)`, or whose acquisition id is older than the cycle's, SHALL be ignored as a late reply.
+
+#### Scenario: Late reply
+- **WHEN** a reply for index 0 arrives to a request for index 15
+- **THEN** it is ignored, the request is sent again, and no sample is stored twice
+
+#### Scenario: Late reply of the previous acquisition
+- **WHEN** a cycle has id B and a reply with the older id A arrives
+- **THEN** it is ignored, and the cycle stays open with id B
+
 ### Requirement: Acquisition identity
-An incrementally fetched cycle SHALL keep the node's `acquisition` id from its first accepted reply. A reply with another id SHALL end the cycle with the samples stored so far, marked incomplete. If that cycle was open, it SHALL end at the new id's time, and a new cycle SHALL open at that time with the new id.
+An incrementally fetched cycle SHALL keep the node's `acquisition` id from its first accepted reply. It SHALL NOT take an id once a newer cycle of its controller has opened, an id not newer than one an earlier cycle has, or an id later than its own end.
+
+#### Scenario: A short cycle and the next go
+- **WHEN** a cycle ends before any poll, and another client's `go` starts acquisition B before the cycle's first reply arrives
+- **THEN** the cycle is done without data and without an id, and the cycle opened for B gets B's samples
+
+### Requirement: Another acquisition
+A reply with a newer id SHALL end the cycle with the samples stored so far, marked incomplete. If that cycle was open, it SHALL end at the new id's time, and a new cycle SHALL open at that time with the new id. Id 0 (a node without an acquisition) SHALL end the cycle the same way without opening one.
 
 #### Scenario: Another client restarted the acquisition
 - **WHEN** a cycle with id A and 5 stored samples is open, and a poll gets id B
 - **THEN** that cycle is done with the 5 samples and not complete, and a cycle with id B opens, starting at time B
 
 ### Requirement: End of an incremental cycle
-An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: its samples are joined into the channel data, and the parts stored while it ran are deleted. If the cycle is still open then, it SHALL end at the controller's current status reading, unless that status is BUSY outside Preparing.
+An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: its samples are joined into the channel data, all cut at the shortest channel, and the parts stored while it ran are deleted after the cycle is stored as done. If the cycle is still open then, it SHALL end at the controller's current status reading, unless that status is BUSY outside Preparing.
 
 #### Scenario: prepare during a run
 - **WHEN** the controller goes BUSY → 340 PREPARING → 150 PREPARED and the node then reports the acquisition complete
 - **THEN** the cycle ends at the PREPARED reading and is finalised as complete
+
+#### Scenario: No samples
+- **WHEN** an acquisition ends with `total` 0 on every channel
+- **THEN** the cycle is complete, with sample count 0 and an empty channel data row per channel
 
 #### Scenario: Complete while BUSY
 - **WHEN** the node reports the acquisition complete while the controller's status is still 300 BUSY
@@ -52,6 +71,10 @@ An ended incremental cycle whose channels still miss samples after three polls S
 #### Scenario: A channel stops answering
 - **WHEN** a cycle has ended and one channel's `_get_data_since` times out on three polls
 - **THEN** the cycle is finalised with the samples stored so far for every channel, and is not complete
+
+#### Scenario: Channels of different lengths
+- **WHEN** a cycle is finalised early with 8 samples stored for `t` and `u` and 5 for `i`
+- **THEN** every channel keeps 5 samples, and the cycle's sample count is 5
 
 ## MODIFIED Requirements
 

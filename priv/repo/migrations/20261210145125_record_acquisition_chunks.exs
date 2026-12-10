@@ -11,6 +11,7 @@ defmodule SecantService.Repo.Migrations.RecordAcquisitionChunks do
     create table(:acquisition_channel_chunks, primary_key: false) do
       add :id, :uuid, null: false, default: fragment("gen_random_uuid()"), primary_key: true
       add :role, :text, null: false
+      add :acquisition, :float, null: false
       add :start, :bigint, null: false
       add :count, :bigint, null: false
       add :elementtype, :text, null: false

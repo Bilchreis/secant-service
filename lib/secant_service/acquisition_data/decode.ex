@@ -199,6 +199,17 @@ defmodule SecantService.AcquisitionData.Decode do
     end
   end
 
+  @doc "The first `n` samples of stored data (along its last dimension); nil stays nil."
+  def take(nil, _n), do: nil
+
+  def take(%{len: len, elementtype: type, data: data} = stored, n) do
+    inner = Enum.drop(len, -1)
+    n = min(n, List.last(len))
+    {:ok, size} = element_size(type)
+    bytes = n * size * Enum.product(inner)
+    %{stored | len: inner ++ [n], data: binary_part(data, 0, bytes)}
+  end
+
   @doc """
   The end of the samples `join/1` would join from `chunks` (which need no
   `data`): the index after the last one, 0 when none starts at 0.

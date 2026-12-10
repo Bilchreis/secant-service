@@ -27,7 +27,15 @@
 - [x] 5.1 `acquisition_recorder_incremental_test.exs`: chunks while BUSY, joined at the end; hold; prepare during a run; complete while BUSY; a new acquisition id; a late reply; a full buffer; restart continues from the stored index; a failing channel.
 - [x] 5.2 Decode: `truncated?` of array-sample matrices, `join`, a given stride.
 
-## 6. Finish
+## 6. Council round 1
 
-- [ ] 6.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
-- [x] 6.2 Run `mix precommit` and fix every issue it reports.
+- [x] 6.1 Ids: an older id is a late reply; id 0 ends the cycle without opening one; a cycle's first id needs the recorder's yes (`may_adopt`); chunks carry their acquisition, and positions and joining use it.
+- [x] 6.2 Finalising: cut at the shortest channel; write the done row before deleting chunks; keep chunks of a channel that wasn't stored; clear `sample_count` when finalising fails.
+- [x] 6.3 Done channels stay done; a cycle that ends with every channel done is finalised at once; an empty acquisition stores an empty chunk; a reply without samples while more wait ends the poll.
+- [x] 6.4 An unfinished open cycle found at start that is finalised is written as pending first; the ids of all unfinished cycles count as the controller's newest.
+- [x] 6.5 Tests for each, and the late-reply test asserts the requests sent.
+
+## 7. Finish
+
+- [ ] 7.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
+- [x] 7.2 Run `mix precommit` and fix every issue it reports.

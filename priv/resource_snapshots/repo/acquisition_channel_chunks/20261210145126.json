@@ -33,6 +33,18 @@
       "references": null,
       "scale": null,
       "size": null,
+      "source": "acquisition",
+      "type": "float"
+    },
+    {
+      "allow_nil?": false,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
       "source": "start",
       "type": "bigint"
     },
@@ -139,7 +151,7 @@
   "custom_indexes": [],
   "custom_statements": [],
   "has_create_action": true,
-  "hash": "37E9B7ECA2FCF8ABEDC63D431BC22CBCC5AEAF89D0B6638AADA62615C6A06129",
+  "hash": "8282A74CF44E7A3E523C3C5BED249B9F0884F8C9FA56DC2CF209B3F36D94304E",
   "identities": [
     {
       "all_tenants?": false,
