@@ -89,10 +89,21 @@ defmodule SecantService.AcquisitionRecorderTest do
     FakeNodeStatem.set_reply(ctx.node_id, :do, fn {:do, module, command, _} ->
       case Map.fetch(data, module) do
         {:ok, {:reply, reply}} -> reply
-        {:ok, values} -> {:done, module, command, [values, %{t: @t0}]}
+        {:ok, values} -> {:done, module, command, [wire(values), %{t: @t0}]}
         :error -> {:error, :not_found}
       end
     end)
+  end
+
+  # what the client hands over: keys that already exist as atoms become atoms
+  # (`decode_report` in `SecantClient.Parser`)
+  defp wire(value),
+    do: value |> Jason.encode!() |> Jason.decode!(keys: &existing_atom_or_string/1)
+
+  defp existing_atom_or_string(key) do
+    String.to_existing_atom(key)
+  rescue
+    ArgumentError -> key
   end
 
   defp start_values(ctx, code, t) do

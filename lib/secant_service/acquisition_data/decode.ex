@@ -80,7 +80,20 @@ defmodule SecantService.AcquisitionData.Decode do
 
   def check_matrix(_datainfo, _value), do: {:error, "Matrix must be a JSON object"}
 
+  @doc """
+  `value` with every map key a string. The client decodes a reply's keys
+  that already exist as atoms into atoms (`SecantClient.Parser`), so which
+  keys of a struct or matrix arrive as atoms depends on the running system.
+  """
+  def string_keys(%{} = map) when not is_struct(map),
+    do: Map.new(map, fn {key, value} -> {to_string(key), string_keys(value)} end)
+
+  def string_keys(list) when is_list(list), do: Enum.map(list, &string_keys/1)
+  def string_keys(value), do: value
+
   defp check_matrix_and_decode(datainfo, value) when is_map(value) do
+    value = string_keys(value)
+
     with {:ok, len} <- fetch_len(value),
          :ok <- require_blob(value),
          :ok <- check_dimensions(datainfo, len),

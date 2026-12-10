@@ -1332,7 +1332,7 @@ defmodule SecantService.AcquisitionRecorder do
 
   defp since(ctx, channel, pos) do
     case since_data().(ctx.node_id, channel.channel, pos) do
-      {:done, _module, _command, [value | _]} -> since_reply(channel, value)
+      {:done, _module, _command, [value | _]} -> since_reply(channel, Decode.string_keys(value))
       {:error, :timeout} -> {{:error, :timeout}, 0, :timeout}
       other -> {{:error, other}, 0, :error}
     end
@@ -1447,7 +1447,46 @@ defmodule SecantService.AcquisitionRecorder do
     end
   end
 
-  defp next(state, where, cycle, _all_done?, id) when id != nil do
+  # id 0 for a running cycle without an id: a late reply (nodebook gives a
+  # BUSY controller an id), the cycle waits for its own
+  defp next(state, :open, %{acquisition: nil} = cycle, _all_done?, id)
+       when is_number(id) and id <= 0 do
+    state = put_in(state.controllers[cycle.controller].acquisition, nil)
+
+    if running?(state, cycle),
+      do: state,
+      else: ended_by_new_acquisition(state, :open, cycle, id)
+  end
+
+  defp next(state, where, cycle, _all_done?, id) when id != nil,
+    do: ended_by_new_acquisition(state, where, cycle, id)
+
+  defp next(state, :pending, cycle, true, nil),
+    do: update_pending(state, cycle.id, &%{&1 | finalise: true})
+
+  defp next(state, :pending, cycle, false, nil) do
+    update_pending(state, cycle.id, fn c ->
+      tries = c.tries + 1
+      %{c | tries: tries, finalise: c.finalise or tries >= @poll_tries}
+    end)
+  end
+
+  defp next(state, :open, cycle, true, nil) do
+    if running?(state, cycle),
+      do: state,
+      else: state |> end_at_status(cycle) |> update_pending(cycle.id, &%{&1 | finalise: true})
+  end
+
+  # the node sets `complete` on every channel at once: one channel done means
+  # the acquisition ended, and the missing samples get the polls of an ended
+  # cycle (a channel that keeps failing would keep it open)
+  defp next(state, :open, cycle, false, nil) do
+    if MapSet.size(cycle.done) == 0 or running?(state, cycle),
+      do: state,
+      else: end_at_status(state, cycle)
+  end
+
+  defp ended_by_new_acquisition(state, where, cycle, id) do
     module = cycle.controller
     # 0: the node restarted and has no acquisition
     at =
@@ -1460,6 +1499,13 @@ defmodule SecantService.AcquisitionRecorder do
 
     state =
       case where do
+        # the node restarted: the next BUSY opens a cycle even without
+        # another status between
+        :open when id <= 0 ->
+          state
+          |> close(module, nil, nil, ended, [])
+          |> put_in([:controllers, module, :status], nil)
+
         :open ->
           close(state, module, nil, nil, ended, [])
 
@@ -1506,31 +1552,6 @@ defmodule SecantService.AcquisitionRecorder do
         |> note_acquisition(module, id)
         |> Map.put(:poll_due?, true),
       else: state
-  end
-
-  defp next(state, :pending, cycle, true, nil),
-    do: update_pending(state, cycle.id, &%{&1 | finalise: true})
-
-  defp next(state, :pending, cycle, false, nil) do
-    update_pending(state, cycle.id, fn c ->
-      tries = c.tries + 1
-      %{c | tries: tries, finalise: c.finalise or tries >= @poll_tries}
-    end)
-  end
-
-  defp next(state, :open, cycle, true, nil) do
-    if running?(state, cycle),
-      do: state,
-      else: state |> end_at_status(cycle) |> update_pending(cycle.id, &%{&1 | finalise: true})
-  end
-
-  # the node sets `complete` on every channel at once: one channel done means
-  # the acquisition ended, and the missing samples get the polls of an ended
-  # cycle (a channel that keeps failing would keep it open)
-  defp next(state, :open, cycle, false, nil) do
-    if MapSet.size(cycle.done) == 0 or running?(state, cycle),
-      do: state,
-      else: end_at_status(state, cycle)
   end
 
   defp not_before(at, nil), do: at

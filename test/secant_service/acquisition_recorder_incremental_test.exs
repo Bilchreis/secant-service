@@ -155,15 +155,26 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     {:done, module, "_get_data_since",
      [
-       %{
+       wire(%{
          "acquisition" => id,
          "start" => start,
          "total" => n,
          "complete" => complete,
          "data" => %{"len" => [count], "blob" => Base.encode64(blob)}
-       },
+       }),
        %{t: @t0}
      ]}
+  end
+
+  # what the client hands over: keys that already exist as atoms become atoms
+  # (`decode_report` in `SecantClient.Parser`)
+  defp wire(value),
+    do: value |> Jason.encode!() |> Jason.decode!(keys: &existing_atom_or_string/1)
+
+  defp existing_atom_or_string(key) do
+    String.to_existing_atom(key)
+  rescue
+    ArgumentError -> key
   end
 
   defp start_values(ctx, code, t) do
@@ -904,6 +915,48 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     assert first.ended_at == dt(@t0 + 4)
     assert %{state: :done, complete: true, sample_count: 2, acquisition: id} = second
     assert id == @t0 + 4
+  end
+
+  test "replies arrive with the keys the client decodes" do
+    reply = wire(%{"acquisition" => 1.0, "data" => %{"len" => [0], "blob" => ""}})
+    assert %{acquisition: 1.0, data: %{len: [0]}} = reply
+  end
+
+  @tag :capture_log
+  test "after id 0 ended a cycle, the next BUSY opens one without another status between",
+       ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 3)
+    poll(pid)
+
+    node(ctx, acquisition: 0.0, n: 0, complete: true)
+    poll(pid)
+
+    node(ctx, acquisition: @t0 + 5, n: 2, complete: false)
+    status(ctx, pid, 300, @t0 + 5)
+    poll(pid)
+
+    assert [%{state: :done}, %{state: :open, sample_count: 2, acquisition: id}] =
+             cycles(ctx, pid)
+
+    assert id == @t0 + 5
+  end
+
+  @tag :capture_log
+  test "id 0 doesn't end a running cycle without an id", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    node(ctx, acquisition: 0.0, n: 0, complete: true)
+    status(ctx, pid, 300, @t0 + 2)
+    poll(pid)
+
+    node(ctx, acquisition: @t0 + 1, n: 4, complete: false)
+    poll(pid)
+
+    assert [%{state: :open, sample_count: 4, acquisition: id}] = cycles(ctx, pid)
+    assert id == @t0 + 1
   end
 
   test "a cycle that had every sample stays complete when a newer id ends it", ctx do

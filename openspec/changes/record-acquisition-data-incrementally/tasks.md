@@ -70,7 +70,13 @@
 - [x] 11.4 Id 0 ends a cycle without an id too, and forgets the newest id.
 - [x] 11.5 An ended cycle, still its controller's latest, offered an id later than its start ends there and opens a cycle for it.
 
-## 12. Finish
+## 12. Council round 7
 
-- [ ] 12.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
-- [x] 12.2 Run `mix precommit` and fix every issue it reports.
+- [x] 12.1 Turn reply keys into strings before matching (the client decodes existing atoms as atoms); the matrix check too; the test fakes decode the same way.
+- [x] 12.2 Id 0 that ends an open cycle forgets the controller's status, so the next BUSY opens a cycle.
+- [x] 12.3 Id 0 doesn't end a running (plain BUSY) cycle without an id.
+
+## 13. Finish
+
+- [ ] 13.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
+- [x] 13.2 Run `mix precommit` and fix every issue it reports.
