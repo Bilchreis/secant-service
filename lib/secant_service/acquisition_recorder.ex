@@ -86,9 +86,11 @@ defmodule SecantService.AcquisitionRecorder do
   cycle's `acquisition` and on each chunk. A reply whose `start` is not the
   index asked for, or whose id is older, is a late one and is ignored. A
   cycle takes its first id only when this process agrees: not once a newer
-  cycle replaced it (the node sent that BUSY status before its reply, so it
-  is handled first), not an id that is no newer than the controller's
-  newest, and not one that started after the cycle ended. The cycle's
+  cycle replaced it, not an id that is no newer than the controller's
+  newest since recording last became possible, and not one that started
+  after the cycle ended (the id is the start time on the node's clock, the
+  one the status timestamps use). The last check refuses a new `go`'s id
+  even before its BUSY status arrives. The cycle's
   `sample_count` is the smallest index reached over its channels, so the
   cycle list shows it growing.
 
@@ -422,11 +424,15 @@ defmodule SecantService.AcquisitionRecorder do
     now? = possible?(state)
 
     cond do
+      # the node may have restarted with its clock set back: its ids
+      # needn't be newer than the ones seen before
       now? and not was? ->
         %{
           state
           | possible_since: DateTime.utc_now(),
-            possible_since_mono: System.monotonic_time(:millisecond)
+            possible_since_mono: System.monotonic_time(:millisecond),
+            controllers:
+              Map.new(state.controllers, fn {name, c} -> {name, %{c | acquisition: nil}} end)
         }
 
       # what ends after this may belong to an acquisition started meanwhile
@@ -643,6 +649,10 @@ defmodule SecantService.AcquisitionRecorder do
 
         c.open != nil and not busy?(code) and not prepared?(code) ->
           close(state, module, code, text, at, [])
+
+        # prepare during a run ends the node's acquisition: fetch its end now
+        c.open != nil and preparing?(code) and c.incremental? ->
+          %{state | poll_due?: true}
 
         true ->
           state
@@ -1236,9 +1246,8 @@ defmodule SecantService.AcquisitionRecorder do
   defp judge({:ok, r}, pos, _acquisition),
     do: if(r.start == min(pos, r.total), do: {:accept, r}, else: :late)
 
-  # Asks the recorder whether the cycle may take `id` as its acquisition.
-  # It handles a BUSY status the node sent before this reply first, so a
-  # cycle a new one has replaced is refused.
+  # Asks the recorder whether the cycle may take `id` as its acquisition
+  # (`may_adopt/3`).
   defp adopt?(ctx, target, id) do
     send(ctx.recorder, {:may_adopt, self(), target.id, id})
 
@@ -1403,11 +1412,15 @@ defmodule SecantService.AcquisitionRecorder do
         :pending -> state
       end
 
-    state = update_pending(state, cycle.id, &%{&1 | finalise: true, lost: true})
+    # a cycle that had every sample lost nothing
+    lost? = not all_done?(state, cycle)
+    state = update_pending(state, cycle.id, &%{&1 | finalise: true, lost: lost?})
 
-    Logger.warning(
-      "Acquisition cycle #{cycle.id} of #{module} lost its end: the node has another acquisition"
-    )
+    if lost?,
+      do:
+        Logger.warning(
+          "Acquisition cycle #{cycle.id} of #{module} lost its end: the node has another acquisition"
+        )
 
     case where do
       :open when id > 0 ->
@@ -1456,23 +1469,41 @@ defmodule SecantService.AcquisitionRecorder do
   # not newer than the controller's newest, or when it started after the
   # cycle ended. A yes records the id at once.
   defp may_adopt(state, cycle_id, id) do
-    with {where, %{acquisition: nil, finalise: false} = cycle} <- locate(state, cycle_id),
-         newest = state.controllers[cycle.controller].acquisition,
-         true <- id > 0 and (newest == nil or id > newest),
-         true <-
-           cycle.ended_at == nil or DateTime.compare(from_seconds(id), cycle.ended_at) != :gt do
-      updated = %{cycle | acquisition: id}
+    case locate(state, cycle_id) do
+      {_where, %{acquisition: ^id}} ->
+        {true, state}
 
-      state =
-        state
-        |> put_cycle(where, updated)
-        |> note_acquisition(cycle.controller, id)
-        |> enqueue(row(state, updated, where))
+      {where, %{acquisition: nil, finalise: false} = cycle} ->
+        newest = state.controllers[cycle.controller].acquisition
 
-      {true, state}
-    else
-      {_where, %{acquisition: ^id}} -> {true, state}
-      _ -> {false, state}
+        cond do
+          id <= 0 or
+              (cycle.ended_at != nil and DateTime.compare(from_seconds(id), cycle.ended_at) == :gt) ->
+            {false, state}
+
+          newest != nil and id <= newest ->
+            # a node's ids only grow while it runs; log it, as nothing is recorded
+            Logger.warning(
+              "Acquisition cycle #{cycle_id} of #{cycle.controller} refused the node's " <>
+                "acquisition #{id}: not newer than #{newest}"
+            )
+
+            {false, state}
+
+          true ->
+            updated = %{cycle | acquisition: id}
+
+            state =
+              state
+              |> put_cycle(where, updated)
+              |> note_acquisition(cycle.controller, id)
+              |> enqueue(row(state, updated, where))
+
+            {true, state}
+        end
+
+      _ ->
+        {false, state}
     end
   end
 

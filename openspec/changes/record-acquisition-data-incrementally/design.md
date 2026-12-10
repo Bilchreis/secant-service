@@ -23,13 +23,16 @@ The next index per role is kept on the cycle in memory. It is nil after a restar
 ### 5. Late replies and the first id
 A reply whose `start` is not `min(pos, total)`, or whose id is older than the cycle's, is ignored and the request repeated, at most 3 times per request. Ids only grow, so only a newer id means another acquisition.
 
-A cycle without an id asks the recorder before it takes the id of its first reply (`{:may_adopt, ...}`, like the `may_store` question of the end-of-cycle fetch). The recorder says no when the cycle has been replaced by a new one, when the id is not newer than the controller's newest, or when the id (a start time) is after the cycle's end. The parser hands this process a BUSY status before a later reply, so a cycle a new `go` replaced is refused. A yes records the id at once and writes it to the cycle row.
+A cycle without an id asks the recorder before it takes the id of its first reply (`{:may_adopt, ...}`, like the `may_store` question of the end-of-cycle fetch). The recorder says no when the cycle has been replaced by a new one, when the id is not newer than the controller's newest, or when the id (a start time) is after the cycle's end. nodebook assigns a new `go`'s id before its PREPARING and BUSY statuses, so the end check is what refuses an ended cycle the next acquisition's id; it relies on the id and the status timestamps sharing the node's clock. A yes records the id at once and writes it to the cycle row.
+
+The controller's newest id is forgotten whenever recording becomes possible again: a node restarted with its clock set back gives ids below the old ones, and they must still be recorded. A refusal because the id isn't newer is logged, since nothing is recorded then.
 
 ### 6. End of a cycle
 - All roles `complete` and caught up: an ended cycle is finalised. An open one ends first, at the controller's current status, unless that is BUSY and not Preparing. A complete node while BUSY waits for the status (rule 4 says the node sets `complete` before it leaves BUSY).
-- A newer `acquisition` id: the cycle is finalised with what it has (`complete: false`). An open one ends at the new id's time with no end status, and a cycle opens for the new acquisition, starting at that time.
+- A newer `acquisition` id: the cycle is finalised with what it has (`complete: false`, unless every channel had already given its last sample). An open one ends at the new id's time with no end status, and a cycle opens for the new acquisition, starting at that time.
 - Id 0 (the node restarted and has no acquisition): the cycle is finalised with what it has; no cycle opens.
 - A cycle that ends (status) with every channel already done is finalised at once, without another poll.
+- The status entering Preparing during a run polls at once: `prepare` ends the node's acquisition, and a quick `go` after it would clear the buffers.
 - An acquisition without samples: the final empty reply is stored as a chunk, so the cycle is complete with empty channels, as with `get_data`.
 - A new cycle of the controller (status BUSY again) or an old unfinished cycle found at start: finalised with what it has, instead of "done without data".
 - An ended cycle still not complete after 3 polls (a channel failing): finalised without the missing samples.
@@ -52,6 +55,7 @@ A nodebook potentiostat with 9 channels gives 9 requests and at most 9 chunk ins
 
 - A session whose node never becomes recordable again under the same uuid keeps its open or ended cycle's chunks unjoined: the cycle shows as unfinished and its samples are only in `acquisition_channel_chunks`. Joining them without the node is a follow-up.
 - Chunks of a cycle whose final delete failed stay until the session is purged.
+- Chunk rows are not compacted while a cycle runs: one per channel and poll that brought samples, about 43 000 per channel for a 24-hour run. Reading their positions after a reconnect and joining them at the end reads them all; this hasn't been measured on multi-day runs.
 
 - A node that never reports `complete` keeps an ended cycle polled for 3 more polls, then finalised as incomplete.
 - `_get_data_since` replies use the client's normal 5 s command timeout; a chunk is small, so this is far from the limit.

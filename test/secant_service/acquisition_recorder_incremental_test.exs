@@ -168,6 +168,16 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     quiet(pid)
   end
 
+  defp conn_state(ctx, pid, active) do
+    Phoenix.PubSub.broadcast(
+      :secant_client_pubsub,
+      "secop_conn_state",
+      {:conn_state, SecantService.Topics.node_address(ctx.node_id), active}
+    )
+
+    :sys.get_state(pid)
+  end
+
   defp poll(pid) do
     send(pid, :poll)
     quiet(pid)
@@ -502,6 +512,58 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     poll(pid)
 
     assert [%{state: :done, complete: true, sample_count: 4}] = cycles(ctx, pid)
+  end
+
+  @tag :capture_log
+  test "after a reconnect a node's ids may start lower (clock set back)", ctx do
+    pid = start_recorder(ctx)
+    node(ctx, acquisition: @t0 + 50)
+    status(ctx, pid, 100, @t0 + 49)
+    status(ctx, pid, 300, @t0 + 50)
+    node(ctx, n: 3, complete: true)
+    status(ctx, pid, 100, @t0 + 60)
+
+    # the node restarts with its clock set back, then runs another acquisition
+    conn_state(ctx, pid, false)
+    conn_state(ctx, pid, true)
+    node(ctx, acquisition: @t0 + 10, n: 0, complete: false)
+    status(ctx, pid, 300, @t0 + 11)
+    node(ctx, n: 4)
+    poll(pid)
+
+    # sorted by start: the second acquisition started earlier on the node's clock
+    assert [%{state: :open, acquisition: id, sample_count: 4}, %{state: :done, complete: true}] =
+             cycles(ctx, pid)
+
+    assert id == @t0 + 10
+  end
+
+  test "a cycle that had every sample stays complete when a newer id ends it", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5, complete: true)
+    poll(pid)
+
+    # the status leaving BUSY was missed
+    node(ctx, acquisition: @t0 + 2, n: 1, complete: false)
+    poll(pid)
+
+    assert [%{state: :done, complete: true, sample_count: 5}, %{state: :open}] = cycles(ctx, pid)
+  end
+
+  test "PREPARING during a run fetches the end at once", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    node(ctx, n: 7, complete: true)
+    status(ctx, pid, 340, @t0 + 2, "preparing")
+
+    assert [%{state: :done, complete: true, sample_count: 7, end_status_code: 340}] =
+             cycles(ctx, pid)
   end
 
   test "a controller with one channel without _get_data_since is fetched at the end" do

@@ -35,7 +35,13 @@
 - [x] 6.4 An unfinished open cycle found at start that is finalised is written as pending first; the ids of all unfinished cycles count as the controller's newest.
 - [x] 6.5 Tests for each, and the late-reply test asserts the requests sent.
 
-## 7. Finish
+## 7. Council round 2
 
-- [ ] 7.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
-- [x] 7.2 Run `mix precommit` and fix every issue it reports.
+- [x] 7.1 Forget the controller's newest id when recording becomes possible again; log a refused id.
+- [x] 7.2 A cycle with every sample stays complete when a newer id ends it.
+- [x] 7.3 Poll at once when an open cycle's controller enters Preparing.
+
+## 8. Finish
+
+- [ ] 8.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
+- [x] 8.2 Run `mix precommit` and fix every issue it reports.

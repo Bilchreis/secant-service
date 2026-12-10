@@ -10,7 +10,7 @@ A controller SHALL be fetched incrementally when every one of its recordable cha
 - **THEN** the controller is fetched once at cycle end with `get_data`
 
 ### Requirement: Incremental fetching
-While a cycle of an incrementally fetched controller is open, and after it ended until it is finalised, the service SHALL call `_get_data_since` on each channel every 2 seconds and when the cycle ends. It SHALL start at the next index it has not stored, and ask again at once while `start + n < total`. It SHALL store every reply's samples with the cycle as they arrive, so they survive a restart.
+While a cycle of an incrementally fetched controller is open, and after it ended until it is finalised, the service SHALL call `_get_data_since` on each channel every 2 seconds, when the cycle ends, and when its controller enters Preparing. It SHALL start at the next index it has not stored, and ask again at once while `start + n < total`. It SHALL store every reply's samples with the cycle as they arrive, so they survive a restart.
 
 #### Scenario: Chunks while BUSY
 - **WHEN** a cycle is open, the node holds 25 samples and its `_max_chunk` is 10
@@ -37,14 +37,14 @@ A `_get_data_since` reply whose `start` is not `min(index asked for, total)`, or
 - **THEN** it is ignored, and the cycle stays open with id B
 
 ### Requirement: Acquisition identity
-An incrementally fetched cycle SHALL keep the node's `acquisition` id from its first accepted reply. It SHALL NOT take an id once a newer cycle of its controller has opened, an id not newer than one an earlier cycle has, or an id later than its own end.
+An incrementally fetched cycle SHALL keep the node's `acquisition` id from its first accepted reply. It SHALL NOT take an id once a newer cycle of its controller has opened, an id not newer than one an earlier cycle got since recording last became possible, or an id later than its own end. A refused id that is not newer SHALL be logged.
 
 #### Scenario: A short cycle and the next go
 - **WHEN** a cycle ends before any poll, and another client's `go` starts acquisition B before the cycle's first reply arrives
 - **THEN** the cycle is done without data and without an id, and the cycle opened for B gets B's samples
 
 ### Requirement: Another acquisition
-A reply with a newer id SHALL end the cycle with the samples stored so far, marked incomplete. If that cycle was open, it SHALL end at the new id's time, and a new cycle SHALL open at that time with the new id. Id 0 (a node without an acquisition) SHALL end the cycle the same way without opening one.
+A reply with a newer id SHALL end the cycle with the samples stored so far, marked incomplete unless every channel had given its last sample. If that cycle was open, it SHALL end at the new id's time, and a new cycle SHALL open at that time with the new id. Id 0 (a node without an acquisition) SHALL end the cycle the same way without opening one.
 
 #### Scenario: Another client restarted the acquisition
 - **WHEN** a cycle with id A and 5 stored samples is open, and a poll gets id B
