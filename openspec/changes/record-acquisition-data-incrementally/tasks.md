@@ -1,0 +1,33 @@
+# Tasks
+
+## 1. Data model
+
+- [x] 1.1 Add `AcquisitionChannelChunk` (`acquisition_channel_chunks`, unique on cycle, role and start, cascade on cycle delete) with `:store` (upsert) and `:for_cycle`; add `acquisition` to `AcquisitionCycle`. Generate the migration with `mix ash.codegen`.
+- [x] 1.2 `SecNodes.store_acquisition_chunk/1`, `acquisition_chunks/1`, `delete_acquisition_chunks/1`.
+
+## 2. Detection and decoding
+
+- [x] 2.1 `Acquisition.recordable_channels/2` adds `since` (the `data` member's datainfo); `Acquisition.incremental?/1`.
+- [x] 2.2 `Decode.truncated?/2` compares only a matrix's last dimension; `Decode.join/1`, `Decode.joined_end/1`, `Decode.thin/2` with a given stride, `Decode.thin_stride/1`.
+
+## 3. Recorder
+
+- [x] 3.1 Poll timer, `:poll` tasks in the fetch slot, the client loop with late-reply handling, chunk storage.
+- [x] 3.2 Progress per cycle: positions, `acquisition`, `sample_count` on the cycle row; finalising on complete, on a new acquisition id, on supersede and after 3 polls of an ended cycle.
+- [x] 3.3 `:finalise` tasks: join per channel with one thinning stride, store, delete the chunks.
+- [x] 3.4 One thinning stride per cycle for `get_data` cycles too.
+
+## 4. Reading
+
+- [x] 4.1 `AcquisitionData.aligned_rows/3` uses `acquisition` as the time origin.
+- [x] 4.2 The "incomplete" tooltip names a missed end.
+
+## 5. Tests
+
+- [x] 5.1 `acquisition_recorder_incremental_test.exs`: chunks while BUSY, joined at the end; hold; prepare during a run; complete while BUSY; a new acquisition id; a late reply; a full buffer; restart continues from the stored index; a failing channel.
+- [x] 5.2 Decode: `truncated?` of array-sample matrices, `join`, a given stride.
+
+## 6. Finish
+
+- [ ] 6.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
+- [x] 6.2 Run `mix precommit` and fix every issue it reports.

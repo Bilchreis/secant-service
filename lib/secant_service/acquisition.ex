@@ -71,6 +71,12 @@ defmodule SecantService.Acquisition do
   its unit is the one of the channel's `value`, a reduction of the same
   quantity: a best guess.
 
+  `since` is the datainfo of the `data` member of `_get_data_since` (a
+  `matrix`) when the channel can be fetched while its acquisition runs: its
+  interface classes include `_BufferedAcquisitionChannel` and it has a
+  `_get_data_since` command with an `int` argument returning a struct whose
+  `data` member is a `matrix`. Otherwise nil.
+
   `modules` must have their `commands` loaded (and `parameters`, for the unit
   of a matrix).
   """
@@ -98,7 +104,33 @@ defmodule SecantService.Acquisition do
              Enum.find(commands, &(&1.name == "_get_data")),
          true <- command.argument in [nil, %{}],
          {:ok, kind, unit} <- result_kind(command.result, module) do
-      %{command: command.name, kind: kind, result: command.result, unit: unit}
+      %{
+        command: command.name,
+        kind: kind,
+        result: command.result,
+        unit: unit,
+        since: since(module)
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  @doc """
+  Whether every channel of a controller (from `recordable_channels/2`) can be
+  fetched while its acquisition runs. A controller with one channel that
+  can't is fetched only at the end of each cycle.
+  """
+  def incremental?([_ | _] = channels), do: Enum.all?(channels, &(&1[:since] != nil))
+  def incremental?(_channels), do: false
+
+  defp since(module) do
+    with true <- "_BufferedAcquisitionChannel" in List.wrap(module.interface_classes),
+         %{} = command <- Enum.find(loaded(module, :commands), &(&1.name == "_get_data_since")),
+         %{"type" => "int"} <- command.argument,
+         %{"type" => "struct", "members" => %{"data" => %{"type" => "matrix"} = data}} <-
+           command.result do
+      data
     else
       _ -> nil
     end

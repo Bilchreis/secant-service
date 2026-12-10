@@ -11,11 +11,18 @@ defmodule SecantService.AcquisitionRecorder do
   # reading the unfinished cycles at start again, first after 1 s, at most every 30 s
   @settle_retry 1_000
   @settle_retry_max 30_000
+  # how often channels with `_get_data_since` are fetched while a cycle runs
+  @poll_interval 2_000
+  # polls of an ended cycle before it is finished without the missing data
+  @poll_tries 3
+  # late replies ignored per `_get_data_since` request
+  @late_replies 3
 
   @moduledoc """
   Records the full data of a session's acquisition channels: at the end of
   every acquisition cycle, it calls `get_data` once on each recordable
-  channel (`SecantService.Acquisition.recordable_channels/2`) and stores the
+  channel (`SecantService.Acquisition.recordable_channels/2`), or fetches
+  their data in parts while the cycle runs (see below), and stores the
   results as `SecantService.SecNodes.AcquisitionCycle` and
   `SecantService.SecNodes.AcquisitionChannelData`. One per session, the last
   child of `SecantService.NodeServices`; a node without recordable channels
@@ -64,6 +71,32 @@ defmodule SecantService.AcquisitionRecorder do
   `sample_count` (the common length of its one-dimensional channels) and
   `data_bytes`.
 
+  ## Fetching while a cycle runs
+
+  A controller whose channels all have nodebook's `_get_data_since(start)`
+  (`SecantService.Acquisition.incremental?/1`) is not fetched with
+  `get_data`. Every #{div(@poll_interval, 1000)} s, and at once when its cycle
+  ends, a poll task asks each channel of its open and ended cycles for the
+  samples from the next index on, again at once while a reply was cut at the
+  node's `_max_chunk`, and stores each reply as an
+  `SecantService.SecNodes.AcquisitionChannelChunk`. A reply whose `start` is
+  not the index asked for is a late one and is ignored. Each reply carries
+  the node's id of the acquisition (its start time), kept as the cycle's
+  `acquisition`; the cycle's `sample_count` is the smallest index reached
+  over its channels, so the cycle list shows it growing.
+
+  A cycle is finalised (its chunks joined into channel data, then deleted)
+  once every channel has reported `complete` and given its last sample. An
+  open cycle then ends at the controller's current status, unless that is
+  still BUSY: `prepare` during a run ends an acquisition without passing
+  IDLE. Another acquisition id ends the cycle with the samples it has
+  (`complete: false`), and an open one's controller gets a cycle for the new
+  acquisition. A new cycle opening, or an ended cycle still missing samples
+  after #{@poll_tries} polls, also finalises it with what it has. Chunks are
+  tied to the acquisition id, so another client's `go` can't mix data of
+  two acquisitions, and after a restart the polls continue from the stored
+  chunks.
+
   ## Catch-up
 
   At start, the session's unfinished cycles are read back (again, with
@@ -99,7 +132,9 @@ defmodule SecantService.AcquisitionRecorder do
   Status timestamps that are no valid time (out of range) count as now.
 
   For tests, `:acquisition_get_data` (a function of node id, channel and
-  command returning the client's reply), `:acquisition_retry_delays`,
+  command returning the client's reply), `:acquisition_get_data_since` (a
+  function of node id, channel and start index), `:acquisition_poll_interval`
+  (ms), `:acquisition_retry_delays`,
   `:acquisition_store_channel`, `:acquisition_read_unfinished` (a function
   of the session uuid) and `:acquisition_settle_retry` (ms) can be swapped
   through the application environment.
@@ -158,7 +193,16 @@ defmodule SecantService.AcquisitionRecorder do
           controllers:
             Map.new(controllers, fn {module, channels} ->
               {module.name,
-               %{channels: channels, status: nil, status_text: nil, status_at: nil, open: nil}}
+               %{
+                 channels: channels,
+                 incremental?: Acquisition.incremental?(channels),
+                 # the newest acquisition id seen
+                 acquisition: nil,
+                 status: nil,
+                 status_text: nil,
+                 status_at: nil,
+                 open: nil
+               }}
             end),
           # ended cycles waiting for their data, oldest first
           pending: [],
@@ -172,7 +216,8 @@ defmodule SecantService.AcquisitionRecorder do
           fetch: nil,
           writes: [],
           in_flight: nil,
-          retry_pending?: false
+          retry_pending?: false,
+          poll_due?: false
         }
 
         {:ok, state, {:continue, :start}}
@@ -187,6 +232,8 @@ defmodule SecantService.AcquisitionRecorder do
     Phoenix.PubSub.subscribe(@client_pubsub, "state_change")
     Phoenix.PubSub.subscribe(@client_pubsub, "secop_conn_state")
     Phoenix.PubSub.subscribe(@client_pubsub, Topics.value_update(state.node_id))
+
+    if Enum.any?(state.controllers, fn {_, c} -> c.incremental? end), do: schedule_poll()
 
     {:noreply, state |> snapshot() |> settle() |> run()}
   end
@@ -244,6 +291,11 @@ defmodule SecantService.AcquisitionRecorder do
   end
 
   def handle_info(:settle, state), do: {:noreply, state |> settle() |> run()}
+
+  def handle_info(:poll, state) do
+    schedule_poll()
+    {:noreply, run(%{state | poll_due?: true})}
+  end
 
   def handle_info({ref, result}, %{fetch: %{task: %{ref: ref}}} = state) do
     Process.demonitor(ref, [:flush])
@@ -434,7 +486,7 @@ defmodule SecantService.AcquisitionRecorder do
     newest = Map.new(records, &{&1.controller, &1.id})
     {kept, stale} = Enum.split_with(records, &(newest[&1.controller] == &1.id))
 
-    state = Enum.reduce(stale, state, &finish_without_data(&2, from_record(&1)))
+    state = Enum.reduce(stale, state, &abandon(&2, from_record(&1)))
     state = Enum.reduce(kept, state, &adopt/2)
 
     %{state | started?: true, settle_retry: nil}
@@ -451,6 +503,7 @@ defmodule SecantService.AcquisitionRecorder do
     cycle = from_record(record)
     %{status: code, status_text: text, status_at: at} = controllers[module]
     running? = code == nil or busy?(code) or prepared?(code)
+    state = note_acquisition(state, module, cycle.acquisition)
 
     case record.state do
       # statuses may have been missed while the recorder wasn't running
@@ -480,7 +533,7 @@ defmodule SecantService.AcquisitionRecorder do
   defp open_busy_controllers(state) do
     Enum.reduce(state.controllers, state, fn {module, c}, acc ->
       if c.open == nil and busy?(c.status) and not preparing?(c.status),
-        do: open(acc, module, c.status_at),
+        do: open(acc, module, c.status_at, %{}),
         else: acc
     end)
   end
@@ -512,15 +565,41 @@ defmodule SecantService.AcquisitionRecorder do
   end
 
   defp from_record(record) do
-    %{
+    cycle(%{
       id: record.id,
       controller: record.controller,
       started_at: record.started_at,
       ended_at: record.ended_at,
       end_status_code: record.end_status_code,
       end_status_text: record.end_status_text,
-      catch_up: record.catch_up
-    }
+      catch_up: record.catch_up,
+      acquisition: Map.get(record, :acquisition),
+      sample_count: Map.get(record, :sample_count)
+    })
+  end
+
+  # A cycle, with what the fetching of `_get_data_since` channels keeps:
+  # the node's acquisition id, the next index of each role (nil: read the
+  # stored chunks), the roles the node has given every sample of, the polls
+  # of an ended cycle not done yet, and whether it is to be finalised and
+  # lost samples (its acquisition was replaced before every sample came).
+  defp cycle(fields) do
+    Map.merge(
+      %{
+        ended_at: nil,
+        end_status_code: nil,
+        end_status_text: nil,
+        catch_up: false,
+        acquisition: nil,
+        sample_count: nil,
+        pos: nil,
+        done: MapSet.new(),
+        tries: 0,
+        finalise: false,
+        lost: false
+      },
+      fields
+    )
   end
 
   # -- cycles -----------------------------------------------------------------------
@@ -538,7 +617,7 @@ defmodule SecantService.AcquisitionRecorder do
 
       cond do
         c.open == nil and busy?(code) and not preparing?(code) ->
-          state |> supersede(module) |> open(module, at)
+          state |> supersede(module) |> open(module, at, %{})
 
         c.open != nil and not busy?(code) and not prepared?(code) ->
           close(state, module, code, text, at, [])
@@ -549,16 +628,9 @@ defmodule SecantService.AcquisitionRecorder do
     end
   end
 
-  defp open(state, module, at) do
-    cycle = %{
-      id: Ecto.UUID.generate(),
-      controller: module,
-      started_at: at,
-      ended_at: nil,
-      end_status_code: nil,
-      end_status_text: nil,
-      catch_up: false
-    }
+  defp open(state, module, at, fields) do
+    cycle =
+      cycle(Map.merge(%{id: Ecto.UUID.generate(), controller: module, started_at: at}, fields))
 
     state
     |> put_in([:controllers, module, :open], cycle)
@@ -584,6 +656,8 @@ defmodule SecantService.AcquisitionRecorder do
     |> put_in([:controllers, module, :open], nil)
     |> Map.update!(:pending, &(&1 ++ [cycle]))
     |> enqueue(row(state, cycle, :pending))
+    # fetch the rest at once
+    |> Map.update!(:poll_due?, &(&1 or incremental?(state, cycle)))
   end
 
   # a status stamped before recording became possible, arriving right after
@@ -595,9 +669,10 @@ defmodule SecantService.AcquisitionRecorder do
   defp resent?(_state, _at), do: false
 
   # A new cycle of `module` started: the node cleared its buffers, so its
-  # pending cycles get no data, and a fetch of one not yet allowed to store
-  # is stopped (no `get_data` during the new cycle). One that is storing
-  # fetched everything before the new cycle started, and finishes.
+  # pending cycles get no data (or keep what was fetched while they ran),
+  # and a fetch of one not yet allowed to store is stopped (no `get_data`
+  # during the new cycle). One that is storing fetched everything before the
+  # new cycle started, and finishes.
   defp supersede(state, module) do
     state =
       case state.fetch do
@@ -610,12 +685,24 @@ defmodule SecantService.AcquisitionRecorder do
       end
 
     {gone, kept} = Enum.split_with(state.pending, &(&1.controller == module))
-    fetching = state.fetch && state.fetch.cycle.id
+    # a poll has no cycle
+    fetching = get_in(state.fetch || %{}, [:cycle, :id])
 
     Enum.reduce(gone, %{state | pending: kept}, fn cycle, acc ->
-      if cycle.id == fetching, do: acc, else: finish_without_data(acc, cycle)
+      if cycle.id == fetching, do: acc, else: abandon(acc, cycle)
     end)
   end
+
+  # A cycle that can't get more data: one fetched while it ran is finalised
+  # with what it has, any other is done without data.
+  defp abandon(state, cycle) do
+    if incremental?(state, cycle),
+      do: %{state | pending: state.pending ++ [%{cycle | finalise: true}]},
+      else: finish_without_data(state, cycle)
+  end
+
+  defp incremental?(state, cycle),
+    do: get_in(state.controllers, [cycle.controller, :incremental?]) == true
 
   defp finish_without_data(state, cycle) do
     Logger.warning(
@@ -637,7 +724,9 @@ defmodule SecantService.AcquisitionRecorder do
         end_status_code: cycle.end_status_code,
         end_status_text: cycle.end_status_text,
         state: cycle_state,
-        catch_up: cycle.catch_up
+        catch_up: cycle.catch_up,
+        acquisition: cycle.acquisition,
+        sample_count: cycle.sample_count
       },
       extra
     )
@@ -658,24 +747,34 @@ defmodule SecantService.AcquisitionRecorder do
 
   # -- fetching ---------------------------------------------------------------------
 
-  defp run(state), do: state |> maybe_fetch() |> flush()
+  defp run(state), do: state |> maybe_fetch() |> maybe_poll() |> flush()
 
+  # One task at a time talks to the node or joins chunks: a fetch at the end
+  # of a cycle (`:fetch`), a poll of the `_get_data_since` channels
+  # (`:poll`), or joining a cycle's chunks into its channel data
+  # (`:finalise`). Each waits until the cycle rows are written.
   defp maybe_fetch(%{fetch: nil, writes: [], in_flight: nil, pending: [_ | _]} = state) do
-    if possible?(state) do
-      case Enum.find(state.pending, &fetchable?(state, &1)) do
-        nil -> state
-        cycle -> start_fetch(state, cycle)
-      end
-    else
-      state
+    case Enum.find(state.pending, &fetchable?(state, &1)) do
+      nil ->
+        state
+
+      cycle ->
+        if incremental?(state, cycle),
+          do: start_finalise(state, cycle),
+          else: start_fetch(state, cycle)
     end
   end
 
   defp maybe_fetch(state), do: state
 
+  # joining needs only the database
   defp fetchable?(state, cycle) do
-    code = state.controllers[cycle.controller].status
-    code != nil and not busy?(code)
+    if incremental?(state, cycle) do
+      cycle.finalise
+    else
+      code = state.controllers[cycle.controller].status
+      possible?(state) and code != nil and not busy?(code)
+    end
   end
 
   defp start_fetch(state, cycle) do
@@ -688,21 +787,32 @@ defmodule SecantService.AcquisitionRecorder do
     }
 
     task = Task.async(fn -> fetch_cycle(ctx) end)
-    %{state | fetch: %{task: task, cycle: cycle, granted?: false}}
+    %{state | fetch: %{kind: :fetch, task: task, cycle: cycle, granted?: false}}
   end
 
-  # The node can't be recorded any more: a fetch still talking to it stops,
-  # and its cycle stays pending for a catch-up. One that is storing needs
-  # only the database and finishes.
+  # The node can't be recorded any more: a fetch or poll still talking to it
+  # stops; a fetched cycle stays pending for a catch-up. One that is storing
+  # needs only the database and finishes.
   defp cancel_fetch(%{fetch: %{granted?: false} = fetch} = state) do
     Task.shutdown(fetch.task, :brutal_kill)
-    %{state | fetch: nil}
+    state = %{state | fetch: nil}
+    if fetch.kind == :poll, do: forget_positions(state), else: state
   end
 
   defp cancel_fetch(state), do: state
 
   defp drop_pending(state, cycle),
     do: %{state | pending: Enum.reject(state.pending, &(&1.id == cycle.id))}
+
+  defp fetched(%{fetch: %{kind: :poll}} = state, result) do
+    state = %{state | fetch: nil}
+
+    case result do
+      results when is_list(results) -> Enum.reduce(results, state, &progress/2)
+      # chunks it stored may be unknown here: read them again
+      :crashed -> forget_positions(state)
+    end
+  end
 
   defp fetched(%{fetch: %{cycle: cycle}} = state, result) do
     state = %{state | fetch: nil}
@@ -744,14 +854,8 @@ defmodule SecantService.AcquisitionRecorder do
   defp fetch_channel(ctx, channel, [delay | later]) do
     if delay > 0, do: Process.sleep(delay)
 
-    started = System.monotonic_time()
-    {result, bytes, outcome} = attempt(ctx, channel)
-
-    :telemetry.execute(
-      [:secant_service, :acquisition_recorder, :fetch],
-      %{duration: System.monotonic_time() - started, bytes: bytes},
-      %{equipment_id: ctx.equipment_id, channel: channel.channel, result: outcome}
-    )
+    {result, _bytes} =
+      measure(ctx, channel, fn -> attempt(ctx, channel) end)
 
     case {result, later} do
       {{:ok, _} = ok, _} ->
@@ -768,6 +872,21 @@ defmodule SecantService.AcquisitionRecorder do
       {{:error, _}, _} ->
         fetch_channel(ctx, channel, later)
     end
+  end
+
+  # runs a request, emitting the fetch telemetry; `fun` returns
+  # {result, bytes, outcome}
+  defp measure(ctx, channel, fun) do
+    started = System.monotonic_time()
+    {result, bytes, outcome} = fun.()
+
+    :telemetry.execute(
+      [:secant_service, :acquisition_recorder, :fetch],
+      %{duration: System.monotonic_time() - started, bytes: bytes},
+      %{equipment_id: ctx.equipment_id, channel: channel.channel, result: outcome}
+    )
+
+    {result, bytes}
   end
 
   defp attempt(ctx, channel) do
@@ -792,33 +911,45 @@ defmodule SecantService.AcquisitionRecorder do
 
   defp store(ctx, results) do
     deadline = System.monotonic_time(:millisecond) + @store_budget
+    fetched = for {channel, {:ok, data}} <- results, do: {channel, data}
+    stride = common_stride(Enum.map(fetched, fn {_channel, data} -> data.len end))
 
     stored =
-      for {channel, {:ok, data}} <- results,
-          row = channel_row(ctx.cycle.id, channel, data),
+      for {channel, data} <- fetched,
+          row = channel_row(ctx.cycle.id, channel, data, stride),
           :ok == store_row(row, deadline),
-          do: {channel, data, row}
+          do: {channel, row}
 
-    lengths = for {_channel, %{len: len}, _row} <- stored, do: len
+    {:stored, summary(ctx, stored, true)}
+  end
 
+  # `whole?`: every stored channel holds all of its samples
+  defp summary(ctx, stored, whole?) do
     sample_count =
-      case Enum.uniq(lengths) do
+      case stored |> Enum.map(fn {_channel, row} -> row.len end) |> Enum.uniq() do
         [[n]] -> n
         _ -> nil
       end
 
-    {:stored,
-     %{
-       complete: length(stored) == length(ctx.channels),
-       truncated:
-         Enum.any?(stored, fn {ch, data, _} -> Decode.truncated?(data.len, ch.result) end),
-       sample_count: sample_count,
-       data_bytes: stored |> Enum.map(fn {_, _, row} -> row.byte_size end) |> Enum.sum()
-     }}
+    %{
+      complete: whole? and length(stored) == length(ctx.channels),
+      truncated: Enum.any?(stored, fn {ch, row} -> Decode.truncated?(row.len, ch.result) end),
+      sample_count: sample_count,
+      data_bytes: stored |> Enum.map(fn {_, row} -> row.byte_size end) |> Enum.sum()
+    }
   end
 
-  defp channel_row(cycle_id, channel, data) do
-    {stride, thin} = Decode.thin(data) || {nil, nil}
+  # one stride for every one-dimensional channel of a cycle, so the thinned
+  # copies keep the same indices even when the lengths differ
+  defp common_stride(lens) do
+    case for [n] <- lens, do: n do
+      [] -> nil
+      ns -> Decode.thin_stride(Enum.max(ns))
+    end
+  end
+
+  defp channel_row(cycle_id, channel, data, stride) do
+    {stride, thin} = Decode.thin(data, stride) || {nil, nil}
 
     %{
       cycle_id: cycle_id,
@@ -835,21 +966,28 @@ defmodule SecantService.AcquisitionRecorder do
     }
   end
 
-  defp store_row(row, deadline, backoff \\ 1_000) do
-    case safely(fn -> store_channel().(row) end) do
-      {:ok, _} ->
-        :ok
+  defp store_row(row, deadline) do
+    what = "store #{row.role} of acquisition cycle #{row.cycle_id}"
+
+    case retrying(fn -> store_channel().(row) end, deadline, what) do
+      {:ok, _} -> :ok
+      :error -> :error
+    end
+  end
+
+  # runs `fun` (returning {:ok, _} or {:error, _}) again while the database
+  # can't be reached, until `deadline`
+  defp retrying(fun, deadline, what, backoff \\ 1_000) do
+    case safely(fun) do
+      {:ok, _} = ok ->
+        ok
 
       {:error, error} ->
         if DBErrors.transient?(error) and System.monotonic_time(:millisecond) + backoff < deadline do
           Process.sleep(backoff)
-          store_row(row, deadline, min(backoff * 2, 30_000))
+          retrying(fun, deadline, what, min(backoff * 2, 30_000))
         else
-          Logger.error(
-            "Could not store #{row.role} of acquisition cycle #{row.cycle_id}: " <>
-              inspect(error, limit: 5)
-          )
-
+          Logger.error("Could not #{what}: " <> inspect(error, limit: 5))
           :error
         end
     end
@@ -879,6 +1017,442 @@ defmodule SecantService.AcquisitionRecorder do
 
   defp retry_delays,
     do: Application.get_env(:secant_service, :acquisition_retry_delays, @retry_delays)
+
+  # -- fetching while a cycle runs (`_get_data_since`) --------------------------------
+
+  defp schedule_poll,
+    do:
+      Process.send_after(
+        self(),
+        :poll,
+        Application.get_env(:secant_service, :acquisition_poll_interval, @poll_interval)
+      )
+
+  defp maybe_poll(%{poll_due?: true, fetch: nil, writes: [], in_flight: nil} = state) do
+    state = %{state | poll_due?: false}
+
+    case poll_targets(state) do
+      [_ | _] = targets -> if possible?(state), do: start_poll(state, targets), else: state
+      [] -> state
+    end
+  end
+
+  defp maybe_poll(state), do: state
+
+  # the open cycles of incremental controllers, and their ended cycles not
+  # yet to be finalised
+  defp poll_targets(state) do
+    open = for {_m, %{incremental?: true, open: %{} = cycle}} <- state.controllers, do: cycle
+
+    pending =
+      for cycle <- state.pending, incremental?(state, cycle), not cycle.finalise, do: cycle
+
+    Enum.map(open ++ pending, fn cycle ->
+      %{
+        id: cycle.id,
+        acquisition: cycle.acquisition,
+        # replies of an older acquisition are late ones
+        newest: state.controllers[cycle.controller].acquisition,
+        pos: cycle.pos,
+        channels: state.controllers[cycle.controller].channels
+      }
+    end)
+  end
+
+  defp start_poll(state, targets) do
+    ctx = %{node_id: state.node_id, equipment_id: state.equipment_id, cycles: targets}
+    task = Task.async(fn -> poll(ctx) end)
+    %{state | fetch: %{kind: :poll, task: task, granted?: false}}
+  end
+
+  defp forget_positions(state) do
+    controllers =
+      Map.new(state.controllers, fn
+        {name, %{open: %{} = open} = c} -> {name, %{c | open: %{open | pos: nil}}}
+        other -> other
+      end)
+
+    %{state | controllers: controllers, pending: Enum.map(state.pending, &%{&1 | pos: nil})}
+  end
+
+  @doc false
+  # Runs in the poll task: for each cycle, every channel from its next
+  # index until it has caught up, storing each chunk. Returns per cycle
+  # %{id, acquisition, pos, done, new_acquisition}.
+  def poll(ctx), do: Enum.map(ctx.cycles, &poll_cycle(ctx, &1))
+
+  defp poll_cycle(ctx, target) do
+    result = %{
+      id: target.id,
+      acquisition: target.acquisition,
+      pos: target.pos || stored_positions(target.id),
+      done: MapSet.new(),
+      new_acquisition: nil
+    }
+
+    if result.pos == nil,
+      do: result,
+      else: Enum.reduce_while(target.channels, result, &poll_role(ctx, target, &1, &2))
+  end
+
+  defp poll_role(ctx, target, channel, acc) do
+    from = Map.get(acc.pos, channel.role, 0)
+
+    case poll_channel(ctx, target, channel, from, acc.acquisition, @late_replies) do
+      {:ok, acquisition, pos, complete?} ->
+        done = if complete?, do: MapSet.put(acc.done, channel.role), else: acc.done
+        pos = Map.put(acc.pos, channel.role, pos)
+        {:cont, %{acc | acquisition: acquisition, pos: pos, done: done}}
+
+      {:error, acquisition, pos} ->
+        {:cont, %{acc | acquisition: acquisition, pos: Map.put(acc.pos, channel.role, pos)}}
+
+      {:new_acquisition, id} ->
+        {:halt, %{acc | new_acquisition: id}}
+    end
+  end
+
+  # the next index of each role from the stored chunks, nil if they can't be read
+  defp stored_positions(cycle_id) do
+    case safely(fn -> SecNodes.acquisition_chunks(cycle_id) end) do
+      {:ok, chunks} ->
+        chunks
+        |> Enum.group_by(& &1.role)
+        |> Map.new(fn {role, cs} -> {role, Decode.joined_end(cs)} end)
+
+      {:error, error} ->
+        Logger.warning(
+          "Could not read the chunks of cycle #{cycle_id}: #{inspect(error, limit: 5)}"
+        )
+
+        nil
+    end
+  end
+
+  # The loop of nodebook's `_get_data_since` (rules 2–6): fetch again while a
+  # reply was cut at `_max_chunk`, ignore a reply whose `start` is not the
+  # one asked for (a late reply), and stop at another acquisition.
+  defp poll_channel(ctx, target, channel, pos, acquisition, late) do
+    {reply, _bytes} = measure(ctx, channel, fn -> since(ctx, channel, pos) end)
+
+    case judge(reply, target, pos, acquisition) do
+      {:new_acquisition, _id} = new ->
+        new
+
+      :late when late > 0 ->
+        poll_channel(ctx, target, channel, pos, acquisition, late - 1)
+
+      :late ->
+        {:error, acquisition, pos}
+
+      {:accept, r} ->
+        accept(ctx, target, channel, pos, r)
+
+      {:error, reason} ->
+        Logger.debug(
+          "No chunk from #{channel.channel} for cycle #{target.id}: #{describe(reason)}"
+        )
+
+        {:error, acquisition, pos}
+    end
+  end
+
+  defp judge({:ok, %{acquisition: id}}, _target, _pos, acquisition)
+       when acquisition != nil and id != acquisition,
+       do: {:new_acquisition, id}
+
+  defp judge({:ok, r}, target, pos, acquisition) do
+    # a reply of an older acquisition, before the cycle has an id, is late too
+    older? = acquisition == nil and target.newest != nil and r.acquisition <= target.newest
+    if r.start != min(pos, r.total) or older?, do: :late, else: {:accept, r}
+  end
+
+  defp judge({:error, reason}, _target, _pos, _acquisition), do: {:error, reason}
+
+  defp accept(ctx, target, channel, pos, r) do
+    n = List.last(r.data.len)
+
+    if n == 0 or store_chunk(target.id, channel, r) == :ok,
+      do: continue(ctx, target, channel, r, r.start + n),
+      else: {:error, r.acquisition, pos}
+  end
+
+  # cut at `_max_chunk`: more is waiting
+  defp continue(ctx, target, channel, r, next) when next < r.total,
+    do: poll_channel(ctx, target, channel, next, r.acquisition, @late_replies)
+
+  defp continue(_ctx, _target, _channel, r, next), do: {:ok, r.acquisition, next, r.complete}
+
+  defp since(ctx, channel, pos) do
+    case since_data().(ctx.node_id, channel.channel, pos) do
+      {:done, _module, _command, [value | _]} -> since_reply(channel, value)
+      {:error, :timeout} -> {{:error, :timeout}, 0, :timeout}
+      other -> {{:error, other}, 0, :error}
+    end
+  end
+
+  defp since_reply(
+         channel,
+         %{
+           "acquisition" => id,
+           "start" => start,
+           "total" => total,
+           "complete" => complete,
+           "data" => data
+         }
+       )
+       when is_number(id) and is_integer(start) and is_integer(total) and is_boolean(complete) do
+    case Decode.normalise(:matrix, channel.since, data) do
+      {:ok, stored} ->
+        reply = %{acquisition: id, start: start, total: total, complete: complete, data: stored}
+        {{:ok, reply}, byte_size(stored.data), :ok}
+
+      {:error, reason} ->
+        {{:error, {:unusable, reason}}, 0, :error}
+    end
+  end
+
+  defp since_reply(_channel, value),
+    do: {{:error, {:unusable, "unexpected reply #{inspect(value, limit: 5)}"}}, 0, :error}
+
+  defp store_chunk(cycle_id, channel, reply) do
+    chunk = %{
+      cycle_id: cycle_id,
+      role: channel.role,
+      start: reply.start,
+      count: List.last(reply.data.len),
+      elementtype: reply.data.elementtype,
+      len: reply.data.len,
+      data: reply.data.data
+    }
+
+    case safely(fn -> SecNodes.store_acquisition_chunk(chunk) end) do
+      {:ok, _} ->
+        :ok
+
+      {:error, error} ->
+        Logger.warning(
+          "Could not store a chunk of cycle #{cycle_id}: #{inspect(error, limit: 5)}"
+        )
+
+        :error
+    end
+  end
+
+  defp since_data do
+    Application.get_env(:secant_service, :acquisition_get_data_since, fn node_id,
+                                                                         channel,
+                                                                         start ->
+      SecantClient.NodeStatem.execute_command(
+        node_id,
+        channel,
+        "_get_data_since",
+        Integer.to_string(start)
+      )
+    end)
+  end
+
+  # A poll's outcome for one cycle (gone meanwhile: ignored). A cycle whose
+  # roles all have every sample is finalised; an open one first ends at
+  # the current status, unless that is still BUSY (prepare during a run
+  # ends the acquisition without IDLE). Another acquisition id ends the
+  # cycle with what it has; an open one's controller gets a cycle for the
+  # new acquisition. An ended cycle still missing samples is finalised
+  # without them after #{@poll_tries} polls.
+  defp progress(result, state) do
+    case locate(state, result.id) do
+      nil ->
+        state
+
+      {where, cycle} ->
+        module = cycle.controller
+        roles = Enum.map(state.controllers[module].channels, & &1.role)
+        pos = result.pos || cycle.pos
+
+        sample_count =
+          if pos != nil and roles != [] and Enum.all?(roles, &Map.has_key?(pos, &1)),
+            do: roles |> Enum.map(&pos[&1]) |> Enum.min(),
+            else: cycle.sample_count
+
+        updated = %{
+          cycle
+          | acquisition: result.acquisition || cycle.acquisition,
+            pos: pos,
+            done: result.done,
+            sample_count: sample_count
+        }
+
+        state =
+          state
+          |> put_cycle(where, updated)
+          |> note_acquisition(module, updated.acquisition)
+
+        state =
+          if {updated.acquisition, updated.sample_count} !=
+               {cycle.acquisition, cycle.sample_count},
+             do: enqueue(state, row(state, updated, where)),
+             else: state
+
+        all_done? = Enum.all?(roles, &MapSet.member?(result.done, &1))
+        next(state, where, updated, all_done?, result.new_acquisition)
+    end
+  end
+
+  defp next(state, where, cycle, _all_done?, id) when id != nil do
+    module = cycle.controller
+    at = from_seconds(id)
+
+    state =
+      case where do
+        :open -> close(state, module, nil, nil, at, [])
+        :pending -> state
+      end
+
+    state = update_pending(state, cycle.id, &%{&1 | finalise: true, lost: true})
+
+    case where do
+      :open ->
+        Logger.warning(
+          "Acquisition cycle #{cycle.id} of #{module} lost its end: the node started another acquisition"
+        )
+
+        state
+        |> open(module, at, %{acquisition: id})
+        |> note_acquisition(module, id)
+        |> Map.put(:poll_due?, true)
+
+      :pending ->
+        state
+    end
+  end
+
+  defp next(state, :pending, cycle, true, nil),
+    do: update_pending(state, cycle.id, &%{&1 | finalise: true})
+
+  defp next(state, :pending, cycle, false, nil) do
+    update_pending(state, cycle.id, fn c ->
+      tries = c.tries + 1
+      %{c | tries: tries, finalise: c.finalise or tries >= @poll_tries}
+    end)
+  end
+
+  defp next(state, :open, cycle, true, nil) do
+    module = cycle.controller
+    %{status: code, status_text: text, status_at: at} = state.controllers[module]
+
+    if busy?(code) and not preparing?(code) do
+      state
+    else
+      state
+      |> close(module, code, text, at || DateTime.utc_now(), [])
+      |> update_pending(cycle.id, &%{&1 | finalise: true})
+    end
+  end
+
+  defp next(state, :open, _cycle, false, nil), do: state
+
+  defp locate(state, id) do
+    case Enum.find(state.controllers, fn {_m, c} -> match?(%{id: ^id}, c.open) end) do
+      {_module, c} ->
+        {:open, c.open}
+
+      nil ->
+        case Enum.find(state.pending, &(&1.id == id)) do
+          nil -> nil
+          cycle -> {:pending, cycle}
+        end
+    end
+  end
+
+  defp put_cycle(state, :open, cycle), do: put_in(state.controllers[cycle.controller].open, cycle)
+  defp put_cycle(state, :pending, cycle), do: update_pending(state, cycle.id, fn _ -> cycle end)
+
+  defp update_pending(state, id, fun),
+    do: %{state | pending: Enum.map(state.pending, &if(&1.id == id, do: fun.(&1), else: &1))}
+
+  defp note_acquisition(state, _module, nil), do: state
+
+  defp note_acquisition(state, module, id) do
+    update_in(state.controllers[module].acquisition, fn
+      nil -> id
+      last -> max(last, id)
+    end)
+  end
+
+  defp start_finalise(state, cycle) do
+    ctx = %{cycle: cycle, channels: state.controllers[cycle.controller].channels}
+    task = Task.async(fn -> finalise_cycle(ctx) end)
+    %{state | fetch: %{kind: :finalise, task: task, cycle: cycle, granted?: true}}
+  end
+
+  @doc false
+  # Runs in the finalise task: joins each channel's chunks into its channel
+  # data, one channel at a time, then deletes the chunks once every joined
+  # channel is stored.
+  def finalise_cycle(ctx) do
+    deadline = System.monotonic_time(:millisecond) + @store_budget
+    id = ctx.cycle.id
+
+    case retrying(
+           fn -> SecNodes.acquisition_chunks(id) end,
+           deadline,
+           "read the chunks of cycle #{id}"
+         ) do
+      {:ok, chunks} ->
+        by_role = Enum.group_by(chunks, & &1.role)
+
+        lens =
+          for {_role, [first | _] = cs} <- by_role,
+              do: Enum.drop(first.len, -1) ++ [Decode.joined_end(cs)]
+
+        stride = common_stride(lens)
+
+        joined =
+          for channel <- ctx.channels,
+              Map.has_key?(by_role, channel.role),
+              data = join_channel(id, channel, deadline),
+              data != nil,
+              do: {channel, channel_row(id, channel, data, stride)}
+
+        stored = for {channel, row} <- joined, :ok == store_row(row, deadline), do: {channel, row}
+
+        if length(stored) == length(joined), do: delete_chunks(id)
+
+        whole? =
+          not ctx.cycle.lost and Enum.all?(ctx.channels, &MapSet.member?(ctx.cycle.done, &1.role))
+
+        {:stored, summary(ctx, stored, whole?)}
+
+      :error ->
+        {:stored, %{complete: false}}
+    end
+  end
+
+  defp join_channel(cycle_id, channel, deadline) do
+    read = fn ->
+      SecNodes.acquisition_chunks(cycle_id,
+        query: [filter: [role: channel.role]],
+        load: [:data]
+      )
+    end
+
+    case retrying(read, deadline, "read #{channel.role} of cycle #{cycle_id}") do
+      {:ok, chunks} -> Decode.join(chunks)
+      :error -> nil
+    end
+  end
+
+  defp delete_chunks(cycle_id) do
+    case safely(fn -> SecNodes.delete_acquisition_chunks(cycle_id) end) do
+      :ok ->
+        :ok
+
+      {:error, error} ->
+        Logger.warning(
+          "Could not delete the chunks of cycle #{cycle_id}: #{inspect(error, limit: 5)}"
+        )
+    end
+  end
 
   # -- writing cycle rows -----------------------------------------------------------
 

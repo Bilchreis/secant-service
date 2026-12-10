@@ -147,35 +147,95 @@ defmodule SecantService.AcquisitionData.Decode do
   def element_size(elementtype), do: {:error, "unknown element type #{inspect(elementtype)}"}
 
   @doc """
-  Whether the node's buffer was full: a dimension reached its declared
-  `maxlen` (a list for a matrix, a number for an array). The node may have
-  dropped its oldest samples then.
+  Whether the node's buffer was full: the number of samples reached the
+  declared `maxlen` (a number for an array; for a matrix, its last entry,
+  the sample dimension). The node may have dropped samples then.
   """
-  def truncated?(len, %{"type" => "matrix", "maxlen" => maxlen}) when is_list(maxlen),
-    do: Enum.zip(len, maxlen) |> Enum.any?(fn {n, max} -> n >= max end)
+  def truncated?([_ | _] = len, %{"type" => "matrix", "maxlen" => [_ | _] = maxlen}),
+    do: List.last(len) >= List.last(maxlen)
 
   def truncated?([n], %{"maxlen" => max}) when is_integer(max), do: n >= max
   def truncated?(_len, _datainfo), do: false
 
   @doc """
-  The thinned copy of one-dimensional data, as `{stride, binary}`: every
-  `stride`-th sample from index 0, as `"<f8"`, at most #{@thin_points}
-  points. The stride depends only on the length, so equally long channels are
-  thinned at the same indices. nil for more than one dimension.
+  Joins the chunks of one channel (maps with `start`, `count`,
+  `elementtype`, `len` and `data`) into the stored form of its samples from
+  index 0. Overlapping chunks give each index once. Joining stops at the
+  first gap, or at a chunk whose element type or inner dimensions differ.
+  nil when no chunk starts at 0.
   """
-  def thin(%{elementtype: elementtype, len: [n], data: data}) do
-    stride = max(1, div(n + @thin_points - 1, @thin_points))
+  def join(chunks) do
+    case Enum.sort_by(chunks, &{&1.start, -&1.count}) do
+      [%{start: 0, elementtype: type, len: len} | _] = sorted ->
+        inner = Enum.drop(len, -1)
+        {:ok, size} = element_size(type)
+        shape = {type, inner, size * Enum.product(inner)}
+        {n, parts} = Enum.reduce_while(sorted, {0, []}, &join_chunk(&1, &2, shape))
+
+        %{
+          elementtype: type,
+          len: inner ++ [n],
+          data: parts |> Enum.reverse() |> IO.iodata_to_binary()
+        }
+
+      _ ->
+        nil
+    end
+  end
+
+  # `n`: samples joined so far; `sample`: bytes per sample
+  defp join_chunk(chunk, {n, parts} = acc, {type, inner, sample}) do
+    cond do
+      chunk.elementtype != type or Enum.drop(chunk.len, -1) != inner or chunk.start > n ->
+        {:halt, acc}
+
+      chunk.start + chunk.count <= n ->
+        {:cont, acc}
+
+      true ->
+        skip = (n - chunk.start) * sample
+        part = binary_part(chunk.data, skip, byte_size(chunk.data) - skip)
+        {:cont, {chunk.start + chunk.count, [part | parts]}}
+    end
+  end
+
+  @doc """
+  The end of the samples `join/1` would join from `chunks` (which need no
+  `data`): the index after the last one, 0 when none starts at 0.
+  """
+  def joined_end(chunks) do
+    chunks
+    |> Enum.sort_by(&{&1.start, -&1.count})
+    |> Enum.reduce_while(0, fn chunk, n ->
+      if chunk.start > n, do: {:halt, n}, else: {:cont, max(n, chunk.start + chunk.count)}
+    end)
+  end
+
+  @doc """
+  The thinned copy of one-dimensional data, as `{stride, binary}`: every
+  `stride`-th sample from index 0, as `"<f8"`. The stride is given, or else
+  the smallest that keeps at most #{@thin_points} points (`thin_stride/1`).
+  Channels thinned with the same stride keep the same indices. nil for more
+  than one dimension.
+  """
+  def thin(stored, stride \\ nil)
+
+  def thin(%{elementtype: elementtype, len: [n], data: data}, stride) do
+    stride = stride || thin_stride(n)
     {:ok, size} = element_size(elementtype)
 
     thinned =
-      for i <- 0..(n - 1)//stride, into: <<>> do
+      for i <- 0..(n - 1)//stride, n > 0, into: <<>> do
         data |> binary_part(i * size, size) |> element(elementtype) |> f8()
       end
 
     {stride, thinned}
   end
 
-  def thin(_stored), do: nil
+  def thin(_stored, _stride), do: nil
+
+  @doc "The smallest stride that thins `n` samples to at most #{@thin_points} points."
+  def thin_stride(n), do: max(1, div(n + @thin_points - 1, @thin_points))
 
   # NaN and infinities don't decode as floats: they become nil, so indices hold
   defp f8(x) when is_number(x), do: <<x * 1.0::float-little-64>>

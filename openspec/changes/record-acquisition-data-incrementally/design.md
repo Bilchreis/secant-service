@@ -1,0 +1,49 @@
+# Design
+
+## Context
+
+The node side is specified in #239 (nodebook `schema/buffered_acquisition.yaml`, MRs !34 and !35). The node keeps no state per client: the client sends the index it wants, and the reply carries `acquisition`, `start`, `total`, `complete` and `data`. The recorder (`AcquisitionRecorder`) already opens and closes cycles from the controller's status and runs one task at a time for fetching.
+
+## Decisions
+
+### 1. Per controller, not per channel
+A controller is incremental only when all its recordable channels are. Mixing per channel would need two fetch paths for one cycle, with the supersede guard applying to one of them only. nodebook's potentiostat channels all share the class.
+
+### 2. One task slot for fetching, polling and joining
+The recorder's single `fetch` slot now holds a `:fetch` (end of cycle, `get_data`), a `:poll` (`_get_data_since`) or a `:finalise` (joining chunks). Like a fetch, a poll waits until the cycle rows are written, since chunks reference them. Only one task writes chunks at a time, so joining never races a poll that is still storing. A poll is due every 2 s (`:acquisition_poll_interval`), and at once when a cycle closes.
+
+### 3. Storage: append-only chunks (option 7a of #239)
+Rewriting the whole `bytea` on each poll costs O(n²) over a long run, and keeping chunks in memory loses data on a crash. Each reply is a row of `acquisition_channel_chunks` `(cycle_id, role, start, count, elementtype, len, data)`, unique on `(cycle_id, role, start)`. At the end, each channel's chunks are read (one channel at a time, so memory stays at one channel's data, as with `get_data`), joined, stored as before, and deleted once every joined channel is stored.
+
+Joining sorts by `start` and takes each index once, stopping at a gap. Overlaps happen when a poll is cancelled after storing chunks the recorder didn't learn about: it then re-reads the positions from the stored chunks and may fetch a range again.
+
+### 4. Positions
+The next index per role is kept on the cycle in memory. It is nil after a restart or a cancelled poll; the poll task then derives it from the stored chunks (`Decode.joined_end/1`). The cycle's `sample_count` is the smallest index over its roles (rule 5: channels line up by index), written to the cycle row when it changes.
+
+### 5. Late replies
+A reply whose `start` is not `min(pos, total)` is ignored and the request repeated, at most 3 times per request. A first reply for a cycle without an id whose id is not newer than the controller's newest known id is treated the same way: it is a late answer from the previous acquisition.
+
+### 6. End of a cycle
+- All roles `complete` and caught up: an ended cycle is finalised. An open one ends first, at the controller's current status, unless that is BUSY and not Preparing. A complete node while BUSY waits for the status (rule 4 says the node sets `complete` before it leaves BUSY).
+- Another `acquisition` id: the cycle is finalised with what it has (`complete: false`). An open one ends at the new id's time with no end status, and a cycle opens for the new acquisition, starting at that time.
+- A new cycle of the controller (status BUSY again) or an old unfinished cycle found at start: finalised with what it has, instead of "done without data".
+- An ended cycle still not complete after 3 polls (a channel failing): finalised without the missing samples.
+
+### 7. `complete` instead of a new marker
+A cycle whose tail was missed is `complete: false`, which the session page shows as "incomplete". Its tooltip now also names this cause. `truncated` keeps its meaning (the buffer was full), so the page never shows a missed tail as a full buffer.
+
+### 8. Time origin
+`aligned_rows/3` uses `acquisition` (unix seconds) as the origin of `t` when it is positive. nodebook's `t` counts from exactly that time; `started_at` is when the recorder saw BUSY, after the node uploaded its queue.
+
+## Migration
+
+`20261210141814_record_acquisition_chunks` creates `acquisition_channel_chunks` (with a foreign key to `acquisition_cycles`, `ON DELETE CASCADE`) and adds a nullable `acquisition` (`float`) to `acquisition_cycles`. Existing rows keep `acquisition` null and behave as before. No hypertable is touched.
+
+## Load on a long recording
+
+A nodebook potentiostat with 9 channels gives 9 requests and at most 9 chunk inserts per 2 s poll, about 107 kB per scalar chunk. A 10 M-sample run produces about 1000 chunk rows per channel, deleted at the end. Joining reads them per channel: one query per channel plus one for their positions.
+
+## Risks
+
+- A node that never reports `complete` keeps an ended cycle polled for 3 more polls, then finalised as incomplete.
+- `_get_data_since` replies use the client's normal 5 s command timeout; a chunk is small, so this is far from the limit.

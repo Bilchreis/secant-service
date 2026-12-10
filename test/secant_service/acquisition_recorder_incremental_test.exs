@@ -1,0 +1,408 @@
+defmodule SecantService.AcquisitionRecorderIncrementalTest do
+  # application settings (poll interval) are global
+  use SecantService.DataCase, async: false
+
+  import SecantService.NodeFixtures,
+    only: [unique_node_id: 0, send_value_update: 4, eventually: 1]
+
+  require Ash.Query
+
+  alias SecantService.AcquisitionData
+  alias SecantService.AcquisitionData.Decode
+  alias SecantService.AcquisitionRecorder
+  alias SecantService.FakeNodeStatem
+  alias SecantService.SecNodes
+  alias SecantService.SecNodes.{AcquisitionChannelChunk, AcquisitionChannelData, AcquisitionCycle}
+
+  # in the future, so no end looks like one resent after a reconnect
+  @t0 4_000_000_000.0
+  @roles %{"t" => "queue_t", "u" => "queue_u", "i" => "queue_i"}
+  @max_chunk 10
+  @max_points 100
+
+  setup do
+    # polls only when a test sends :poll
+    Application.put_env(:secant_service, :acquisition_poll_interval, 3_600_000)
+    on_exit(fn -> Application.delete_env(:secant_service, :acquisition_poll_interval) end)
+
+    node = generate(sec_node())
+    node_id = unique_node_id()
+
+    node_db = %{
+      node_id: node_id,
+      uuid: node.uuid,
+      equipment_id: node.equipment_id,
+      modules: modules()
+    }
+
+    # what the node holds: the current acquisition and its samples so far
+    {:ok, fake} =
+      Agent.start_link(fn -> %{acquisition: @t0, n: 0, complete: false, late: 0} end)
+
+    ctx = %{node: node, node_id: node_id, node_db: node_db, fake: fake}
+    start_statem(ctx)
+    ctx
+  end
+
+  # -- helpers ---------------------------------------------------------------------
+
+  defp modules do
+    controller = %{
+      name: "queue",
+      interface_classes: ["AcquisitionController"],
+      custom_properties: %{"acquisition_channels" => @roles},
+      commands: [],
+      parameters: []
+    }
+
+    get_data = %{
+      "type" => "matrix",
+      "elementtype" => "<f8",
+      "names" => ["sample"],
+      "maxlen" => [@max_points]
+    }
+
+    since = %{
+      "type" => "struct",
+      "members" => %{
+        "acquisition" => %{"type" => "double"},
+        "start" => %{"type" => "int"},
+        "total" => %{"type" => "int"},
+        "complete" => %{"type" => "bool"},
+        "data" => %{get_data | "maxlen" => [@max_chunk]}
+      }
+    }
+
+    channels =
+      for {_role, name} <- @roles do
+        %{
+          name: name,
+          interface_classes: ["_BufferedAcquisitionChannel", "AcquisitionChannel", "Readable"],
+          custom_properties: %{},
+          commands: [
+            %{name: "_get_data", argument: nil, result: get_data},
+            %{name: "_get_data_since", argument: %{"type" => "int"}, result: since}
+          ],
+          parameters: []
+        }
+      end
+
+    [controller | channels]
+  end
+
+  # sample k of each channel: t = k/2, u = k, i = 2k (+ 1000 per later acquisition)
+  defp sample("queue_t", k, _offset), do: k / 2
+  defp sample("queue_u", k, offset), do: k * 1.0 + offset
+  defp sample("queue_i", k, offset), do: 2.0 * k + offset
+
+  defp start_statem(ctx) do
+    start_supervised!(
+      {FakeNodeStatem,
+       {ctx.node_id, %{state: :initialized, active: true, uuid: ctx.node.uuid}, []}}
+    )
+
+    FakeNodeStatem.set_reply(ctx.node_id, :do, fn {:do, module, command, value} ->
+      reply(ctx.fake, module, command, value)
+    end)
+  end
+
+  defp reply(fake, module, "_get_data_since", value) do
+    asked = String.to_integer(value)
+
+    %{acquisition: id, n: n, complete: complete, late: late} =
+      Agent.get_and_update(fake, fn s -> {s, %{s | late: max(s.late - 1, 0)}} end)
+
+    # a late reply to an earlier request: from index 0
+    start = if late > 0, do: 0, else: min(asked, n)
+    count = min(n - start, @max_chunk)
+    offset = (id - @t0) * 1000
+
+    blob =
+      for k <- start..(start + count - 1)//1,
+          into: <<>>,
+          do: <<sample(module, k, offset)::float-little-64>>
+
+    {:done, module, "_get_data_since",
+     [
+       %{
+         "acquisition" => id,
+         "start" => start,
+         "total" => n,
+         "complete" => complete,
+         "data" => %{"len" => [count], "blob" => Base.encode64(blob)}
+       },
+       %{t: @t0}
+     ]}
+  end
+
+  defp reply(_fake, _module, _command, _value), do: {:error, :not_found}
+
+  defp node(ctx, changes), do: Agent.update(ctx.fake, &Map.merge(&1, Map.new(changes)))
+
+  defp start_recorder(ctx, id \\ :recorder) do
+    pid =
+      start_supervised!(
+        Supervisor.child_spec({AcquisitionRecorder, ctx.node_db}, id: id, restart: :temporary)
+      )
+
+    :sys.get_state(pid)
+    pid
+  end
+
+  defp status(ctx, pid, code, t, text \\ "status") do
+    send_value_update(ctx.node_id, "queue", "status", [[code, text], %{t: t}])
+    quiet(pid)
+  end
+
+  defp poll(pid) do
+    send(pid, :poll)
+    quiet(pid)
+  end
+
+  defp quiet(pid) do
+    eventually(fn ->
+      state = :sys.get_state(pid)
+
+      state.fetch == nil and state.writes == [] and state.in_flight == nil and
+        not state.poll_due?
+    end)
+  end
+
+  defp cycles(ctx, pid) do
+    quiet(pid)
+
+    AcquisitionCycle
+    |> Ash.Query.filter(sec_node_id == ^ctx.node.uuid)
+    |> Ash.Query.sort(started_at: :asc)
+    |> Ash.Query.load(:channel_roles)
+    |> Ash.read!()
+  end
+
+  defp values(cycle_id, role) do
+    AcquisitionChannelData
+    |> Ash.Query.filter(cycle_id == ^cycle_id and role == ^role)
+    |> Ash.Query.load([:data])
+    |> Ash.read_one!()
+    |> then(&Decode.to_numbers(&1.elementtype, &1.data))
+  end
+
+  defp chunks(cycle_id),
+    do: AcquisitionChannelChunk |> Ash.Query.filter(cycle_id == ^cycle_id) |> Ash.read!()
+
+  # the `start` of each _get_data_since sent to `module`
+  defp starts(ctx, module) do
+    for {:do, ^module, "_get_data_since", value} <- FakeNodeStatem.requests(ctx.node_id),
+        do: String.to_integer(value)
+  end
+
+  defp full_gets(ctx),
+    do: for({:do, _m, "_get_data", _} <- FakeNodeStatem.requests(ctx.node_id), do: :get)
+
+  defp dt(t), do: DateTime.from_unix!(round(t * 1_000_000), :microsecond)
+
+  # -- tests -------------------------------------------------------------------------
+
+  test "a channel with _get_data_since is detected" do
+    [controller | _] = modules = modules()
+    channels = SecantService.Acquisition.recordable_channels(controller, modules)
+
+    assert SecantService.Acquisition.incremental?(channels)
+    assert Enum.all?(channels, &(&1.since["maxlen"] == [@max_chunk]))
+  end
+
+  test "chunks are stored while the cycle runs, and joined at its end", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+
+    node(ctx, n: 25)
+    poll(pid)
+
+    assert [%{state: :open, sample_count: 25, acquisition: @t0} = cycle] = cycles(ctx, pid)
+    # cut at max_chunk: fetched again at once
+    assert starts(ctx, "queue_u") == [0, 10, 20]
+    assert length(chunks(cycle.id)) == 9
+
+    node(ctx, n: 32)
+    poll(pid)
+    assert [%{state: :open, sample_count: 32}] = cycles(ctx, pid)
+    assert starts(ctx, "queue_u") == [0, 10, 20, 25]
+
+    # the node ends the acquisition; the end is fetched without waiting for a poll
+    node(ctx, n: 40, complete: true)
+    status(ctx, pid, 100, @t0 + 9, "done")
+
+    assert [%{state: :done, complete: true, truncated: false, sample_count: 40} = done] =
+             cycles(ctx, pid)
+
+    assert done.channel_roles == ["i", "t", "u"]
+    assert {done.end_status_code, done.end_status_text} == {100, "done"}
+    assert values(done.id, "u") == Enum.map(0..39, &(&1 * 1.0))
+    assert chunks(done.id) == []
+    assert full_gets(ctx) == []
+
+    # times count from the node's start of the acquisition
+    assert {:ok, [[t_us, +0.0] | _]} = AcquisitionData.aligned_rows(done.id, ["u"])
+    assert t_us == round(@t0 * 1_000_000)
+  end
+
+  test "a held cycle keeps being fetched", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+    status(ctx, pid, 150, @t0 + 2)
+    node(ctx, n: 8)
+    poll(pid)
+
+    assert [%{state: :open, sample_count: 8}] = cycles(ctx, pid)
+  end
+
+  test "prepare during a run ends the cycle once the node says it is complete", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    status(ctx, pid, 340, @t0 + 2)
+    status(ctx, pid, 150, @t0 + 3, "prepared")
+    assert [%{state: :open}] = cycles(ctx, pid)
+
+    node(ctx, n: 6, complete: true)
+    poll(pid)
+
+    assert [%{state: :done, complete: true, sample_count: 6} = cycle] = cycles(ctx, pid)
+    assert {cycle.end_status_code, cycle.ended_at} == {150, dt(@t0 + 3)}
+  end
+
+  test "complete while still BUSY waits for the status to leave BUSY", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5, complete: true)
+    poll(pid)
+
+    assert [%{state: :open}] = cycles(ctx, pid)
+
+    status(ctx, pid, 100, @t0 + 2)
+    assert [%{state: :done, complete: true, end_status_code: 100}] = cycles(ctx, pid)
+  end
+
+  @tag :capture_log
+  test "another acquisition id ends the cycle with what it has, and opens one for the new", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    # another client stopped and started again; the recorder missed the statuses
+    node(ctx, acquisition: @t0 + 1, n: 3)
+    poll(pid)
+    poll(pid)
+
+    assert [old, new] = cycles(ctx, pid)
+    assert %{state: :done, complete: false, sample_count: 5, ended_at: ended} = old
+    assert ended == dt(@t0 + 1)
+    assert values(old.id, "u") == [0.0, 1.0, 2.0, 3.0, 4.0]
+
+    assert %{state: :open, acquisition: id, sample_count: 3, started_at: started} = new
+    assert id == @t0 + 1
+    assert started == dt(@t0 + 1)
+  end
+
+  @tag :capture_log
+  test "a new cycle opening while a poll runs ends the old one with what it has", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    FakeNodeStatem.hold(ctx.node_id, :do)
+    asked = length(FakeNodeStatem.requests(ctx.node_id))
+    send(pid, :poll)
+    eventually(fn -> length(FakeNodeStatem.requests(ctx.node_id)) > asked end)
+
+    # stop and go by another client while the poll waits for its reply
+    send_value_update(ctx.node_id, "queue", "status", [[100, "stopped"], %{t: @t0 + 2}])
+    send_value_update(ctx.node_id, "queue", "status", [[300, "busy"], %{t: @t0 + 3}])
+    :sys.get_state(pid)
+    node(ctx, acquisition: @t0 + 3, n: 2)
+    FakeNodeStatem.release(ctx.node_id, :do)
+    quiet(pid)
+    poll(pid)
+
+    assert [old, new] = cycles(ctx, pid)
+    assert %{state: :done, complete: false, sample_count: 5, end_status_code: 100} = old
+    assert %{state: :open, acquisition: id, sample_count: 2} = new
+    assert id == @t0 + 3
+  end
+
+  test "a late reply is ignored", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 15)
+    poll(pid)
+
+    node(ctx, n: 18, late: 1, complete: true)
+    status(ctx, pid, 100, @t0 + 2)
+
+    assert [%{state: :done, complete: true} = cycle] = cycles(ctx, pid)
+    assert values(cycle.id, "t") == Enum.map(0..17, &(&1 / 2))
+  end
+
+  test "a full buffer ends the cycle truncated", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+
+    node(ctx, n: @max_points, complete: true)
+    status(ctx, pid, 400, @t0 + 2, "BufferFullError: buffer full after 100 samples")
+
+    assert [%{state: :done, complete: true, truncated: true, sample_count: @max_points}] =
+             cycles(ctx, pid)
+  end
+
+  test "after a restart the cycle continues from the stored index", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 25)
+    poll(pid)
+    stop_supervised!(:recorder)
+
+    pid = start_recorder(ctx, :again)
+    node(ctx, n: 27)
+    poll(pid)
+
+    assert [%{state: :open, sample_count: 27}] = cycles(ctx, pid)
+    assert starts(ctx, "queue_u") == [0, 10, 20, 25]
+  end
+
+  test "an ended cycle whose channel never answers is finalised without it", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 4)
+    poll(pid)
+
+    FakeNodeStatem.set_reply(ctx.node_id, :do, fn
+      {:do, "queue_i", _command, _value} -> {:error, :timeout}
+      {:do, module, command, value} -> reply(ctx.fake, module, command, value)
+    end)
+
+    node(ctx, complete: true)
+    status(ctx, pid, 100, @t0 + 2)
+    poll(pid)
+    poll(pid)
+
+    assert [%{state: :done, complete: false, sample_count: 4} = cycle] = cycles(ctx, pid)
+    # the samples fetched while it ran are kept
+    assert cycle.channel_roles == ["i", "t", "u"]
+    assert SecNodes.acquisition_chunks!(cycle.id) == []
+  end
+end

@@ -59,6 +59,12 @@ defmodule SecantService.SecNodes do
       define :store_acquisition_channel_data, action: :store
     end
 
+    resource SecantService.SecNodes.AcquisitionChannelChunk do
+      # the parts of a running cycle's data; see SecantService.AcquisitionRecorder
+      define :store_acquisition_chunk, action: :store
+      define :acquisition_chunks, action: :for_cycle, args: [:cycle_id]
+    end
+
     resource SecantService.SecNodes.Parameter do
       define :get_parameter,
         action: :read,
@@ -143,6 +149,17 @@ defmodule SecantService.SecNodes do
 
   @doc "Schedule the cleanup trigger now (old sessions move to the trash in the background)."
   def schedule_cleanup, do: AshOban.schedule(SecNode, :cleanup_old_nodes)
+
+  @doc "Deletes every chunk of an acquisition cycle (once they are joined into its channel data)."
+  def delete_acquisition_chunks(cycle_id) do
+    SecantService.SecNodes.AcquisitionChannelChunk
+    |> Ash.Query.filter(cycle_id == ^cycle_id)
+    |> Ash.bulk_destroy(:destroy, %{}, strategy: [:atomic, :stream], return_errors?: true)
+    |> case do
+      %Ash.BulkResult{status: :success} -> :ok
+      %Ash.BulkResult{errors: errors} -> {:error, errors}
+    end
+  end
 
   @doc "Queue schema resolution for a stored node now."
   def run_resolve_schemata(%SecNode{} = node), do: AshOban.run_trigger(node, :resolve_schemata)

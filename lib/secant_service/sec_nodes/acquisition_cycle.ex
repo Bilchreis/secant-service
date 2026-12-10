@@ -14,6 +14,12 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
   a reconnect or restart rather than right at the end.
 
   Times are the node's, from its status readings, like the readings'.
+  `acquisition` is the node's own id of the acquisition, its start time in
+  unix seconds, when the channels report one (`_get_data_since`).
+
+  While a cycle whose channels support `_get_data_since` runs, its data
+  arrives in `SecantService.SecNodes.AcquisitionChannelChunk`s and
+  `sample_count` grows; they are joined into channel data when it ends.
 
   The recorder generates the id, and every change is an upsert of the
   whole row by id (`:record`). A `:done` cycle is never changed again, and a
@@ -65,7 +71,8 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
         :truncated,
         :catch_up,
         :sample_count,
-        :data_bytes
+        :data_bytes,
+        :acquisition
       ]
 
       upsert? true
@@ -79,7 +86,8 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
         :truncated,
         :catch_up,
         :sample_count,
-        :data_bytes
+        :data_bytes,
+        :acquisition
       ]
 
       upsert_condition expr(state != :done)
@@ -159,6 +167,11 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
 
     attribute :sample_count, :integer do
       description "The common length of the cycle's aligned channels, nil if they differ."
+      public? true
+    end
+
+    attribute :acquisition, :float do
+      description "The node's id of the acquisition (its start, unix seconds), for channels fetched with `_get_data_since`."
       public? true
     end
 
