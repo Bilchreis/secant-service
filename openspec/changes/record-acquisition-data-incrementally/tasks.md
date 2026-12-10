@@ -45,10 +45,17 @@
 
 - [x] 8.1 Note only ids a reply confirmed; forget the newest id on id 0.
 - [x] 8.2 Until a cycle's id is confirmed after a reconnect, a lower id is another acquisition.
-- [x] 8.3 End the cycle when its controller enters Preparing during a run.
+- [x] 8.3 ~~End the cycle when its controller enters Preparing during a run~~ (reverted in round 4: a queue reload passes Preparing).
 - [x] 8.4 A cycle finalised from chunks keeps their acquisition id.
 
-## 9. Finish
+## 9. Council round 4
 
-- [ ] 9.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
-- [x] 9.2 Run `mix precommit` and fix every issue it reports.
+- [x] 9.1 Preparing polls at once and keeps the cycle open; a queue reload mid-run stays one cycle.
+- [x] 9.2 An ended cycle, still its controller's latest, that sees a newer id ends at that id's time and opens a cycle for it.
+- [x] 9.3 A lower id forgets the controller's newest id, also one read at start.
+- [x] 9.4 `may_adopt` answers only the running poll task.
+
+## 10. Finish
+
+- [ ] 10.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
+- [x] 10.2 Run `mix precommit` and fix every issue it reports.

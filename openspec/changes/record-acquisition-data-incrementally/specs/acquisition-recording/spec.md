@@ -10,7 +10,7 @@ A controller SHALL be fetched incrementally when every one of its recordable cha
 - **THEN** the controller is fetched once at cycle end with `get_data`
 
 ### Requirement: Incremental fetching
-While a cycle of an incrementally fetched controller is open, and after it ended until it is finalised, the service SHALL call `_get_data_since` on each channel every 2 seconds and when the cycle ends. It SHALL start at the next index it has not stored, and ask again at once while `start + n < total`. It SHALL store every reply's samples with the cycle as they arrive, so they survive a restart.
+While a cycle of an incrementally fetched controller is open, and after it ended until it is finalised, the service SHALL call `_get_data_since` on each channel every 2 seconds, when the cycle ends, and when its controller enters Preparing. It SHALL start at the next index it has not stored, and ask again at once while `start + n < total`. It SHALL store every reply's samples with the cycle as they arrive, so they survive a restart.
 
 #### Scenario: Chunks while BUSY
 - **WHEN** a cycle is open, the node holds 25 samples and its `_max_chunk` is 10
@@ -48,22 +48,26 @@ An incrementally fetched cycle SHALL keep the node's `acquisition` id from its f
 - **THEN** the cycle is done without data and without an id, and the cycle opened for B gets B's samples
 
 ### Requirement: Another acquisition
-A reply with a newer id, or an older one the previous requirement doesn't treat as late, SHALL end the cycle with the samples stored so far, marked incomplete unless every channel had given its last sample. If that cycle was open, it SHALL end at the new id's time (at its own start if that is later), and a new cycle SHALL open at the new id's time with the new id. Id 0 (a node without an acquisition) SHALL end the cycle the same way without opening one, and the controller's ids seen before SHALL no longer refuse an id.
+A reply with a newer id, or an older one the previous requirement doesn't treat as late, SHALL end the cycle with the samples stored so far, marked incomplete unless every channel had given its last sample. If that cycle was open, it SHALL end at the new id's time (at its own start if that is later), and a new cycle SHALL open at the new id's time with the new id. If it had ended but is still its controller's latest cycle, it SHALL end at the new id's time if that is earlier, and a cycle SHALL be recorded for the new id the same way. Id 0 (a node without an acquisition) SHALL end the cycle without opening one. After id 0 or a lower id, the controller's ids seen before SHALL no longer refuse an id.
 
 #### Scenario: Another client restarted the acquisition
 - **WHEN** a cycle with id A and 5 stored samples is open, and a poll gets id B
 - **THEN** that cycle is done with the 5 samples and not complete, and a cycle with id B opens, starting at time B
 
 ### Requirement: End of an incremental cycle
-An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: its samples are joined into the channel data, all cut at the shortest channel, and the parts stored while it ran are deleted after the cycle is stored as done. If the cycle is still open then, it SHALL end at the controller's current status reading, unless that status is BUSY outside Preparing. An open cycle SHALL end at once when its controller enters Preparing (`prepare` ends the node's acquisition), and its end SHALL be fetched at once.
+An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: its samples are joined into the channel data, all cut at the shortest channel, and the parts stored while it ran are deleted after the cycle is stored as done. If the cycle is still open then, it SHALL end at the controller's current status reading, unless that status is BUSY outside Preparing. Preparing alone SHALL NOT end a cycle: nodebook passes it within one acquisition when it reloads its queue.
 
 #### Scenario: prepare during a run
 - **WHEN** the controller goes BUSY → 340 PREPARING → 150 PREPARED and the node then reports the acquisition complete
-- **THEN** the cycle ends at the PREPARING reading and is finalised as complete
+- **THEN** the cycle ends at the PREPARED reading and is finalised as complete
+
+#### Scenario: Queue reload during a run
+- **WHEN** the controller goes BUSY → 340 PREPARING → BUSY with the same acquisition id
+- **THEN** the cycle stays open and gets every sample of the acquisition
 
 #### Scenario: A short acquisition after prepare
-- **WHEN** after `prepare` during a run, `go` starts acquisition B, which ends before the next poll
-- **THEN** B gets its own cycle with its samples
+- **WHEN** after `prepare` during a run the poll at Preparing fails, and `go` starts acquisition B, which ends before the next poll
+- **THEN** the first cycle ends at B's time with what it has, and B gets its own cycle with its samples
 
 #### Scenario: No samples
 - **WHEN** an acquisition ends with `total` 0 on every channel

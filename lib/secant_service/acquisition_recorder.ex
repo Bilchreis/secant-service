@@ -100,12 +100,13 @@ defmodule SecantService.AcquisitionRecorder do
   A cycle is finalised once every channel has reported `complete` and given
   its last sample (a channel stays done when a later poll of it fails). An
   open cycle then ends at the controller's current status, unless that is
-  still BUSY. An open cycle also ends when its controller enters Preparing:
-  `prepare` during a run ends the acquisition without passing IDLE, and a
-  `go` after it opens a new cycle. A newer acquisition id ends the cycle
-  with the samples it has (`complete: false` unless every channel was
-  done), and an open one's controller gets a cycle for the new acquisition;
-  id 0 (the node restarted) only ends it, and forgets the controller's
+  still BUSY. Entering Preparing polls at once: `prepare` during a run ends
+  the acquisition without passing IDLE (the node reports it complete first),
+  while nodebook reloading its queue mid-run passes Preparing within one
+  acquisition. A newer acquisition id ends the cycle with the samples it has
+  (`complete: false` unless every channel was done), and gets a cycle of its
+  own if the ended one was its controller's latest. Id 0 (the node
+  restarted) only ends it. Id 0 or a lower id forgets the controller's
   newest id. A new cycle opening,
   or an ended cycle still missing samples after #{@poll_tries} polls, also
   finalises it with what it has. Finalising joins each channel's chunks of
@@ -309,10 +310,20 @@ defmodule SecantService.AcquisitionRecorder do
 
   def handle_info(:settle, state), do: {:noreply, state |> settle() |> run()}
 
-  def handle_info({:may_adopt, pid, cycle_id, id}, state) do
+  # The poll task asks whether a cycle may take an id; a question of a
+  # stopped poll (still queued) is answered no.
+  def handle_info(
+        {:may_adopt, pid, cycle_id, id},
+        %{fetch: %{kind: :poll, task: %{pid: pid}}} = state
+      ) do
     {answer, state} = may_adopt(state, cycle_id, id)
     send(pid, {:may_adopt, cycle_id, id, answer})
     {:noreply, run(state)}
+  end
+
+  def handle_info({:may_adopt, pid, cycle_id, id}, state) do
+    send(pid, {:may_adopt, cycle_id, id, false})
+    {:noreply, state}
   end
 
   def handle_info(:poll, state) do
@@ -659,10 +670,11 @@ defmodule SecantService.AcquisitionRecorder do
         c.open != nil and not busy?(code) and not prepared?(code) ->
           close(state, module, code, text, at, [])
 
-        # prepare during a run ends the node's acquisition: the cycle ends
-        # here, and its end is fetched at once (a quick `go` clears it)
+        # `prepare` during a run ends the node's acquisition (complete
+        # before PREPARING), a queue reload mid-run doesn't: poll at once,
+        # and the cycle ends here only if the node says it is complete
         c.open != nil and preparing?(code) and c.incremental? ->
-          close(state, module, code, text, at, [])
+          %{state | poll_due?: true}
 
         true ->
           state
@@ -1435,9 +1447,34 @@ defmodule SecantService.AcquisitionRecorder do
 
     state =
       case where do
-        :open -> close(state, module, nil, nil, ended, [])
-        :pending -> state
+        :open ->
+          close(state, module, nil, nil, ended, [])
+
+        # the new acquisition started before the status ended this one
+        :pending when id > cycle.acquisition ->
+          if cycle.ended_at != nil and DateTime.compare(ended, cycle.ended_at) == :lt,
+            do: end_earlier(state, cycle, ended),
+            else: state
+
+        :pending ->
+          state
       end
+
+    # an id below the cycle's: the node restarted, its ids seen before
+    # don't refuse the ones to come
+    state =
+      if cycle.acquisition != nil and id < cycle.acquisition,
+        do: put_in(state.controllers[module].acquisition, nil),
+        else: state
+
+    # an ended cycle that is still its controller's latest: the new
+    # acquisition has no cycle yet (a short one after `prepare`, ended
+    # before a poll saw its id)
+    newest = state.controllers[module].acquisition
+
+    latest? =
+      where == :open or
+        (not cycle.finalise and (newest == nil or id > newest) and latest_cycle?(state, cycle))
 
     # a cycle that had every sample lost nothing
     lost? = not all_done?(state, cycle)
@@ -1449,20 +1486,13 @@ defmodule SecantService.AcquisitionRecorder do
           "Acquisition cycle #{cycle.id} of #{module} lost its end: the node has another acquisition"
         )
 
-    case where do
-      :open when id > 0 ->
+    if id > 0 and latest?,
+      do:
         state
         |> open(module, at, %{acquisition: id, confirmed: true})
         |> note_acquisition(module, id)
-        |> Map.put(:poll_due?, true)
-
-      # the node restarted: its next ids may be lower
-      _ when id == 0 ->
-        put_in(state.controllers[module].acquisition, nil)
-
-      _ ->
-        state
-    end
+        |> Map.put(:poll_due?, true),
+      else: state
   end
 
   defp next(state, :pending, cycle, true, nil),
@@ -1489,6 +1519,21 @@ defmodule SecantService.AcquisitionRecorder do
   end
 
   defp next(state, :open, _cycle, false, nil), do: state
+
+  defp end_earlier(state, cycle, at) do
+    updated = %{cycle | ended_at: at, end_status_code: nil, end_status_text: nil}
+    state |> put_cycle(:pending, updated) |> enqueue(row(state, updated, :pending))
+  end
+
+  # no open cycle of its controller, and no other cycle of it started later
+  defp latest_cycle?(state, cycle) do
+    state.controllers[cycle.controller].open == nil and
+      not Enum.any?(
+        state.pending,
+        &(&1.controller == cycle.controller and &1.id != cycle.id and
+            DateTime.compare(&1.started_at, cycle.started_at) != :lt)
+      )
+  end
 
   defp all_done?(state, cycle) do
     roles = Enum.map(state.controllers[cycle.controller].channels, & &1.role)

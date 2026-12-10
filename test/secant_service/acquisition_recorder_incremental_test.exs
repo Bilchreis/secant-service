@@ -283,7 +283,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     assert [%{state: :open, sample_count: 8}] = cycles(ctx, pid)
   end
 
-  test "prepare during a run ends the cycle, and its end is fetched until complete", ctx do
+  test "prepare during a run ends the cycle once the node says it is complete", ctx do
     pid = start_recorder(ctx)
     status(ctx, pid, 100, @t0)
     status(ctx, pid, 300, @t0 + 1)
@@ -292,34 +292,57 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     status(ctx, pid, 340, @t0 + 2)
     status(ctx, pid, 150, @t0 + 3, "prepared")
-    assert [%{state: :pending}] = cycles(ctx, pid)
+    assert [%{state: :open}] = cycles(ctx, pid)
 
     node(ctx, n: 6, complete: true)
     poll(pid)
 
     assert [%{state: :done, complete: true, sample_count: 6} = cycle] = cycles(ctx, pid)
-    assert {cycle.end_status_code, cycle.ended_at} == {340, dt(@t0 + 2)}
+    assert {cycle.end_status_code, cycle.ended_at} == {150, dt(@t0 + 3)}
   end
 
-  @tag :capture_log
-  test "a short acquisition after prepare during a run gets its own cycle", ctx do
+  test "a queue reload during a run (PREPARING, same acquisition) keeps the cycle", ctx do
     pid = start_recorder(ctx)
     status(ctx, pid, 100, @t0)
     status(ctx, pid, 300, @t0 + 1)
     node(ctx, n: 5)
     poll(pid)
 
+    status(ctx, pid, 340, @t0 + 2, "loading queue")
+    node(ctx, n: 6)
+    status(ctx, pid, 300, @t0 + 3)
+    node(ctx, n: 12, complete: true)
+    status(ctx, pid, 100, @t0 + 9)
+
+    assert [%{state: :done, complete: true, sample_count: 12, end_status_code: 100}] =
+             cycles(ctx, pid)
+  end
+
+  @tag :capture_log
+  test "a short acquisition after prepare, ended before a poll saw it, gets its own cycle",
+       ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    # the poll at PREPARING fails; go starts B, which ends before the next poll
+    node(ctx, complete: true, fail: Map.values(@roles))
     status(ctx, pid, 340, @t0 + 2, "preparing")
     status(ctx, pid, 150, @t0 + 3, "prepared")
-    # go: an acquisition that ends before the next poll
-    node(ctx, acquisition: @t0 + 4, n: 2, complete: true)
+    node(ctx, acquisition: @t0 + 4, n: 2, complete: true, fail: [])
     status(ctx, pid, 300, @t0 + 4)
     status(ctx, pid, 100, @t0 + 5)
     poll(pid)
 
     assert [first, second] = cycles(ctx, pid)
-    assert %{state: :done, sample_count: 5, end_status_code: 340} = first
-    assert %{state: :done, complete: true, sample_count: 2, acquisition: id} = second
+    assert %{state: :done, complete: false, sample_count: 5, end_status_code: nil} = first
+    assert first.ended_at == dt(@t0 + 4)
+
+    assert %{state: :done, complete: true, sample_count: 2, acquisition: id, end_status_code: 100} =
+             second
+
     assert id == @t0 + 4
   end
 
@@ -644,6 +667,31 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
              cycles(ctx, pid)
 
     assert id == @t0 + 10
+  end
+
+  @tag :capture_log
+  test "an unfinished cycle's id read at start doesn't refuse a restarted node's later ids",
+       ctx do
+    SecNodes.record_acquisition_cycle!(%{
+      id: Ecto.UUID.generate(),
+      sec_node_id: ctx.node.uuid,
+      controller: "queue",
+      started_at: dt(@t0 + 50),
+      acquisition: @t0 + 50,
+      state: :open
+    })
+
+    # while the service was down, the node restarted with its clock set back
+    node(ctx, acquisition: @t0 + 10, n: 4, complete: true)
+    pid = start_recorder(ctx)
+    poll(pid)
+    status(ctx, pid, 100, @t0 + 12)
+
+    node(ctx, acquisition: @t0 + 20, n: 3, complete: false)
+    status(ctx, pid, 300, @t0 + 20)
+    poll(pid)
+
+    assert Enum.any?(cycles(ctx, pid), &match?(%{state: :open, sample_count: 3}, &1))
   end
 
   test "a cycle that had every sample stays complete when a newer id ends it", ctx do
