@@ -41,14 +41,14 @@ A `_get_data_since` reply whose `start` is not `min(index asked for, total)`, or
 - **THEN** that cycle is done with what it has, and a cycle with id C opens
 
 ### Requirement: Acquisition identity
-An incrementally fetched cycle SHALL keep the node's `acquisition` id from its first accepted reply. It SHALL NOT take an id once a newer cycle of its controller has opened, an id not newer than one a reply confirmed since recording last became possible, an id another cycle of its controller has, or an id later than its own end. A refused id that is not newer SHALL be logged. An open cycle given an id later than its start SHALL end at that id's time, and a cycle SHALL open for the id.
+An incrementally fetched cycle SHALL keep the node's `acquisition` id from its first accepted reply. It SHALL NOT take an id once a newer cycle of its controller has opened, an id not newer than one a reply confirmed since recording last became possible, an id another cycle of its controller has, or an id later than its own end. A refused id that is not newer SHALL be logged. A cycle given an id later than its start SHALL end at that id's time, and a cycle SHALL open for the id; for an ended cycle, only if it is still its controller's latest.
 
 #### Scenario: A short cycle and the next go
 - **WHEN** a cycle ends before any poll, and another client's `go` starts acquisition B before the cycle's first reply arrives
 - **THEN** the cycle is done without data and without an id, and the cycle opened for B gets B's samples
 
 ### Requirement: Another acquisition
-A reply with a newer id, or an older one the previous requirement doesn't treat as late, SHALL end the cycle with the samples stored so far, marked incomplete unless every channel had given its last sample. If that cycle was open, it SHALL end at the new id's time (at its own start if that is later), and a new cycle SHALL open at the new id's time with the new id. If it had ended but is still its controller's latest cycle, it SHALL end at the new id's time if that is earlier, and a cycle SHALL be recorded for the new id the same way. Id 0 (a node without an acquisition) SHALL end the cycle without opening one. After id 0 or a lower id, the controller's ids seen before SHALL no longer refuse an id.
+A reply with a newer id, or an older one the previous requirement doesn't treat as late, SHALL end the cycle with the samples stored so far, marked incomplete unless every channel had given its last sample. If that cycle was open, it SHALL end at the new id's time (at its own start if that is later), and a new cycle SHALL open at the new id's time with the new id. If it had ended but is still its controller's latest cycle, it SHALL end at the new id's time if that is earlier, and a cycle SHALL be recorded for the new id the same way. Id 0 (a node without an acquisition) SHALL end the cycle without opening one, also a cycle without an id yet. After id 0 or a lower id, the controller's ids seen before SHALL no longer refuse an id.
 
 #### Scenario: Another client restarted the acquisition
 - **WHEN** a cycle with id A and 5 stored samples is open, and a poll gets id B

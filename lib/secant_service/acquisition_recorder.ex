@@ -93,10 +93,10 @@ defmodule SecantService.AcquisitionRecorder do
   newest since recording last became possible or that another of its cycles
   has, and not one that started after the cycle ended (the id is the start
   time on the node's clock, the one the status timestamps use). The last
-  check refuses a new `go`'s id even before its BUSY status arrives. An
-  open cycle given an id that started after it missed that BUSY (it stayed
-  open through `prepare` and `go`): it ends at the id's time, and a cycle
-  opens for the id. The cycle's
+  check refuses a new `go`'s id even before its BUSY status arrives. A
+  cycle given an id that started after it missed that BUSY (it stayed open
+  through `prepare` and `go`): it ends at the id's time, and a cycle opens
+  for the id (for an ended cycle, only if it is its controller's latest). The cycle's
   `sample_count` is the smallest index reached over its channels, so the
   cycle list shows it growing.
 
@@ -125,7 +125,9 @@ defmodule SecantService.AcquisitionRecorder do
   At start, the session's unfinished cycles are read back (again, with
   backoff, while the database can't be reached) and settled against the controllers'
   current status (`NodeValues`). Only the newest unfinished cycle of a
-  controller is kept; an older one can't get data any more. An open cycle of a
+  controller is kept (its open one, else the last recorded: start times are
+  the node's clock, which may step back); an older one can't get data any
+  more. An open cycle of a
   controller no longer BUSY ends at that status reading, a pending one of a
   BUSY controller is done without data, and a BUSY controller without an
   open cycle gets one. A pending cycle found at start, one that was pending
@@ -526,9 +528,14 @@ defmodule SecantService.AcquisitionRecorder do
         })
       end)
 
-    # oldest first: a later cycle of a controller cleared its buffers
-    newest = Map.new(records, &{&1.controller, &1.id})
-    {kept, stale} = Enum.split_with(records, &(newest[&1.controller] == &1.id))
+    # a later cycle of a controller cleared its buffers: its open one, or the
+    # last recorded (start times are the node's clock, which may step back)
+    latest =
+      records
+      |> Enum.group_by(& &1.controller)
+      |> Map.new(fn {module, rs} -> {module, latest_record(rs).id} end)
+
+    {kept, stale} = Enum.split_with(records, &(latest[&1.controller] == &1.id))
 
     state = Enum.reduce(stale, state, &abandon(&2, from_record(&1)))
     state = Enum.reduce(kept, state, &adopt/2)
@@ -536,6 +543,11 @@ defmodule SecantService.AcquisitionRecorder do
     %{state | started?: true, settle_retry: nil}
     |> open_busy_controllers()
   end
+
+  defp latest_record(records),
+    do:
+      Enum.find(records, &(&1.state == :open)) ||
+        Enum.max_by(records, & &1.inserted_at, DateTime)
 
   defp next_settle_retry(nil),
     do: Application.get_env(:secant_service, :acquisition_settle_retry, @settle_retry)
@@ -1183,6 +1195,11 @@ defmodule SecantService.AcquisitionRecorder do
       {:error, acquisition, pos} ->
         {:cont, %{acc | acquisition: acquisition, pos: Map.put(acc.pos, channel.role, pos)}}
 
+      # a reply was accepted before the error: the node confirmed the id
+      {:partial, acquisition, pos} ->
+        pos = Map.put(acc.pos, channel.role, pos)
+        {:cont, %{acc | acquisition: acquisition, seen: acquisition, pos: pos}}
+
       {:new_acquisition, id} ->
         {:halt, %{acc | new_acquisition: id}}
     end
@@ -1256,12 +1273,8 @@ defmodule SecantService.AcquisitionRecorder do
   # restarted)
   defp judge({:error, reason}, _pos, _acquisition, _confirmed?), do: {:error, reason}
 
-  defp judge({:ok, %{acquisition: id}}, _pos, nil, _confirmed?) when id <= 0,
-    do: {:error, :no_acquisition}
-
-  defp judge({:ok, %{acquisition: id}}, _pos, acquisition, _confirmed?)
-       when acquisition != nil and id <= 0,
-       do: {:new_acquisition, 0}
+  defp judge({:ok, %{acquisition: id}}, _pos, _acquisition, _confirmed?) when id <= 0,
+    do: {:new_acquisition, 0}
 
   defp judge({:ok, %{acquisition: id}}, _pos, acquisition, _confirmed?)
        when acquisition != nil and id > acquisition,
@@ -1300,14 +1313,17 @@ defmodule SecantService.AcquisitionRecorder do
 
     cond do
       store? and store_chunk(target.id, channel, r) != :ok ->
-        {:error, r.acquisition, pos}
+        {:partial, r.acquisition, pos}
 
       # cut at `_max_chunk`: more is waiting
       next < r.total and n > 0 ->
-        poll_channel(ctx, target, channel, next, {r.acquisition, true}, @late_replies)
+        case poll_channel(ctx, target, channel, next, {r.acquisition, true}, @late_replies) do
+          {:error, acquisition, pos} -> {:partial, acquisition, pos}
+          other -> other
+        end
 
       next < r.total ->
-        {:error, r.acquisition, next}
+        {:partial, r.acquisition, next}
 
       true ->
         {:ok, r.acquisition, next, r.complete}
@@ -1448,7 +1464,7 @@ defmodule SecantService.AcquisitionRecorder do
           close(state, module, nil, nil, ended, [])
 
         # the new acquisition started before the status ended this one
-        :pending when id > cycle.acquisition ->
+        :pending when is_number(cycle.acquisition) and id > cycle.acquisition ->
           if cycle.ended_at != nil and DateTime.compare(ended, cycle.ended_at) == :lt,
             do: end_earlier(state, cycle, ended),
             else: state
@@ -1460,7 +1476,7 @@ defmodule SecantService.AcquisitionRecorder do
     # an id below the cycle's: the node restarted, its ids seen before
     # don't refuse the ones to come
     state =
-      if cycle.acquisition != nil and id < cycle.acquisition,
+      if id <= 0 or (cycle.acquisition != nil and id < cycle.acquisition),
         do: put_in(state.controllers[module].acquisition, nil),
         else: state
 
@@ -1557,9 +1573,10 @@ defmodule SecantService.AcquisitionRecorder do
   # it is gone or to be finalised (a new cycle replaced it), when the id is
   # not newer than the controller's newest or another of its cycles has it,
   # or when it started after the cycle ended. A yes records the id at once.
-  # An open cycle and an id that started after it (nodebook assigns the id
-  # at `go`, before BUSY): its BUSY was missed while the cycle stayed open,
-  # so the cycle ends there and one opens for the id.
+  # A cycle and an id that started after it (nodebook assigns the id at
+  # `go`, before BUSY): its BUSY was missed while the cycle stayed open, so
+  # the cycle ends there and one opens for the id (an ended cycle only if it
+  # is still its controller's latest).
   defp may_adopt(state, cycle_id, id) do
     case locate(state, cycle_id) do
       {_where, %{acquisition: ^id}} ->
@@ -1574,10 +1591,6 @@ defmodule SecantService.AcquisitionRecorder do
               known?(state, cycle.controller, id) ->
             {false, state}
 
-          where == :open and cycle.started_at != nil and
-              DateTime.compare(from_seconds(id), cycle.started_at) == :gt ->
-            {false, replace_open(state, cycle, id)}
-
           newest != nil and id <= newest ->
             # a node's ids only grow while it runs; log it, as nothing is recorded
             Logger.warning(
@@ -1586,6 +1599,10 @@ defmodule SecantService.AcquisitionRecorder do
             )
 
             {false, state}
+
+          cycle.started_at != nil and
+              DateTime.compare(from_seconds(id), cycle.started_at) == :gt ->
+            {false, replace(state, where, cycle, id)}
 
           true ->
             updated = %{cycle | acquisition: id, confirmed: true}
@@ -1611,12 +1628,23 @@ defmodule SecantService.AcquisitionRecorder do
       Enum.any?(state.pending, &(&1.controller == module and &1.acquisition == id))
   end
 
-  defp replace_open(state, cycle, id) do
+  defp replace(state, :pending, cycle, id) do
+    if latest_cycle?(state, cycle),
+      do: state |> end_earlier(cycle, from_seconds(id)) |> start_replacing(cycle, id),
+      else: state
+  end
+
+  defp replace(state, :open, cycle, id) do
+    state
+    |> close(cycle.controller, nil, nil, from_seconds(id), [])
+    |> start_replacing(cycle, id)
+  end
+
+  defp start_replacing(state, cycle, id) do
     module = cycle.controller
     at = from_seconds(id)
 
     state
-    |> close(module, nil, nil, at, [])
     |> update_pending(cycle.id, &%{&1 | finalise: true, lost: true})
     |> open(module, at, %{acquisition: id, confirmed: true})
     |> note_acquisition(module, id)
