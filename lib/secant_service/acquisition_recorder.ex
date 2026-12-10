@@ -90,17 +90,22 @@ defmodule SecantService.AcquisitionRecorder do
   acquisition (a node restarted mid-run with its clock set back). A
   cycle takes its first id only when this process agrees: not once a newer
   cycle replaced it, not an id that is no newer than the controller's
-  newest since recording last became possible, and not one that started
-  after the cycle ended (the id is the start time on the node's clock, the
-  one the status timestamps use). The last check refuses a new `go`'s id
-  even before its BUSY status arrives. The cycle's
+  newest since recording last became possible or that another of its cycles
+  has, and not one that started after the cycle ended (the id is the start
+  time on the node's clock, the one the status timestamps use). The last
+  check refuses a new `go`'s id even before its BUSY status arrives. An
+  open cycle given an id that started after it missed that BUSY (it stayed
+  open through `prepare` and `go`): it ends at the id's time, and a cycle
+  opens for the id. The cycle's
   `sample_count` is the smallest index reached over its channels, so the
   cycle list shows it growing.
 
   A cycle is finalised once every channel has reported `complete` and given
   its last sample (a channel stays done when a later poll of it fails). An
   open cycle then ends at the controller's current status, unless that is
-  still BUSY. Entering Preparing polls at once: `prepare` during a run ends
+  still BUSY; once a channel is done, the node has ended the acquisition, and
+  the cycle ends there too, so a failing channel can't keep it open.
+  Entering Preparing polls at once: `prepare` during a run ends
   the acquisition without passing IDLE (the node reports it complete first),
   while nodebook reloading its queue mid-run passes Preparing within one
   acquisition. A newer acquisition id ends the cycle with the samples it has
@@ -525,13 +530,6 @@ defmodule SecantService.AcquisitionRecorder do
     newest = Map.new(records, &{&1.controller, &1.id})
     {kept, stale} = Enum.split_with(records, &(newest[&1.controller] == &1.id))
 
-    state =
-      Enum.reduce(records, state, fn record, acc ->
-        if Map.has_key?(acc.controllers, record.controller),
-          do: note_acquisition(acc, record.controller, Map.get(record, :acquisition)),
-          else: acc
-      end)
-
     state = Enum.reduce(stale, state, &abandon(&2, from_record(&1)))
     state = Enum.reduce(kept, state, &adopt/2)
 
@@ -549,7 +547,6 @@ defmodule SecantService.AcquisitionRecorder do
     cycle = from_record(record)
     %{status: code, status_text: text, status_at: at} = controllers[module]
     running? = code == nil or busy?(code) or prepared?(code)
-    state = note_acquisition(state, module, cycle.acquisition)
 
     case record.state do
       # statuses may have been missed while the recorder wasn't running
@@ -1443,7 +1440,7 @@ defmodule SecantService.AcquisitionRecorder do
         else: state.controllers[module].status_at || DateTime.utc_now()
 
     # a node restarted with its clock set back gives an id before the cycle
-    ended = Enum.max([at, cycle.started_at], DateTime)
+    ended = not_before(at, cycle.started_at)
 
     state =
       case where do
@@ -1506,19 +1503,35 @@ defmodule SecantService.AcquisitionRecorder do
   end
 
   defp next(state, :open, cycle, true, nil) do
-    module = cycle.controller
-    %{status: code, status_text: text, status_at: at} = state.controllers[module]
-
-    if busy?(code) and not preparing?(code) do
-      state
-    else
-      state
-      |> close(module, code, text, at || DateTime.utc_now(), [])
-      |> update_pending(cycle.id, &%{&1 | finalise: true})
-    end
+    if running?(state, cycle),
+      do: state,
+      else: state |> end_at_status(cycle) |> update_pending(cycle.id, &%{&1 | finalise: true})
   end
 
-  defp next(state, :open, _cycle, false, nil), do: state
+  # the node sets `complete` on every channel at once: one channel done means
+  # the acquisition ended, and the missing samples get the polls of an ended
+  # cycle (a channel that keeps failing would keep it open)
+  defp next(state, :open, cycle, false, nil) do
+    if MapSet.size(cycle.done) == 0 or running?(state, cycle),
+      do: state,
+      else: end_at_status(state, cycle)
+  end
+
+  defp not_before(at, nil), do: at
+  defp not_before(at, start), do: Enum.max([at, start], DateTime)
+
+  defp running?(state, cycle) do
+    code = state.controllers[cycle.controller].status
+    busy?(code) and not preparing?(code)
+  end
+
+  # at the controller's current status; one older than the cycle (it ended
+  # the cycle before) gives the cycle's start as its end
+  defp end_at_status(state, cycle) do
+    module = cycle.controller
+    %{status: code, status_text: text, status_at: at} = state.controllers[module]
+    close(state, module, code, text, not_before(at || DateTime.utc_now(), cycle.started_at), [])
+  end
 
   defp end_earlier(state, cycle, at) do
     updated = %{cycle | ended_at: at, end_status_code: nil, end_status_text: nil}
@@ -1542,8 +1555,11 @@ defmodule SecantService.AcquisitionRecorder do
 
   # The poll task asks whether a cycle without an id may take `id`: not when
   # it is gone or to be finalised (a new cycle replaced it), when the id is
-  # not newer than the controller's newest, or when it started after the
-  # cycle ended. A yes records the id at once.
+  # not newer than the controller's newest or another of its cycles has it,
+  # or when it started after the cycle ended. A yes records the id at once.
+  # An open cycle and an id that started after it (nodebook assigns the id
+  # at `go`, before BUSY): its BUSY was missed while the cycle stayed open,
+  # so the cycle ends there and one opens for the id.
   defp may_adopt(state, cycle_id, id) do
     case locate(state, cycle_id) do
       {_where, %{acquisition: ^id}} ->
@@ -1554,8 +1570,13 @@ defmodule SecantService.AcquisitionRecorder do
 
         cond do
           id <= 0 or
-              (cycle.ended_at != nil and DateTime.compare(from_seconds(id), cycle.ended_at) == :gt) ->
+            (cycle.ended_at != nil and DateTime.compare(from_seconds(id), cycle.ended_at) == :gt) or
+              known?(state, cycle.controller, id) ->
             {false, state}
+
+          where == :open and cycle.started_at != nil and
+              DateTime.compare(from_seconds(id), cycle.started_at) == :gt ->
+            {false, replace_open(state, cycle, id)}
 
           newest != nil and id <= newest ->
             # a node's ids only grow while it runs; log it, as nothing is recorded
@@ -1581,6 +1602,25 @@ defmodule SecantService.AcquisitionRecorder do
       _ ->
         {false, state}
     end
+  end
+
+  defp known?(state, module, id) do
+    open = state.controllers[module].open
+
+    (open != nil and open.acquisition == id) or
+      Enum.any?(state.pending, &(&1.controller == module and &1.acquisition == id))
+  end
+
+  defp replace_open(state, cycle, id) do
+    module = cycle.controller
+    at = from_seconds(id)
+
+    state
+    |> close(module, nil, nil, at, [])
+    |> update_pending(cycle.id, &%{&1 | finalise: true, lost: true})
+    |> open(module, at, %{acquisition: id, confirmed: true})
+    |> note_acquisition(module, id)
+    |> Map.put(:poll_due?, true)
   end
 
   defp locate(state, id) do

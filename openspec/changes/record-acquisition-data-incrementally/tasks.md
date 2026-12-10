@@ -55,7 +55,14 @@
 - [x] 9.3 A lower id forgets the controller's newest id, also one read at start.
 - [x] 9.4 `may_adopt` answers only the running poll task.
 
-## 10. Finish
+## 10. Council round 5
 
-- [ ] 10.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
-- [x] 10.2 Run `mix precommit` and fix every issue it reports.
+- [x] 10.1 An open cycle with a channel complete ends at the current status unless BUSY, so a failing channel can't keep it open.
+- [x] 10.2 Stored cycles' ids are not noted as the newest at start; an id another known cycle has is refused.
+- [x] 10.3 An open cycle offered an id later than its start ends there, and a cycle opens for the id.
+- [x] 10.4 A cycle doesn't end at a status older than its start.
+
+## 11. Finish
+
+- [ ] 11.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
+- [x] 11.2 Run `mix precommit` and fix every issue it reports.

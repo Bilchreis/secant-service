@@ -41,7 +41,7 @@ A `_get_data_since` reply whose `start` is not `min(index asked for, total)`, or
 - **THEN** that cycle is done with what it has, and a cycle with id C opens
 
 ### Requirement: Acquisition identity
-An incrementally fetched cycle SHALL keep the node's `acquisition` id from its first accepted reply. It SHALL NOT take an id once a newer cycle of its controller has opened, an id not newer than one an earlier cycle got since recording last became possible, or an id later than its own end. A refused id that is not newer SHALL be logged.
+An incrementally fetched cycle SHALL keep the node's `acquisition` id from its first accepted reply. It SHALL NOT take an id once a newer cycle of its controller has opened, an id not newer than one a reply confirmed since recording last became possible, an id another cycle of its controller has, or an id later than its own end. A refused id that is not newer SHALL be logged. An open cycle given an id later than its start SHALL end at that id's time, and a cycle SHALL open for the id.
 
 #### Scenario: A short cycle and the next go
 - **WHEN** a cycle ends before any poll, and another client's `go` starts acquisition B before the cycle's first reply arrives
@@ -55,7 +55,7 @@ A reply with a newer id, or an older one the previous requirement doesn't treat 
 - **THEN** that cycle is done with the 5 samples and not complete, and a cycle with id B opens, starting at time B
 
 ### Requirement: End of an incremental cycle
-An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: its samples are joined into the channel data, all cut at the shortest channel, and the parts stored while it ran are deleted after the cycle is stored as done. If the cycle is still open then, it SHALL end at the controller's current status reading, unless that status is BUSY outside Preparing. Preparing alone SHALL NOT end a cycle: nodebook passes it within one acquisition when it reloads its queue.
+An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: its samples are joined into the channel data, all cut at the shortest channel, and the parts stored while it ran are deleted after the cycle is stored as done. If the cycle is still open then, it SHALL end at the controller's current status reading (at its own start, if that reading is older), unless that status is BUSY outside Preparing. An open cycle with at least one channel complete SHALL end the same way, and is then finalised like any ended cycle. Preparing alone SHALL NOT end a cycle: nodebook passes it within one acquisition when it reloads its queue.
 
 #### Scenario: prepare during a run
 - **WHEN** the controller goes BUSY → 340 PREPARING → 150 PREPARED and the node then reports the acquisition complete

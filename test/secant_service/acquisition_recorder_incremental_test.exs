@@ -151,6 +151,11 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
      ]}
   end
 
+  defp start_values(ctx, code, t) do
+    values = %{"queue" => %{"status" => %{data_report: [[code, "status"], %{t: t}]}}}
+    start_supervised!({SecantService.FakeNodeValues, {ctx.node_id, values}})
+  end
+
   defp node(ctx, changes), do: Agent.update(ctx.fake, &Map.merge(&1, Map.new(changes)))
 
   defp start_recorder(ctx, id \\ :recorder) do
@@ -692,6 +697,87 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     poll(pid)
 
     assert Enum.any?(cycles(ctx, pid), &match?(%{state: :open, sample_count: 3}, &1))
+  end
+
+  @tag :capture_log
+  test "a stored cycle's id doesn't refuse a restarted node's lower id at start", ctx do
+    SecNodes.record_acquisition_cycle!(%{
+      id: Ecto.UUID.generate(),
+      sec_node_id: ctx.node.uuid,
+      controller: "queue",
+      started_at: dt(@t0 + 50),
+      ended_at: dt(@t0 + 60),
+      acquisition: @t0 + 50,
+      state: :pending
+    })
+
+    # the node restarted with its clock set back and is BUSY with C
+    node(ctx, acquisition: @t0 + 10, n: 4)
+    start_values(ctx, 300, @t0 + 11)
+    pid = start_recorder(ctx)
+    poll(pid)
+
+    assert [%{state: :open, acquisition: id, sample_count: 4}, %{state: :done}] =
+             cycles(ctx, pid)
+
+    assert id == @t0 + 10
+  end
+
+  @tag :capture_log
+  test "a cycle the node ended is closed when a channel keeps failing", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    node(ctx, complete: true, fail: ["queue_i"])
+    status(ctx, pid, 340, @t0 + 2, "preparing")
+    status(ctx, pid, 150, @t0 + 3, "prepared")
+    for _ <- 1..3, do: poll(pid)
+
+    assert [%{state: :done, complete: false, end_status_code: 340}] = cycles(ctx, pid)
+  end
+
+  @tag :capture_log
+  test "an open cycle without an id ends at a later acquisition's start", ctx do
+    pid = start_recorder(ctx)
+    node(ctx, fail: Map.values(@roles))
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    status(ctx, pid, 340, @t0 + 2, "preparing")
+    status(ctx, pid, 150, @t0 + 3, "prepared")
+    # go: B's BUSY doesn't open a cycle, A's is still open
+    node(ctx, acquisition: @t0 + 4, n: 2, fail: [])
+    status(ctx, pid, 300, @t0 + 4)
+    poll(pid)
+
+    assert [first, second] = cycles(ctx, pid)
+    assert %{state: :done, complete: false, acquisition: nil} = first
+    assert first.ended_at == dt(@t0 + 4)
+    assert %{state: :open, sample_count: 2, acquisition: id} = second
+    assert id == @t0 + 4
+  end
+
+  @tag :capture_log
+  test "a cycle opened from an ended one doesn't end before its start", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+    status(ctx, pid, 100, @t0 + 2)
+
+    node(ctx, acquisition: @t0 + 10, n: 3, complete: true)
+    poll(pid)
+
+    assert [_first, %{state: :done, complete: true, sample_count: 3} = second] =
+             cycles(ctx, pid)
+
+    assert second.ended_at == dt(@t0 + 10)
   end
 
   test "a cycle that had every sample stays complete when a newer id ends it", ctx do
