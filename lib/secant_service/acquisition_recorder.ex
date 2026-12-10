@@ -85,6 +85,9 @@ defmodule SecantService.AcquisitionRecorder do
   node's id of the acquisition (its start time; ids only grow), kept as the
   cycle's `acquisition` and on each chunk. A reply whose `start` is not the
   index asked for, or whose id is older, is a late one and is ignored. A
+  late reply can't cross a reconnect, though: until a reply confirms a
+  cycle's id after recording became possible again, an older id is another
+  acquisition (a node restarted mid-run with its clock set back). A
   cycle takes its first id only when this process agrees: not once a newer
   cycle replaced it, not an id that is no newer than the controller's
   newest since recording last became possible, and not one that started
@@ -97,10 +100,13 @@ defmodule SecantService.AcquisitionRecorder do
   A cycle is finalised once every channel has reported `complete` and given
   its last sample (a channel stays done when a later poll of it fails). An
   open cycle then ends at the controller's current status, unless that is
-  still BUSY: `prepare` during a run ends an acquisition without passing
-  IDLE. A newer acquisition id ends the cycle with the samples it has
-  (`complete: false`), and an open one's controller gets a cycle for the new
-  acquisition; id 0 (the node restarted) only ends it. A new cycle opening,
+  still BUSY. An open cycle also ends when its controller enters Preparing:
+  `prepare` during a run ends the acquisition without passing IDLE, and a
+  `go` after it opens a new cycle. A newer acquisition id ends the cycle
+  with the samples it has (`complete: false` unless every channel was
+  done), and an open one's controller gets a cycle for the new acquisition;
+  id 0 (the node restarted) only ends it, and forgets the controller's
+  newest id. A new cycle opening,
   or an ended cycle still missing samples after #{@poll_tries} polls, also
   finalises it with what it has. Finalising joins each channel's chunks of
   the cycle's acquisition, cut at the shortest channel so the channels stay
@@ -425,14 +431,15 @@ defmodule SecantService.AcquisitionRecorder do
 
     cond do
       # the node may have restarted with its clock set back: its ids
-      # needn't be newer than the ones seen before
+      # needn't be newer than the ones seen before, and a cycle's id holds
+      # only once the node confirms it
       now? and not was? ->
         %{
           state
           | possible_since: DateTime.utc_now(),
             possible_since_mono: System.monotonic_time(:millisecond),
-            controllers:
-              Map.new(state.controllers, fn {name, c} -> {name, %{c | acquisition: nil}} end)
+            controllers: Map.new(state.controllers, fn {name, c} -> {name, unconfirm(c)} end),
+            pending: Enum.map(state.pending, &%{&1 | confirmed: false})
         }
 
       # what ends after this may belong to an acquisition started meanwhile
@@ -608,7 +615,8 @@ defmodule SecantService.AcquisitionRecorder do
 
   # A cycle, with what the fetching of `_get_data_since` channels keeps:
   # the node's acquisition id, the next index of each role (nil: read the
-  # stored chunks), the roles the node has given every sample of, the polls
+  # stored chunks), whether the node confirmed that id since recording last
+  # became possible, the roles the node has given every sample of, the polls
   # of an ended cycle not done yet, and whether it is to be finalised and
   # lost samples (its acquisition was replaced before every sample came).
   defp cycle(fields) do
@@ -621,6 +629,7 @@ defmodule SecantService.AcquisitionRecorder do
         acquisition: nil,
         sample_count: nil,
         pos: nil,
+        confirmed: false,
         done: MapSet.new(),
         tries: 0,
         finalise: false,
@@ -650,9 +659,10 @@ defmodule SecantService.AcquisitionRecorder do
         c.open != nil and not busy?(code) and not prepared?(code) ->
           close(state, module, code, text, at, [])
 
-        # prepare during a run ends the node's acquisition: fetch its end now
+        # prepare during a run ends the node's acquisition: the cycle ends
+        # here, and its end is fetched at once (a quick `go` clears it)
         c.open != nil and preparing?(code) and c.incremental? ->
-          %{state | poll_due?: true}
+          close(state, module, code, text, at, [])
 
         true ->
           state
@@ -1096,6 +1106,7 @@ defmodule SecantService.AcquisitionRecorder do
       %{
         id: cycle.id,
         acquisition: cycle.acquisition,
+        confirmed: cycle.confirmed,
         pos: cycle.pos,
         channels: state.controllers[cycle.controller].channels
       }
@@ -1127,7 +1138,8 @@ defmodule SecantService.AcquisitionRecorder do
   @doc false
   # Runs in the poll task: for each cycle, every channel from its next
   # index until it has caught up, storing each chunk. Returns per cycle
-  # %{id, acquisition, pos, done, new_acquisition}.
+  # %{id, acquisition, seen, pos, done, new_acquisition}; `seen` is the id
+  # a reply of this poll confirmed.
   def poll(ctx), do: Enum.map(ctx.cycles, &poll_cycle(ctx, &1))
 
   defp poll_cycle(ctx, target) do
@@ -1137,6 +1149,7 @@ defmodule SecantService.AcquisitionRecorder do
     result = %{
       id: target.id,
       acquisition: acquisition,
+      seen: nil,
       pos: pos,
       done: MapSet.new(),
       new_acquisition: nil
@@ -1150,11 +1163,13 @@ defmodule SecantService.AcquisitionRecorder do
   defp poll_role(ctx, target, channel, acc) do
     from = Map.get(acc.pos, channel.role, 0)
 
-    case poll_channel(ctx, target, channel, from, acc.acquisition, @late_replies) do
+    confirmed? = target.confirmed or acc.seen != nil
+
+    case poll_channel(ctx, target, channel, from, {acc.acquisition, confirmed?}, @late_replies) do
       {:ok, acquisition, pos, complete?} ->
         done = if complete?, do: MapSet.put(acc.done, channel.role), else: acc.done
         pos = Map.put(acc.pos, channel.role, pos)
-        {:cont, %{acc | acquisition: acquisition, pos: pos, done: done}}
+        {:cont, %{acc | acquisition: acquisition, seen: acquisition, pos: pos, done: done}}
 
       {:error, acquisition, pos} ->
         {:cont, %{acc | acquisition: acquisition, pos: Map.put(acc.pos, channel.role, pos)}}
@@ -1195,15 +1210,18 @@ defmodule SecantService.AcquisitionRecorder do
   # reply was cut at `_max_chunk`, ignore a reply whose `start` is not the
   # one asked for or whose id is older (a late reply), and stop at another
   # acquisition. A cycle takes its first id only when the recorder agrees.
-  defp poll_channel(ctx, target, channel, pos, acquisition, late) do
+  # Until a reply confirms the cycle's id after recording became possible
+  # again, any other id is another acquisition: a reply on the new
+  # connection is not late, and a restarted node's ids may be lower.
+  defp poll_channel(ctx, target, channel, pos, {acquisition, confirmed?} = known, late) do
     {reply, _bytes} = measure(ctx, channel, fn -> since(ctx, channel, pos) end)
 
-    case judge(reply, pos, acquisition) do
+    case judge(reply, pos, acquisition, confirmed?) do
       {:new_acquisition, _id} = new ->
         new
 
       :late when late > 0 ->
-        poll_channel(ctx, target, channel, pos, acquisition, late - 1)
+        poll_channel(ctx, target, channel, pos, known, late - 1)
 
       :late ->
         {:error, acquisition, pos}
@@ -1225,25 +1243,30 @@ defmodule SecantService.AcquisitionRecorder do
     end
   end
 
-  # ids only grow; 0 means the node has no acquisition (it restarted)
-  defp judge({:error, reason}, _pos, _acquisition), do: {:error, reason}
+  # ids only grow while the node runs; 0 means it has no acquisition (it
+  # restarted)
+  defp judge({:error, reason}, _pos, _acquisition, _confirmed?), do: {:error, reason}
 
-  defp judge({:ok, %{acquisition: id}}, _pos, nil) when id <= 0,
+  defp judge({:ok, %{acquisition: id}}, _pos, nil, _confirmed?) when id <= 0,
     do: {:error, :no_acquisition}
 
-  defp judge({:ok, %{acquisition: id}}, _pos, acquisition)
+  defp judge({:ok, %{acquisition: id}}, _pos, acquisition, _confirmed?)
        when acquisition != nil and id <= 0,
        do: {:new_acquisition, 0}
 
-  defp judge({:ok, %{acquisition: id}}, _pos, acquisition)
+  defp judge({:ok, %{acquisition: id}}, _pos, acquisition, _confirmed?)
        when acquisition != nil and id > acquisition,
        do: {:new_acquisition, id}
 
-  defp judge({:ok, %{acquisition: id}}, _pos, acquisition)
+  defp judge({:ok, %{acquisition: id}}, _pos, acquisition, true)
        when acquisition != nil and id < acquisition,
        do: :late
 
-  defp judge({:ok, r}, pos, _acquisition),
+  defp judge({:ok, %{acquisition: id}}, _pos, acquisition, false)
+       when acquisition != nil and id < acquisition,
+       do: {:new_acquisition, id}
+
+  defp judge({:ok, r}, pos, _acquisition, _confirmed?),
     do: if(r.start == min(pos, r.total), do: {:accept, r}, else: :late)
 
   # Asks the recorder whether the cycle may take `id` as its acquisition
@@ -1272,7 +1295,7 @@ defmodule SecantService.AcquisitionRecorder do
 
       # cut at `_max_chunk`: more is waiting
       next < r.total and n > 0 ->
-        poll_channel(ctx, target, channel, next, r.acquisition, @late_replies)
+        poll_channel(ctx, target, channel, next, {r.acquisition, true}, @late_replies)
 
       next < r.total ->
         {:error, r.acquisition, next}
@@ -1378,6 +1401,7 @@ defmodule SecantService.AcquisitionRecorder do
         updated = %{
           cycle
           | acquisition: result.acquisition || cycle.acquisition,
+            confirmed: cycle.confirmed or result.seen != nil,
             pos: pos,
             done: MapSet.union(cycle.done, result.done),
             sample_count: sample_count
@@ -1386,7 +1410,7 @@ defmodule SecantService.AcquisitionRecorder do
         state =
           state
           |> put_cycle(where, updated)
-          |> note_acquisition(module, updated.acquisition)
+          |> note_acquisition(module, result.seen)
 
         state =
           if {updated.acquisition, updated.sample_count} !=
@@ -1406,9 +1430,12 @@ defmodule SecantService.AcquisitionRecorder do
         do: from_seconds(id),
         else: state.controllers[module].status_at || DateTime.utc_now()
 
+    # a node restarted with its clock set back gives an id before the cycle
+    ended = Enum.max([at, cycle.started_at], DateTime)
+
     state =
       case where do
-        :open -> close(state, module, nil, nil, at, [])
+        :open -> close(state, module, nil, nil, ended, [])
         :pending -> state
       end
 
@@ -1425,9 +1452,13 @@ defmodule SecantService.AcquisitionRecorder do
     case where do
       :open when id > 0 ->
         state
-        |> open(module, at, %{acquisition: id})
+        |> open(module, at, %{acquisition: id, confirmed: true})
         |> note_acquisition(module, id)
         |> Map.put(:poll_due?, true)
+
+      # the node restarted: its next ids may be lower
+      _ when id == 0 ->
+        put_in(state.controllers[module].acquisition, nil)
 
       _ ->
         state
@@ -1491,7 +1522,7 @@ defmodule SecantService.AcquisitionRecorder do
             {false, state}
 
           true ->
-            updated = %{cycle | acquisition: id}
+            updated = %{cycle | acquisition: id, confirmed: true}
 
             state =
               state
@@ -1525,6 +1556,11 @@ defmodule SecantService.AcquisitionRecorder do
 
   defp update_pending(state, id, fun),
     do: %{state | pending: Enum.map(state.pending, &if(&1.id == id, do: fun.(&1), else: &1))}
+
+  defp unconfirm(%{open: %{} = open} = c),
+    do: %{c | acquisition: nil, open: %{open | confirmed: false}}
+
+  defp unconfirm(c), do: %{c | acquisition: nil}
 
   defp note_acquisition(state, _module, nil), do: state
 
@@ -1587,7 +1623,7 @@ defmodule SecantService.AcquisitionRecorder do
         whole? =
           not ctx.cycle.lost and Enum.all?(ctx.channels, &MapSet.member?(ctx.cycle.done, &1.role))
 
-        summary = summary(ctx, stored, whole?)
+        summary = ctx |> summary(stored, whole?) |> Map.put(:acquisition, acquisition)
 
         done = fn -> SecNodes.record_acquisition_cycle(Map.merge(ctx.row, summary)) end
 

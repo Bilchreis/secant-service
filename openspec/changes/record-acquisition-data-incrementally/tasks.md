@@ -41,7 +41,14 @@
 - [x] 7.2 A cycle with every sample stays complete when a newer id ends it.
 - [x] 7.3 Poll at once when an open cycle's controller enters Preparing.
 
-## 8. Finish
+## 8. Council round 3
 
-- [ ] 8.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
-- [x] 8.2 Run `mix precommit` and fix every issue it reports.
+- [x] 8.1 Note only ids a reply confirmed; forget the newest id on id 0.
+- [x] 8.2 Until a cycle's id is confirmed after a reconnect, a lower id is another acquisition.
+- [x] 8.3 End the cycle when its controller enters Preparing during a run.
+- [x] 8.4 A cycle finalised from chunks keeps their acquisition id.
+
+## 9. Finish
+
+- [ ] 9.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
+- [x] 9.2 Run `mix precommit` and fix every issue it reports.

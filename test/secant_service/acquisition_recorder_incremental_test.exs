@@ -283,7 +283,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     assert [%{state: :open, sample_count: 8}] = cycles(ctx, pid)
   end
 
-  test "prepare during a run ends the cycle once the node says it is complete", ctx do
+  test "prepare during a run ends the cycle, and its end is fetched until complete", ctx do
     pid = start_recorder(ctx)
     status(ctx, pid, 100, @t0)
     status(ctx, pid, 300, @t0 + 1)
@@ -292,13 +292,35 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     status(ctx, pid, 340, @t0 + 2)
     status(ctx, pid, 150, @t0 + 3, "prepared")
-    assert [%{state: :open}] = cycles(ctx, pid)
+    assert [%{state: :pending}] = cycles(ctx, pid)
 
     node(ctx, n: 6, complete: true)
     poll(pid)
 
     assert [%{state: :done, complete: true, sample_count: 6} = cycle] = cycles(ctx, pid)
-    assert {cycle.end_status_code, cycle.ended_at} == {150, dt(@t0 + 3)}
+    assert {cycle.end_status_code, cycle.ended_at} == {340, dt(@t0 + 2)}
+  end
+
+  @tag :capture_log
+  test "a short acquisition after prepare during a run gets its own cycle", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+
+    status(ctx, pid, 340, @t0 + 2, "preparing")
+    status(ctx, pid, 150, @t0 + 3, "prepared")
+    # go: an acquisition that ends before the next poll
+    node(ctx, acquisition: @t0 + 4, n: 2, complete: true)
+    status(ctx, pid, 300, @t0 + 4)
+    status(ctx, pid, 100, @t0 + 5)
+    poll(pid)
+
+    assert [first, second] = cycles(ctx, pid)
+    assert %{state: :done, sample_count: 5, end_status_code: 340} = first
+    assert %{state: :done, complete: true, sample_count: 2, acquisition: id} = second
+    assert id == @t0 + 4
   end
 
   test "complete while still BUSY waits for the status to leave BUSY", ctx do
@@ -457,6 +479,46 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     assert new_id == @t0 + 1
   end
 
+  test "a stale cycle without a stored id is finalised with its chunks' acquisition", ctx do
+    old =
+      SecNodes.record_acquisition_cycle!(%{
+        id: Ecto.UUID.generate(),
+        sec_node_id: ctx.node.uuid,
+        controller: "queue",
+        started_at: dt(@t0),
+        ended_at: dt(@t0 + 4),
+        state: :pending
+      })
+
+    for {role, module} <- @roles do
+      blob = for k <- 0..2, into: <<>>, do: <<sample(module, k, 0)::float-little-64>>
+
+      SecNodes.store_acquisition_chunk!(%{
+        cycle_id: old.id,
+        role: role,
+        acquisition: @t0,
+        start: 0,
+        count: 3,
+        elementtype: "<f8",
+        len: [3],
+        data: blob
+      })
+    end
+
+    SecNodes.record_acquisition_cycle!(%{
+      id: Ecto.UUID.generate(),
+      sec_node_id: ctx.node.uuid,
+      controller: "queue",
+      started_at: dt(@t0 + 5),
+      state: :open
+    })
+
+    pid = start_recorder(ctx)
+
+    assert [%{state: :done, sample_count: 3, acquisition: id} | _] = cycles(ctx, pid)
+    assert id == @t0
+  end
+
   @tag :capture_log
   test "a node that restarted (acquisition 0) ends the cycle without opening another", ctx do
     pid = start_recorder(ctx)
@@ -533,6 +595,52 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     # sorted by start: the second acquisition started earlier on the node's clock
     assert [%{state: :open, acquisition: id, sample_count: 4}, %{state: :done, complete: true}] =
+             cycles(ctx, pid)
+
+    assert id == @t0 + 10
+  end
+
+  @tag :capture_log
+  test "a node restarted mid-run with its clock set back: the next acquisition is recorded",
+       ctx do
+    pid = start_recorder(ctx)
+    node(ctx, acquisition: @t0 + 50)
+    status(ctx, pid, 100, @t0 + 49)
+    status(ctx, pid, 300, @t0 + 50)
+    node(ctx, n: 3)
+    poll(pid)
+
+    conn_state(ctx, pid, false)
+    conn_state(ctx, pid, true)
+    node(ctx, acquisition: 0.0, n: 0, complete: true)
+    status(ctx, pid, 100, @t0 + 5)
+
+    node(ctx, acquisition: @t0 + 10, n: 4, complete: false)
+    status(ctx, pid, 300, @t0 + 11)
+    poll(pid)
+
+    assert [%{state: :open, acquisition: id, sample_count: 4}, %{state: :done, complete: false}] =
+             cycles(ctx, pid)
+
+    assert id == @t0 + 10
+  end
+
+  @tag :capture_log
+  test "a node restarted mid-run and BUSY again with a lower id ends the open cycle", ctx do
+    pid = start_recorder(ctx)
+    node(ctx, acquisition: @t0 + 50)
+    status(ctx, pid, 100, @t0 + 49)
+    status(ctx, pid, 300, @t0 + 50)
+    node(ctx, n: 3)
+    poll(pid)
+
+    # back before the recorder saw any other status
+    conn_state(ctx, pid, false)
+    node(ctx, acquisition: @t0 + 10, n: 4, complete: false)
+    conn_state(ctx, pid, true)
+    poll(pid)
+
+    assert [%{state: :open, acquisition: id, sample_count: 4}, %{state: :done, sample_count: 3}] =
              cycles(ctx, pid)
 
     assert id == @t0 + 10

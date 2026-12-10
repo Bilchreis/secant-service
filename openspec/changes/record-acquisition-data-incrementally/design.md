@@ -21,18 +21,18 @@ Joining sorts by `start` and takes each index once, stopping at a gap. Overlaps 
 The next index per role is kept on the cycle in memory. It is nil after a restart or a cancelled poll; the poll task then derives it from the stored chunks (`Decode.joined_end/1`), and takes the acquisition from them when the cycle row has none yet, so it can't continue a cycle with another acquisition's samples. The cycle's `sample_count` is the smallest index over its roles (rule 5: channels line up by index), written to the cycle row when it changes.
 
 ### 5. Late replies and the first id
-A reply whose `start` is not `min(pos, total)`, or whose id is older than the cycle's, is ignored and the request repeated, at most 3 times per request. Ids only grow, so only a newer id means another acquisition.
+A reply whose `start` is not `min(pos, total)`, or whose id is older than the cycle's, is ignored and the request repeated, at most 3 times per request. Ids only grow while the node runs, so only a newer id means another acquisition, with one exception: a late reply can't cross a reconnect, so until a reply confirms a cycle's id after recording became possible again (`confirmed`), any other id, lower too, is another acquisition. This covers a node restarted mid-run with its clock set back.
 
 A cycle without an id asks the recorder before it takes the id of its first reply (`{:may_adopt, ...}`, like the `may_store` question of the end-of-cycle fetch). The recorder says no when the cycle has been replaced by a new one, when the id is not newer than the controller's newest, or when the id (a start time) is after the cycle's end. nodebook assigns a new `go`'s id before its PREPARING and BUSY statuses, so the end check is what refuses an ended cycle the next acquisition's id; it relies on the id and the status timestamps sharing the node's clock. A yes records the id at once and writes it to the cycle row.
 
-The controller's newest id is forgotten whenever recording becomes possible again: a node restarted with its clock set back gives ids below the old ones, and they must still be recorded. A refusal because the id isn't newer is logged, since nothing is recorded then.
+The controller's newest id is forgotten whenever recording becomes possible again, and when a reply has id 0: a node restarted with its clock set back gives ids below the old ones, and they must still be recorded. Only an id a reply confirmed is noted as the newest, never one a cycle carried over from before. A refusal because the id isn't newer is logged, since nothing is recorded then.
 
 ### 6. End of a cycle
 - All roles `complete` and caught up: an ended cycle is finalised. An open one ends first, at the controller's current status, unless that is BUSY and not Preparing. A complete node while BUSY waits for the status (rule 4 says the node sets `complete` before it leaves BUSY).
-- A newer `acquisition` id: the cycle is finalised with what it has (`complete: false`, unless every channel had already given its last sample). An open one ends at the new id's time with no end status, and a cycle opens for the new acquisition, starting at that time.
-- Id 0 (the node restarted and has no acquisition): the cycle is finalised with what it has; no cycle opens.
+- A newer `acquisition` id: the cycle is finalised with what it has (`complete: false`, unless every channel had already given its last sample). An open one ends at the new id's time (or its own start, if that is later: a reset clock) with no end status, and a cycle opens for the new acquisition, starting at that time.
+- Id 0 (the node restarted and has no acquisition): the cycle is finalised with what it has; no cycle opens, and the controller's newest id is forgotten.
 - A cycle that ends (status) with every channel already done is finalised at once, without another poll.
-- The status entering Preparing during a run polls at once: `prepare` ends the node's acquisition, and a quick `go` after it would clear the buffers.
+- The status entering Preparing during a run ends the cycle there, and polls at once: `prepare` ends the node's acquisition, and a quick `go` after it starts another one, which then opens its own cycle at BUSY. `hold` (Prepared without Preparing) keeps the cycle open.
 - An acquisition without samples: the final empty reply is stored as a chunk, so the cycle is complete with empty channels, as with `get_data`.
 - A new cycle of the controller (status BUSY again) or an old unfinished cycle found at start: finalised with what it has, instead of "done without data".
 - An ended cycle still not complete after 3 polls (a channel failing): finalised without the missing samples.
