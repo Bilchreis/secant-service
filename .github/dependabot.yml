@@ -1,14 +1,15 @@
-# Weekly dependency update PRs. Minor/patch bumps are grouped per ecosystem to
-# keep the PR count down; major bumps get their own PR. Security updates are
-# raised immediately regardless of this schedule (enable "Dependabot security
-# updates" in the repo settings).
+# Dependency update PRs. Minor/patch bumps are grouped per ecosystem to keep
+# the PR count down; major bumps get their own PR. Security updates are raised
+# immediately regardless of this schedule (enable "Dependabot security updates"
+# in the repo settings), but only for advisories in GitHub's global advisory
+# database. Most Hex advisories never get there, so mix runs daily instead:
+# security patches then land within a day.
 version: 2
 updates:
   - package-ecosystem: mix
     directory: /
     schedule:
-      interval: weekly
-      day: monday
+      interval: daily
     open-pull-requests-limit: 10
     groups:
       mix-minor-patch:
