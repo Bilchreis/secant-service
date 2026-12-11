@@ -9,7 +9,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
   require Ash.Query
 
   alias SecantService.{AcquisitionRecorder, NodeDBWriter, RecordingTracker, SecNodes}
-  alias SecantService.AcquisitionRecorder.{Finaliser, Incremental, Legacy}
+  alias SecantService.AcquisitionRecorder.{EndOfCycle, Finaliser, Incremental}
   alias SecantService.SecNodes.AcquisitionCycle
 
   @t 1_700_000_100.0
@@ -116,7 +116,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
   end
 
   @tag :capture_log
-  test "a mixed node supervises legacy and incremental controllers separately" do
+  test "a mixed node supervises end-of-cycle and incremental controllers separately" do
     node_id = unique_node_id()
 
     matrix = %{
@@ -139,22 +139,22 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
 
     raw =
       raw_description("eq-mixed-#{elem(node_id, 1)}", %{
-        "legacy_ctrl" => ["status"],
-        "legacy_t" => ["value", "status"],
+        "eoc_ctrl" => ["status"],
+        "eoc_t" => ["value", "status"],
         "inc_ctrl" => ["status"],
         "inc_t" => ["value", "status"]
       })
-      |> update_in([:modules, :legacy_ctrl], fn m ->
+      |> update_in([:modules, :eoc_ctrl], fn m ->
         Map.merge(m, %{
           interface_classes: ["AcquisitionController"],
-          acquisition_channels: %{t: "legacy_t"}
+          acquisition_channels: %{t: "eoc_t"}
         })
       end)
       |> update_in(
-        [:modules, :legacy_t],
+        [:modules, :eoc_t],
         &Map.put(&1, :interface_classes, ["AcquisitionChannel", "Readable"])
       )
-      |> put_in([:modules, :legacy_t, :accessibles, :_get_data], %{
+      |> put_in([:modules, :eoc_t, :accessibles, :_get_data], %{
         description: "all",
         datainfo: %{
           type: "command",
@@ -196,13 +196,13 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
       |> Enum.map(&elem(&1, 0))
       |> Enum.sort()
 
-    assert child_ids == [Legacy, {Incremental, "inc_ctrl"}]
+    assert child_ids == [EndOfCycle, {Incremental, "inc_ctrl"}]
 
     blob = <<0.0::float-little-64, 0.5::float-little-64>>
 
     FakeNodeStatem.set_reply(node_id, :do, fn
-      {:do, "legacy_t", "_get_data", _} ->
-        {:done, "legacy_t", "_get_data", [[0.0, 1.0], %{t: @t}]}
+      {:do, "eoc_t", "_get_data", _} ->
+        {:done, "eoc_t", "_get_data", [[0.0, 1.0], %{t: @t}]}
 
       {:do, "inc_t", "_get_data_since", _} ->
         {:done, "inc_t", "_get_data_since",
@@ -218,9 +218,9 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
          ]}
     end)
 
-    send_value_update(node_id, "legacy_ctrl", "status", [[300, "running"], %{t: @t + 1}])
+    send_value_update(node_id, "eoc_ctrl", "status", [[300, "running"], %{t: @t + 1}])
     send_value_update(node_id, "inc_ctrl", "status", [[300, "running"], %{t: @t + 1}])
-    send_value_update(node_id, "legacy_ctrl", "status", [[100, "done"], %{t: @t + 2}])
+    send_value_update(node_id, "eoc_ctrl", "status", [[100, "done"], %{t: @t + 2}])
     send_value_update(node_id, "inc_ctrl", "status", [[100, "done"], %{t: @t + 2}])
 
     eventually(fn ->
@@ -229,7 +229,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     end)
 
     by_ctrl = Map.new(cycles(state.uuid), &{&1.controller, &1})
-    assert %{complete: true, sample_count: 2, acquisition: nil} = by_ctrl["legacy_ctrl"]
+    assert %{complete: true, sample_count: 2, acquisition: nil} = by_ctrl["eoc_ctrl"]
     assert %{complete: true, sample_count: 2, acquisition: acq} = by_ctrl["inc_ctrl"]
     assert acq == @t + 1
   end

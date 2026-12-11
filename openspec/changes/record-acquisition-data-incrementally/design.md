@@ -9,9 +9,9 @@ The node side is specified in #239 (nodebook `schema/buffered_acquisition.yaml`,
 ### 1. Per controller, not per channel
 A controller is incremental only when all its recordable channels are. Mixing per channel would need two fetch paths for one cycle, with the supersede guard applying to one of them only. nodebook's potentiostat channels all share the class.
 
-### 2. Split legacy vs. per-controller ID-driven incremental recorders + DB-only Finaliser
+### 2. Split end-of-cycle vs. per-controller ID-driven incremental recorders + DB-only Finaliser
 `AcquisitionRecorder` is a thin `:one_for_one` supervisor under `NodeServices` that separates the two protocols:
-- `AcquisitionRecorder.Legacy` handles all non-incremental (`get_data` / `_get_data`) controllers of a node with the status-driven end-of-cycle state machine.
+- `AcquisitionRecorder.EndOfCycle` handles all non-incremental (`get_data` / `_get_data`) controllers of a node with the status-driven end-of-cycle state machine.
 - `AcquisitionRecorder.Incremental` runs **one process per incremental controller** (`_get_data_since`), with an ID-driven two-state machine (`:idle` vs. recording one active `acquisition` ID).
 - `AcquisitionRecorder.Finaliser` runs outside `NodeRuntime` (directly under `SecantService.Application`) using `SecantService.TaskSupervisor`. Joining chunks, thinning, writing `acquisition_channel_data`, marking `:done`, and deleting chunks never blocks live polling on any controller and survives node disconnects or recorder restarts. A startup/periodic sweep and a session-archive hook (`Finaliser.sweep_session/1`) also finalise any orphaned chunks left behind by service restarts or archived sessions, skipping cycles currently registered in `Registry.AcquisitionPolling`.
 

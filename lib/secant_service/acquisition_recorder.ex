@@ -3,7 +3,7 @@ defmodule SecantService.AcquisitionRecorder do
   Supervises acquisition recording for one node session, splitting controllers
   by protocol:
 
-    * `SecantService.AcquisitionRecorder.Legacy` — one process for all
+    * `SecantService.AcquisitionRecorder.EndOfCycle` — one process for all
       controllers fetched at cycle end via `get_data` / `_get_data` (only
       started when the node has at least one such controller).
     * `SecantService.AcquisitionRecorder.Incremental` — one ID-driven process
@@ -20,7 +20,7 @@ defmodule SecantService.AcquisitionRecorder do
   use Supervisor
 
   alias SecantService.Acquisition
-  alias SecantService.AcquisitionRecorder.{Common, Incremental, Legacy}
+  alias SecantService.AcquisitionRecorder.{Common, EndOfCycle, Incremental}
 
   def start_link(node_db), do: Supervisor.start_link(__MODULE__, node_db)
 
@@ -51,17 +51,17 @@ defmodule SecantService.AcquisitionRecorder do
         :ignore
 
       controllers ->
-        {incremental, legacy} =
+        {incremental, end_of_cycle} =
           Enum.split_with(controllers, fn {_mod, channels} ->
             Acquisition.incremental?(channels)
           end)
 
         incremental_names = Enum.map(incremental, fn {mod, _} -> mod.name end)
 
-        legacy_children =
-          case legacy do
+        end_of_cycle_children =
+          case end_of_cycle do
             [] -> []
-            _ -> [{Legacy, {node_db, legacy, incremental_names}}]
+            _ -> [{EndOfCycle, {node_db, end_of_cycle, incremental_names}}]
           end
 
         incremental_children =
@@ -69,7 +69,7 @@ defmodule SecantService.AcquisitionRecorder do
             {Incremental, {node_db, mod.name, channels}}
           end)
 
-        Supervisor.init(legacy_children ++ incremental_children, strategy: :one_for_one)
+        Supervisor.init(end_of_cycle_children ++ incremental_children, strategy: :one_for_one)
     end
   end
 

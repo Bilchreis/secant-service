@@ -245,10 +245,10 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert length(chunks(cycle.id)) == 2
   end
 
-  test "sweep ignores legacy pending cycles without chunks or acquisition id" do
+  test "sweep ignores end-of-cycle pending cycles without chunks or acquisition id" do
     node = node_with_incremental_controller()
 
-    legacy =
+    end_of_cycle =
       SecNodes.record_acquisition_cycle!(%{
         id: Ecto.UUID.generate(),
         sec_node_id: node.uuid,
@@ -258,7 +258,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
         state: :pending
       })
 
-    refute legacy.id in Finaliser.sweep()
-    assert %{state: :pending} = cycle_by_id(legacy.id)
+    refute end_of_cycle.id in Finaliser.sweep()
+    assert %{state: :pending} = cycle_by_id(end_of_cycle.id)
   end
 end

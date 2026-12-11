@@ -1,4 +1,4 @@
-defmodule SecantService.AcquisitionRecorder.Legacy do
+defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   @retry_delays [5_000, 30_000]
   @write_retry 5_000
   # how long a fetch task waits for leave to store
@@ -11,8 +11,8 @@ defmodule SecantService.AcquisitionRecorder.Legacy do
 
   @moduledoc """
   Records acquisition data at the end of each cycle for controllers whose
-  channels do not all support `_get_data_since` (legacy `get_data` /
-  `_get_data` fetching).
+  channels do not all support `_get_data_since` (`get_data` / `_get_data`
+  fetching).
 
   One process per session (only started when the node has at least one
   non-incremental recordable controller), supervised by
@@ -72,14 +72,14 @@ defmodule SecantService.AcquisitionRecorder.Legacy do
   end
 
   def init(node_db) do
-    {incremental, legacy} =
+    {incremental, end_of_cycle} =
       node_db
       |> modules()
       |> Acquisition.recordable_controllers()
       |> Enum.split_with(fn {_mod, channels} -> Acquisition.incremental?(channels) end)
 
     incremental_names = MapSet.new(incremental, fn {mod, _} -> mod.name end)
-    init_controllers(node_db, legacy, incremental_names)
+    init_controllers(node_db, end_of_cycle, incremental_names)
   end
 
   defp init_controllers(_node_db, [], _incremental_names), do: :ignore
