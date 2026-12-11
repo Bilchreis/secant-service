@@ -4,10 +4,10 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   `AcquisitionChannelData`, marks the `AcquisitionCycle` `:done`, broadcasts
   the update, and deletes the chunks.
 
-  Runs outside `SecantService.NodeRuntime` (directly under
-  `SecantService.Application`) using `SecantService.TaskSupervisor`, so slow
-  joins of large acquisitions never block live polling on any controller, and
-  in-progress joins survive node disconnects and recorder restarts.
+  Runs outside `SecantService.NodeRuntime` (directly under the application
+  supervisor) using `SecantService.TaskSupervisor`, so slow joins of large
+  acquisitions never block live polling on any controller, and in-progress
+  joins survive node disconnects and recorder restarts.
 
   In addition to explicit handoffs from `SecantService.AcquisitionRecorder.Incremental`,
   a startup and periodic sweep (plus `sweep_session/1` when a session is
