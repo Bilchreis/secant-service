@@ -917,9 +917,27 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     assert id == @t0 + 4
   end
 
-  test "replies arrive with the keys the client decodes" do
-    reply = wire(%{"acquisition" => 1.0, "data" => %{"len" => [0], "blob" => ""}})
-    assert %{acquisition: 1.0, data: %{len: [0]}} = reply
+  test "the fake's replies are what the client's parser hands over" do
+    node_id = {~c"wire-check", 1}
+    {:ok, _} = Registry.register(SecantClient.Registry.NodeStatem, node_id, nil)
+
+    reply = %{
+      "acquisition" => @t0,
+      "start" => 0,
+      "total" => 2,
+      "complete" => true,
+      "data" => %{
+        "len" => [2],
+        "blob" => Base.encode64(<<0.0::float-little-64, 0.5::float-little-64>>)
+      }
+    }
+
+    line = "done queue_t:_get_data_since " <> Jason.encode!([reply, %{"t" => @t0}])
+    SecantClient.Parser.parse(node_id, line)
+
+    assert_receive {:done, "queue_t", "_get_data_since", [value | _]}
+    assert value == wire(reply)
+    assert Decode.string_keys(value) == reply
   end
 
   @tag :capture_log
@@ -957,6 +975,44 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     assert [%{state: :open, sample_count: 4, acquisition: id}] = cycles(ctx, pid)
     assert id == @t0 + 1
+  end
+
+  test "a status from before a reconnect doesn't end a cycle the node completed meanwhile",
+       ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 3)
+    poll(pid)
+    status(ctx, pid, 151, @t0 + 2, "held")
+
+    # resumed and finished while disconnected; polled before the statuses are resent
+    conn_state(ctx, pid, false)
+    conn_state(ctx, pid, true)
+    node(ctx, n: 6, complete: true)
+    poll(pid)
+    assert [%{state: :open}] = cycles(ctx, pid)
+
+    status(ctx, pid, 100, @t0 + 9)
+
+    assert [%{state: :done, complete: true, end_status_code: 100} = cycle] = cycles(ctx, pid)
+    assert cycle.ended_at == dt(@t0 + 9)
+  end
+
+  test "a cycle continued after a restart, its id confirmed, is not a catch-up", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 3)
+    poll(pid)
+    stop_supervised!(:recorder)
+
+    pid = start_recorder(ctx, :again)
+    node(ctx, n: 5, complete: true)
+    poll(pid)
+    status(ctx, pid, 100, @t0 + 5)
+
+    assert [%{state: :done, complete: true, catch_up: false}] = cycles(ctx, pid)
   end
 
   test "a cycle that had every sample stays complete when a newer id ends it", ctx do

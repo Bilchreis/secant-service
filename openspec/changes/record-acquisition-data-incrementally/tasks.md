@@ -76,7 +76,14 @@
 - [x] 12.2 Id 0 that ends an open cycle forgets the controller's status, so the next BUSY opens a cycle.
 - [x] 12.3 Id 0 doesn't end a running (plain BUSY) cycle without an id.
 
-## 13. Finish
+## 13. Council round 8
 
-- [ ] 13.1 Optional manual check against a nodebook potentiostat sim, with the dev server the user runs.
-- [x] 13.2 Run `mix precommit` and fix every issue it reports.
+- [x] 13.1 Forget the controllers' statuses when recording becomes possible again; an unknown status counts as running.
+- [x] 13.2 An incremental cycle with its id confirmed since recording became possible is not marked as a catch-up.
+- [x] 13.3 A test ties the fake's reply decoding to `SecantClient.Parser`.
+- [x] 13.4 The restart scenario names a recorder restart; a service restart is a known gap.
+
+## 14. Finish
+
+- [x] 14.1 Check against a nodebook potentiostat sim: a reviewer ran the real client and recorder against nodebook main's sim in 11 scenarios (hold, prepare mid-run, queue reload, TCP drop, recorder and node restarts, legacy fetch); every stored channel matched the node's `_get_data`.
+- [x] 14.2 Run `mix precommit` and fix every issue it reports.

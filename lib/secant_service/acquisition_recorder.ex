@@ -117,8 +117,10 @@ defmodule SecantService.AcquisitionRecorder do
   finalises it with what it has. Finalising joins each channel's chunks of
   the cycle's acquisition, cut at the shortest channel so the channels stay
   aligned, writes the done cycle row, and only then deletes the chunks.
-  After a restart the polls continue from the stored chunks, with their
-  acquisition.
+  After a recorder restart the polls continue from the stored chunks, with
+  their acquisition. When recording becomes possible again the controllers'
+  statuses are forgotten until the node resends them (the client reports the
+  node active first), and an unknown status counts as running.
 
   ## Catch-up
 
@@ -450,7 +452,7 @@ defmodule SecantService.AcquisitionRecorder do
     cond do
       # the node may have restarted with its clock set back: its ids
       # needn't be newer than the ones seen before, and a cycle's id holds
-      # only once the node confirms it
+      # only once the node confirms it; the statuses are read again
       now? and not was? ->
         %{
           state
@@ -800,7 +802,9 @@ defmodule SecantService.AcquisitionRecorder do
         end_status_code: cycle.end_status_code,
         end_status_text: cycle.end_status_text,
         state: cycle_state,
-        catch_up: cycle.catch_up,
+        # an incremental cycle whose id the node confirmed since recording
+        # last became possible holds only its own acquisition's samples
+        catch_up: cycle.catch_up and not cycle.confirmed,
         acquisition: cycle.acquisition,
         sample_count: cycle.sample_count
       },
@@ -1557,9 +1561,10 @@ defmodule SecantService.AcquisitionRecorder do
   defp not_before(at, nil), do: at
   defp not_before(at, start), do: Enum.max([at, start], DateTime)
 
+  # an unknown status (not read yet, or forgotten at a reconnect) waits
   defp running?(state, cycle) do
     code = state.controllers[cycle.controller].status
-    busy?(code) and not preparing?(code)
+    code == nil or (busy?(code) and not preparing?(code))
   end
 
   # at the controller's current status; one older than the cycle (it ended
@@ -1691,10 +1696,15 @@ defmodule SecantService.AcquisitionRecorder do
   defp update_pending(state, id, fun),
     do: %{state | pending: Enum.map(state.pending, &if(&1.id == id, do: fun.(&1), else: &1))}
 
+  # the status is forgotten too: the client reports the node active before
+  # `activate` resends the statuses, so one from before would be acted on
   defp unconfirm(%{open: %{} = open} = c),
-    do: %{c | acquisition: nil, open: %{open | confirmed: false}}
+    do: %{forget_status(c) | open: %{open | confirmed: false}}
 
-  defp unconfirm(c), do: %{c | acquisition: nil}
+  defp unconfirm(c), do: forget_status(c)
+
+  defp forget_status(c),
+    do: %{c | acquisition: nil, status: nil, status_text: nil, status_at: nil}
 
   defp note_acquisition(state, _module, nil), do: state
 

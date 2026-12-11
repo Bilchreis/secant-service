@@ -40,7 +40,12 @@ A cycle without an id that is offered an id later than its start, and not older 
 - A new cycle of the controller (status BUSY again) or an old unfinished cycle found at start: finalised with what it has, instead of "done without data".
 - An ended cycle still not complete after 3 polls (a channel failing): finalised without the missing samples.
 
-### 6a. Reply keys
+### 6a. Status after a reconnect
+The client reports a reconnected node active before `activate` has resent its values, so the controllers' statuses are forgotten whenever recording becomes possible again, and an unknown status counts as running: nothing ends a cycle or starts an end-of-cycle fetch on a status from before. The node resends every status on `activate`.
+
+An incremental cycle whose id the node confirmed since recording last became possible is not marked as a catch-up: the id check shows its samples are its own acquisition's.
+
+### 6b. Reply keys
 The client decodes a reply's keys that already exist as atoms into atoms (`decode_report` in `SecantClient.Parser`), so which keys of the `_get_data_since` struct and its matrix arrive as atoms depends on the running system. The recorder turns them into strings before matching (`Decode.string_keys/1`), and the matrix check does the same, which also covers a matrix `get_data`. The tests' fake node sends every reply through the same decoding.
 
 ### 7. `complete` instead of a new marker
@@ -59,7 +64,9 @@ A nodebook potentiostat with 9 channels gives 9 requests and at most 9 chunk ins
 
 ## Risks
 
-- A session whose node never becomes recordable again under the same uuid keeps its open or ended cycle's chunks unjoined: the cycle shows as unfinished and its samples are only in `acquisition_channel_chunks`. Joining them without the node is a follow-up.
+- A session whose node never becomes recordable again under the same uuid keeps its open or ended cycle's chunks unjoined: the cycle shows as unfinished and its samples are only in `acquisition_channel_chunks`. A service restart gives the node a new session uuid (the client keeps it only in memory), so this happens on every deploy during a run; the new session records the acquisition again from index 0, so nothing is lost. Joining the old session's chunks when it is archived (it needs only the database) is a follow-up.
+- The client logs every command request at info level, so a polled potentiostat logs one line per channel and poll (about 390 000 a day for one running acquisition). Lowering that line is a change to the client.
+- A `_get_data_since` reply that never arrives leaves a stale entry in the client that swallows the next reply of that channel, so two polls in a row fail; an ended cycle survives one such loss within its 3 polls.
 - Chunks of a cycle whose final delete failed stay until the session is purged.
 - At start, the newest unfinished cycle of a controller is its open one, else the last recorded (`inserted_at`), not the latest `started_at`: the node's clock may have stepped back.
 - After a service restart, a dropped cycle's id is not remembered: a late reply of it, the first reply a new cycle gets, would give it that id. The client drops replies to timed-out requests, so this needs a late reply it didn't drop.

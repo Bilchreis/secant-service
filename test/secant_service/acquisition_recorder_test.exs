@@ -437,9 +437,31 @@ defmodule SecantService.AcquisitionRecorderTest do
       assert [%{state: :pending}] = cycles(ctx, pid)
       assert gets(ctx) == []
 
+      # `activate` resends every value before the node is active
       conn_state(ctx, pid, true)
+      status(ctx, pid, 100, @t0 + 2)
 
       assert [%{state: :done, complete: true, catch_up: true}] = cycles(ctx, pid)
+    end
+
+    test "after a reconnect nothing is fetched before the node resends its status", ctx do
+      start_statem(ctx, active: false)
+      pid = start_recorder(ctx)
+
+      status(ctx, pid, 100, @t0)
+      status(ctx, pid, 300, @t0 + 1)
+      status(ctx, pid, 100, @t0 + 2)
+
+      # the rows are written: only the status could hold the fetch back
+      eventually(fn -> match?(%{writes: [], in_flight: nil}, :sys.get_state(pid)) end)
+
+      # another client started an acquisition while this one was away
+      conn_state(ctx, pid, true)
+      assert %{fetch: nil} = :sys.get_state(pid)
+      status(ctx, pid, 300, @t0 + 5)
+
+      assert gets(ctx) == []
+      assert [%{state: :done, sample_count: nil}, %{state: :open}] = cycles(ctx, pid)
     end
 
     test "a cycle that ended during a disconnect is caught up after it", ctx do
@@ -608,6 +630,7 @@ defmodule SecantService.AcquisitionRecorderTest do
       # the stopped task's question arrives after the next fetch started
       conn_state(ctx, pid, false)
       conn_state(ctx, pid, true)
+      status(ctx, pid, 100, @t0 + 2)
       %{fetch: %{task: second}} = :sys.get_state(pid)
       assert second.pid != first.pid
       send(pid, {:may_store, first.pid, cycle_id})

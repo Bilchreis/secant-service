@@ -21,9 +21,13 @@ While a cycle of an incrementally fetched controller is open, and after it ended
 - **THEN** the next poll stores the new samples, and the cycle stays open
 
 
-#### Scenario: Restart
-- **WHEN** the service restarts while a cycle with 25 stored samples per channel is open
+#### Scenario: Recorder restart
+- **WHEN** the recorder restarts, in the same session, while a cycle with 25 stored samples per channel is open
 - **THEN** the next poll asks each channel for index 25
+
+#### Scenario: Status after a reconnect
+- **WHEN** recording becomes possible again and a poll finds the node's acquisition complete before the node has resent the controller's status
+- **THEN** the cycle waits for that status and ends at it, not at the status from before
 
 ### Requirement: Late replies
 A `_get_data_since` reply whose `start` is not `min(index asked for, total)`, or whose acquisition id is older than the cycle's, SHALL be ignored as a late reply. An older id is not late before the node has confirmed the cycle's id since recording last became possible: it is another acquisition (a node restarted with its clock set back).
