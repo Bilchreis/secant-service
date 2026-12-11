@@ -19,7 +19,9 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
 
   While a cycle whose channels support `_get_data_since` runs, its data
   arrives in `SecantService.SecNodes.AcquisitionChannelChunk`s and
-  `sample_count` grows; they are joined into channel data when it ends.
+  `sample_count` grows; `SecantService.AcquisitionRecorder.Finaliser` joins
+  them into channel data once polling finishes (or when an orphaned session
+  is swept).
 
   The recorder generates the id, and every change is an upsert of the
   whole row by id (`:record`). A `:done` cycle is never changed again, and a
@@ -107,6 +109,31 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
       argument :sec_node_id, :uuid, allow_nil?: false
       filter expr(sec_node_id == ^arg(:sec_node_id) and state != :done)
       prepare build(sort: [started_at: :asc, inserted_at: :asc])
+    end
+
+    read :unfinished_for_controller do
+      description "The open and pending cycles of one controller in a session, oldest first."
+      argument :sec_node_id, :uuid, allow_nil?: false
+      argument :controller, :string, allow_nil?: false
+
+      filter expr(
+               sec_node_id == ^arg(:sec_node_id) and controller == ^arg(:controller) and
+                 state != :done
+             )
+
+      prepare build(sort: [started_at: :asc, inserted_at: :asc])
+    end
+
+    read :by_acquisition do
+      description "Cycles of one controller in a session matching a node acquisition id."
+      argument :sec_node_id, :uuid, allow_nil?: false
+      argument :controller, :string, allow_nil?: false
+      argument :acquisition, :float, allow_nil?: false
+
+      filter expr(
+               sec_node_id == ^arg(:sec_node_id) and controller == ^arg(:controller) and
+                 acquisition == ^arg(:acquisition)
+             )
     end
   end
 

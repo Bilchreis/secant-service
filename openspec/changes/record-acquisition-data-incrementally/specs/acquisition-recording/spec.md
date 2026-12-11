@@ -45,11 +45,15 @@ A `_get_data_since` reply whose `start` is not `min(index asked for, total)`, or
 - **THEN** that cycle is done with what it has, and a cycle with id C opens
 
 ### Requirement: Acquisition identity
-An incrementally fetched cycle SHALL keep the node's `acquisition` id from its first accepted reply. It SHALL NOT take an id once a newer cycle of its controller has opened, an id not newer than one a reply confirmed since recording last became possible, an id another cycle of its controller has, or an id later than its own end. A refused id that is not newer SHALL be logged. A cycle given an id later than its start SHALL end at that id's time, and a cycle SHALL open for the id; for an ended cycle, only if it is still its controller's latest.
+An incrementally fetched cycle SHALL be created from the node's positive `acquisition` id when a `_get_data_since` reply brings an id not yet recorded for that controller in the current session, with its start time derived from that id. An acquisition that ends before any `_get_data_since` reply arrives SHALL leave no empty cycle row. An already-recorded acquisition id returned after a reconnect or recorder restart SHALL NOT create a duplicate cycle.
 
 #### Scenario: A short cycle and the next go
-- **WHEN** a cycle ends before any poll, and another client's `go` starts acquisition B before the cycle's first reply arrives
-- **THEN** the cycle is done without data and without an id, and the cycle opened for B gets B's samples
+- **WHEN** a run ends before any poll reply arrives, and another client's `go` starts acquisition B before a reply arrives
+- **THEN** no empty row is created for the missed run, and acquisition B gets its own cycle with B's samples
+
+#### Scenario: Reconnect while node holds finished acquisition
+- **WHEN** acquisition A finished and the node reconnects or the recorder restarts while the node still serves acquisition A
+- **THEN** no duplicate cycle is created for A
 
 ### Requirement: Another acquisition
 A reply with a newer id, or an older one the previous requirement doesn't treat as late, SHALL end the cycle with the samples stored so far, marked incomplete unless every channel had given its last sample. If that cycle was open, it SHALL end at the new id's time (at its own start if that is later), and a new cycle SHALL open at the new id's time with the new id. If it had ended but is still its controller's latest cycle, it SHALL end at the new id's time if that is earlier, and a cycle SHALL be recorded for the new id the same way. Id 0 (a node without an acquisition) SHALL end the cycle without opening one, also a cycle without an id yet. After id 0 or a lower id, the controller's ids seen before SHALL no longer refuse an id.
@@ -82,7 +86,15 @@ An incrementally fetched cycle SHALL be finalised once every channel has replied
 - **THEN** the cycle stays open until the status leaves BUSY
 
 ### Requirement: Finalising an incremental cycle early
-An ended incremental cycle whose channels still miss samples after three polls SHALL be finalised with the samples it has, and not be complete. So SHALL one whose controller opens a new cycle, and an older unfinished cycle found at start.
+An ended incremental cycle whose channels still miss samples after three polls SHALL be handed to the database finaliser with the samples it has, and not be complete. So SHALL one whose controller opens a new cycle, and an older unfinished cycle found at start. Finalising chunks SHALL run independently of live polling, and orphaned cycles with unjoined chunks from stopped or archived sessions SHALL be swept and finalised automatically.
+
+#### Scenario: Non-blocking finalisation
+- **WHEN** a finished cycle is being joined in the database while a new acquisition starts on the same controller
+- **THEN** the new acquisition is polled and stores chunks without waiting for the previous cycle's finalisation to complete
+
+#### Scenario: Orphaned chunks after session archive or service restart
+- **WHEN** a session stops or is archived with an unfinished cycle that has stored chunks
+- **THEN** the finaliser joins the stored chunks into channel data, marks the cycle done and incomplete, and deletes the chunks
 
 #### Scenario: A channel stops answering
 - **WHEN** a cycle has ended and one channel's `_get_data_since` times out on three polls
