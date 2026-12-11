@@ -9,6 +9,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
   require Ash.Query
 
   alias SecantService.{AcquisitionRecorder, NodeDBWriter, RecordingTracker, SecNodes}
+  alias SecantService.AcquisitionRecorder.{EndOfCycle, Finaliser, Incremental}
   alias SecantService.SecNodes.AcquisitionCycle
 
   @t 1_700_000_100.0
@@ -112,5 +113,215 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     eventually(fn ->
       value.id |> SecNodes.readings!() |> Enum.any?(&(&1.value_float == 5.0))
     end)
+  end
+
+  @tag :capture_log
+  test "a mixed node supervises end-of-cycle and incremental controllers separately" do
+    node_id = unique_node_id()
+
+    matrix = %{
+      type: "matrix",
+      elementtype: "<f8",
+      names: ["sample"],
+      maxlen: [100]
+    }
+
+    since = %{
+      type: "struct",
+      members: %{
+        acquisition: %{type: "double"},
+        start: %{type: "int"},
+        total: %{type: "int"},
+        complete: %{type: "bool"},
+        data: %{matrix | maxlen: [10]}
+      }
+    }
+
+    raw =
+      raw_description("eq-mixed-#{elem(node_id, 1)}", %{
+        "eoc_ctrl" => ["status"],
+        "eoc_t" => ["value", "status"],
+        "inc_ctrl" => ["status"],
+        "inc_t" => ["value", "status"]
+      })
+      |> update_in([:modules, :eoc_ctrl], fn m ->
+        Map.merge(m, %{
+          interface_classes: ["AcquisitionController"],
+          acquisition_channels: %{t: "eoc_t"}
+        })
+      end)
+      |> update_in(
+        [:modules, :eoc_t],
+        &Map.put(&1, :interface_classes, ["AcquisitionChannel", "Readable"])
+      )
+      |> put_in([:modules, :eoc_t, :accessibles, :_get_data], %{
+        description: "all",
+        datainfo: %{
+          type: "command",
+          result: %{type: "array", maxlen: 100, members: %{type: "double", unit: "s"}}
+        }
+      })
+      |> update_in([:modules, :inc_ctrl], fn m ->
+        Map.merge(m, %{
+          interface_classes: ["AcquisitionController"],
+          acquisition_channels: %{t: "inc_t"}
+        })
+      end)
+      |> update_in(
+        [:modules, :inc_t],
+        &Map.put(
+          &1,
+          :interface_classes,
+          ["_BufferedAcquisitionChannel", "AcquisitionChannel", "Readable"]
+        )
+      )
+      |> put_in([:modules, :inc_t, :accessibles, :_get_data], %{
+        description: "all",
+        datainfo: %{type: "command", result: matrix}
+      })
+      |> put_in([:modules, :inc_t, :accessibles, :_get_data_since], %{
+        description: "since",
+        datainfo: %{type: "command", argument: %{type: "int"}, result: since}
+      })
+
+    state = connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+
+    recorder = child(node_id, AcquisitionRecorder)
+    assert is_pid(recorder)
+
+    child_ids =
+      recorder
+      |> Supervisor.which_children()
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.sort()
+
+    assert child_ids == [EndOfCycle, {Incremental, "inc_ctrl"}]
+
+    blob = <<0.0::float-little-64, 0.5::float-little-64>>
+
+    FakeNodeStatem.set_reply(node_id, :do, fn
+      {:do, "eoc_t", "_get_data", _} ->
+        {:done, "eoc_t", "_get_data", [[0.0, 1.0], %{t: @t}]}
+
+      {:do, "inc_t", "_get_data_since", _} ->
+        {:done, "inc_t", "_get_data_since",
+         [
+           %{
+             acquisition: @t + 1,
+             start: 0,
+             total: 2,
+             complete: true,
+             data: %{"blob" => Base.encode64(blob), len: [2]}
+           },
+           %{t: @t + 1}
+         ]}
+    end)
+
+    send_value_update(node_id, "eoc_ctrl", "status", [[300, "running"], %{t: @t + 1}])
+    send_value_update(node_id, "inc_ctrl", "status", [[300, "running"], %{t: @t + 1}])
+    send_value_update(node_id, "eoc_ctrl", "status", [[100, "done"], %{t: @t + 2}])
+    send_value_update(node_id, "inc_ctrl", "status", [[100, "done"], %{t: @t + 2}])
+
+    eventually(fn ->
+      cs = cycles(state.uuid)
+      length(cs) == 2 and Enum.all?(cs, &(&1.state == :done))
+    end)
+
+    by_ctrl = Map.new(cycles(state.uuid), &{&1.controller, &1})
+    assert %{complete: true, sample_count: 2, acquisition: nil} = by_ctrl["eoc_ctrl"]
+    assert %{complete: true, sample_count: 2, acquisition: acq} = by_ctrl["inc_ctrl"]
+    assert acq == @t + 1
+  end
+
+  @tag :capture_log
+  test "archiving a session via NodeManager finalises its orphaned chunks" do
+    node_id = unique_node_id()
+
+    matrix = %{
+      type: "matrix",
+      elementtype: "<f8",
+      names: ["sample"],
+      maxlen: [100]
+    }
+
+    since = %{
+      type: "struct",
+      members: %{
+        acquisition: %{type: "double"},
+        start: %{type: "int"},
+        total: %{type: "int"},
+        complete: %{type: "bool"},
+        data: %{matrix | maxlen: [10]}
+      }
+    }
+
+    raw =
+      raw_description("eq-arch-#{elem(node_id, 1)}", %{
+        "queue" => ["status"],
+        "queue_t" => ["value", "status"]
+      })
+      |> update_in([:modules, :queue], fn m ->
+        Map.merge(m, %{
+          interface_classes: ["AcquisitionController"],
+          acquisition_channels: %{t: "queue_t"}
+        })
+      end)
+      |> update_in(
+        [:modules, :queue_t],
+        &Map.put(
+          &1,
+          :interface_classes,
+          ["_BufferedAcquisitionChannel", "AcquisitionChannel", "Readable"]
+        )
+      )
+      |> put_in([:modules, :queue_t, :accessibles, :_get_data], %{
+        description: "all",
+        datainfo: %{type: "command", result: matrix}
+      })
+      |> put_in([:modules, :queue_t, :accessibles, :_get_data_since], %{
+        description: "since",
+        datainfo: %{type: "command", argument: %{type: "int"}, result: since}
+      })
+
+    state = connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+
+    blob = <<0.0::float-little-64, 0.5::float-little-64, 1.0::float-little-64>>
+
+    FakeNodeStatem.set_reply(node_id, :do, fn {:do, "queue_t", "_get_data_since", _} ->
+      {:done, "queue_t", "_get_data_since",
+       [
+         %{
+           acquisition: @t + 1,
+           start: 0,
+           total: 3,
+           complete: false,
+           data: %{"blob" => Base.encode64(blob), len: [3]}
+         },
+         %{t: @t + 1}
+       ]}
+    end)
+
+    send_value_update(node_id, "queue", "status", [[300, "running"], %{t: @t + 1}])
+
+    eventually(fn ->
+      match?([%{state: :open, sample_count: 3}], cycles(state.uuid))
+    end)
+
+    [%{id: cycle_id}] = cycles(state.uuid)
+    assert SecNodes.acquisition_chunks!(cycle_id) != []
+
+    # Removing the node and syncing retires its services and archives the session,
+    # which triggers Finaliser.sweep_session/1 automatically
+    remove_node(node_id)
+    assert :ok == NodeManager.sync_nodes!()
+
+    eventually(fn ->
+      Finaliser.idle?() and
+        match?([%{state: :done, sample_count: 3, channel_roles: ["t"]}], cycles(state.uuid))
+    end)
+
+    assert SecNodes.acquisition_chunks!(cycle_id) == []
   end
 end

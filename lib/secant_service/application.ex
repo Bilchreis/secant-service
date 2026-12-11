@@ -14,8 +14,12 @@ defmodule SecantService.Application do
         {DNSCluster, query: Application.get_env(:secant_service, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: SecantService.PubSub},
         {Finch, name: SecantService.Finch},
-        # the NodeDBWriters' writes, and loads of the system definitions directory
+        # the NodeDBWriters' writes, finaliser joins, and loads of the system definitions directory
         {Task.Supervisor, name: SecantService.TaskSupervisor},
+        # cycles currently being polled by an incremental acquisition recorder
+        {Registry, keys: :unique, name: Registry.AcquisitionPolling},
+        # joins incremental acquisition chunks into channel data outside NodeRuntime
+        SecantService.AcquisitionRecorder.Finaliser,
         # cache of the schema repositories that nodes list in `schemata`
         SecantService.Schemata,
         # after PubSub and the cache, which jobs due at boot use

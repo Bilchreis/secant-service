@@ -53,6 +53,14 @@ defmodule SecantService.SecNodes do
       # the session page: newest first, paginated
       define :acquisition_cycles_of_session, action: :for_session, args: [:sec_node_id]
       define :unfinished_acquisition_cycles, action: :unfinished_for_session, args: [:sec_node_id]
+
+      define :unfinished_controller_cycles,
+        action: :unfinished_for_controller,
+        args: [:sec_node_id, :controller]
+
+      define :acquisition_cycles_by_acquisition,
+        action: :by_acquisition,
+        args: [:sec_node_id, :controller, :acquisition]
     end
 
     resource SecantService.SecNodes.AcquisitionChannelData do
@@ -159,6 +167,62 @@ defmodule SecantService.SecNodes do
       %Ash.BulkResult{status: :success} -> :ok
       %Ash.BulkResult{errors: errors} -> {:error, errors}
     end
+  end
+
+  @doc """
+  Whether a cycle for `(sec_node_id, controller, acquisition)` already exists
+  in this session (in any state).
+  """
+  def acquisition_recorded?(sec_node_id, controller, acquisition) do
+    SecantService.SecNodes.AcquisitionCycle
+    |> Ash.Query.for_read(:by_acquisition, %{
+      sec_node_id: sec_node_id,
+      controller: controller,
+      acquisition: acquisition
+    })
+    |> Ash.exists()
+  end
+
+  @doc """
+  Cycles that need chunk finalisation or chunk cleanup: any cycle that still
+  has rows in `acquisition_channel_chunks`, plus any `:pending` incremental
+  cycle (`acquisition` is not nil).
+
+  Returns `{:ok, [%{id, sec_node_id, state, updated_at}]}` (optionally
+  filtered to one `sec_node_id`).
+  """
+  def cycles_needing_finalisation(opts \\ []) do
+    sec_node_id = Keyword.get(opts, :sec_node_id)
+
+    has_chunks =
+      from(ch in SecantService.SecNodes.AcquisitionChannelChunk,
+        where: ch.cycle_id == parent_as(:cycle).id,
+        select: 1
+      )
+
+    query =
+      from(c in SecantService.SecNodes.AcquisitionCycle,
+        as: :cycle,
+        where: exists(has_chunks) or (c.state == :pending and not is_nil(c.acquisition)),
+        select: %{
+          id: c.id,
+          sec_node_id: c.sec_node_id,
+          state: c.state,
+          updated_at: c.updated_at
+        },
+        order_by: [asc: c.inserted_at]
+      )
+
+    query =
+      if sec_node_id,
+        do: from(c in query, where: c.sec_node_id == ^sec_node_id),
+        else: query
+
+    {:ok, SecantService.Repo.all(query)}
+  rescue
+    error -> {:error, error}
+  catch
+    :exit, reason -> {:error, {:exit, reason}}
   end
 
   @doc "Queue schema resolution for a stored node now."

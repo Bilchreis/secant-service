@@ -44,6 +44,7 @@ defmodule SecantService.NodeManager do
   use GenServer
   require Logger
 
+  alias SecantService.AcquisitionRecorder.Finaliser
   alias SecantService.DescribeMessageTransformer
   alias SecantService.NodeSupervisor
   alias SecantService.SecNodes
@@ -412,6 +413,7 @@ defmodule SecantService.NodeManager do
     case SecNodes.archive_sec_node(node) do
       {:ok, _} ->
         Logger.info("NodeManager: archived node record #{node.uuid}")
+        Finaliser.sweep_session(node.uuid)
         :ok
 
       {:error, error} ->

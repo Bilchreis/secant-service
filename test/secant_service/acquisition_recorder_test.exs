@@ -11,6 +11,7 @@ defmodule SecantService.AcquisitionRecorderTest do
 
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder
+  alias SecantService.AcquisitionRecorder.EndOfCycle
   alias SecantService.FakeNodeStatem
   alias SecantService.FakeNodeValues
   alias SecantService.SecNodes
@@ -114,7 +115,7 @@ defmodule SecantService.AcquisitionRecorderTest do
   defp start_recorder(ctx, id \\ :recorder) do
     pid =
       start_supervised!(
-        Supervisor.child_spec({AcquisitionRecorder, ctx.node_db}, id: id, restart: :temporary)
+        Supervisor.child_spec({EndOfCycle, ctx.node_db}, id: id, restart: :temporary)
       )
 
     :sys.get_state(pid)
@@ -168,6 +169,7 @@ defmodule SecantService.AcquisitionRecorderTest do
   test "is not started for a node without recordable channels", ctx do
     node_db = %{ctx.node_db | modules: [hd(ctx.node_db.modules)]}
     assert :ignore = AcquisitionRecorder.init(node_db)
+    assert :ignore = EndOfCycle.init(node_db)
   end
 
   # -- cycles ------------------------------------------------------------------------
