@@ -46,6 +46,13 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         _ -> nil
       end
 
+    plot_spec = plot_spec(module, plot_parameter, assigns.matches)
+
+    acquisition_source =
+      if plot_spec == nil and (plot_parameter == nil or plot_parameter.name == "value") do
+        Acquisition.channel_source(module, assigns.node.modules)
+      end
+
     assigns =
       assigns
       |> assign(:node_id_str, node_id_str(assigns.node))
@@ -57,8 +64,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       |> assign(:module_json, module_json && Jason.encode!(module_json, pretty: true))
       |> assign(:acq_channels, acq_channels(module, assigns.node.modules))
       |> assign(:acq_controller, Acquisition.controller_of(module, assigns.node.modules))
+      |> assign(:acquisition_source, acquisition_source)
       |> assign(:module_bindings, Map.get(assigns.bindings, module.name, []))
-      |> assign(:plot_spec, plot_spec(module, plot_parameter, assigns.matches))
+      |> assign(:plot_spec, plot_spec)
       |> assign(:origin, Module.origin(module))
       |> assign(:origin_node, origin_node(Module.origin(module), assigns.nodes))
       |> assign(:implementation_link, List.first(source_links(module, :_implementation_url)))
@@ -212,13 +220,14 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             <.icon name="hero-x-mark-micro" class="size-3.5" /> module plot
           </button>
         </div>
-        <%= if @plot_parameter || @has_value do %>
+        <%= if @plot_parameter || @has_value || @acquisition_source do %>
           <.live_component
             module={HistoryDB}
             id={@plot_id}
             secop_obj={@plot_obj}
             plot_spec={@plot_spec}
             plot_mode={@mode}
+            acquisition_source={@acquisition_source}
             height={@chart_height}
             class=""
           />

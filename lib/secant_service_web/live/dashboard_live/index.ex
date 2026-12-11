@@ -36,6 +36,26 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     Phoenix.PubSub.unsubscribe(SecantService.PubSub, Topics.plot_data(node_id))
   end
 
+  defp sync_acquisition_subscription(socket) do
+    prev_uuid = socket.assigns[:acq_cycles_uuid]
+    next_uuid = socket.assigns.current_node && socket.assigns.current_node.uuid
+
+    if prev_uuid != next_uuid do
+      if connected?(socket) do
+        if prev_uuid,
+          do:
+            Phoenix.PubSub.unsubscribe(SecantService.PubSub, Topics.acquisition_cycles(prev_uuid))
+
+        if next_uuid,
+          do: Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.acquisition_cycles(next_uuid))
+      end
+
+      assign(socket, :acq_cycles_uuid, next_uuid)
+    else
+      socket
+    end
+  end
+
   @impl true
   def mount(_params, _session, socket) do
     # before the model is read, so a change in between is not missed
@@ -59,7 +79,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       socket
       # before the matches are worked out, so a load in between is not missed
       |> assign(:systems_generation, follow_system_definitions(socket))
+      |> assign(:acq_cycles_uuid, nil)
       |> Model.to_socket(model)
+      |> sync_acquisition_subscription()
       |> assign_systems()
       |> assign(:show_connect_modal, false)
       |> assign(:hidden_node_ids, MapSet.new())
@@ -101,6 +123,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     socket
     |> Model.to_socket(model)
+    |> sync_acquisition_subscription()
     |> assign_systems()
     |> assign(:status_map, status_map(model.values))
     |> assign_selected_module(socket.assigns.selected_module)
@@ -199,6 +222,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         # the selection belongs to the previous node
         socket
         |> Model.to_socket(model)
+        |> sync_acquisition_subscription()
         |> assign_systems()
         |> assign(:status_map, status_map(model.values))
         |> assign(selected_module: nil, plot_param: nil)
@@ -477,6 +501,19 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       send_update(SecantServiceWeb.Components.HistoryDB,
         id: plot_id(node, selected, plot_param),
         recording: {kind, ms, reason}
+      )
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_info({:acquisition_cycle, uuid, cycle_id}, socket) do
+    %{current_node: node, selected_module: selected, plot_param: plot_param} = socket.assigns
+
+    if match?(%{uuid: ^uuid}, node) and selected != nil and plot_param in [nil, "value"] do
+      send_update(SecantServiceWeb.Components.HistoryDB,
+        id: plot_id(node, selected, plot_param),
+        acquisition_update: cycle_id
       )
     end
 

@@ -61,6 +61,10 @@ defmodule SecantService.SecNodes do
       define :acquisition_cycles_by_acquisition,
         action: :by_acquisition,
         args: [:sec_node_id, :controller, :acquisition]
+
+      define :controller_cycles_in_window,
+        action: :in_window_for_controller,
+        args: [:sec_node_id, :controller, {:optional, :from}, {:optional, :to}]
     end
 
     resource SecantService.SecNodes.AcquisitionChannelData do
@@ -182,6 +186,40 @@ defmodule SecantService.SecNodes do
     })
     |> Ash.exists()
   end
+
+  @doc """
+  Whether `(sec_node_id, controller)` has any acquisition cycle with stored
+  samples (either `sample_count > 0`, chunks, or finalised channel data).
+  """
+  def controller_has_acquisition_data?(sec_node_id, controller)
+      when is_binary(sec_node_id) and is_binary(controller) do
+    has_chunks =
+      from(ch in SecantService.SecNodes.AcquisitionChannelChunk,
+        where: ch.cycle_id == parent_as(:cycle).id,
+        select: 1
+      )
+
+    has_data =
+      from(cd in SecantService.SecNodes.AcquisitionChannelData,
+        where: cd.cycle_id == parent_as(:cycle).id,
+        select: 1
+      )
+
+    query =
+      from(c in SecantService.SecNodes.AcquisitionCycle,
+        as: :cycle,
+        where:
+          c.sec_node_id == ^sec_node_id and c.controller == ^controller and
+            ((not is_nil(c.sample_count) and c.sample_count > 0) or
+               exists(has_chunks) or exists(has_data)),
+        select: 1,
+        limit: 1
+      )
+
+    SecantService.Repo.exists?(query)
+  end
+
+  def controller_has_acquisition_data?(_sec_node_id, _controller), do: false
 
   @doc """
   Cycles that need chunk finalisation or chunk cleanup: any cycle that still

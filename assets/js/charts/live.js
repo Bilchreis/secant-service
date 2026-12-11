@@ -74,6 +74,15 @@ export const Live = {
       this._growArrayLen(arrayLen);
       this._dataDirty = true;
     });
+
+    // Live acquisition refresh: replaces server-thinned series data in place
+    // without resetting active range buttons or user zoom/slider state.
+    this.handleEvent(`replace-chart-data-${this.el.id}`, ({ seriesUpdates }) => {
+      (seriesUpdates || []).forEach(({ seriesIndex, data }) => {
+        this._seriesData[seriesIndex] = data || [];
+      });
+      this._dataDirty = true;
+    });
   },
 
   _renderRangeButtons() {

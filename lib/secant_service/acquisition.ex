@@ -124,6 +124,105 @@ defmodule SecantService.Acquisition do
   def incremental?([_ | _] = channels), do: Enum.all?(channels, &(&1[:since] != nil))
   def incremental?(_channels), do: false
 
+  @doc """
+  Acquisition plot metadata for a single channel `module` among `modules`:
+  `%{sec_node_id, controller, role, mode, unit}`, or `nil` when the module
+  is not a one-dimensional recordable `AcquisitionChannel` whose controller
+  also has a one-dimensional recordable `"t"` channel.
+
+  `mode` is `:incremental` when the controller's recordable channels all
+  support `_get_data_since`, otherwise `:end_of_cycle`.
+  """
+  def channel_source(%{} = module, modules) when is_list(modules) do
+    with {controller, role} <- controller_of(module, modules),
+         channels <- recordable_channels(controller, modules),
+         true <- has_1d_time_channel?(channels),
+         %{} = ch <- Enum.find(channels, &(&1.role == role)),
+         true <- one_dimensional?(ch) do
+      %{
+        sec_node_id: Map.get(module, :sec_node_id) || Map.get(controller, :sec_node_id),
+        controller: controller.name,
+        role: role,
+        mode: if(incremental?(channels), do: :incremental, else: :end_of_cycle),
+        unit: ch.unit
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  def channel_source(_module, _modules), do: nil
+
+  @doc """
+  Map of `%{module_name => channel_source}` for every one-dimensional
+  recordable acquisition channel in `modules` whose controller has a 1D
+  `"t"` channel.
+  """
+  def sources_by_module(modules) when is_list(modules) do
+    for {controller, channels} <- recordable_controllers(modules),
+        has_1d_time_channel?(channels),
+        mode = if(incremental?(channels), do: :incremental, else: :end_of_cycle),
+        ch <- channels,
+        one_dimensional?(ch),
+        into: %{} do
+      mod = Enum.find(modules, &(&1.name == ch.channel))
+
+      {ch.channel,
+       %{
+         sec_node_id: (mod && Map.get(mod, :sec_node_id)) || Map.get(controller, :sec_node_id),
+         controller: controller.name,
+         role: ch.role,
+         mode: mode,
+         unit: ch.unit
+       }}
+    end
+  end
+
+  def sources_by_module(_modules), do: %{}
+
+  @doc """
+  Acquisition plot metadata for an x–y pair of channel modules (`x_module`,
+  `y_module`) among `modules`: `%{sec_node_id, controller, x_role, y_role,
+  mode}`, or `nil` unless both are one-dimensional recordable channels of
+  the same controller (which has a 1D `"t"` channel).
+  """
+  def xy_source(x_module, y_module, modules) when is_list(modules) do
+    xy_source_from_channels(channel_source(x_module, modules), channel_source(y_module, modules))
+  end
+
+  def xy_source(_x_module, _y_module, _modules), do: nil
+
+  @doc """
+  Builds an x–y acquisition source map from two single-channel source maps
+  (from `channel_source/2` or `sources_by_module/1`), or `nil` when they do
+  not share a controller.
+  """
+  def xy_source_from_channels(
+        %{sec_node_id: node_id, controller: controller, role: x_role, mode: mode},
+        %{sec_node_id: node_id, controller: controller, role: y_role}
+      ) do
+    %{
+      sec_node_id: node_id,
+      controller: controller,
+      x_role: x_role,
+      y_role: y_role,
+      mode: mode
+    }
+  end
+
+  def xy_source_from_channels(_x, _y), do: nil
+
+  defp has_1d_time_channel?(channels) do
+    case Enum.find(channels, &(&1.role == "t")) do
+      nil -> false
+      t -> one_dimensional?(t)
+    end
+  end
+
+  defp one_dimensional?(%{kind: {:array, _}}), do: true
+  defp one_dimensional?(%{kind: :matrix, result: %{"maxlen" => [_]}}), do: true
+  defp one_dimensional?(_), do: false
+
   defp since(module) do
     with true <- "_BufferedAcquisitionChannel" in List.wrap(module.interface_classes),
          %{} = command <- Enum.find(loaded(module, :commands), &(&1.name == "_get_data_since")),

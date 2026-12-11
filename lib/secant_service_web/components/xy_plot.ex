@@ -43,6 +43,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
   require Logger
 
+  alias Phoenix.LiveView.JS
+  alias SecantService.AcquisitionData
   alias SecantService.NodeDBWriter
   alias SecantService.PlotDB.XY
   alias SecantService.SecNodes.Reading
@@ -73,7 +75,11 @@ defmodule SecantServiceWeb.Components.XYPlot do
        data: nil,
        queued: [],
        failed_at: nil,
-       registered: nil
+       registered: nil,
+       acquisition_eligible?: false,
+       data_source: :value,
+       user_chose_source: nil,
+       acq_reload_pending?: false
      )}
   end
 
@@ -84,6 +90,9 @@ defmodule SecantServiceWeb.Components.XYPlot do
       socket.assigns.at != nil or socket.assigns.config == nil ->
         {:ok, socket}
 
+      socket.assigns.data_source == :acquisition ->
+        {:ok, socket}
+
       socket.assigns.loading != nil or not socket.assigns.client_ready ->
         {:ok, update(socket, :queued, &Enum.take(&1 ++ [reports], -@max_queued))}
 
@@ -92,9 +101,44 @@ defmodule SecantServiceWeb.Components.XYPlot do
     end
   end
 
+  # an incremental acquisition cycle opened, stored chunks, or finalised
+  def update(%{acquisition_update: _cycle_id}, socket) do
+    socket =
+      cond do
+        socket.assigns.at != nil or socket.assigns.config == nil or
+          not socket.assigns.acquisition_eligible? or
+            socket.assigns.config.acquisition.mode != :incremental ->
+          socket
+
+        socket.assigns.data_source == :value ->
+          if socket.assigns.user_chose_source == nil and socket.assigns.loading == nil and
+               AcquisitionData.has_data?(socket.assigns.config.acquisition) do
+            socket
+            |> assign(
+              data_source: :acquisition,
+              queued: [],
+              state: nil,
+              acq_reload_pending?: false
+            )
+            |> load(nil, false)
+          else
+            socket
+          end
+
+        socket.assigns.loading != nil ->
+          assign(socket, :acq_reload_pending?, true)
+
+        true ->
+          load(socket, nil, true)
+      end
+
+    {:ok, socket}
+  end
+
   def update(assigns, socket) do
     config = config(assigns)
     at = assigns[:at]
+    eligible? = acquisition_eligible?(config.acquisition, at)
 
     socket =
       socket
@@ -103,12 +147,25 @@ defmodule SecantServiceWeb.Components.XYPlot do
       |> assign(:names, assigns.names)
       |> assign(:units, assigns.units)
       |> assign(:scales, assigns.scales)
+      |> assign(:acquisition_eligible?, eligible?)
       |> register(assigns, at)
 
     cond do
       socket.assigns.config != config ->
+        initial_source = if eligible?, do: :acquisition, else: :value
+
         socket
-        |> assign(config: config, at: at, state: nil, data: nil, queued: [], failed_at: nil)
+        |> assign(
+          config: config,
+          at: at,
+          state: nil,
+          data: nil,
+          queued: [],
+          failed_at: nil,
+          data_source: initial_source,
+          user_chose_source: nil,
+          acq_reload_pending?: false
+        )
         |> load(at)
         |> then(&{:ok, &1})
 
@@ -133,6 +190,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
       series_name: assigns[:series_name],
       y_name: assigns.names.y,
       node: assigns[:node],
+      acquisition: assigns[:acquisition],
       pair: pair(assigns[:pair]),
       # a shorter window would load again with nearly every batch
       window_us: max(assigns[:window] || 3600, @min_window) * 1_000_000,
@@ -144,16 +202,28 @@ defmodule SecantServiceWeb.Components.XYPlot do
   defp pair({:asof, ms}) when is_number(ms) and ms >= 0, do: {:asof, round(ms)}
   defp pair(_pair), do: :exact
 
+  defp acquisition_eligible?(%{mode: :incremental}, _at), do: true
+  defp acquisition_eligible?(%{mode: :end_of_cycle}, at) when at != nil, do: true
+  defp acquisition_eligible?(_acquisition, _at), do: false
+
   # a live plot asks the page for the reports of its quantities' parameters
   # (once connected: the first, static render runs in another process)
   defp register(socket, assigns, nil) do
     wants = assigns.wants
 
-    if socket.assigns.registered == wants or not connected?(socket) do
+    acq_controller =
+      case assigns[:acquisition] do
+        %{mode: :incremental, controller: controller} -> controller
+        _ -> nil
+      end
+
+    reg = {wants, acq_controller}
+
+    if socket.assigns.registered == reg or not connected?(socket) do
       socket
     else
-      send(self(), {:sv_xy_plot, assigns.id, wants})
-      assign(socket, :registered, wants)
+      send(self(), {:sv_xy_plot, assigns.id, wants, acq_controller})
+      assign(socket, :registered, reg)
     end
   end
 
@@ -165,19 +235,27 @@ defmodule SecantServiceWeb.Components.XYPlot do
   # keeps its view (zoom, legend selection)
   defp load(socket, at, keep \\ false) do
     config = socket.assigns.config
+    choice = source_choice(socket)
 
     socket
-    |> assign(:loading, {at, keep})
-    |> start_async(:load, fn -> load_points(config, at) end)
+    |> assign(:loading, {at, keep, choice})
+    |> assign(:acq_reload_pending?, false)
+    |> start_async(:load, fn -> load_points(config, at, choice) end)
   end
+
+  defp source_choice(%{assigns: %{acquisition_eligible?: false}}), do: :value
+  defp source_choice(%{assigns: %{user_chose_source: source}}) when source != nil, do: source
+  defp source_choice(_socket), do: :auto
 
   @doc false
   # what a load of the plot ending at `at` (now, for nil) gives: rows
   # `{t_us, x, y, series_key}` and what the live extension starts from
-  def load_points(config, at) do
+  def load_points(config, at, source_choice \\ :value) do
+    effective_source = resolve_source(config, source_choice)
+
     # before the database: a reading stored meanwhile is then in both, and
     # skipped as one the load covered
-    pending = if at == nil, do: pending_reports(config), else: %{}
+    pending = if at == nil and effective_source == :value, do: pending_reports(config), else: %{}
     # a live load ends now, by the server's clock; its statements read
     # what a node stamped ahead of it as well, as the live batches show it
     {now, to} =
@@ -196,13 +274,20 @@ defmodule SecantServiceWeb.Components.XYPlot do
       {from, segment} = span(config, to, now)
 
       rows =
-        XY.aligned([config.y, config.x],
-          from: from,
-          to: to,
-          pair: config.pair,
-          max: max_points(at),
-          positive: positive(config)
-        )
+        if effective_source == :acquisition do
+          AcquisitionData.xy_window(config.acquisition, from, to,
+            max: max_points(at),
+            positive: positive(config)
+          )
+        else
+          XY.aligned([config.y, config.x],
+            from: from,
+            to: to,
+            pair: config.pair,
+            max: max_points(at),
+            positive: positive(config)
+          )
+        end
 
       {rows, series} = with_series(config, rows, from, to)
 
@@ -215,17 +300,30 @@ defmodule SecantServiceWeb.Components.XYPlot do
         end
 
       %{
+        resolved_source: effective_source,
         rows: rows,
         until: until,
         from: from,
         segment: segment,
         series_value: series_value(series),
         series_history: series,
-        recent_x: recent_x(config, at, until, to),
-        unmatched: unmatched(config, at, until, to),
+        recent_x: if(effective_source == :value, do: recent_x(config, at, until, to), else: []),
+        unmatched:
+          if(effective_source == :value,
+            do: unmatched(config, at, until, to),
+            else: %{x: [], y: []}
+          ),
         pending: pending
       }
     end)
+  end
+
+  defp resolve_source(%{acquisition: nil}, _choice), do: :value
+  defp resolve_source(_config, :value), do: :value
+  defp resolve_source(_config, :acquisition), do: :acquisition
+
+  defp resolve_source(%{acquisition: acq}, :auto) do
+    if AcquisitionData.has_data?(acq), do: :acquisition, else: :value
   end
 
   # from the latest change of the segment value on, or the window
@@ -319,8 +417,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
     case socket.assigns do
       # a reload of points still shown: they stay, and grow until it is
       # tried again
-      %{loading: {nil, true}, at: nil, state: %Points{}} ->
-        {:noreply, socket |> assign(:loading, nil) |> flush()}
+      %{loading: {nil, true, _choice}, at: nil, state: %Points{}} ->
+        {:noreply, socket |> assign(loading: nil, acq_reload_pending?: false) |> flush()}
 
       _ ->
         {:noreply, loaded(socket, nil)}
@@ -329,37 +427,51 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
   # a load for a time chosen before the current one is dropped unshown,
   # and the current time loads
-  defp loaded(%{assigns: %{loading: {at, _keep}, at: current}} = socket, _result)
+  defp loaded(%{assigns: %{loading: {at, _keep, _choice}, at: current}} = socket, _result)
        when at != current,
        do: socket |> assign(:loading, nil) |> load(current)
 
   # shows what was loaded, then the readings not yet stored and the live
   # reports that came meanwhile
   defp loaded(socket, result) do
-    {at, keep} = socket.assigns.loading
+    {at, keep, _choice} = socket.assigns.loading
     config = socket.assigns.config
 
-    {state, data} =
+    {state, data, data_source} =
       case result do
         nil ->
-          {nil, %{series: [], failed: true}}
+          {nil, %{series: [], failed: true}, socket.assigns.data_source}
 
         result ->
           previous = if keep, do: socket.assigns.state
           {state, series} = Points.loaded(config, result.rows, result, previous)
-          {state, %{series: series, keep: keep}}
+          {state, %{series: series, keep: keep}, result.resolved_source}
       end
 
     queued =
-      if state && at == nil,
+      if state && at == nil && data_source == :value,
         do: [result.pending | socket.assigns.queued],
         else: []
 
     failed_at = if state, do: nil, else: socket.assigns.failed_at
 
-    socket
-    |> assign(loading: nil, state: state, data: data, queued: queued, failed_at: failed_at)
-    |> flush()
+    reload_again? =
+      socket.assigns.acq_reload_pending? and at == nil and data_source == :acquisition
+
+    socket =
+      socket
+      |> assign(
+        loading: nil,
+        state: state,
+        data: data,
+        data_source: data_source,
+        queued: queued,
+        failed_at: failed_at,
+        acq_reload_pending?: false
+      )
+      |> flush()
+
+    if reload_again?, do: load(socket, nil, true), else: socket
   end
 
   # once the hook is ready and no load runs: the loaded points, then the
@@ -437,6 +549,41 @@ defmodule SecantServiceWeb.Components.XYPlot do
     end
   end
 
+  def handle_event("set-data-source", %{"source" => source}, socket)
+      when source in ["acquisition", "value"] do
+    if socket.assigns.acquisition_eligible? do
+      new_source = String.to_existing_atom(source)
+
+      if new_source == socket.assigns.data_source and
+           socket.assigns.user_chose_source == new_source do
+        {:noreply, socket}
+      else
+        socket =
+          socket
+          |> cancel_async(:load)
+          |> assign(
+            data_source: new_source,
+            user_chose_source: new_source,
+            state: nil,
+            data: nil,
+            queued: [],
+            failed_at: nil,
+            acq_reload_pending?: false
+          )
+          |> load(socket.assigns.at, false)
+
+        {:noreply, socket}
+      end
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("set-data-source", _params, socket), do: {:noreply, socket}
+
+  defp source_btn_class(true), do: "bg-base-300 text-base-content font-semibold"
+  defp source_btn_class(false), do: "text-muted hover:text-base-content hover:bg-base-200"
+
   # the points go out once; they are not kept after
   defp push_data(%{assigns: %{data: %{} = data}} = socket),
     do: socket |> push_event("xy-data-#{socket.assigns.id}", data) |> assign(:data, nil)
@@ -449,7 +596,6 @@ defmodule SecantServiceWeb.Components.XYPlot do
     <div
       id={@id}
       phx-hook="XYChart"
-      phx-update="ignore"
       data-x-name={@names.x}
       data-x-unit={@units.x}
       data-x-scale={@scales.x}
@@ -461,12 +607,35 @@ defmodule SecantServiceWeb.Components.XYPlot do
       role="img"
       aria-label={"#{@names.y} against #{@names.x}"}
     >
-      <div data-role="chart" class="absolute inset-0"></div>
       <div
-        data-role="empty"
-        class="absolute inset-0 grid place-items-center text-sm text-muted pointer-events-none"
+        :if={@acquisition_eligible?}
+        id={"data-source-#{@id}"}
+        role="group"
+        aria-label="Data source"
+        class="absolute top-1 right-1 z-10 flex rounded border border-line bg-base-100/90 p-0.5 backdrop-blur-xs"
       >
-        No paired readings
+        <button
+          :for={{source, label} <- [{:acquisition, "Acquisition"}, {:value, "Value"}]}
+          id={"#{@id}-source-#{source}"}
+          type="button"
+          aria-pressed={to_string(@data_source == source)}
+          class={[
+            "rounded px-1.5 py-0.5 text-[11px] transition-colors",
+            source_btn_class(@data_source == source)
+          ]}
+          phx-click={JS.push("set-data-source", value: %{source: source}, target: @myself)}
+        >
+          {label}
+        </button>
+      </div>
+      <div id={"#{@id}-stage"} phx-update="ignore" class="absolute inset-0">
+        <div data-role="chart" class="absolute inset-0"></div>
+        <div
+          data-role="empty"
+          class="absolute inset-0 grid place-items-center text-sm text-muted pointer-events-none"
+        >
+          No paired readings
+        </div>
       </div>
     </div>
     """

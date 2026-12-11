@@ -45,6 +45,7 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
 
     custom_indexes do
       index [:sec_node_id, :started_at]
+      index [:sec_node_id, :controller, :started_at]
 
       index [:sec_node_id, :controller] do
         name "acquisition_cycles_one_open_per_controller_index"
@@ -134,6 +135,22 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
                sec_node_id == ^arg(:sec_node_id) and controller == ^arg(:controller) and
                  acquisition == ^arg(:acquisition)
              )
+    end
+
+    read :in_window_for_controller do
+      description "Cycles of one controller in a session overlapping [from, to], oldest first."
+      argument :sec_node_id, :uuid, allow_nil?: false
+      argument :controller, :string, allow_nil?: false
+      argument :from, :utc_datetime_usec, allow_nil?: true
+      argument :to, :utc_datetime_usec, allow_nil?: true
+
+      filter expr(
+               sec_node_id == ^arg(:sec_node_id) and controller == ^arg(:controller) and
+                 (is_nil(^arg(:to)) or started_at <= ^arg(:to)) and
+                 (is_nil(^arg(:from)) or is_nil(ended_at) or ended_at >= ^arg(:from))
+             )
+
+      prepare build(sort: [started_at: :asc, inserted_at: :asc])
     end
   end
 

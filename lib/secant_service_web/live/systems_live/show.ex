@@ -74,6 +74,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:sys, nil)
       |> assign(:index, %{})
       |> assign(:xy_plots, %{})
+      |> assign(:xy_acq_plots, %{})
+      |> assign(:acq_cycles_uuid, nil)
       |> assign(:locks, %{})
       |> assign(:sent, %{})
       |> assign(:connected, false)
@@ -115,7 +117,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     case NodeValues.get_snapshot(node_id) do
       {:ok, {node, values}} ->
         views = Systems.views(node)
-        socket = forget_xy_plots(socket, node.uuid)
+        socket = socket |> forget_xy_plots(node.uuid) |> sync_acquisition_subscription(node.uuid)
 
         case Map.get(views, socket.assigns.local_name) do
           nil ->
@@ -158,7 +160,26 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   # anew and register again, and the old registrations would only be sent
   # to components that are gone
   defp forget_xy_plots(%{assigns: %{node: %{uuid: uuid}}} = socket, uuid), do: socket
-  defp forget_xy_plots(socket, _uuid), do: assign(socket, :xy_plots, %{})
+
+  defp forget_xy_plots(socket, _uuid),
+    do: socket |> assign(:xy_plots, %{}) |> assign(:xy_acq_plots, %{})
+
+  defp sync_acquisition_subscription(%{assigns: %{acq_cycles_uuid: uuid}} = socket, uuid),
+    do: socket
+
+  defp sync_acquisition_subscription(socket, next_uuid) do
+    prev_uuid = socket.assigns[:acq_cycles_uuid]
+
+    if connected?(socket) do
+      if prev_uuid,
+        do: Phoenix.PubSub.unsubscribe(SecantService.PubSub, Topics.acquisition_cycles(prev_uuid))
+
+      if next_uuid,
+        do: Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.acquisition_cycles(next_uuid))
+    end
+
+    assign(socket, :acq_cycles_uuid, next_uuid)
+  end
 
   defp connected?(node_id, uuid, timeout \\ 2_000),
     do:
@@ -375,6 +396,19 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   def handle_info({:sv_xy_plot, id, wants}, socket) when is_binary(id) and is_map(wants),
     do: {:noreply, assign(socket, :xy_plots, Map.put(socket.assigns.xy_plots, id, wants))}
 
+  def handle_info({:sv_xy_plot, id, wants, acq_controller}, socket)
+      when is_binary(id) and is_map(wants) do
+    xy_acq_plots =
+      if is_binary(acq_controller),
+        do: Map.put(socket.assigns.xy_acq_plots, id, acq_controller),
+        else: Map.delete(socket.assigns.xy_acq_plots, id)
+
+    {:noreply,
+     socket
+     |> assign(:xy_plots, Map.put(socket.assigns.xy_plots, id, wants))
+     |> assign(:xy_acq_plots, xy_acq_plots)}
+  end
+
   # recording of the node stopped or resumed: the open plots break their lines
   def handle_info({:recording, kind, ms, reason}, %{assigns: %{sys: sys}} = socket)
       when sys != nil do
@@ -382,6 +416,28 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       send_update(SecantServiceWeb.Components.HistoryDB,
         id: Widgets.plot_id(sys.node.uuid, role),
         recording: {kind, ms, reason}
+      )
+    end
+
+    {:noreply, socket}
+  end
+
+  def handle_info(
+        {:acquisition_cycle, uuid, cycle_id},
+        %{assigns: %{sys: %{node: %{uuid: uuid}} = sys}} = socket
+      ) do
+    for {role, module} <- sys.modules,
+        %{mode: :incremental} <- [Map.get(sys.acquisition_sources, module.name)] do
+      send_update(SecantServiceWeb.Components.HistoryDB,
+        id: Widgets.plot_id(uuid, role),
+        acquisition_update: cycle_id
+      )
+    end
+
+    for {xy_id, _controller} <- socket.assigns.xy_acq_plots do
+      send_update(SecantServiceWeb.Components.XYPlot,
+        id: xy_id,
+        acquisition_update: cycle_id
       )
     end
 
