@@ -57,7 +57,7 @@ defmodule SecantService.AcquisitionData do
     with {:ok, t} <- fetch_time(by_role),
          {:ok, channels} <- fetch_channels(by_role, roles),
          :ok <- aligned([t | channels], column) do
-      start = DateTime.to_unix(cycle.started_at, :microsecond)
+      start = origin(cycle)
       [times | values] = Enum.map([t | channels], &numbers(&1, column))
 
       rows =
@@ -71,6 +71,10 @@ defmodule SecantService.AcquisitionData do
       {:ok, rows}
     end
   end
+
+  # the node's start of the acquisition (its id), or else the cycle's start
+  defp origin(%{acquisition: id}) when is_number(id) and id > 0, do: round(id * 1_000_000)
+  defp origin(cycle), do: DateTime.to_unix(cycle.started_at, :microsecond)
 
   defp fetch_time(%{"t" => t}), do: {:ok, t}
   defp fetch_time(_by_role), do: {:error, :no_time_channel}

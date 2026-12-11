@@ -94,8 +94,13 @@ defmodule SecantService.AcquisitionData.DecodeTest do
     test "a dimension at its declared maxlen" do
       assert Decode.truncated?([100_000], array("double", 100_000))
       refute Decode.truncated?([99_999], array("double", 100_000))
-      assert Decode.truncated?([100, 3], @matrix)
-      refute Decode.truncated?([99, 3], @matrix)
+    end
+
+    test "a matrix counts only its last (sample) dimension" do
+      # maxlen [100, 100]: 3 samples of 100 values each
+      refute Decode.truncated?([100, 3], @matrix)
+      assert Decode.truncated?([3, 100], @matrix)
+      assert Decode.truncated?([100], %{"type" => "matrix", "maxlen" => [100]})
     end
 
     test "not below a larger declared maxlen" do
@@ -127,6 +132,12 @@ defmodule SecantService.AcquisitionData.DecodeTest do
       assert Decode.thin(stored) == {1, <<>>}
     end
 
+    test "a given stride is used as is" do
+      {:ok, stored} = Decode.normalise({:array, :f8}, array("double"), [0.0, 1.0, 2.0, 3.0, 4.0])
+      assert {2, thinned} = Decode.thin(stored, 2)
+      assert Decode.to_numbers("<f8", thinned) == [0.0, 2.0, 4.0]
+    end
+
     test "a matrix of more than one dimension has no thinned copy" do
       {:ok, stored} =
         Decode.normalise(:matrix, @matrix, %{
@@ -135,6 +146,41 @@ defmodule SecantService.AcquisitionData.DecodeTest do
         })
 
       assert Decode.thin(stored) == nil
+    end
+  end
+
+  describe "join" do
+    defp chunk(start, values, inner \\ []) do
+      count = div(length(values), max(Enum.product(inner), 1))
+      data = for v <- values, into: <<>>, do: <<v * 1.0::float-little-64>>
+      %{start: start, count: count, elementtype: "<f8", len: inner ++ [count], data: data}
+    end
+
+    test "joins chunks in index order, taking each index once" do
+      chunks = [chunk(3, [3, 4]), chunk(0, [0, 1, 2]), chunk(2, [2, 3]), chunk(5, [5])]
+      joined = Decode.join(chunks)
+
+      assert joined.len == [6]
+      assert Decode.to_numbers("<f8", joined.data) == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+      assert Decode.joined_end(chunks) == 6
+    end
+
+    test "stops at a gap" do
+      chunks = [chunk(0, [0, 1]), chunk(3, [3])]
+      assert Decode.join(chunks).len == [2]
+      assert Decode.joined_end(chunks) == 2
+    end
+
+    test "joins samples that are arrays along the last dimension" do
+      joined = Decode.join([chunk(0, [0, 1, 2, 3], [2]), chunk(2, [4, 5], [2])])
+      assert joined.len == [2, 3]
+      assert Decode.to_numbers("<f8", joined.data) == [0.0, 1.0, 2.0, 3.0, 4.0, 5.0]
+    end
+
+    test "nothing without a chunk at 0" do
+      assert Decode.join([chunk(1, [1])]) == nil
+      assert Decode.join([]) == nil
+      assert Decode.joined_end([chunk(1, [1])]) == 0
     end
   end
 end

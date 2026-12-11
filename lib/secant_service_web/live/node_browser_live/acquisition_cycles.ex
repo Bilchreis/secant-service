@@ -129,7 +129,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
                   <span
                     :if={incomplete?(cycle)}
                     class="tooltip tooltip-left"
-                    data-tip="Some channels' data could not be fetched or stored"
+                    data-tip="Some data could not be fetched or stored: a channel failed, or the node started another acquisition before the end of this one was fetched"
                   >
                     <span
                       class="badge badge-soft badge-error badge-sm whitespace-nowrap"
