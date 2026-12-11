@@ -39,3 +39,6 @@ npm-debug.log
 
 postgres-data
 .claude/worktrees/
+
+# Local environment variables and secrets.
+.env
