@@ -113,7 +113,7 @@ When a cycle of a controller that is not fetched incrementally ends, the service
 - **WHEN** a cycle of `ctrl` ends in IDLE
 - **THEN** `get_data` is called once on each of `time`, `voltage` and `current`, and the three results are stored with that cycle
 
-#### Scenario: No full fetch while BUSY
+#### Scenario: No fetch while BUSY
 - **WHEN** a cycle is open for an hour
 - **THEN** no `get_data` is sent during that hour
 

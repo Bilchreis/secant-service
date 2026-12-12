@@ -132,7 +132,8 @@
 
 ## 8. Integration
 
-- [ ] 8.1 Optional manual check against a nodebook potentiostat sim (see the ROCK-IT sim nodes notes), with the dev server the user runs: run one cycle with hold/continue, then check that one cycle appears with aligned `t`/`u`/`i` channels and the expected sample count. Check that the fetch telemetry durations match the task 1.1 measurements.
+- [x] 8.1 Optional manual check against a nodebook potentiostat sim (see the ROCK-IT sim nodes notes), with the dev server the user runs: run one cycle with hold/continue, then check that one cycle appears with aligned `t`/`u`/`i` channels and the expected sample count. Check that the fetch telemetry durations match the task 1.1 measurements.
+  Done in the last council round of #249: the end-of-cycle fetch ran against a live nodebook sim and every stored channel matched the node's `_get_data` byte for byte.
 - [x] 8.2 Run `mix precommit` and fix every issue it reports. Verify it ends clean.
 
 ## Workflow follow-up
