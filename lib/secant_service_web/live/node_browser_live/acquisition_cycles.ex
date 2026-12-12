@@ -121,7 +121,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
                   <span
                     :if={cycle.state != :done and not @live?}
                     class="tooltip tooltip-left"
-                    data-tip="The session stopped before this cycle's data was fetched. It is caught up if the session becomes active again."
+                    data-tip="The recording stopped before this cycle's data was fetched. It is fetched if the recording goes live again."
                   >
                     <span class="badge badge-soft badge-sm whitespace-nowrap" data-marker="unfinished">
                       no data yet

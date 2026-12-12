@@ -32,7 +32,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       |> follow_schemata(node)
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
-      |> assign(:page_title, if(node, do: node.equipment_id, else: "Node not found"))
+      |> assign(:page_title, if(node, do: node.equipment_id, else: "Recording not found"))
       |> stream_configure(:cycles, dom_id: &"cycle-#{&1.id}")
       |> follow_cycles(node)
 

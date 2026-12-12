@@ -345,6 +345,14 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.flash["error"] =~ "Could not connect to 127.0.0.1:5"
   end
 
+  test "a failed connect from the empty page shows next to that form" do
+    socket = connecting_socket(%{show_connect_modal: false, active_nodes: %{}})
+
+    {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", :connection_failed}, socket)
+    assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
+    assert socket.assigns.flash == %{}
+  end
+
   test "this tab's node closes the form quietly; another node is announced" do
     socket = connecting_socket()
 
@@ -375,6 +383,16 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connecting == nil
     assert socket.assigns.connect_ref == nil
     assert socket.assigns.connect_error =~ "No answer from 127.0.0.1:5"
+  end
+
+  test "a timed-out connect with no form on screen is reported in a flash" do
+    socket = connecting_socket(%{show_connect_modal: false})
+
+    {:noreply, socket} =
+      Index.handle_info({:connect_timeout, socket.assigns.connect_ref}, socket)
+
+    assert socket.assigns.connect_error == nil
+    assert socket.assigns.flash["error"] =~ "No answer from 127.0.0.1:5"
   end
 
   test "closing the connect form drops the attempt" do

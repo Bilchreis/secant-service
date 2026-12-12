@@ -395,8 +395,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign(socket, active_nodes: active_nodes)}
   end
 
-  # A manual connection reports its outcome in the connect form (the modal
-  # covers the flash); other failures, e.g. of a discovered node, as a flash.
+  # This tab's manual connection reports its failure through fail_connect/2
+  # (next to the form, or a flash when none is on screen); failures of other
+  # nodes, e.g. discovered ones, as a flash.
   def handle_info({:new_node, pubsub_topic, :connection_failed}, socket) do
     Logger.debug("connection to: #{pubsub_topic} could not be established")
 
