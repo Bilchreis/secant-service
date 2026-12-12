@@ -7,6 +7,7 @@ defmodule SecantService.PlotDB.Window do
   rather than inside the `HistoryDB` LiveComponent.
   """
 
+  alias SecantService.AcquisitionData
   alias SecantService.PlotDB
   alias SecantService.PlotDB.Bands
   alias SecantService.PlotDB.Builders
@@ -28,6 +29,25 @@ defmodule SecantService.PlotDB.Window do
   Fetches older readings (`from_ms`..`to_ms`) to prepend to a live chart.
   Returns `{:rebuild, param}` when an array reading exceeds heatmap length.
   """
+  def fetch_range(
+        _secop_obj,
+        %{plot_type: :acquisition, acquisition_source: source},
+        from_ms,
+        to_ms,
+        req
+      ) do
+    window = AcquisitionData.time_window(source, from_ms, to_ms)
+
+    %{
+      aggregated: window.aggregated,
+      bucket_ms: window.bucket_ms,
+      seriesUpdates: [%{seriesIndex: 0, data: acquisition_points(window)}],
+      from: from_ms,
+      to: to_ms,
+      req: req
+    }
+  end
+
   def fetch_range(secop_obj, plot, from_ms, to_ms, req) do
     lines = drawn_lines(secop_obj, plot)
 
@@ -60,6 +80,29 @@ defmodule SecantService.PlotDB.Window do
   Fetches readings for a zoomed historical window (`from_ms`..`to_ms`),
   optionally including min/mean/max envelopes.
   """
+  def fetch_window(
+        _secop_obj,
+        %{plot_type: :acquisition, acquisition_source: source},
+        from_ms,
+        to_ms,
+        opts
+      ) do
+    window = AcquisitionData.time_window(source, trunc(from_ms), trunc(to_ms))
+
+    %{
+      aggregated: window.aggregated,
+      bucket_ms: window.bucket_ms,
+      seriesUpdates: [%{seriesIndex: 0, data: acquisition_points(window)}],
+      envelopes: [],
+      envelope_bucket_ms: nil,
+      from: from_ms,
+      to: to_ms,
+      req: Keyword.get(opts, :req),
+      gen: Keyword.get(opts, :gen),
+      envelope: false
+    }
+  end
+
   def fetch_window(secop_obj, plot, from_ms, to_ms, opts) do
     envelope = Keyword.get(opts, :envelope, false)
     req = Keyword.get(opts, :req)
@@ -87,6 +130,20 @@ defmodule SecantService.PlotDB.Window do
   end
 
   @doc "Reloads the full recording overview after toggling envelopes on or off."
+  def fetch_overview(_secop_obj, %{plot_type: :acquisition, acquisition_source: source}, opts) do
+    window = AcquisitionData.time_window(source, nil, nil)
+
+    %{
+      aggregated: window.aggregated,
+      bucket_ms: window.bucket_ms,
+      seriesUpdates: [%{seriesIndex: 0, data: acquisition_points(window)}],
+      envelopes: [],
+      envelope_bucket_ms: nil,
+      gen: Keyword.get(opts, :gen),
+      envelope: false
+    }
+  end
+
   def fetch_overview(secop_obj, plot, opts) do
     envelope = Keyword.get(opts, :envelope, false)
     gen = Keyword.get(opts, :gen)
@@ -154,6 +211,23 @@ defmodule SecantService.PlotDB.Window do
       latest -> Map.put(base, :arrayLatest, latest)
     end
   end
+
+  @doc """
+  Reloads the active live acquisition window for incremental live refreshes
+  (`replace-chart-data`), preserving zoom/pan on the client.
+  """
+  def fetch_acquisition_replace(source, from_ms \\ nil, to_ms \\ nil) do
+    window = AcquisitionData.time_window(source, from_ms, to_ms)
+
+    %{
+      aggregated: window.aggregated,
+      bucket_ms: window.bucket_ms,
+      seriesUpdates: [%{seriesIndex: 0, data: acquisition_points(window)}]
+    }
+  end
+
+  defp acquisition_points(window),
+    do: Enum.zip_with(window.timestamps, window.values, &[&1, &2])
 
   defp window_reply(windows, plot) do
     {updates, envelopes} =

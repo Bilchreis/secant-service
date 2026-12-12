@@ -5,6 +5,7 @@ defmodule SecantService.PlotDB do
   turning later readings into updates of its series.
   """
 
+  alias SecantService.AcquisitionData
   alias SecantService.PlotDB.ArrayPlot
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.Calibration
@@ -121,6 +122,41 @@ defmodule SecantService.PlotDB do
       {param, latest} -> ArrayLatest.plot(param, latest)
       nil -> build(lines, mode)
     end
+  end
+
+  @doc """
+  Builds a time-series plot directly from recorded/in-progress acquisition
+  data (`SecantService.AcquisitionData.time_window/4`), with line breaks
+  between cycles and without continuous-aggregate envelopes or recording-gap
+  overlays.
+  """
+  def init_acquisition(%{sec_node_id: _, controller: _, role: _} = source, mode \\ :live) do
+    window =
+      case mode do
+        :historical ->
+          AcquisitionData.time_window(source, nil, nil)
+
+        :live ->
+          {from_ms, to_ms, _buttons, _active} = Builders.default_live_range_ms()
+          AcquisitionData.time_window(source, from_ms, to_ms)
+      end
+
+    series =
+      "value"
+      |> Scalar.scalar_line_series(window.timestamps, window.values)
+      |> Map.put(:sampling, false)
+      |> Map.put(:connectNulls, false)
+
+    option = Scalar.timeseries_option([series], source[:unit], mode)
+
+    %{
+      plottable: true,
+      plot_type: :acquisition,
+      acquisition_source: source,
+      option: option,
+      lines: %{"value" => %{series: "value", dtype: Scalar}}
+    }
+    |> Builders.put_resolution([Map.take(window, [:aggregated, :bucket_ms])])
   end
 
   @doc """
@@ -288,6 +324,7 @@ defmodule SecantService.PlotDB do
     do: Enum.find_index(series, &(Map.get(&1, :name) == name))
 
   @doc "The parameters whose readings a loaded plot of `secop_obj` draws."
+  def drawn_params(%{plot_type: :acquisition}, _secop_obj), do: []
   def drawn_params(%{traces: traces}, _secop_obj), do: Map.keys(traces)
   def drawn_params(_plot, secop_obj), do: param_list(secop_obj)
 

@@ -23,8 +23,11 @@ defmodule SecantServiceWeb.SystemView.Context do
   `SecantServiceWeb.SystemView.run_command/4`.
   """
 
+  alias SecantService.Acquisition
+
   defstruct system: %{},
             modules: %{},
+            acquisition_sources: %{},
             reads: %{},
             commands: %{},
             plots: %{},
@@ -41,6 +44,7 @@ defmodule SecantServiceWeb.SystemView.Context do
   @type t :: %__MODULE__{
           system: map(),
           modules: %{String.t() => struct()},
+          acquisition_sources: %{String.t() => map()},
           reads: %{String.t() => [String.t()]},
           commands: %{String.t() => [String.t()]},
           plots: %{String.t() => struct() | nil},
@@ -63,6 +67,7 @@ defmodule SecantServiceWeb.SystemView.Context do
     %__MODULE__{
       system: Map.take(match, [:local_name, :system, :version, :description]),
       modules: match.modules,
+      acquisition_sources: Acquisition.sources_by_module(Map.get(node, :modules, [])),
       reads: match.reads,
       commands: match.commands,
       plots: match.plots,

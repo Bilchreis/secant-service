@@ -7,17 +7,34 @@ defmodule SecantService.AcquisitionDataTest do
 
   @start ~U[2026-12-08 10:00:00.000000Z]
   @start_us 1_796_724_000_000_000
+  @start_ms 1_796_724_000_000
 
-  defp cycle(channels) do
-    node = generate(sec_node())
+  defp cycle(channels, opts \\ []) do
+    node = Keyword.get_lazy(opts, :node, fn -> generate(sec_node()) end)
+    started_at = Keyword.get(opts, :started_at, @start)
+    ended_at = Keyword.get(opts, :ended_at)
+    acquisition = Keyword.get(opts, :acquisition)
+    state = Keyword.get(opts, :state, :done)
+    controller = Keyword.get(opts, :controller, "queue")
+
+    sample_count =
+      Keyword.get_lazy(opts, :sample_count, fn ->
+        case channels |> Map.values() |> Enum.map(&length/1) |> Enum.uniq() do
+          [n] -> n
+          _ -> nil
+        end
+      end)
 
     cycle =
       SecNodes.record_acquisition_cycle!(%{
         id: Ecto.UUID.generate(),
         sec_node_id: node.uuid,
-        controller: "queue",
-        started_at: @start,
-        state: :done
+        controller: controller,
+        started_at: started_at,
+        ended_at: ended_at,
+        acquisition: acquisition,
+        sample_count: sample_count,
+        state: state
       })
 
     for {role, values} <- channels do
@@ -29,7 +46,7 @@ defmodule SecantService.AcquisitionDataTest do
       SecNodes.store_acquisition_channel_data!(%{
         cycle_id: cycle.id,
         role: role,
-        channel: "queue_#{role}",
+        channel: "#{controller}_#{role}",
         elementtype: stored.elementtype,
         len: stored.len,
         data: stored.data,
@@ -40,6 +57,22 @@ defmodule SecantService.AcquisitionDataTest do
     end
 
     cycle
+  end
+
+  defp store_chunk(cycle_id, role, start_idx, values, acq_id \\ 1_796_724_000.0) do
+    {:ok, stored} =
+      Decode.normalise({:array, :f8}, %{"type" => "array", "maxlen" => 10_000_000}, values)
+
+    SecNodes.store_acquisition_chunk!(%{
+      cycle_id: cycle_id,
+      role: role,
+      acquisition: acq_id,
+      start: start_idx,
+      count: length(values),
+      elementtype: stored.elementtype,
+      len: stored.len,
+      data: stored.data
+    })
   end
 
   test "the spec's example" do
@@ -85,5 +118,317 @@ defmodule SecantService.AcquisitionDataTest do
     # stride 3 for 50 000 points: 16 667 rows
     assert length(thinned) == 16_667
     assert thinned == Enum.take_every(full, 3)
+  end
+
+  describe "transparent reads across chunks and finalised data" do
+    test "reads an open cycle from chunks aligned by index" do
+      node = generate(sec_node())
+
+      open =
+        SecNodes.record_acquisition_cycle!(%{
+          id: Ecto.UUID.generate(),
+          sec_node_id: node.uuid,
+          controller: "queue",
+          started_at: @start,
+          acquisition: 1_796_724_000.0,
+          sample_count: 4,
+          state: :open
+        })
+
+      store_chunk(open.id, "t", 0, [0.0, 0.5])
+      store_chunk(open.id, "t", 2, [1.0, 1.5])
+      store_chunk(open.id, "u", 0, [10.0, 11.0, 12.0, 13.0])
+      store_chunk(open.id, "i", 0, [1.0, 2.0, 3.0, 4.0])
+
+      assert {:ok,
+              [
+                [@start_us, 10.0, 1.0],
+                [t1, 11.0, 2.0],
+                [t2, 12.0, 3.0],
+                [t3, 13.0, 4.0]
+              ]} = AcquisitionData.aligned_rows(open.id, ["u", "i"])
+
+      assert [t1, t2, t3] == [@start_us + 500_000, @start_us + 1_000_000, @start_us + 1_500_000]
+    end
+
+    test "cuts an open cycle with unequal chunk lengths at the shortest channel" do
+      node = generate(sec_node())
+
+      open =
+        SecNodes.record_acquisition_cycle!(%{
+          id: Ecto.UUID.generate(),
+          sec_node_id: node.uuid,
+          controller: "queue",
+          started_at: @start,
+          acquisition: 1_796_724_000.0,
+          state: :open
+        })
+
+      store_chunk(open.id, "t", 0, [0.0, 0.5, 1.0, 1.5])
+      store_chunk(open.id, "u", 0, [10.0, 11.0, 12.0, 13.0])
+      store_chunk(open.id, "i", 0, [1.0, 2.0])
+
+      assert {:ok, [[@start_us, 10.0, 1.0], [t1, 11.0, 2.0]]} =
+               AcquisitionData.aligned_rows(open.id, ["u", "i"])
+
+      assert t1 == @start_us + 500_000
+    end
+
+    test "finalisation handoff falls back to channel data when chunks are gone" do
+      node = generate(sec_node())
+
+      # Cycle still marked :pending, but Finaliser already wrote channel_data and deleted chunks
+      pending = cycle(%{"t" => [0.0, 0.5], "u" => [1.0, 2.0]}, node: node, state: :pending)
+
+      assert {:ok, [[@start_us, 1.0], [t1, 2.0]]} =
+               AcquisitionData.aligned_rows(pending.id, ["u"])
+
+      assert t1 == @start_us + 500_000
+    end
+  end
+
+  describe "relative and absolute t channel timestamps" do
+    test "infers absolute Unix timestamps without double-adding origin" do
+      base_s = 1_700_000_100.25
+      started = DateTime.from_unix!(1_700_000_100_250_000, :microsecond)
+
+      c =
+        cycle(
+          %{
+            "t" => [base_s, base_s + 0.5, base_s + 1.0],
+            "u" => [1.0, 2.0, 3.0]
+          },
+          started_at: started,
+          acquisition: base_s
+        )
+
+      assert {:ok,
+              [
+                [1_700_000_100_250_000, 1.0],
+                [1_700_000_100_750_000, 2.0],
+                [1_700_000_101_250_000, 3.0]
+              ]} = AcquisitionData.aligned_rows(c.id, ["u"])
+    end
+
+    test "falls back to cycle.started_at when acquisition id is 0 or nil" do
+      c =
+        cycle(%{"t" => [0.0, 1.0], "u" => [5.0, 6.0]},
+          started_at: @start,
+          acquisition: 0.0
+        )
+
+      assert {:ok, [[@start_us, 5.0], [t1, 6.0]]} = AcquisitionData.aligned_rows(c.id, ["u"])
+      assert t1 == @start_us + 1_000_000
+    end
+
+    test "omits samples with NaN timestamps while keeping valid samples in order" do
+      node = generate(sec_node())
+
+      c =
+        SecNodes.record_acquisition_cycle!(%{
+          id: Ecto.UUID.generate(),
+          sec_node_id: node.uuid,
+          controller: "queue",
+          started_at: @start,
+          state: :done
+        })
+
+      nan = <<0, 0, 0, 0, 0, 0, 0xF8, 0x7F>>
+      t_bin = <<0.0::float-little-64, nan::binary, 1.0::float-little-64>>
+      u_bin = <<10.0::float-little-64, 20.0::float-little-64, 30.0::float-little-64>>
+
+      for {role, bin} <- [{"t", t_bin}, {"u", u_bin}] do
+        SecNodes.store_acquisition_channel_data!(%{
+          cycle_id: c.id,
+          role: role,
+          channel: "queue_#{role}",
+          elementtype: "<f8",
+          len: [3],
+          data: bin,
+          thin: bin,
+          thin_stride: 1,
+          byte_size: byte_size(bin)
+        })
+      end
+
+      assert {:ok, [[@start_us, 10.0], [t2, 30.0]]} = AcquisitionData.aligned_rows(c.id, ["u"])
+      assert t2 == @start_us + 1_000_000
+    end
+  end
+
+  describe "time_window/4" do
+    test "inserts a nil cycle break between separate cycles and never splices idle gaps" do
+      node = generate(sec_node())
+      source = %{sec_node_id: node.uuid, controller: "queue", role: "u"}
+
+      # Cycle 1: 10:00:00 .. 10:00:02
+      cycle(%{"t" => [0.0, 1.0, 2.0], "u" => [1.0, 2.0, 3.0]},
+        node: node,
+        started_at: @start,
+        ended_at: DateTime.add(@start, 2)
+      )
+
+      # Cycle 2: 10:15:00 .. 10:15:02
+      c2_start = DateTime.add(@start, 900)
+
+      cycle(%{"t" => [0.0, 1.0], "u" => [10.0, 20.0]},
+        node: node,
+        started_at: c2_start,
+        ended_at: DateTime.add(c2_start, 1)
+      )
+
+      win = AcquisitionData.time_window(source, nil, nil)
+      assert win.aggregated == false
+      assert win.bucket_ms == nil
+
+      # 3 points from cycle 1 + 1 nil break + 2 points from cycle 2
+      assert win.values == [1.0, 2.0, 3.0, nil, 10.0, 20.0]
+
+      assert win.timestamps == [
+               @start_ms,
+               @start_ms + 1_000,
+               @start_ms + 2_000,
+               @start_ms + 2_001,
+               @start_ms + 900_000,
+               @start_ms + 901_000
+             ]
+    end
+
+    test "reads higher-resolution raw data when zoomed into a sub-range of a large cycle" do
+      node = generate(sec_node())
+      source = %{sec_node_id: node.uuid, controller: "queue", role: "u"}
+
+      # 30,000 samples over 30 seconds (1 kHz) -> thin_stride = 2
+      n = 30_000
+      t = Enum.map(0..(n - 1), &(&1 * 0.001))
+      u = Enum.map(0..(n - 1), &(&1 * 1.0))
+
+      cycle(%{"t" => t, "u" => u},
+        node: node,
+        started_at: @start,
+        ended_at: DateTime.add(@start, 30),
+        sample_count: n
+      )
+
+      # Full overview is thinned within budget
+      overview = AcquisitionData.time_window(source, nil, nil, budget: 1_000)
+      assert overview.aggregated == true
+      assert is_integer(overview.bucket_ms) and overview.bucket_ms > 0
+      assert length(overview.values) <= 1_000
+
+      # Zoomed 1-second slice (1,000 samples) reads raw :data -> every sample unthinned
+      zoom =
+        AcquisitionData.time_window(source, @start_ms + 5_000, @start_ms + 5_999, budget: 4_000)
+
+      assert zoom.aggregated == false
+      assert zoom.bucket_ms == nil
+      assert length(zoom.values) == 1_000
+      assert hd(zoom.values) == 5_000.0
+      assert List.last(zoom.values) == 5_999.0
+    end
+
+    test "bounds points across many cycles in batches" do
+      node = generate(sec_node())
+      source = %{sec_node_id: node.uuid, controller: "queue", role: "u"}
+
+      t = Enum.map(0..199, &(&1 * 0.01))
+      u = Enum.map(0..199, &(&1 * 1.0))
+
+      for k <- 0..24 do
+        s = DateTime.add(@start, k * 60)
+
+        cycle(%{"t" => t, "u" => u},
+          node: node,
+          started_at: s,
+          ended_at: DateTime.add(s, 2),
+          sample_count: 200
+        )
+      end
+
+      win = AcquisitionData.time_window(source, nil, nil, budget: 500, batch_size: 10)
+      assert win.aggregated == true
+      real_points = Enum.reject(win.values, &is_nil/1)
+      breaks = Enum.count(win.values, &is_nil/1)
+      assert breaks == 24
+      assert length(real_points) <= 500
+    end
+
+    test "can plot the t channel itself" do
+      node = generate(sec_node())
+      source = %{sec_node_id: node.uuid, controller: "queue", role: "t"}
+
+      cycle(%{"t" => [0.0, 0.5, 1.0], "u" => [1.0, 2.0, 3.0]},
+        node: node,
+        started_at: @start,
+        ended_at: DateTime.add(@start, 1)
+      )
+
+      win = AcquisitionData.time_window(source, nil, nil)
+      assert win.values == [0.0, 0.5, 1.0]
+    end
+  end
+
+  describe "xy_window/4" do
+    test "returns index-paired [t_us, y, x], respects (from_us, to_us], log-axis filtering, and max budget" do
+      node = generate(sec_node())
+      source = %{sec_node_id: node.uuid, controller: "queue", x_role: "u", y_role: "i"}
+
+      cycle(
+        %{
+          "t" => [0.0, 0.1, 0.2, 0.3],
+          "u" => [-1.0, 0.2, 0.3, 0.4],
+          "i" => [1.0, 0.0, 3.0, 4.0]
+        },
+        node: node,
+        started_at: @start,
+        ended_at: DateTime.add(@start, 1)
+      )
+
+      # Full cycle slice (from_us exclusive, to_us inclusive)
+      rows = AcquisitionData.xy_window(source, @start_us - 1, @start_us + 200_000)
+
+      assert rows == [
+               [@start_us, 1.0, -1.0],
+               [@start_us + 100_000, 0.0, 0.2],
+               [@start_us + 200_000, 3.0, 0.3]
+             ]
+
+      # Log filtering: index 0 is y ("i"), index 1 is x ("u")
+      pos_rows =
+        AcquisitionData.xy_window(source, @start_us - 1, @start_us + 1_000_000, positive: [0, 1])
+
+      assert pos_rows == [
+               [@start_us + 200_000, 3.0, 0.3],
+               [@start_us + 300_000, 4.0, 0.4]
+             ]
+    end
+
+    test "reads open chunks and caps output size keeping first and last point" do
+      node = generate(sec_node())
+      source = %{sec_node_id: node.uuid, controller: "queue", x_role: "u", y_role: "i"}
+
+      open =
+        SecNodes.record_acquisition_cycle!(%{
+          id: Ecto.UUID.generate(),
+          sec_node_id: node.uuid,
+          controller: "queue",
+          started_at: @start,
+          acquisition: 1_796_724_000.0,
+          sample_count: 500,
+          state: :open
+        })
+
+      t = Enum.map(0..499, &(&1 * 0.001))
+      u = Enum.map(0..499, &(&1 * 1.0))
+      i = Enum.map(0..499, &(&1 * 2.0))
+      store_chunk(open.id, "t", 0, t)
+      store_chunk(open.id, "u", 0, u)
+      store_chunk(open.id, "i", 0, i)
+
+      rows = AcquisitionData.xy_window(source, @start_us - 1, @start_us + 1_000_000, max: 50)
+      assert length(rows) <= 50
+      assert hd(rows) == [@start_us, 0.0, 0.0]
+      assert List.last(rows) == [@start_us + 499_000, 998.0, 499.0]
+    end
   end
 end

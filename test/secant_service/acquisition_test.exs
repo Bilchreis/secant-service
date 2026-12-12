@@ -154,6 +154,135 @@ defmodule SecantService.AcquisitionTest do
     end
   end
 
+  describe "channel_source, sources_by_module, and xy_source" do
+    @matrix_1d %{
+      "type" => "matrix",
+      "elementtype" => "<f8",
+      "names" => ["sample"],
+      "maxlen" => [10_000_000]
+    }
+
+    @matrix_2d %{
+      "type" => "matrix",
+      "elementtype" => "<u4",
+      "names" => ["x", "y"],
+      "maxlen" => [100, 100]
+    }
+
+    defp buffered_channel(name, unit) do
+      data_info = @matrix_1d
+
+      since_result = %{
+        "type" => "struct",
+        "members" => %{"data" => data_info, "acquisition" => %{"type" => "double"}}
+      }
+
+      %{
+        name: name,
+        sec_node_id: "node-1",
+        interface_classes: ["_BufferedAcquisitionChannel", "AcquisitionChannel", "Readable"],
+        custom_properties: %{},
+        commands: [
+          %{name: "_get_data", result: data_info, argument: nil},
+          %{name: "_get_data_since", result: since_result, argument: %{"type" => "int"}}
+        ],
+        parameters:
+          if(unit,
+            do: [%{name: "value", datainfo: %{"type" => "double", "unit" => unit}}],
+            else: []
+          )
+      }
+    end
+
+    defp eoc_channel(name, unit, data_info \\ @matrix_1d) do
+      %{
+        name: name,
+        sec_node_id: "node-1",
+        interface_classes: ["AcquisitionChannel", "Readable"],
+        custom_properties: %{},
+        commands: [%{name: "get_data", result: data_info, argument: nil}],
+        parameters:
+          if(unit,
+            do: [%{name: "value", datainfo: %{"type" => "double", "unit" => unit}}],
+            else: []
+          )
+      }
+    end
+
+    test "resolves incremental and end-of-cycle 1D channels and rejects 2D, missing-t, and plain modules" do
+      ctrl_inc =
+        controller(%{"t" => "inc_t", "u" => "inc_u", "i" => "inc_i"})
+        |> Map.put(:sec_node_id, "node-1")
+
+      inc_t = buffered_channel("inc_t", "s")
+      inc_u = buffered_channel("inc_u", "V")
+      inc_i = buffered_channel("inc_i", "A")
+      plain = mod("temp", ["Readable"])
+
+      modules = [ctrl_inc, inc_t, inc_u, inc_i, plain]
+
+      assert Acquisition.channel_source(inc_u, modules) == %{
+               sec_node_id: "node-1",
+               controller: "ctrl",
+               role: "u",
+               mode: :incremental,
+               unit: "V"
+             }
+
+      assert Acquisition.channel_source(plain, modules) == nil
+
+      # xy_source for same-controller pair
+      assert Acquisition.xy_source(inc_u, inc_i, modules) == %{
+               sec_node_id: "node-1",
+               controller: "ctrl",
+               x_role: "u",
+               y_role: "i",
+               mode: :incremental
+             }
+
+      # sources_by_module indexes all 1D channels
+      by_mod = Acquisition.sources_by_module(modules)
+      assert Map.keys(by_mod) |> Enum.sort() == ["inc_i", "inc_t", "inc_u"]
+
+      assert Acquisition.xy_source_from_channels(by_mod["inc_u"], by_mod["inc_i"]) ==
+               Acquisition.xy_source(inc_u, inc_i, modules)
+
+      # end-of-cycle controller with a 2D channel
+      ctrl_eoc =
+        mod("ctrl2", ["AcquisitionController"], %{
+          "acquisition_channels" => %{"t" => "eoc_t", "u" => "eoc_u", "img" => "eoc_img"}
+        })
+        |> Map.put(:sec_node_id, "node-1")
+
+      eoc_t = eoc_channel("eoc_t", "s")
+      eoc_u = eoc_channel("eoc_u", "V")
+      eoc_img = eoc_channel("eoc_img", "cts", @matrix_2d)
+      all_modules = [ctrl_inc, inc_t, inc_u, inc_i, ctrl_eoc, eoc_t, eoc_u, eoc_img]
+
+      assert Acquisition.channel_source(eoc_u, all_modules) == %{
+               sec_node_id: "node-1",
+               controller: "ctrl2",
+               role: "u",
+               mode: :end_of_cycle,
+               unit: "V"
+             }
+
+      # 2D matrix channel is rejected
+      assert Acquisition.channel_source(eoc_img, all_modules) == nil
+
+      # cross-controller pair is rejected
+      assert Acquisition.xy_source(inc_u, eoc_u, all_modules) == nil
+
+      # missing "t" channel on controller rejects all its channels
+      ctrl_no_t =
+        mod("ctrl3", ["AcquisitionController"], %{"acquisition_channels" => %{"u" => "u_only"}})
+        |> Map.put(:sec_node_id, "node-1")
+
+      u_only = eoc_channel("u_only", "V")
+      assert Acquisition.channel_source(u_only, [ctrl_no_t, u_only]) == nil
+    end
+  end
+
   describe "goal_progress" do
     test "is the share of the goal reached, capped to 0..1" do
       assert Acquisition.goal_progress(2.5, 10) == 0.25

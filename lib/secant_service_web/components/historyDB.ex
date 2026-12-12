@@ -10,6 +10,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   require Logger
   alias Phoenix.LiveView.AsyncResult
   alias Phoenix.LiveView.JS
+  alias SecantService.AcquisitionData
   alias SecantService.PlotDB
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.DTypes.ArrayLatest
@@ -37,7 +38,17 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   @impl true
   def mount(socket) do
-    {:ok, socket |> assign(:chart_height, 340) |> assign(:gap_events, [])}
+    {:ok,
+     socket
+     |> assign(:chart_height, 340)
+     |> assign(:gap_events, [])
+     |> assign(:acquisition_source, nil)
+     |> assign(:acquisition_eligible?, false)
+     |> assign(:data_source, :value)
+     |> assign(:user_chose_source, nil)
+     |> assign(:acq_refreshing?, false)
+     |> assign(:acq_refresh_pending?, false)
+     |> assign(:live_range_from, nil)}
   end
 
   defp chart_height(%{option: %{_structFields: fields}}, base) when is_map(fields) do
@@ -115,6 +126,9 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         plot_mode = assigns[:plot_mode] || :live
         # a system role's custom module plot (see SecantServiceWeb.SystemRole)
         plot_spec = assigns[:plot_spec]
+        acq_source = assigns[:acquisition_source]
+        acq_eligible? = acquisition_eligible?(acq_source, plot_mode, plot_spec)
+        initial_source = if acq_eligible?, do: :acquisition, else: :value
 
         ifclass =
           case secop_obj do
@@ -124,24 +138,35 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
         socket =
           cond do
-            PlotDB.plottable?(secop_obj) or
+            PlotDB.plottable?(secop_obj) or acq_eligible? or
                 (plot_spec != nil and PlotDB.drawable?(secop_obj, plot_spec)) ->
               assign(socket, :display_mode, :graph)
               |> assign(:plottable, true)
               |> assign(:plot_mode, plot_mode)
+              |> assign(:acquisition_source, acq_source)
+              |> assign(:acquisition_eligible?, acq_eligible?)
+              |> assign(:data_source, initial_source)
               |> assign(:plot, AsyncResult.loading())
-              |> start_async(:load_plot, fn -> PlotDB.init(secop_obj, plot_mode, plot_spec) end)
+              |> start_async(:load_plot, fn ->
+                init_plot(secop_obj, plot_mode, plot_spec, acq_source, acq_eligible?, nil)
+              end)
 
             tabular?(secop_obj) ->
               assign(socket, :display_mode, :table)
               |> assign(:plottable, false)
               |> assign(:plot_mode, plot_mode)
+              |> assign(:acquisition_source, acq_source)
+              |> assign(:acquisition_eligible?, false)
+              |> assign(:data_source, :value)
               |> assign_async(:table_data, fn -> get_tabledata(secop_obj) end)
 
             true ->
               assign(socket, :display_mode, :empty)
               |> assign(:plottable, false)
               |> assign(:plot_mode, plot_mode)
+              |> assign(:acquisition_source, acq_source)
+              |> assign(:acquisition_eligible?, false)
+              |> assign(:data_source, :value)
           end
 
         socket
@@ -154,6 +179,42 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         |> assign(:secop_obj, secop_obj)
         |> assign(:plot_spec, plot_spec)
         |> assign(:interface_class, ifclass)
+      end
+
+    {:ok, socket}
+  end
+
+  # An incremental acquisition cycle opened, stored chunks, or finalised.
+  def update(%{acquisition_update: _cycle_id}, socket) do
+    socket =
+      cond do
+        not (socket.assigns[:initialised] || false) or
+          socket.assigns[:plot_mode] != :live or
+          socket.assigns[:display_mode] != :graph or
+          not socket.assigns[:acquisition_eligible?] or
+            socket.assigns.acquisition_source.mode != :incremental ->
+          socket
+
+        socket.assigns.data_source == :value ->
+          # Auto-switch from fallback Value to Acquisition once the first
+          # samples arrive, unless the user explicitly chose Value.
+          if socket.assigns.user_chose_source == nil and
+               match?(%AsyncResult{ok?: true}, socket.assigns.plot) and
+               AcquisitionData.has_data?(socket.assigns.acquisition_source) do
+            socket
+            |> assign(:data_source, :acquisition)
+            |> assign(:live_range_from, nil)
+            |> reload_plot()
+          else
+            socket
+          end
+
+        not match?(%AsyncResult{ok?: true}, socket.assigns.plot) or
+            socket.assigns.acq_refreshing? ->
+          assign(socket, :acq_refresh_pending?, true)
+
+        true ->
+          start_acquisition_refresh(socket)
       end
 
     {:ok, socket}
@@ -293,6 +354,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
     socket =
       socket
+      |> maybe_widen_live_range(plot, from_ms)
       |> cancel_async(:fetch_chart_range)
       |> assign(:range_req, req)
       |> start_async(:fetch_chart_range, fn ->
@@ -429,6 +491,37 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   def handle_event("set-display-mode", _params, socket), do: {:noreply, socket}
 
+  def handle_event("set-data-source", %{"source" => source}, socket)
+      when source in ["acquisition", "value"] do
+    if socket.assigns.acquisition_eligible? do
+      new_source = String.to_existing_atom(source)
+
+      if new_source == socket.assigns.data_source and
+           socket.assigns.user_chose_source == new_source do
+        {:noreply, socket}
+      else
+        socket =
+          socket
+          |> cancel_async(:fetch_chart_range)
+          |> cancel_async(:fetch_chart_window)
+          |> cancel_async(:fetch_chart_overview)
+          |> cancel_async(:refresh_acquisition)
+          |> assign(:data_source, new_source)
+          |> assign(:user_chose_source, new_source)
+          |> assign(:acq_refreshing?, false)
+          |> assign(:acq_refresh_pending?, false)
+          |> assign(:live_range_from, nil)
+          |> reload_plot()
+
+        {:noreply, socket}
+      end
+    else
+      {:noreply, socket}
+    end
+  end
+
+  def handle_event("set-data-source", _params, socket), do: {:noreply, socket}
+
   defp set_display_mode(mode, socket) do
     display_mode = String.to_existing_atom(mode)
     secop_obj = socket.assigns.secop_obj
@@ -445,13 +538,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         # A live plot is loaded again: the readings it got while the table
         # was shown went into a chart that is gone.
         :graph when socket.assigns.plot == nil or socket.assigns.plot_mode == :live ->
-          plot_mode = socket.assigns.plot_mode
-          plot_spec = socket.assigns.plot_spec
-
-          socket
-          |> assign(:plot, AsyncResult.loading())
-          |> cancel_async(:fetch_chart_range)
-          |> start_async(:load_plot, fn -> PlotDB.init(secop_obj, plot_mode, plot_spec) end)
+          reload_plot(socket)
 
         :graph ->
           case socket.assigns.plot do
@@ -489,6 +576,11 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   end
 
   @impl true
+  def handle_async(:load_plot, {:ok, {resolved_source, plot}}, socket) do
+    socket = assign(socket, :data_source, resolved_source)
+    handle_async(:load_plot, {:ok, plot}, socket)
+  end
+
   # nothing to plot after all (a custom plot whose traces all dropped, on a
   # module whose value isn't plottable): its table, not an empty chart
   def handle_async(:load_plot, {:ok, %{plottable: false} = plot}, socket) do
@@ -531,6 +623,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       |> assign(:plot, AsyncResult.ok(socket.assigns.plot, stored_plot))
       |> assign(:chart_height, height)
       |> assign(:rebuilding_plot, false)
+      |> maybe_init_live_range(plot)
 
     socket =
       if push? do
@@ -541,12 +634,48 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         socket
       end
 
-    {:noreply, push_gap_events(socket, stored_plot)}
+    socket = push_gap_events(socket, stored_plot)
+
+    socket =
+      if socket.assigns.acq_refresh_pending? and socket.assigns.data_source == :acquisition and
+           socket.assigns.plot_mode == :live and socket.assigns.display_mode == :graph do
+        start_acquisition_refresh(socket)
+      else
+        assign(socket, :acq_refresh_pending?, false)
+      end
+
+    {:noreply, socket}
   end
 
   def handle_async(:load_plot, {:exit, reason}, socket) do
     socket = assign(socket, :rebuilding_plot, false)
     {:noreply, assign(socket, :plot, AsyncResult.failed(socket.assigns.plot, {:exit, reason}))}
+  end
+
+  def handle_async(:refresh_acquisition, {:ok, payload}, socket) do
+    socket = assign(socket, :acq_refreshing?, false)
+
+    socket =
+      if socket.assigns.display_mode == :graph and socket.assigns.data_source == :acquisition do
+        socket = push_event(socket, "replace-chart-data-#{socket.assigns.id}", payload)
+
+        if socket.assigns.acq_refresh_pending?,
+          do: start_acquisition_refresh(socket),
+          else: socket
+      else
+        assign(socket, :acq_refresh_pending?, false)
+      end
+
+    {:noreply, socket}
+  end
+
+  def handle_async(:refresh_acquisition, {:exit, {:shutdown, :cancel}}, socket) do
+    {:noreply, assign(socket, acq_refreshing?: false, acq_refresh_pending?: false)}
+  end
+
+  def handle_async(:refresh_acquisition, {:exit, reason}, socket) do
+    Logger.warning("Refreshing live acquisition plot failed: #{inspect(reason)}")
+    {:noreply, assign(socket, acq_refreshing?: false, acq_refresh_pending?: false)}
   end
 
   def handle_async(:array_reading, {:ok, nil}, socket), do: {:noreply, socket}
@@ -683,6 +812,28 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             aria-selected={to_string(@display_mode == mode)}
             class={["rounded px-2 py-1 text-xs transition-colors", tab_class(@display_mode == mode)]}
             phx-click={JS.push("set-display-mode", value: %{mode: mode}, target: @myself)}
+          >
+            {label}
+          </button>
+        </div>
+        <%!-- Acquisition / Value source switch for eligible acquisition channels --%>
+        <div
+          :if={@display_mode == :graph and @acquisition_eligible?}
+          id={"data-source-#{@id}"}
+          role="group"
+          aria-label="Data source"
+          class="ml-2 flex rounded border border-line p-0.5"
+        >
+          <button
+            :for={{source, label} <- [{:acquisition, "Acquisition"}, {:value, "Value"}]}
+            id={"#{@id}-source-#{source}"}
+            type="button"
+            aria-pressed={to_string(@data_source == source)}
+            class={[
+              "rounded px-1.5 py-0.5 text-[11px] transition-colors",
+              tab_class(@data_source == source)
+            ]}
+            phx-click={JS.push("set-data-source", value: %{source: source}, target: @myself)}
           >
             {label}
           </button>
@@ -882,12 +1033,80 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     secop_obj = socket.assigns.secop_obj
     plot_mode = socket.assigns.plot_mode
     plot_spec = socket.assigns.plot_spec
+    acq_source = socket.assigns.acquisition_source
+    acq_eligible? = socket.assigns.acquisition_eligible?
+    chosen = socket.assigns.user_chose_source
 
     socket
     |> assign(:plot, AsyncResult.loading())
     |> cancel_async(:fetch_chart_range)
-    |> start_async(:load_plot, fn -> PlotDB.init(secop_obj, plot_mode, plot_spec) end)
+    |> cancel_async(:refresh_acquisition)
+    |> assign(:acq_refreshing?, false)
+    |> assign(:acq_refresh_pending?, false)
+    |> start_async(:load_plot, fn ->
+      init_plot(secop_obj, plot_mode, plot_spec, acq_source, acq_eligible?, chosen)
+    end)
   end
+
+  defp acquisition_eligible?(%{mode: :incremental}, _plot_mode, nil), do: true
+  defp acquisition_eligible?(%{mode: :end_of_cycle}, :historical, nil), do: true
+  defp acquisition_eligible?(_source, _plot_mode, _plot_spec), do: false
+
+  defp init_plot(secop_obj, plot_mode, plot_spec, acq_source, true = _eligible?, chosen) do
+    use_acq? =
+      case chosen do
+        :acquisition -> true
+        :value -> false
+        nil -> AcquisitionData.has_data?(acq_source)
+      end
+
+    if use_acq?,
+      do: {:acquisition, PlotDB.init_acquisition(acq_source, plot_mode)},
+      else: {:value, PlotDB.init(secop_obj, plot_mode, plot_spec)}
+  end
+
+  defp init_plot(secop_obj, plot_mode, plot_spec, _acq_source, false, _chosen) do
+    {:value, PlotDB.init(secop_obj, plot_mode, plot_spec)}
+  end
+
+  defp start_acquisition_refresh(socket) do
+    source = socket.assigns.acquisition_source
+    from_ms = socket.assigns.live_range_from
+
+    socket
+    |> assign(:acq_refreshing?, true)
+    |> assign(:acq_refresh_pending?, false)
+    |> start_async(:refresh_acquisition, fn ->
+      Window.fetch_acquisition_replace(source, from_ms, nil)
+    end)
+  end
+
+  defp maybe_init_live_range(
+         %{assigns: %{plot_mode: :live}} = socket,
+         %{plot_type: :acquisition, option: %{xAxis: %{min: min}}}
+       ) do
+    assign(socket, :live_range_from, min)
+  end
+
+  defp maybe_init_live_range(socket, _plot), do: socket
+
+  defp maybe_widen_live_range(socket, %{plot_type: :acquisition}, nil),
+    do: assign(socket, :live_range_from, nil)
+
+  defp maybe_widen_live_range(socket, %{plot_type: :acquisition}, from_ms)
+       when is_number(from_ms) do
+    current = socket.assigns.live_range_from
+
+    next =
+      case current do
+        nil -> nil
+        cur -> min(cur, trunc(from_ms))
+      end
+
+    assign(socket, :live_range_from, next)
+  end
+
+  defp maybe_widen_live_range(socket, _plot, _from_ms), do: socket
 
   defp envelope_flag(%{"envelope" => true}), do: true
   defp envelope_flag(_params), do: false

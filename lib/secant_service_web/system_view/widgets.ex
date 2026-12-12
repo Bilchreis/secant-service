@@ -38,6 +38,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   import SecantServiceWeb.CoreComponents, only: [icon: 1]
   import SecantServiceWeb.SystemView, only: [role_path: 2]
 
+  alias SecantService.Acquisition
   alias SecantService.PlotDB
   alias SecantService.PlotDB.XY.Quantity
   alias SecantService.SecNodes.Module
@@ -918,12 +919,19 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         role = role_path(a.at, a.role)
 
         module = Map.get(a.sys.modules, role)
+        plot_spec = Map.get(a.sys.plots, role)
+
+        acquisition_source =
+          if plot_spec == nil and module != nil do
+            Map.get(Map.get(a.sys, :acquisition_sources, %{}), module.name)
+          end
 
         %{
           role_path: role,
           module: module,
-          plottable: plottable?(module, Map.get(a.sys.plots, role)),
-          plot_spec: Map.get(a.sys.plots, role),
+          plottable: plottable?(module, plot_spec) or acquisition_source != nil,
+          plot_spec: plot_spec,
+          acquisition_source: acquisition_source,
           plot_mode: a.sys.mode,
           cursor: if(a.sys.mode == :historical, do: a.sys.at),
           span: if(a.sys.mode == :historical, do: a.sys.span),
@@ -945,6 +953,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         secop_obj={@module}
         plot_spec={@plot_spec}
         plot_mode={@plot_mode}
+        acquisition_source={@acquisition_source}
         height={@height}
         class={@class}
       />
@@ -1075,11 +1084,17 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         segment = xy_quantity(a.sys, a.segment, :state)
         resolved = %{x: x, y: y, series: series, segment: segment}
 
+        acquisition =
+          if x != nil and y != nil do
+            Acquisition.xy_source_from_channels(x.acq_channel, y.acq_channel)
+          end
+
         %{
           id: xy_plot_id(a.sys, a.x, a.y),
           plottable: x != nil and y != nil,
           quantities: Map.new(resolved, fn {k, v} -> {k, xy_field(v, :quantity)} end),
           wants: for({k, %{want: want}} <- resolved, into: %{}, do: {k, want}),
+          acquisition: acquisition,
           names: %{x: xy_field(x, :label), y: xy_field(y, :label)},
           units: %{x: xy_field(x, :unit), y: xy_field(y, :unit)},
           series_name: xy_field(series, :label),
@@ -1100,6 +1115,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       id={@id}
       quantities={@quantities}
       wants={@wants}
+      acquisition={@acquisition}
       names={@names}
       units={@units}
       series_name={@series_name}
@@ -1146,9 +1162,15 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         |> Enum.reject(&(&1 in [nil, ""]))
         |> Enum.join(" ")
 
+      acq_channel =
+        if param == "value" and path == nil do
+          Map.get(Map.get(sys, :acquisition_sources, %{}), module.name)
+        end
+
       %{
         quantity: quantity,
         want: {module.name, param},
+        acq_channel: acq_channel,
         label: label,
         unit: ValueFormat.unit(quantity.datainfo)
       }
