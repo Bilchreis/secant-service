@@ -10,6 +10,11 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
       |> assign(:show_json_modal, false)
       |> assign(:json_content, "")
       |> assign(:json_title, "")
+      |> assign(:page_title, "Recordings")
+      |> assign(
+        :retention_days,
+        Application.get_env(:secant_service, :data_retention_days, 30)
+      )
 
     {:ok, socket}
   end
@@ -53,11 +58,14 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
          {:ok, _updated} <- SecNodes.trash_sec_node(node) do
       {:noreply,
        socket
-       |> put_flash(:info, "Node moved to trash.")
+       |> put_flash(:info, "Recording moved to the trash.")
        |> push_patch(to: current_path(socket))}
     else
-      nil -> {:noreply, socket}
-      {:error, _error} -> {:noreply, put_flash(socket, :error, "Failed to trash node.")}
+      nil ->
+        {:noreply, socket}
+
+      {:error, _error} ->
+        {:noreply, put_flash(socket, :error, "Failed to move the recording to the trash.")}
     end
   end
 
@@ -67,11 +75,14 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
          {:ok, _updated} <- SecNodes.restore_sec_node(node) do
       {:noreply,
        socket
-       |> put_flash(:info, "Node restored.")
+       |> put_flash(:info, "Recording restored.")
        |> push_patch(to: current_path(socket))}
     else
-      nil -> {:noreply, socket}
-      {:error, _error} -> {:noreply, put_flash(socket, :error, "Failed to restore node.")}
+      nil ->
+        {:noreply, socket}
+
+      {:error, _error} ->
+        {:noreply, put_flash(socket, :error, "Failed to restore the recording.")}
     end
   end
 
@@ -106,7 +117,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
 
     {:noreply,
      socket
-     |> put_flash(:info, "Cleanup scheduled. Old nodes move to the trash in the background.")
+     |> put_flash(:info, "Cleanup scheduled. Old recordings move to the trash in the background.")
      |> push_patch(to: current_path(socket))}
   end
 
@@ -114,7 +125,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
   def handle_event("trigger_purge", _params, socket) do
     {:noreply,
      socket
-     |> put_flash(:info, "Purging trashed nodes in the background…")
+     |> put_flash(:info, "Emptying the trash in the background…")
      |> start_async(:purge_trashed, fn -> SecNodes.purge_trashed_sec_nodes!() end)}
   end
 
@@ -125,13 +136,14 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
     {kind, message} =
       cond do
         failure > 0 ->
-          {:error, "Purge finished with #{failure} failure(s) and #{success} success(es)."}
+          {:error,
+           "Emptying the trash finished with #{failure} failure(s); #{success} recording(s) deleted."}
 
         total > 0 ->
-          {:info, "Purge completed. #{total} node(s) permanently deleted."}
+          {:info, "Trash emptied. #{total} recording(s) permanently deleted."}
 
         true ->
-          {:info, "Purge finished. No trashed nodes to delete."}
+          {:info, "The trash was already empty."}
       end
 
     {:noreply,
@@ -141,7 +153,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
   end
 
   def handle_async(:purge_trashed, {:exit, _reason}, socket) do
-    {:noreply, put_flash(socket, :error, "Purging trashed nodes failed.")}
+    {:noreply, put_flash(socket, :error, "Emptying the trash failed.")}
   end
 
   defp find_node(socket, uuid) do
@@ -183,7 +195,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
   defp state_dot_class(:trashed), do: "bg-st-warn"
   defp state_dot_class(_), do: "bg-st-off"
 
-  defp state_label(state), do: state |> to_string() |> String.capitalize()
+  defp state_label(state), do: SecantServiceWeb.DashboardComponents.recording_state_label(state)
 
   # description is optional in SECoP
   defp description_text(%{description: description}) when description in [nil, ""],

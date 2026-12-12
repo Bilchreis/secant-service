@@ -85,7 +85,9 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
 
   # The node could not read the status itself (error_update on "status").
   defp status_parts(%{error_report: [error_cls, error_msg | _]}),
-    do: {"bg-st-error", "text-st-error", "ERR", "#{error_cls}: #{error_msg}"}
+    do:
+      {"bg-st-error", "text-st-error", "unreadable",
+       "The node could not read the status: #{error_cls}: #{error_msg}"}
 
   defp status_parts(%{stat_color: color, stat_code: code, stat_string: string}) do
     {SECoPComponents.status_to_color(color), SECoPComponents.status_to_text(color),

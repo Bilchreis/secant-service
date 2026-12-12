@@ -270,6 +270,220 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     render_hook(view, "connect-node", %{"host" => "", "port" => "10800"})
 
     assert has_element?(view, "#node-header")
+    # in the form, not a flash: the modal dialog would cover the flash
+    assert has_element?(view, "#connect-node-modal-error", "between 1 and 65535")
+  end
+
+  test "a manual connect reports its own failure in the form, others as a flash",
+       %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    # a port nothing listens on
+    {:ok, socket} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
+    {:ok, port} = :inet.port(socket)
+    :gen_tcp.close(socket)
+
+    view |> element("#connect-btn") |> render_click()
+
+    view
+    |> element("#connect-node-modal-form")
+    |> render_submit(%{"host" => "127.0.0.1", "port" => "#{port}"})
+
+    # another node failing is not this attempt, whenever it arrives
+    send(view.pid, {:new_node, "10.9.9.9:1", :connection_failed})
+
+    eventually(fn ->
+      has_element?(view, "#connect-node-modal-error", "Could not connect to 127.0.0.1:#{port}")
+    end)
+
+    assert has_element?(view, "#flash-error", "10.9.9.9:1")
+    refute has_element?(view, "#connect-node-modal-error", "10.9.9.9")
+    refute has_element?(view, "#connect-node-modal-pending")
+  end
+
+  # a socket of a tab that is connecting to 127.0.0.1:5 through the modal
+  defp connecting_socket(assigns \\ %{}) do
+    %Phoenix.LiveView.Socket{
+      assigns:
+        Map.merge(
+          %{
+            __changed__: %{},
+            flash: %{},
+            flash_timer: nil,
+            active_nodes: %{{~c"10.0.0.1", 1} => %{}},
+            show_connect_modal: true,
+            connecting: "127.0.0.1:5",
+            connect_ref: make_ref(),
+            connect_error: nil
+          },
+          assigns
+        )
+    }
+  end
+
+  test "another node's failure leaves this tab's connect attempt alone" do
+    socket = connecting_socket()
+
+    {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", :connection_failed}, socket)
+    assert socket.assigns.connecting == "127.0.0.1:5"
+    assert socket.assigns.connect_error == nil
+    assert socket.assigns.flash["error"] =~ "10.9.9.9:1"
+
+    {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", :connection_failed}, socket)
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_ref == nil
+    assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
+  end
+
+  test "a failed connect with no form on screen is reported in a flash" do
+    socket = connecting_socket(%{show_connect_modal: false})
+
+    {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", :connection_failed}, socket)
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_error == nil
+    assert socket.assigns.flash["error"] =~ "Could not connect to 127.0.0.1:5"
+  end
+
+  test "a failed connect from the empty page shows next to that form" do
+    socket = connecting_socket(%{show_connect_modal: false, active_nodes: %{}})
+
+    {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", :connection_failed}, socket)
+    assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
+    assert socket.assigns.flash == %{}
+  end
+
+  test "this tab's node closes the form quietly; another node is announced" do
+    socket = connecting_socket()
+
+    {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", %{}}, socket)
+    assert socket.assigns.show_connect_modal
+    assert socket.assigns.connecting == "127.0.0.1:5"
+    assert socket.assigns.flash["info"] =~ "10.9.9.9:1"
+    assert Map.has_key?(socket.assigns.active_nodes, {~c"10.9.9.9", 1})
+
+    socket = put_in(socket.assigns.flash, %{})
+    {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", %{}}, socket)
+    refute socket.assigns.show_connect_modal
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_ref == nil
+    assert socket.assigns.flash == %{}
+    assert Map.has_key?(socket.assigns.active_nodes, {~c"127.0.0.1", 5})
+  end
+
+  test "only the timer of the current attempt ends it" do
+    socket = connecting_socket()
+
+    # an earlier attempt's timer, e.g. to the same address
+    {:noreply, ^socket} = Index.handle_info({:connect_timeout, make_ref()}, socket)
+
+    {:noreply, socket} =
+      Index.handle_info({:connect_timeout, socket.assigns.connect_ref}, socket)
+
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_ref == nil
+    assert socket.assigns.connect_error =~ "No answer from 127.0.0.1:5"
+  end
+
+  test "a timed-out connect with no form on screen is reported in a flash" do
+    socket = connecting_socket(%{show_connect_modal: false})
+
+    {:noreply, socket} =
+      Index.handle_info({:connect_timeout, socket.assigns.connect_ref}, socket)
+
+    assert socket.assigns.connect_error == nil
+    assert socket.assigns.flash["error"] =~ "No answer from 127.0.0.1:5"
+  end
+
+  test "closing the connect form drops the attempt" do
+    socket = connecting_socket()
+    ref = socket.assigns.connect_ref
+
+    {:noreply, socket} = Index.handle_event("close_connect_modal", %{}, socket)
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_ref == nil
+
+    # its timer then finds nothing to end
+    {:noreply, socket} = Index.handle_info({:connect_timeout, ref}, socket)
+    assert socket.assigns.connect_error == nil
+    assert socket.assigns.flash == %{}
+  end
+
+  test "a scan says when no new node answered", %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    view |> element("#scan-btn") |> render_click()
+    assert has_element?(view, "#scan-btn[disabled]", "Searching")
+
+    # the end of the scan window, with the nodes known when it started
+    known = :sys.get_state(view.pid).socket.assigns.scanning
+    send(view.pid, {:scan_done, known})
+    assert has_element?(view, "#flash-info", "No new nodes")
+    refute has_element?(view, "#scan-btn[disabled]")
+  end
+
+  test "the pause switch says it stops recording, and the start time is a local time",
+       %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    assert has_element?(view, "#live-updates-toggle", "Live & recording")
+    assert has_element?(view, ~s(#live-updates-toggle[data-confirm*="recording stop"]))
+    assert has_element?(view, ~s(time#node-started[datetime][phx-hook]))
+  end
+
+  test "a bool parameter is set by choosing true or false",
+       %{conn: conn, node_id: node_id, path: path} do
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(@desc_a)
+      |> put_in([:modules, :temp, :accessibles, :heater], %{
+        datainfo: %{type: "bool"},
+        readonly: false,
+        description: "heater on"
+      })
+
+    connect_node(node_id, raw, notify: self())
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    view = open_dashboard(conn, path <> "&module=temp")
+
+    form = ~s(#inspector form[id^="set-form:"][id$=":temp:heater"])
+    assert has_element?(view, form <> " select option[value=true]")
+
+    view |> element(form) |> render_submit(%{"value" => "true"})
+    assert_receive {:fake_request, ^node_id, {:change, "temp", "heater", "true"}}, 2_000
+  end
+
+  test "running a command reports how it ended and keeps the page alive",
+       %{conn: conn, node_id: node_id, path: path} do
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(@desc_a)
+      |> put_in([:modules, :temp, :accessibles, :stop], %{
+        datainfo: %{type: "command"},
+        description: "stop"
+      })
+
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    view = open_dashboard(conn, path)
+    ref = Process.monitor(view.pid)
+
+    form = ~s(form[id="cmd-form:module_dash:#{topic(node_id)}:temp:stop"])
+    view |> element(form) |> render_submit()
+
+    eventually(fn -> has_element?(view, "#flash-info", "temp:stop done") end)
+    refute_received {:DOWN, ^ref, :process, _, _}
+
+    FakeNodeStatem.set_reply(node_id, :do, fn {:do, module, command, _} ->
+      {:error, :do, "#{module}:#{command}", "IsBusy", "still moving", %{}}
+    end)
+
+    view |> element(form) |> render_submit()
+
+    eventually(fn -> has_element?(view, "#flash-error", "IsBusy still moving") end)
+    refute_received {:DOWN, ^ref, :process, _, _}
   end
 
   # "127.0.0.1:1234" -> CSS-safe id selector part

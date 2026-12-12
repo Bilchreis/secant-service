@@ -1,6 +1,6 @@
 <Layouts.app flash={@flash} active={:browse}>
   <div class="flex flex-col gap-3">
-    <h1 class="text-xl font-bold tracking-tight">Recorded nodes</h1>
+    <h1 class="text-xl font-bold tracking-tight">Recordings</h1>
     <div class="rounded-box border border-line bg-base-100">
       <%!-- State filter tabs & action buttons --%>
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line p-2">
@@ -16,7 +16,7 @@
             phx-click="filter_state"
             phx-value-state="active"
           >
-            <.icon name="hero-server" class="size-4" /> Active
+            <.icon name="hero-server" class="size-4" /> Live
           </button>
           <button
             type="button"
@@ -29,7 +29,7 @@
             phx-click="filter_state"
             phx-value-state="archived"
           >
-            <.icon name="hero-archive-box" class="size-4" /> Archived
+            <.icon name="hero-archive-box" class="size-4" /> Finished
           </button>
           <button
             type="button"
@@ -42,7 +42,7 @@
             phx-click="filter_state"
             phx-value-state="trashed"
           >
-            <.icon name="hero-trash" class="size-4" /> Trashed
+            <.icon name="hero-trash" class="size-4" /> In trash
           </button>
           <button
             type="button"
@@ -77,9 +77,10 @@
             id="cleanup-old-nodes-btn"
             class="btn btn-ghost btn-sm border-line"
             phx-click="trigger_cleanup"
-            data-confirm="Are you sure you want to move old nodes to trash?"
+            data-confirm={"Move finished recordings older than #{@retention_days} days to the trash? Starred recordings are kept."}
+            title={"Moves finished recordings older than #{@retention_days} days to the trash. Starred recordings are kept."}
           >
-            <.icon name="hero-trash" class="w-4 h-4" /> Trash Old Nodes
+            <.icon name="hero-trash" class="w-4 h-4" /> Trash old recordings
           </button>
           <%= if @state_filter == :trashed do %>
             <button
@@ -87,9 +88,9 @@
               id="purge-trashed-nodes-btn"
               class="btn btn-error btn-sm"
               phx-click="trigger_purge"
-              data-confirm="Are you sure you want to permanently delete trashed nodes?"
+              data-confirm="Permanently delete every recording in the trash? This cannot be undone."
             >
-              <.icon name="hero-fire" class="w-4 h-4" /> Purge Trashed
+              <.icon name="hero-fire" class="w-4 h-4" /> Empty trash
             </button>
           <% end %>
         </div>
@@ -131,13 +132,12 @@
               />
             </button>
           </:col>
-          <:col :let={sec_node} label="Created at" field={:inserted_at} class="w-36">
-            <span class="whitespace-nowrap tabular-nums">
-              {sec_node.inserted_at
-              |> DateTime.from_naive!("Etc/UTC")
-              |> DateTime.shift_zone!("Europe/Berlin")
-              |> Calendar.strftime("%d.%m.%Y %H:%M")}
-            </span>
+          <:col :let={sec_node} label="Started" field={:inserted_at} class="w-44">
+            <.local_time
+              id={"started-#{sec_node.uuid}"}
+              at={sec_node.inserted_at}
+              class="whitespace-nowrap tabular-nums"
+            />
           </:col>
           <:col :let={sec_node} label="UUID" field={:uuid} class="w-28">
             <div class="flex">
@@ -158,7 +158,7 @@
               </button>
             </div>
           </:col>
-          <:col :let={sec_node} label="Equipment ID" field={:equipment_id}>
+          <:col :let={sec_node} label="Equipment" field={:equipment_id}>
             <div class="tooltip tooltip-right inline-flex max-w-full min-w-0">
               <div class="tooltip-content text-left bg-transparent">
                 <%!-- flush against the tags: pre-line would show the newlines --%>
@@ -194,7 +194,7 @@
               {format_count(sec_node.datapoint_count)}
             </div>
           </:col>
-          <:col :let={sec_node} label="URI" field={:node_id_str} class="w-44 max-xl:hidden">
+          <:col :let={sec_node} label="Address" field={:node_id_str} class="w-44 max-xl:hidden">
             <div class="truncate font-mono text-xs" title={sec_node.node_id_str}>
               {sec_node.node_id_str}
             </div>

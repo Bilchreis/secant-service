@@ -310,7 +310,7 @@ defmodule SecantService.NodeValues do
     %{
       data_report: data_report,
       stat_string: stat_string,
-      stat_code: stat_code_lookup(stat_code, datainfo),
+      stat_code: stat_code_name(stat_code, datainfo),
       stat_color: stat_code_to_color(stat_code),
       datainfo: datainfo
     }
@@ -350,6 +350,23 @@ defmodule SecantService.NodeValues do
   end
 
   def stat_code_lookup(_stat_code, _status_datainfo), do: :unknown
+
+  @doc """
+  The name to show for `stat_code`: its name in the status enum, or, for a
+  code the enum does not list (e.g. a sub-state like 301), the name of its
+  SECoP range with the number, like "BUSY 301"; outside the ranges the number.
+  """
+  def stat_code_name(stat_code, datainfo) do
+    case stat_code_lookup(stat_code, datainfo) do
+      :unknown -> range_name(stat_code)
+      name -> name
+    end
+  end
+
+  @range_names %{0 => "DISABLED", 1 => "IDLE", 2 => "WARN", 3 => "BUSY", 4 => "ERROR"}
+
+  defp range_name(code) when code in 0..499, do: "#{@range_names[div(code, 100)]} #{code}"
+  defp range_name(code), do: to_string(code)
 
   def stat_code_to_color(stat_code) do
     cond do

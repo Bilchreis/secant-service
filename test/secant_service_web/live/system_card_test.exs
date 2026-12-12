@@ -177,16 +177,18 @@ defmodule SecantServiceWeb.SystemCardTest do
     end
 
     test "a shown parameter updates live, and starts with the current value", ctx do
+      # the shown value, not the true/false choice of its set form
+      shown = "#sys-body-magcur_x span"
       view = open(ctx)
-      refute has_element?(view, "#sys-body-magcur_x", "true")
+      refute has_element?(view, shown, "true")
 
       send_value_update(ctx.node_id, "magcur_x", "control_active", [true, %{t: @t}])
-      eventually(fn -> render(view) && has_element?(view, "#sys-body-magcur_x", "true") end)
+      eventually(fn -> render(view) && has_element?(view, shown, "true") end)
 
       # a new page shows the current value on its first render
       {:ok, fresh, _html} = live(ctx.conn, ctx.path)
       render_async(fresh, 2_000)
-      assert has_element?(fresh, "#sys-body-magcur_x", "true")
+      assert has_element?(fresh, shown, "true")
     end
   end
 

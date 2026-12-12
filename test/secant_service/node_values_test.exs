@@ -216,6 +216,21 @@ defmodule SecantService.NodeValuesTest do
     end
   end
 
+  test "a code the status enum does not list is named by its SECoP range" do
+    datainfo = %{
+      "type" => "tuple",
+      "members" => [%{"type" => "enum", "members" => %{"IDLE" => 100, "BUSY" => 300}}, %{}]
+    }
+
+    assert NodeValues.stat_code_name(300, datainfo) == "BUSY"
+    assert NodeValues.stat_code_name(301, datainfo) == "BUSY 301"
+    assert NodeValues.stat_code_name(42, nil) == "DISABLED 42"
+    assert NodeValues.stat_code_name(999, datainfo) == "999"
+
+    assert %{stat_code: "WARN 251", stat_color: :warning} =
+             NodeValues.process_data_report("status", [[251, "drifting"], %{}], datainfo)
+  end
+
   test "a message it does not know leaves the node services running",
        %{node_id: node_id, values_pid: pid} do
     send(pid, :not_a_message_for_node_values)

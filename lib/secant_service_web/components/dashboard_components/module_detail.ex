@@ -207,7 +207,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         <div class="mb-1.5 flex items-center gap-2 text-[11px] text-muted">
           <span class="font-semibold tracking-wider uppercase">Plot</span>
           <span class="font-mono">
-            {if @plot_parameter, do: @plot_parameter.name, else: "module"}
+            {if @plot_parameter, do: @plot_parameter.name, else: "main value"}
           </span>
           <button
             :if={@plot_parameter}
@@ -215,9 +215,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             phx-click="plot_parameter"
             phx-value-param=""
             class="inline-flex items-center gap-0.5 rounded px-1 hover:bg-base-300"
-            title="Back to the module plot"
+            title="Back to the module's main value"
           >
-            <.icon name="hero-x-mark-micro" class="size-3.5" /> module plot
+            <.icon name="hero-x-mark-micro" class="size-3.5" /> main value
           </button>
         </div>
         <%= if @plot_parameter || @has_value || @acquisition_source do %>
@@ -233,7 +233,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           />
         <% else %>
           <div class="rounded-box border border-dashed border-line px-3 py-6 text-center text-muted">
-            This module has no <span class="font-mono">value</span>. Use a parameter's
+            No main value to plot for this module. Pick a parameter below and use its
             <.icon name="hero-chart-bar-micro" class="size-4" /> button to plot it.
           </div>
         <% end %>
@@ -370,7 +370,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         <span class="font-mono text-xs text-muted">{@type_label}</span>
         <span :if={@unit != ""} class="font-mono text-xs text-muted">[{@unit}]</span>
         <span class="rounded border border-line px-1 font-mono text-[11px] text-muted">
-          {if @parameter.readonly, do: "r", else: "r/w"}
+          {if @parameter.readonly, do: "read-only", else: "writable"}
         </span>
         <button
           type="button"
@@ -389,7 +389,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       <div :if={@parameter.description} class="mt-0.5 text-xs text-muted">
         {@parameter.description}
       </div>
-      <div :if={@limits} class="font-mono text-xs text-muted">range {@limits}</div>
+      <div :if={@limits} class="font-mono text-xs text-muted">allowed {@limits}</div>
       <div :if={@enum_members != []} class="mt-1 flex flex-wrap gap-1">
         <span
           :for={{name, code} <- @enum_members}

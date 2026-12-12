@@ -90,6 +90,10 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> assign(:plot_param, nil)
       |> assign(:status_map, %{})
       |> assign(:flash_timer, nil)
+      |> assign(:scanning, nil)
+      |> assign(:connect_error, nil)
+      |> assign(:connecting, nil)
+      |> assign(:connect_ref, nil)
       |> assign(:page_title, "Dashboard")
 
     {:ok, socket}
@@ -275,7 +279,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @status_order [
     error: "error",
-    warning: "warn",
+    warning: "warning",
     busy: "busy",
     idle: "idle",
     disabled: "disabled"
@@ -391,9 +395,21 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign(socket, active_nodes: active_nodes)}
   end
 
+  # This tab's manual connection reports its failure through fail_connect/2
+  # (next to the form, or a flash when none is on screen); failures of other
+  # nodes, e.g. discovered ones, as a flash.
   def handle_info({:new_node, pubsub_topic, :connection_failed}, socket) do
     Logger.debug("connection to: #{pubsub_topic} could not be established")
-    {:noreply, put_timed_flash(socket, :error, "Connection to node '#{pubsub_topic}' failed.")}
+
+    if socket.assigns.connecting == pubsub_topic do
+      {:noreply,
+       fail_connect(
+         socket,
+         "Could not connect to #{pubsub_topic}. Check host, port and that the node is running."
+       )}
+    else
+      {:noreply, put_timed_flash(socket, :error, "Connection to node '#{pubsub_topic}' failed.")}
+    end
   end
 
   def handle_info({:new_node, pubsub_topic, state}, socket) do
@@ -403,9 +419,10 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       socket.assigns.active_nodes
       |> Map.put(pubsubtopic_to_node_id(pubsub_topic), Model.node_summary(state))
 
+    # the node this tab is connecting to closes its form; any other is news
     socket =
-      if socket.assigns.show_connect_modal do
-        assign(socket, show_connect_modal: false)
+      if socket.assigns.connecting == pubsub_topic do
+        assign(socket, show_connect_modal: false, connecting: nil, connect_ref: nil)
       else
         put_timed_flash(socket, :info, "New node '#{pubsub_topic}' discovered.")
       end
@@ -421,7 +438,39 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign(socket, :plot_param, plot_param)}
   end
 
+  # CommandDisplay reports how a command ended (done, error, not sent)
   @impl true
+  def handle_info({:put_flash, [type, message]}, socket) do
+    {:noreply, put_timed_flash(socket, type, message)}
+  end
+
+  # A scan only sends a broadcast; nodes that answer arrive as :new_node and
+  # are announced there. Say so when none did.
+  def handle_info({:scan_done, known}, socket) do
+    socket = assign(socket, :scanning, nil)
+
+    if socket.assigns.active_nodes |> Map.keys() |> Enum.all?(&MapSet.member?(known, &1)) do
+      {:noreply, put_timed_flash(socket, :info, "No new nodes answered on the local network.")}
+    else
+      {:noreply, socket}
+    end
+  end
+
+  # secant_client reports a manual connection either way; should it not (a
+  # crash before it can), the form must not stay disabled.
+  # Each attempt carries its own ref, so the timer of an earlier attempt to the
+  # same address cannot end a later one.
+  def handle_info({:connect_timeout, ref}, %{assigns: %{connect_ref: ref}} = socket)
+      when is_reference(ref) do
+    {:noreply,
+     fail_connect(
+       socket,
+       "No answer from #{socket.assigns.connecting} in time. Check host, port and that the node is running."
+     )}
+  end
+
+  def handle_info({:connect_timeout, _ref}, socket), do: {:noreply, socket}
+
   def handle_info(:clear_flash, socket) do
     {:noreply, socket |> assign(:flash_timer, nil) |> clear_flash()}
   end
@@ -584,22 +633,38 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_event("open_connect_modal", _params, socket) do
     {:noreply,
      assign(socket,
-       show_connect_modal: true
+       show_connect_modal: true,
+       connect_error: nil,
+       connecting: nil,
+       connect_ref: nil
      )}
   end
 
   @impl true
   def handle_event("close_connect_modal", _params, socket) do
-    {:noreply, assign(socket, show_connect_modal: false)}
+    {:noreply,
+     assign(socket,
+       show_connect_modal: false,
+       connect_error: nil,
+       connecting: nil,
+       connect_ref: nil
+     )}
   end
 
-  def handle_event("trigger-node-scan", _params, socket) do
+  @scan_window_ms 3_000
+
+  def handle_event("trigger-node-scan", _params, %{assigns: %{scanning: nil}} = socket) do
     Logger.debug("Triggering node scan...")
     NodeDiscover.scan()
-    {:noreply, socket}
+    known = socket.assigns.active_nodes |> Map.keys() |> MapSet.new()
+    Process.send_after(self(), {:scan_done, known}, @scan_window_ms)
+    {:noreply, assign(socket, :scanning, known)}
   end
 
+  def handle_event("trigger-node-scan", _params, socket), do: {:noreply, socket}
+
   @default_max_nodes 50
+  @connect_timeout_ms 20_000
 
   def handle_event("connect-node", params, socket) do
     host = String.trim(params["host"] || "")
@@ -607,21 +672,44 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     with {:ok, {host_cl, port_num}} <- parse_node_param("#{host}:#{port}"),
          :ok <- check_node_capacity() do
-      NodeSupervisor.start_child(%{
-        host: host_cl,
-        port: port_num,
-        manual: true,
-        reconnect_backoff: 5000
-      })
+      address = "#{host_cl}:#{port_num}"
 
-      {:noreply, socket}
+      case NodeSupervisor.start_child(%{
+             host: host_cl,
+             port: port_num,
+             manual: true,
+             reconnect_backoff: 5000
+           }) do
+        {:ok, _pid} ->
+          ref = make_ref()
+          Process.send_after(self(), {:connect_timeout, ref}, @connect_timeout_ms)
+          {:noreply, assign(socket, connecting: address, connect_ref: ref, connect_error: nil)}
+
+        {:error, {:already_started, _pid}} ->
+          {:noreply, assign(socket, :connect_error, "#{address} is already in the node list.")}
+
+        {:error, reason} ->
+          {:noreply,
+           assign(socket, :connect_error, "Could not connect to #{address}: #{inspect(reason)}")}
+      end
     else
       {:error, :limit_reached} ->
-        {:noreply, put_flash(socket, :error, "Maximum number of connected nodes reached")}
+        {:noreply,
+         assign(socket, :connect_error, "The maximum number of connected nodes is reached.")}
 
       :error ->
-        {:noreply, put_flash(socket, :error, "Enter a host and a port between 1 and 65535")}
+        {:noreply, assign(socket, :connect_error, "Enter a host and a port between 1 and 65535.")}
     end
+  end
+
+  # Ends this tab's attempt. The error goes next to the form when one is on
+  # screen (the modal, or inline while no node is listed), else into a flash.
+  defp fail_connect(socket, message) do
+    socket = assign(socket, connecting: nil, connect_ref: nil)
+
+    if socket.assigns.show_connect_modal or socket.assigns.active_nodes == %{},
+      do: assign(socket, :connect_error, message),
+      else: put_timed_flash(socket, :error, message)
   end
 
   defp check_node_capacity do

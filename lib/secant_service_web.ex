@@ -86,6 +86,7 @@ defmodule SecantServiceWeb do
       import Phoenix.HTML
       # Core UI components and translation
       import SecantServiceWeb.CoreComponents
+      import SecantServiceWeb.Components.LocalTime
 
       # Common modules used in templates
       alias Phoenix.LiveView.JS

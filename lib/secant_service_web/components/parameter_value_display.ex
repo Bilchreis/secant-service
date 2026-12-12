@@ -369,8 +369,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     <div class={["min-w-0", @class]}>
       <%= if @variant == :target do %>
         <div class="flex items-baseline justify-between gap-2 text-xs text-muted">
-          <span>target</span>
-          <span class="truncate font-mono" title="current target">
+          <span title="SECoP parameter: target">setpoint</span>
+          <span class="truncate font-mono" title="current setpoint (target)">
             {ValueFormat.short(@parameter_value, @parameter.datainfo)}
           </span>
         </div>
@@ -413,29 +413,43 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         />
         <input type="hidden" name="module" value={Phoenix.HTML.Form.input_value(@set_form, :module)} />
         <input type="hidden" name="parameter" value={@parameter.name} />
-        <%= if @parameter.datainfo["type"] == "enum" do %>
-          <.input_enum
-            id={"form:" <> to_string(@parameter.id) <> @location}
-            datainfo={@parameter.datainfo}
-            location={@location}
-            modal_form={@set_form}
-            parameter_id={to_string(@parameter.id)}
-            show_tooltip={false}
-            class="select-sm w-full font-mono text-xs"
-          />
-        <% else %>
-          <.input
-            name="value"
-            type="text"
-            field={@set_form[:value]}
-            placeholder={set_placeholder(@parameter.datainfo)}
-            aria-label={"New #{@parameter.name} for #{@module_name}"}
-            readonly={@set_pending}
-            phx-debounce="400"
-            autocomplete="off"
-            id={"form:" <> to_string(@parameter.id) <> @location}
-            class="input input-sm w-full font-mono text-xs placeholder:text-muted"
-          />
+        <%= case @parameter.datainfo["type"] do %>
+          <% "enum" -> %>
+            <.input_enum
+              id={"form:" <> to_string(@parameter.id) <> @location}
+              datainfo={@parameter.datainfo}
+              location={@location}
+              modal_form={@set_form}
+              parameter_id={to_string(@parameter.id)}
+              show_tooltip={false}
+              class="select-sm w-full font-mono text-xs"
+            />
+          <% "bool" -> %>
+            <%!-- an explicit choice: typing JSON true/false is easy to get wrong --%>
+            <.input
+              name="value"
+              type="select"
+              field={@set_form[:value]}
+              options={[{"true", "true"}, {"false", "false"}]}
+              prompt="choose…"
+              aria-label={"New #{@parameter.name} for #{@module_name}"}
+              disabled={@set_pending}
+              id={"form:" <> to_string(@parameter.id) <> @location}
+              class="select select-sm w-full font-mono text-xs"
+            />
+          <% _ -> %>
+            <.input
+              name="value"
+              type="text"
+              field={@set_form[:value]}
+              placeholder={set_placeholder(@parameter.datainfo)}
+              aria-label={"New #{@parameter.name} for #{@module_name}"}
+              readonly={@set_pending}
+              phx-debounce="400"
+              autocomplete="off"
+              id={"form:" <> to_string(@parameter.id) <> @location}
+              class="input input-sm w-full font-mono text-xs placeholder:text-muted"
+            />
         <% end %>
         <button
           type="submit"

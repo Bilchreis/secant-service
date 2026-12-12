@@ -4,10 +4,15 @@
       id="scan-btn"
       type="button"
       phx-click="trigger-node-scan"
+      disabled={@scanning != nil}
       class="btn btn-sm border-line bg-transparent font-normal"
-      title="Send a SECoP discovery broadcast"
+      title="Look for SEC nodes on the local network (SECoP discovery broadcast)"
     >
-      <.icon name="hero-signal-micro" class="size-4" /> Scan
+      <%= if @scanning do %>
+        <span class="loading loading-spinner loading-xs"></span> Searching…
+      <% else %>
+        <.icon name="hero-signal-micro" class="size-4" /> Find nodes
+      <% end %>
     </button>
     <button
       id="connect-btn"
@@ -113,7 +118,7 @@
         <span class="loading loading-ring loading-sm"></span>
         Waiting for SEC nodes. Nodes on the local network are discovered automatically.
       </div>
-      <.connect_node id="connect-node-empty" />
+      <.connect_node id="connect-node-empty" error={@connect_error} connecting={@connecting} />
     </div>
   <% end %>
 
@@ -126,6 +131,8 @@
     <.connect_node
       id="connect-node-modal"
       in_modal={true}
+      error={@connect_error}
+      connecting={@connecting}
       on_cancel={JS.push("close_connect_modal")}
     />
   </.modal>

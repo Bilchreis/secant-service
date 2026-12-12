@@ -36,7 +36,7 @@
               navigate={~p"/browse"}
               class="btn border-line bg-base-100 hover:border-base-content"
             >
-              Data browser
+              Recordings
             </.link>
             <.link
               id="hero-systems"
@@ -81,7 +81,7 @@
           </div>
           <div class="flex flex-row-reverse items-baseline justify-end gap-2.5">
             <dt class="text-[15px] text-muted">
-              {ngettext("session recorded", "sessions recorded", @counts.sessions)}
+              {ngettext("recording", "recordings", @counts.sessions)}
             </dt>
             <dd id="count-sessions" class="font-mono text-[22px] font-semibold">
               {@counts.sessions}
@@ -115,11 +115,11 @@
           class="flex flex-col gap-3 rounded-box border border-line bg-base-200 p-6 transition-colors hover:border-accent"
         >
           <.icon name="hero-chart-bar" class="size-6 text-ink" />
-          <h3 class="text-lg font-bold">Data browser</h3>
+          <h3 class="text-lg font-bold">Recordings</h3>
           <p class="text-[15px] text-muted text-pretty">
-            Recordings of every node that was connected, grouped by session. Plot any parameter over
-            time, with setpoints alongside the measured value. A node that reconnects with a changed
-            description starts a new session.
+            Everything each connected node reported, one recording per connection. Plot any
+            parameter over time, with setpoints alongside the measured value. A node that
+            reconnects with a changed description starts a new recording.
           </p>
           <span class="mt-auto pt-1 font-mono text-sm font-medium text-ink">/browse</span>
         </.link>
@@ -133,7 +133,7 @@
           <h3 class="text-lg font-bold">System views</h3>
           <p class="text-[15px] text-muted text-pretty">
             Custom synoptic views of composite SECoP systems across all their modules — operate live
-            setups or scrub through recorded sessions on a timeline.
+            setups or scrub through recordings on a timeline.
           </p>
           <span class="mt-auto pt-1 font-mono text-sm font-medium text-ink">/systems</span>
         </.link>
@@ -146,7 +146,7 @@
           <h3 class="text-lg font-bold">Export</h3>
           <p class="text-[15px] text-muted text-pretty">
             One parameter's readings as CSV, or a whole node's recording as a NeXus file. Both
-            downloads are in the data browser, next to the plot.
+            downloads are under Recordings, next to the plot.
           </p>
           <div class="mt-auto flex flex-wrap gap-2 pt-1 font-mono text-[13px]">
             <span class="rounded-field border border-line bg-base-100 px-2.5 py-1">
@@ -274,7 +274,7 @@
             navigate={~p"/browse"}
             class="inline-flex min-h-11 items-center hover:text-base-content"
           >
-            Data browser
+            Recordings
           </.link>
           <.link
             navigate={~p"/systems"}

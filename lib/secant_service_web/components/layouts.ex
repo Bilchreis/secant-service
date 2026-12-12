@@ -121,7 +121,7 @@ defmodule SecantServiceWeb.Layouts do
               )
             ]}
           >
-            Data browser
+            Recordings
           </.link>
           <.link
             id="nav-systems"

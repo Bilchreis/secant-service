@@ -415,7 +415,7 @@ defmodule SecantServiceWeb.CoreComponents do
     |> Keyword.put(
       :no_results_content,
       Phoenix.HTML.raw(
-        ~s(<p class="px-3 py-10 text-center text-xs text-muted">No nodes here.</p>)
+        ~s(<p class="px-3 py-10 text-center text-xs text-muted">No recordings here.</p>)
       )
     )
   end
