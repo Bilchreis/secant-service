@@ -118,7 +118,12 @@
         <span class="loading loading-ring loading-sm"></span>
         Waiting for SEC nodes. Nodes on the local network are discovered automatically.
       </div>
-      <.connect_node id="connect-node-empty" error={@connect_error} connecting={@connecting} />
+      <.connect_node
+        id="connect-node-empty"
+        error={@connect_error}
+        connecting={@connecting}
+        input={@connect_input}
+      />
     </div>
   <% end %>
 
@@ -133,6 +138,7 @@
       in_modal={true}
       error={@connect_error}
       connecting={@connecting}
+      input={@connect_input}
       on_cancel={JS.push("close_connect_modal")}
     />
   </.modal>

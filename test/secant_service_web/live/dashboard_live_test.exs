@@ -272,6 +272,8 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#node-header")
     # in the form, not a flash: the modal dialog would cover the flash
     assert has_element?(view, "#connect-node-modal-error", "between 1 and 65535")
+    # what was typed stays, so it can be corrected
+    assert has_element?(view, ~s(#connect-node-modal-port[value="10800"]))
   end
 
   test "a manual connect reports its own failure in the form, others as a flash",

@@ -383,6 +383,7 @@ defmodule SecantServiceWeb.SECoPComponents do
   attr :on_cancel, JS, default: %JS{}
   attr :error, :string, default: nil, doc: "why the last attempt failed"
   attr :connecting, :string, default: nil, doc: "the address being connected to"
+  attr :input, :map, default: %{}, doc: "the host and port last submitted, kept after an error"
 
   def connect_node(assigns) do
     ~H"""
@@ -403,6 +404,7 @@ defmodule SecantServiceWeb.SECoPComponents do
             type="text"
             id={@id <> "-host"}
             name="host"
+            value={@input["host"]}
             placeholder="localhost"
             required
             class="input input-sm w-56 font-mono"
@@ -414,6 +416,7 @@ defmodule SecantServiceWeb.SECoPComponents do
             type="number"
             id={@id <> "-port"}
             name="port"
+            value={@input["port"]}
             placeholder="10767"
             required
             min="1"

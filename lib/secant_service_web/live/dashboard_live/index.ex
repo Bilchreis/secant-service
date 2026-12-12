@@ -94,6 +94,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> assign(:connect_error, nil)
       |> assign(:connecting, nil)
       |> assign(:connect_ref, nil)
+      |> assign(:connect_input, %{})
       |> assign(:page_title, "Dashboard")
 
     {:ok, socket}
@@ -636,7 +637,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
        show_connect_modal: true,
        connect_error: nil,
        connecting: nil,
-       connect_ref: nil
+       connect_ref: nil,
+       connect_input: %{}
      )}
   end
 
@@ -647,7 +649,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
        show_connect_modal: false,
        connect_error: nil,
        connecting: nil,
-       connect_ref: nil
+       connect_ref: nil,
+       connect_input: %{}
      )}
   end
 
@@ -669,6 +672,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_event("connect-node", params, socket) do
     host = String.trim(params["host"] || "")
     port = String.trim(params["port"] || "")
+    # rendered back into the form, so an error doesn't wipe what was typed
+    socket = assign(socket, :connect_input, %{"host" => host, "port" => port})
 
     with {:ok, {host_cl, port_num}} <- parse_node_param("#{host}:#{port}"),
          :ok <- check_node_capacity() do
