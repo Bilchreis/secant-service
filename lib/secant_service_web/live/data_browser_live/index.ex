@@ -58,11 +58,14 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
          {:ok, _updated} <- SecNodes.trash_sec_node(node) do
       {:noreply,
        socket
-       |> put_flash(:info, "Node moved to trash.")
+       |> put_flash(:info, "Recording moved to the trash.")
        |> push_patch(to: current_path(socket))}
     else
-      nil -> {:noreply, socket}
-      {:error, _error} -> {:noreply, put_flash(socket, :error, "Failed to trash node.")}
+      nil ->
+        {:noreply, socket}
+
+      {:error, _error} ->
+        {:noreply, put_flash(socket, :error, "Failed to move the recording to the trash.")}
     end
   end
 
@@ -72,11 +75,14 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
          {:ok, _updated} <- SecNodes.restore_sec_node(node) do
       {:noreply,
        socket
-       |> put_flash(:info, "Node restored.")
+       |> put_flash(:info, "Recording restored.")
        |> push_patch(to: current_path(socket))}
     else
-      nil -> {:noreply, socket}
-      {:error, _error} -> {:noreply, put_flash(socket, :error, "Failed to restore node.")}
+      nil ->
+        {:noreply, socket}
+
+      {:error, _error} ->
+        {:noreply, put_flash(socket, :error, "Failed to restore the recording.")}
     end
   end
 
@@ -130,7 +136,8 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
     {kind, message} =
       cond do
         failure > 0 ->
-          {:error, "Purge finished with #{failure} failure(s) and #{success} success(es)."}
+          {:error,
+           "Emptying the trash finished with #{failure} failure(s); #{success} recording(s) deleted."}
 
         total > 0 ->
           {:info, "Trash emptied. #{total} recording(s) permanently deleted."}

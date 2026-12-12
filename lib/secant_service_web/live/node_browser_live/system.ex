@@ -493,7 +493,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp unavailable_text(:nothing_recorded),
     do: "This recording has no recorded time and no readings of the view's parameters."
 
-  defp unavailable_text(:not_found), do: "It may have been purged from the database."
+  defp unavailable_text(:not_found), do: "It may have been deleted from the trash."
   defp unavailable_text(:unreadable), do: "The database did not answer; try again shortly."
 
   defp unavailable_text(_status),

@@ -302,16 +302,28 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute has_element?(view, "#connect-node-modal-pending")
   end
 
-  test "another node's failure leaves this tab's connect attempt alone" do
-    socket = %Phoenix.LiveView.Socket{
-      assigns: %{
-        __changed__: %{},
-        flash: %{},
-        flash_timer: nil,
-        connecting: "127.0.0.1:5",
-        connect_error: nil
-      }
+  # a socket of a tab that is connecting to 127.0.0.1:5 through the modal
+  defp connecting_socket(assigns \\ %{}) do
+    %Phoenix.LiveView.Socket{
+      assigns:
+        Map.merge(
+          %{
+            __changed__: %{},
+            flash: %{},
+            flash_timer: nil,
+            active_nodes: %{{~c"10.0.0.1", 1} => %{}},
+            show_connect_modal: true,
+            connecting: "127.0.0.1:5",
+            connect_ref: make_ref(),
+            connect_error: nil
+          },
+          assigns
+        )
     }
+  end
+
+  test "another node's failure leaves this tab's connect attempt alone" do
+    socket = connecting_socket()
 
     {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", :connection_failed}, socket)
     assert socket.assigns.connecting == "127.0.0.1:5"
@@ -320,7 +332,63 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", :connection_failed}, socket)
     assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_ref == nil
     assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
+  end
+
+  test "a failed connect with no form on screen is reported in a flash" do
+    socket = connecting_socket(%{show_connect_modal: false})
+
+    {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", :connection_failed}, socket)
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_error == nil
+    assert socket.assigns.flash["error"] =~ "Could not connect to 127.0.0.1:5"
+  end
+
+  test "this tab's node closes the form quietly; another node is announced" do
+    socket = connecting_socket()
+
+    {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", %{}}, socket)
+    assert socket.assigns.show_connect_modal
+    assert socket.assigns.connecting == "127.0.0.1:5"
+    assert socket.assigns.flash["info"] =~ "10.9.9.9:1"
+    assert Map.has_key?(socket.assigns.active_nodes, {~c"10.9.9.9", 1})
+
+    socket = put_in(socket.assigns.flash, %{})
+    {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", %{}}, socket)
+    refute socket.assigns.show_connect_modal
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_ref == nil
+    assert socket.assigns.flash == %{}
+    assert Map.has_key?(socket.assigns.active_nodes, {~c"127.0.0.1", 5})
+  end
+
+  test "only the timer of the current attempt ends it" do
+    socket = connecting_socket()
+
+    # an earlier attempt's timer, e.g. to the same address
+    {:noreply, ^socket} = Index.handle_info({:connect_timeout, make_ref()}, socket)
+
+    {:noreply, socket} =
+      Index.handle_info({:connect_timeout, socket.assigns.connect_ref}, socket)
+
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_ref == nil
+    assert socket.assigns.connect_error =~ "No answer from 127.0.0.1:5"
+  end
+
+  test "closing the connect form drops the attempt" do
+    socket = connecting_socket()
+    ref = socket.assigns.connect_ref
+
+    {:noreply, socket} = Index.handle_event("close_connect_modal", %{}, socket)
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_ref == nil
+
+    # its timer then finds nothing to end
+    {:noreply, socket} = Index.handle_info({:connect_timeout, ref}, socket)
+    assert socket.assigns.connect_error == nil
+    assert socket.assigns.flash == %{}
   end
 
   test "a scan says when no new node answered", %{conn: conn, node_id: node_id, path: path} do
