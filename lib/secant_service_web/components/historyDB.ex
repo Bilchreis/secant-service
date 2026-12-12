@@ -986,13 +986,16 @@ defmodule SecantServiceWeb.Components.HistoryDB do
                 // Reading times in the browser's time zone, as the charts show
                 // them: dd.mm.yyyy hh:mm:ss.ffffff.
                 const pad = (n, w = 2) => String(n).padStart(w, "0");
+                const zoneFormat = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" });
+                const zone = (d) =>
+                  zoneFormat.formatToParts(d).find((p) => p.type === "timeZoneName")?.value ?? "";
                 const show = (root) => {
                   root.querySelectorAll("[data-utc-ms]").forEach((el) => {
                     const d = new Date(Number(el.dataset.utcMs));
                     if (isNaN(d)) return;
                     el.textContent =
                       `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ` +
-                      `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(el.dataset.us, 6)}`;
+                      `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(el.dataset.us, 6)} ${zone(d)}`;
                   });
                 };
                 export default {

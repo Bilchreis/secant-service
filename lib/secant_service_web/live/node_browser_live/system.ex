@@ -369,7 +369,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
           class="btn btn-sm border-line bg-transparent font-normal"
           id="back-to-session"
         >
-          <.icon name="hero-arrow-left-micro" class="size-4" /> Session
+          <.icon name="hero-arrow-left-micro" class="size-4" /> Recording
         </.link>
       </:actions>
 
@@ -486,16 +486,16 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   end
 
   defp unavailable_title(:nothing_recorded, _name), do: "Nothing was recorded"
-  defp unavailable_title(:not_found, _name), do: "Session not found"
+  defp unavailable_title(:not_found, _name), do: "Recording not found"
   defp unavailable_title(:unreadable, _name), do: "The recording could not be read"
   defp unavailable_title(_status, name), do: "No view for #{name}"
 
   defp unavailable_text(:nothing_recorded),
-    do: "This session has no recording spans and no readings of the view's parameters."
+    do: "This recording has no recorded time and no readings of the view's parameters."
 
   defp unavailable_text(:not_found), do: "It may have been purged from the database."
   defp unavailable_text(:unreadable), do: "The database did not answer; try again shortly."
 
   defp unavailable_text(_status),
-    do: "The session does not declare this system, or no system definition gives it a view."
+    do: "The recording does not declare this system, or no system definition gives it a view."
 end

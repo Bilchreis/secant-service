@@ -73,7 +73,7 @@ defmodule SecantServiceWeb.DashboardComponents do
   def node_id_str(node), do: "#{node.host}:#{node.port}"
 
   @doc "What a recording's state means to its reader."
-  def recording_state_label(:active), do: "Recording now"
+  def recording_state_label(:active), do: "Live"
   def recording_state_label(:archived), do: "Finished"
   def recording_state_label(:trashed), do: "In trash"
   def recording_state_label(state), do: state |> to_string() |> String.capitalize()

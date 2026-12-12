@@ -111,7 +111,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
 
     {:noreply,
      socket
-     |> put_flash(:info, "Cleanup scheduled. Old nodes move to the trash in the background.")
+     |> put_flash(:info, "Cleanup scheduled. Old recordings move to the trash in the background.")
      |> push_patch(to: current_path(socket))}
   end
 
@@ -119,7 +119,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
   def handle_event("trigger_purge", _params, socket) do
     {:noreply,
      socket
-     |> put_flash(:info, "Purging trashed nodes in the background…")
+     |> put_flash(:info, "Emptying the trash in the background…")
      |> start_async(:purge_trashed, fn -> SecNodes.purge_trashed_sec_nodes!() end)}
   end
 
@@ -133,10 +133,10 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
           {:error, "Purge finished with #{failure} failure(s) and #{success} success(es)."}
 
         total > 0 ->
-          {:info, "Purge completed. #{total} node(s) permanently deleted."}
+          {:info, "Trash emptied. #{total} recording(s) permanently deleted."}
 
         true ->
-          {:info, "Purge finished. No trashed nodes to delete."}
+          {:info, "The trash was already empty."}
       end
 
     {:noreply,
@@ -146,7 +146,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
   end
 
   def handle_async(:purge_trashed, {:exit, _reason}, socket) do
-    {:noreply, put_flash(socket, :error, "Purging trashed nodes failed.")}
+    {:noreply, put_flash(socket, :error, "Emptying the trash failed.")}
   end
 
   defp find_node(socket, uuid) do

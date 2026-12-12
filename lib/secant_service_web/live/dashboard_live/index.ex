@@ -399,7 +399,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_info({:new_node, pubsub_topic, :connection_failed}, socket) do
     Logger.debug("connection to: #{pubsub_topic} could not be established")
 
-    if socket.assigns.connecting do
+    if socket.assigns.connecting == pubsub_topic do
       {:noreply,
        assign(socket,
          connecting: nil,
@@ -418,14 +418,15 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       socket.assigns.active_nodes
       |> Map.put(pubsubtopic_to_node_id(pubsub_topic), Model.node_summary(state))
 
+    # the node this tab is connecting to closes its form; any other is news
     socket =
-      if socket.assigns.show_connect_modal do
+      if socket.assigns.connecting == pubsub_topic do
         assign(socket, show_connect_modal: false, connecting: nil)
       else
         put_timed_flash(socket, :info, "New node '#{pubsub_topic}' discovered.")
       end
 
-    {:noreply, assign(socket, active_nodes: active_nodes, connecting: nil)}
+    {:noreply, assign(socket, active_nodes: active_nodes)}
   end
 
   @impl true
@@ -453,6 +454,19 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       {:noreply, socket}
     end
   end
+
+  # secant_client reports a manual connection either way; should it not (a
+  # crash before it can), the form must not stay disabled.
+  def handle_info({:connect_timeout, address}, %{assigns: %{connecting: address}} = socket) do
+    {:noreply,
+     assign(socket,
+       connecting: nil,
+       connect_error:
+         "No answer from #{address} in time. Check host, port and that the node is running."
+     )}
+  end
+
+  def handle_info({:connect_timeout, _address}, socket), do: {:noreply, socket}
 
   def handle_info(:clear_flash, socket) do
     {:noreply, socket |> assign(:flash_timer, nil) |> clear_flash()}
@@ -614,12 +628,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_event("open_connect_modal", _params, socket) do
-    {:noreply, assign(socket, show_connect_modal: true, connect_error: nil)}
+    {:noreply, assign(socket, show_connect_modal: true, connect_error: nil, connecting: nil)}
   end
 
   @impl true
   def handle_event("close_connect_modal", _params, socket) do
-    {:noreply, assign(socket, show_connect_modal: false, connect_error: nil)}
+    {:noreply, assign(socket, show_connect_modal: false, connect_error: nil, connecting: nil)}
   end
 
   @scan_window_ms 3_000
@@ -635,6 +649,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_event("trigger-node-scan", _params, socket), do: {:noreply, socket}
 
   @default_max_nodes 50
+  @connect_timeout_ms 20_000
 
   def handle_event("connect-node", params, socket) do
     host = String.trim(params["host"] || "")
@@ -651,10 +666,11 @@ defmodule SecantServiceWeb.DashboardLive.Index do
              reconnect_backoff: 5000
            }) do
         {:ok, _pid} ->
+          Process.send_after(self(), {:connect_timeout, address}, @connect_timeout_ms)
           {:noreply, assign(socket, connecting: address, connect_error: nil)}
 
         {:error, {:already_started, _pid}} ->
-          {:noreply, assign(socket, :connect_error, "Already connected to #{address}.")}
+          {:noreply, assign(socket, :connect_error, "#{address} is already in the node list.")}
 
         {:error, reason} ->
           {:noreply,

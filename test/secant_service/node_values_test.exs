@@ -225,7 +225,7 @@ defmodule SecantService.NodeValuesTest do
     assert NodeValues.stat_code_name(300, datainfo) == "BUSY"
     assert NodeValues.stat_code_name(301, datainfo) == "BUSY 301"
     assert NodeValues.stat_code_name(42, nil) == "DISABLED 42"
-    assert NodeValues.stat_code_name(999, datainfo) == :unknown
+    assert NodeValues.stat_code_name(999, datainfo) == "999"
 
     assert %{stat_code: "WARN 251", stat_color: :warning} =
              NodeValues.process_data_report("status", [[251, "drifting"], %{}], datainfo)

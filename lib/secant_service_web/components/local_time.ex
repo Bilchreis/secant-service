@@ -19,6 +19,8 @@ defmodule SecantServiceWeb.Components.LocalTime do
   attr :class, :any, default: nil
   attr :rest, :global
 
+  def local_time(%{at: nil} = assigns), do: ~H""
+
   def local_time(assigns) do
     at = to_utc(assigns.at)
 
@@ -41,10 +43,9 @@ defmodule SecantServiceWeb.Components.LocalTime do
     </time>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".LocalTime">
       const pad = (n, w = 2) => String(n).padStart(w, "0");
+      const zoneFormat = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" });
       const zone = (d) =>
-        new Intl.DateTimeFormat(undefined, { timeZoneName: "short" })
-          .formatToParts(d)
-          .find((p) => p.type === "timeZoneName")?.value ?? "";
+        zoneFormat.formatToParts(d).find((p) => p.type === "timeZoneName")?.value ?? "";
       const show = (el) => {
         const d = new Date(el.getAttribute("datetime"));
         if (isNaN(d)) return;

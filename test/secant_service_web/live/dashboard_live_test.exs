@@ -274,6 +274,55 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#connect-node-modal-error", "between 1 and 65535")
   end
 
+  test "a manual connect reports its own failure in the form, others as a flash",
+       %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    # a port nothing listens on
+    {:ok, socket} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
+    {:ok, port} = :inet.port(socket)
+    :gen_tcp.close(socket)
+
+    view |> element("#connect-btn") |> render_click()
+
+    view
+    |> element("#connect-node-modal-form")
+    |> render_submit(%{"host" => "127.0.0.1", "port" => "#{port}"})
+
+    # another node failing is not this attempt, whenever it arrives
+    send(view.pid, {:new_node, "10.9.9.9:1", :connection_failed})
+
+    eventually(fn ->
+      has_element?(view, "#connect-node-modal-error", "Could not connect to 127.0.0.1:#{port}")
+    end)
+
+    assert has_element?(view, "#flash-error", "10.9.9.9:1")
+    refute has_element?(view, "#connect-node-modal-error", "10.9.9.9")
+    refute has_element?(view, "#connect-node-modal-pending")
+  end
+
+  test "another node's failure leaves this tab's connect attempt alone" do
+    socket = %Phoenix.LiveView.Socket{
+      assigns: %{
+        __changed__: %{},
+        flash: %{},
+        flash_timer: nil,
+        connecting: "127.0.0.1:5",
+        connect_error: nil
+      }
+    }
+
+    {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", :connection_failed}, socket)
+    assert socket.assigns.connecting == "127.0.0.1:5"
+    assert socket.assigns.connect_error == nil
+    assert socket.assigns.flash["error"] =~ "10.9.9.9:1"
+
+    {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", :connection_failed}, socket)
+    assert socket.assigns.connecting == nil
+    assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
+  end
+
   test "a scan says when no new node answered", %{conn: conn, node_id: node_id, path: path} do
     connect_and_wait(node_id, @desc_a)
     view = open_dashboard(conn, path)
@@ -282,7 +331,8 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#scan-btn[disabled]", "Searching")
 
     # the end of the scan window, with the nodes known when it started
-    send(view.pid, {:scan_done, MapSet.new([node_id])})
+    known = :sys.get_state(view.pid).socket.assigns.scanning
+    send(view.pid, {:scan_done, known})
     assert has_element?(view, "#flash-info", "No new nodes")
     refute has_element?(view, "#scan-btn[disabled]")
   end
