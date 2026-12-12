@@ -107,7 +107,10 @@ defmodule SecantService.RecordingTrackerTest do
 
     RecordingSpan
     |> Ash.Query.filter(sec_node_id == ^ctx.node.uuid)
-    |> Ash.Query.sort(started_at: :asc)
+    # The fake clock can open a span at the instant the previous one closed:
+    # ties go by ended_at, the open span last, or the order would be up to
+    # Postgres
+    |> Ash.Query.sort(started_at: :asc, ended_at: :asc_nils_last)
     |> Ash.read!()
   end
 
