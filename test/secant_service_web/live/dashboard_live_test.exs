@@ -272,6 +272,37 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#node-header")
   end
 
+  test "running a command reports how it ended and keeps the page alive",
+       %{conn: conn, node_id: node_id, path: path} do
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(@desc_a)
+      |> put_in([:modules, :temp, :accessibles, :stop], %{
+        datainfo: %{type: "command"},
+        description: "stop"
+      })
+
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    view = open_dashboard(conn, path)
+    ref = Process.monitor(view.pid)
+
+    form = ~s(form[id="cmd-form:module_dash:#{topic(node_id)}:temp:stop"])
+    view |> element(form) |> render_submit()
+
+    eventually(fn -> has_element?(view, "#flash-info", "temp:stop done") end)
+    refute_received {:DOWN, ^ref, :process, _, _}
+
+    FakeNodeStatem.set_reply(node_id, :do, fn {:do, module, command, _} ->
+      {:error, :do, "#{module}:#{command}", "IsBusy", "still moving", %{}}
+    end)
+
+    view |> element(form) |> render_submit()
+
+    eventually(fn -> has_element?(view, "#flash-error", "IsBusy still moving") end)
+    refute_received {:DOWN, ^ref, :process, _, _}
+  end
+
   # "127.0.0.1:1234" -> CSS-safe id selector part
   test "a stop and a resume of recording reach the open plot as gaps",
        %{conn: conn, node_id: node_id, path: path} do

@@ -421,7 +421,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign(socket, :plot_param, plot_param)}
   end
 
+  # CommandDisplay reports how a command ended (done, error, not sent)
   @impl true
+  def handle_info({:put_flash, [type, message]}, socket) do
+    {:noreply, put_timed_flash(socket, type, message)}
+  end
+
   def handle_info(:clear_flash, socket) do
     {:noreply, socket |> assign(:flash_timer, nil) |> clear_flash()}
   end
