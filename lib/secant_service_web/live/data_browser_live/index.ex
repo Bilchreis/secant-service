@@ -10,6 +10,11 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
       |> assign(:show_json_modal, false)
       |> assign(:json_content, "")
       |> assign(:json_title, "")
+      |> assign(:page_title, "Recordings")
+      |> assign(
+        :retention_days,
+        Application.get_env(:secant_service, :data_retention_days, 30)
+      )
 
     {:ok, socket}
   end
@@ -183,7 +188,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
   defp state_dot_class(:trashed), do: "bg-st-warn"
   defp state_dot_class(_), do: "bg-st-off"
 
-  defp state_label(state), do: state |> to_string() |> String.capitalize()
+  defp state_label(state), do: SecantServiceWeb.DashboardComponents.recording_state_label(state)
 
   # description is optional in SECoP
   defp description_text(%{description: description}) when description in [nil, ""],

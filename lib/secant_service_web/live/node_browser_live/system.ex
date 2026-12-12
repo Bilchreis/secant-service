@@ -388,7 +388,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               </span>
               <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
               <span class="flex-1"></span>
-              <span class="font-mono text-xs text-muted">{@node.equipment_id} · recorded data</span>
+              <span class="font-mono text-xs text-muted">{@node.equipment_id} · recording</span>
               <.link
                 :if={@live}
                 id="open-live"
@@ -445,13 +445,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   class="loading loading-spinner loading-xs text-muted"
                   aria-label="loading"
                 ></span>
-                <time
+                <.local_time
                   id="history-at"
-                  datetime={History.iso(@shown)}
+                  at={@shown}
+                  precision={:millisecond}
                   class="font-mono text-xs text-muted"
-                >
-                  {History.label(@shown)}
-                </time>
+                />
               </div>
               <.timeline
                 id="history-timeline"
@@ -474,7 +473,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
           <p class="font-semibold">{unavailable_title(@status, @local_name)}</p>
           <p class="mt-1 text-sm text-muted">{unavailable_text(@status)}</p>
           <.link navigate={~p"/browse/node/#{@uuid}"} class="btn btn-sm btn-ghost mt-3">
-            Back to the session
+            Back to the recording
           </.link>
         </div>
       <% end %>

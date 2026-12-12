@@ -20,6 +20,19 @@ defmodule SecantServiceWeb.DataBrowserLiveTest do
     refute has_element?(view, "#uuid-#{archived.uuid}")
   end
 
+  test "cleanup states its rule, and start times are marked for the viewer's time zone",
+       %{conn: conn} do
+    node = generate(sec_node())
+    {:ok, view, _html} = live(conn, "/browse?state_filter=all&limit=100")
+
+    assert has_element?(
+             view,
+             ~s(#cleanup-old-nodes-btn[data-confirm*="older than 30 days"][data-confirm*="Starred recordings are kept"])
+           )
+
+    assert has_element?(view, ~s(time#started-#{node.uuid}[datetime][phx-hook]), "UTC")
+  end
+
   test "the description tooltip keeps line breaks, or says there is none", %{conn: conn} do
     described = generate(sec_node(description: "Cryostat\nsecond line"))
     undescribed = generate(sec_node())

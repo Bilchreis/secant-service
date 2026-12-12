@@ -825,8 +825,9 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           class="ml-2 flex rounded border border-line p-0.5"
         >
           <button
-            :for={{source, label} <- [{:acquisition, "Acquisition"}, {:value, "Value"}]}
+            :for={{source, label, tip} <- SecantServiceWeb.Components.XYPlot.data_sources()}
             id={"#{@id}-source-#{source}"}
+            title={tip}
             type="button"
             aria-pressed={to_string(@data_source == source)}
             class={[

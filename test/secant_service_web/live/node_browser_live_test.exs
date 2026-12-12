@@ -13,6 +13,27 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
     assert has_element?(view, ~s(#nexus-export[href="/export/node/#{node.uuid}"][download]))
   end
 
+  test "without a module in the address, the first module with a value to plot is shown" do
+    node = generate(sec_node(equipment_id: "default module"))
+
+    io =
+      generate(sec_module(sec_node_id: node.uuid, name: "aa_io", interface_classes: ["Readable"]))
+
+    generate(parameter(module_id: io.id, name: "timeout"))
+
+    temp =
+      generate(
+        sec_module(sec_node_id: node.uuid, name: "bb_temp", interface_classes: ["Readable"])
+      )
+
+    generate(parameter(module_id: temp.id))
+
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+    assert has_element?(view, ~s(#rail-bb_temp[aria-current="true"]))
+    refute has_element?(view, ~s(#rail-aa_io[aria-current="true"]))
+  end
+
   test "a stored node links its cfg file, a module its class, and other URL properties" do
     cfg = "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/v1/frappy-cfg/a%20b_cfg.py"
     class = "https://github.com/SampleEnvironment/frappy/blob/v0.20/frappy/io.py#L40"

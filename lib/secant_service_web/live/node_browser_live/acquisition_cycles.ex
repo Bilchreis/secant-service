@@ -7,6 +7,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
 
   import SecantServiceWeb.CoreComponents, only: [icon: 1]
   import SecantServiceWeb.SECoPComponents, only: [status_to_color: 1]
+  import SecantServiceWeb.Components.LocalTime
 
   alias SecantService.Util
 
@@ -36,8 +37,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
           <thead>
             <tr class="text-muted">
               <th>Controller</th>
-              <th>Start (UTC)</th>
-              <th>End (UTC)</th>
+              <th>Start</th>
+              <th>End</th>
               <th class="text-right">Duration</th>
               <th>End status</th>
               <th class="text-right">Samples</th>
@@ -53,7 +54,14 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
               class="transition-colors hover:bg-base-200/60"
             >
               <td class="font-mono text-xs">{cycle.controller}</td>
-              <td class="whitespace-nowrap tabular-nums">{format_time(cycle.started_at)}</td>
+              <td class="whitespace-nowrap tabular-nums">
+                <.local_time
+                  :if={cycle.started_at}
+                  id={dom_id <> "-start"}
+                  at={cycle.started_at}
+                  precision={:second}
+                />
+              </td>
               <td class="whitespace-nowrap tabular-nums">
                 <%= cond do %>
                   <% cycle.state == :open and @live? -> %>
@@ -63,7 +71,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
                   <% cycle.state == :open -> %>
                     <span class="text-muted" data-role="unfinished">unfinished</span>
                   <% true -> %>
-                    {format_time(cycle.ended_at)}
+                    <.local_time
+                      :if={cycle.ended_at}
+                      id={dom_id <> "-end"}
+                      at={cycle.ended_at}
+                      precision={:second}
+                    />
                 <% end %>
               </td>
               <td class="text-right tabular-nums">{format_duration(cycle)}</td>
@@ -176,9 +189,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
       missing -> "missing " <> Enum.join(missing, ", ")
     end
   end
-
-  defp format_time(nil), do: ""
-  defp format_time(%DateTime{} = time), do: Calendar.strftime(time, "%d.%m.%Y %H:%M:%S")
 
   defp format_duration(%{started_at: %DateTime{} = from, ended_at: %DateTime{} = to}) do
     ms = DateTime.diff(to, from, :millisecond)

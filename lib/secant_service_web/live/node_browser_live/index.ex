@@ -50,14 +50,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
     selected =
       case Enum.find(modules, &(&1.name == params["module"])) do
-        nil ->
-          case DashboardComponents.group_modules(modules) do
-            [{_label, [first | _]} | _] -> first.name
-            _ -> nil
-          end
-
-        module ->
-          module.name
+        nil -> default_module(modules)
+        module -> module.name
       end
 
     socket =
@@ -332,5 +326,18 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   def plot_id(node, module_name, plot_param) do
     "hplot:#{node.uuid}:#{module_name}:#{plot_param || "module"}"
+  end
+
+  # The first module in display order, preferring one with a value to plot, so
+  # the page does not open on an empty chart.
+  defp default_module(modules) do
+    ordered =
+      modules |> DashboardComponents.group_modules() |> Enum.flat_map(fn {_, ms} -> ms end)
+
+    case Enum.find(ordered, fn m -> Enum.any?(m.parameters, &(&1.name == "value")) end) ||
+           List.first(ordered) do
+      nil -> nil
+      module -> module.name
+    end
   end
 end

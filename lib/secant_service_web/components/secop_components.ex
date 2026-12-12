@@ -381,6 +381,8 @@ defmodule SecantServiceWeb.SECoPComponents do
   attr :id, :string, default: "connect-node", doc: "prefix for the ids, unique per instance"
   attr :in_modal, :boolean, default: false, doc: "whether rendered inside a modal dialog"
   attr :on_cancel, JS, default: %JS{}
+  attr :error, :string, default: nil, doc: "why the last attempt failed"
+  attr :connecting, :string, default: nil, doc: "the address being connected to"
 
   def connect_node(assigns) do
     ~H"""
@@ -427,10 +429,25 @@ defmodule SecantServiceWeb.SECoPComponents do
         >
           Cancel
         </button>
-        <button type="submit" class="btn btn-sm btn-primary">
-          <.icon name="hero-link-micro" class="size-4" /> Connect
+        <button type="submit" class="btn btn-sm btn-primary" disabled={@connecting != nil}>
+          <%= if @connecting do %>
+            <span class="loading loading-spinner loading-xs"></span> Connecting…
+          <% else %>
+            <.icon name="hero-link-micro" class="size-4" /> Connect
+          <% end %>
         </button>
       </form>
+      <p :if={@connecting} id={@id <> "-pending"} class="mt-3 text-sm text-muted">
+        Connecting to <span class="font-mono">{@connecting}</span>…
+      </p>
+      <p
+        :if={@error}
+        id={@id <> "-error"}
+        role="alert"
+        class="mt-3 flex items-center gap-2 text-sm text-st-error"
+      >
+        <.icon name="hero-exclamation-triangle-micro" class="size-4 shrink-0" /> {@error}
+      </p>
     </div>
     """
   end

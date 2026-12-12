@@ -270,6 +270,53 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     render_hook(view, "connect-node", %{"host" => "", "port" => "10800"})
 
     assert has_element?(view, "#node-header")
+    # in the form, not a flash: the modal dialog would cover the flash
+    assert has_element?(view, "#connect-node-modal-error", "between 1 and 65535")
+  end
+
+  test "a scan says when no new node answered", %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    view |> element("#scan-btn") |> render_click()
+    assert has_element?(view, "#scan-btn[disabled]", "Searching")
+
+    # the end of the scan window, with the nodes known when it started
+    send(view.pid, {:scan_done, MapSet.new([node_id])})
+    assert has_element?(view, "#flash-info", "No new nodes")
+    refute has_element?(view, "#scan-btn[disabled]")
+  end
+
+  test "the pause switch says it stops recording, and the start time is a local time",
+       %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    assert has_element?(view, "#live-updates-toggle", "Live & recording")
+    assert has_element?(view, ~s(#live-updates-toggle[data-confirm*="recording stop"]))
+    assert has_element?(view, ~s(time#node-started[datetime][phx-hook]))
+  end
+
+  test "a bool parameter is set by choosing true or false",
+       %{conn: conn, node_id: node_id, path: path} do
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(@desc_a)
+      |> put_in([:modules, :temp, :accessibles, :heater], %{
+        datainfo: %{type: "bool"},
+        readonly: false,
+        description: "heater on"
+      })
+
+    connect_node(node_id, raw, notify: self())
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    view = open_dashboard(conn, path <> "&module=temp")
+
+    form = ~s(#inspector form[id^="set-form:"][id$=":temp:heater"])
+    assert has_element?(view, form <> " select option[value=true]")
+
+    view |> element(form) |> render_submit(%{"value" => "true"})
+    assert_receive {:fake_request, ^node_id, {:change, "temp", "heater", "true"}}, 2_000
   end
 
   test "running a command reports how it ended and keeps the page alive",

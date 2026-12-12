@@ -72,6 +72,12 @@ defmodule SecantServiceWeb.DashboardComponents do
 
   def node_id_str(node), do: "#{node.host}:#{node.port}"
 
+  @doc "What a recording's state means to its reader."
+  def recording_state_label(:active), do: "Recording now"
+  def recording_state_label(:archived), do: "Finished"
+  def recording_state_label(:trashed), do: "In trash"
+  def recording_state_label(state), do: state |> to_string() |> String.capitalize()
+
   @doc "DOM/component id of a card's sparkline; the dashboard routes plot data to it."
   # The uuid changes with the description; a new id makes LiveView start the
   # component from scratch instead of keeping state for the old description.
