@@ -72,7 +72,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     model = Model.get_initial_model()
 
     if model.active_nodes == %{} do
-      Logger.info("No active nodes detected")
+      Logger.debug("No active nodes detected")
     end
 
     socket =
@@ -303,7 +303,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_info({:description_change, pubsub_topic, state}, socket) do
-    Logger.info("node description change: #{pubsub_topic}")
+    Logger.debug("node description change: #{pubsub_topic}")
 
     # Only the node list is updated here. The NodeManager restarts the node
     # services from the new description and then broadcasts
@@ -323,11 +323,11 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         {:noreply, socket}
 
       current_node == nil ->
-        Logger.info("Services for #{inspect(node_id)} ready (#{uuid}), showing node")
+        Logger.debug("Services for #{inspect(node_id)} ready (#{uuid}), showing node")
         {:noreply, socket |> load_node(node_id) |> assign(:selected_node_id, node_id)}
 
       current_node.node_id == node_id and current_node.uuid != uuid ->
-        Logger.info("Services for #{inspect(node_id)} restarted (#{uuid}), reloading node")
+        Logger.debug("Services for #{inspect(node_id)} restarted (#{uuid}), reloading node")
         {:noreply, load_node(socket, node_id)}
 
       true ->
@@ -362,7 +362,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   def handle_info({:conn_state, pubsub_topic, active}, socket) do
-    Logger.info("Connection state change for '#{pubsub_topic}',to: Active == #{active}")
+    Logger.debug("Connection state change for '#{pubsub_topic}',to: Active == #{active}")
 
     active_nodes = socket.assigns.active_nodes
 
@@ -383,7 +383,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   def handle_info({:state_change, pubsub_topic, state}, socket) do
-    Logger.info("node state change: #{pubsub_topic} #{state.state}")
+    Logger.debug("node state change: #{pubsub_topic} #{state.state}")
 
     node_id = pubsubtopic_to_node_id(pubsub_topic)
     active_nodes = socket.assigns.active_nodes |> Map.put(node_id, Model.node_summary(state))
@@ -392,12 +392,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   def handle_info({:new_node, pubsub_topic, :connection_failed}, socket) do
-    Logger.info("connection to: #{pubsub_topic} could not be established")
+    Logger.debug("connection to: #{pubsub_topic} could not be established")
     {:noreply, put_timed_flash(socket, :error, "Connection to node '#{pubsub_topic}' failed.")}
   end
 
   def handle_info({:new_node, pubsub_topic, state}, socket) do
-    Logger.info("new node discovered: #{pubsub_topic} #{inspect(state)}")
+    Logger.debug("new node discovered: #{pubsub_topic} #{inspect(state)}")
 
     active_nodes =
       socket.assigns.active_nodes
@@ -553,7 +553,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_event("node-select", %{"pstopic" => new_pubsub_topic}, socket) do
-    Logger.info("Switching to node with pubsub topic: #{new_pubsub_topic}")
+    Logger.debug("Switching to node with pubsub topic: #{new_pubsub_topic}")
 
     # A patch, not a navigate: handle_params switches the node, and the page
     # state that is not per node (the hidden nodes) survives the switch.
@@ -594,7 +594,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   def handle_event("trigger-node-scan", _params, socket) do
-    Logger.info("Triggering node scan...")
+    Logger.debug("Triggering node scan...")
     NodeDiscover.scan()
     {:noreply, socket}
   end

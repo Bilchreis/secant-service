@@ -42,7 +42,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   end
 
   def update(%{action: :clear_highlight} = _assigns, socket) do
-    Logger.info("reset cmd success")
+    Logger.debug("reset cmd success")
     socket = assign(socket, :command_success, nil)
 
     {:ok, socket}
@@ -50,7 +50,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
 
   def update(%{return_value: return_val} = assigns, socket) do
     if params = assigns[:params], do: InFlight.release(command_key(params))
-    Logger.info("indicate command success")
+    Logger.debug("indicate command success")
 
     socket = assign(socket, :running, false)
 
@@ -105,7 +105,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   end
 
   def handle_event("validate_arg", params, socket) do
-    Logger.info("Validating cmd arg #{params["command"]} with value #{params["value"]}")
+    Logger.debug("Validating cmd arg #{params["command"]} with value #{params["value"]}")
 
     updated_arg_form =
       NodeControl.validate(
@@ -415,7 +415,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
           kind, reason -> {:exception, Exception.format_banner(kind, reason)}
         end
 
-      Logger.info("NodeControl.execute_command returned: #{inspect(return_val)}")
+      Logger.debug("NodeControl.execute_command returned: #{inspect(return_val)}")
 
       send(pid, {:in_flight_done, command_key(params)})
       send_update(pid, __MODULE__, %{id: id, return_value: return_val, params: params})

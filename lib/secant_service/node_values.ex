@@ -117,7 +117,7 @@ defmodule SecantService.NodeValues do
       |> Map.put(:values, values)
       |> Map.put(:pending, %{})
 
-    Logger.info(
+    Logger.debug(
       "Started NodeValues for Node: #{state.node_db.equipment_id} (#{state.node_db.uuid})"
     )
 
