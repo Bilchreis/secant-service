@@ -92,7 +92,7 @@
   - one sampling helper (`"none"` with a band or a `null`), used by `_dataPatch` and `_seriesPatch`.
 
   Export `_breakAt` and the set merging as pure functions. Test them in `assets/js/charts/gaps.test.mjs` with `node --test`, against the `plot-recording-gaps` scenarios: a raw gap; one and two gaps on a held target; a setpoint reading inside a gap; continuous readings through a 20 s gap; a gap at a detail seam, kept whole; a short gap known only from the detail; a setpoint pinned at a window start inside a gap, resuming at `g1`; a live plot opened during an outage; a late live `stopped`; a live `close` after a reply's open trailing gap; the fallback. Import siblings with their `.js` extension so Node can load `gaps.js`. Add the `node --test` step to `.github/workflows/ci.yml` next to `mix test`. Verify that `node --test "assets/js/charts/*.test.mjs"` and `mix assets.build` pass.
-- [ ] 4.2 Also check the drawing in the browser against the `plot-recording-gaps` scenarios. Seed sessions with spans and readings in the test DB, or use the user's dev server after asking (`run-app` skill). Cover:
+- [x] 4.2 Also check the drawing in the browser against the `plot-recording-gaps` scenarios. Seed sessions with spans and readings in the test DB, or use the user's dev server after asking (`run-app` skill). Cover:
   - raw, thinned and envelope parts, with the band breaking with its mean line;
   - a target unchanged across one gap and across two, and zoomed into a gap;
   - a detail window inside a gap, then zoomed out;
@@ -125,7 +125,9 @@
 
 ## 6. Integration check
 
-- [ ] 6.1 Run the migration on the dev DB, then, with the user's running dev server, after asking for the restart the new child needs, walk through the issue's acceptance, with the dashboard open:
+Tasks 4.2 and 6.1 were signed off by the user when the change was archived: later changes built on this drawing and it has been in use since.
+
+- [x] 6.1 Run the migration on the dev DB, then, with the user's running dev server, after asking for the restart the new child needs, walk through the issue's acceptance, with the dashboard open:
   - stop the sim node for a minute, then start it again;
   - deactivate and reactivate a node;
   - stop and restart a node's services in the same session;
