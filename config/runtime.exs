@@ -14,6 +14,24 @@ if config_env() != :test do
   end
 end
 
+# LOG_LEVEL=debug shows per-request and per-component detail when
+# troubleshooting; the default is :info (config/dev.exs, config/prod.exs).
+if config_env() != :test do
+  case System.get_env("LOG_LEVEL") do
+    level when level in ~w(debug info notice warning error) ->
+      config :logger, level: String.to_existing_atom(level)
+
+    nil ->
+      nil
+
+    "" ->
+      nil
+
+    other ->
+      raise "LOG_LEVEL must be one of debug, info, notice, warning or error, got: #{inspect(other)}"
+  end
+end
+
 if config_env() == :prod do
   database_url =
     System.get_env("DATABASE_URL") ||

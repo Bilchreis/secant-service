@@ -124,7 +124,7 @@ defmodule SecantService.Model do
         |> Map.put(:values, values)
 
       {:error, _} ->
-        Logger.info("Services for node #{inspect(node_id)} are not running (yet).")
+        Logger.debug("Services for node #{inspect(node_id)} are not running (yet).")
         model
     end
   end

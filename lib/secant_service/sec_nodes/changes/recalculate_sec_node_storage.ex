@@ -41,7 +41,7 @@ defmodule SecantService.SecNodes.Changes.RecalculateSecNodeStorage do
          {counts, sizes} =
            ids |> Enum.map(&Map.get(stats, &1, {0, 0})) |> Enum.unzip(),
          {:ok, _} <- Repo.query(@update_sql, [ids, counts, sizes]) do
-      Logger.info(
+      Logger.debug(
         "Recalculated parameter storage for sec node #{sec_node_uuid}: #{length(ids)} parameters updated"
       )
     else

@@ -31,14 +31,14 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         data_report
 
       {:error, :notfound} ->
-        Logger.warning(
+        Logger.debug(
           "Data report for module #{module_name} and parameter #{parameter.name} not found in NodeTable for node #{inspect(node_id)}."
         )
 
         NodeValues.process_data_report(parameter.name, nil, parameter.datainfo)
 
       {:error, :table_not_found} ->
-        Logger.info(
+        Logger.debug(
           "ETS table not found for node #{inspect(node_id)}, likely during reconnection. Returning nil."
         )
 

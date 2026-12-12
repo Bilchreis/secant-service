@@ -28,8 +28,8 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
               data_report
 
             {:error, _} ->
-              Logger.warning(
-                "Data report for module #{module_name} and parameter status not found in NodeTable for node #{inspect(node_id)}}."
+              Logger.debug(
+                "Data report for module #{module_name} and parameter status not found in NodeTable for node #{inspect(node_id)}."
               )
 
               NodeValues.process_data_report(status_param.name, nil, status_param.datainfo)

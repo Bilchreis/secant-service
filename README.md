@@ -139,6 +139,7 @@ or `uvx` is on `PATH` and are skipped locally otherwise.
 | `DATA_RETENTION_DAYS` | `30` | prod | Days before non-favourite archived sessions move to trash |
 | `TRASH_RETENTION_DAYS` | `7` | prod | Days before trashed sessions are permanently purged |
 | `SECANT_SYSTEMS_DIR` | unset | dev/prod | Directory of hot-reloaded SECoP system definition `.ex` files (empty string disables dev default) |
+| `LOG_LEVEL` | `info` | dev/prod | Log level: `debug`, `info`, `notice`, `warning` or `error` (`debug` adds per-request SECoP traffic and UI events) |
 | `PGPORT` | `5435` | dev/test | Local TimescaleDB port used by `config/dev.exs` and `config/test.exs` |
 
 See the [Getting Started & Operations guide](guides/getting-started.md) for

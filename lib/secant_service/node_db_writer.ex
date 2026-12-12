@@ -107,7 +107,7 @@ defmodule SecantService.NodeDBWriter do
 
     parameters = build_parameter_cache(node_db.uuid)
 
-    Logger.info(
+    Logger.debug(
       "Started DB writer for #{node_db.equipment_id} (#{node_db.uuid}), #{map_size(parameters)} parameters"
     )
 
@@ -209,7 +209,7 @@ defmodule SecantService.NodeDBWriter do
             end
           end)
 
-        Logger.info("Writing #{state.queued - before} initial values for #{state.equipment_id}")
+        Logger.debug("Writing #{state.queued - before} initial values for #{state.equipment_id}")
         {:noreply, flush(state)}
 
       {:error, reason} ->
@@ -255,7 +255,7 @@ defmodule SecantService.NodeDBWriter do
         dropped(state, :stop, lost)
     end
 
-    Logger.info("Stopping NodeDBWriter for #{state.equipment_id} (#{inspect(reason)})")
+    Logger.debug("Stopping NodeDBWriter for #{state.equipment_id} (#{inspect(reason)})")
     :ok
   end
 

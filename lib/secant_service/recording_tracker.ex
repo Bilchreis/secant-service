@@ -407,7 +407,7 @@ defmodule SecantService.RecordingTracker do
     state = %{state | clock: now}
 
     if os - prev_os - (mono - prev_mono) > @suspend_threshold and state.status == :recording do
-      Logger.info("Host was suspended, recording of #{state.uuid} interrupted")
+      Logger.warning("Host was suspended, recording of #{state.uuid} interrupted")
       state = close(state, state.span.alive_until, :interrupted)
       if possible?(state), do: %{state | status: :armed}, else: state
     else

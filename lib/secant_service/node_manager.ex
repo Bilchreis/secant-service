@@ -115,7 +115,7 @@ defmodule SecantService.NodeManager do
 
       _error ->
         next = min(delay * 2, @max_retry_interval)
-        Logger.info("NodeManager: sync still failing, retrying in #{next} ms")
+        Logger.warning("NodeManager: sync still failing, retrying in #{next} ms")
         Process.send_after(self(), :retry_sync, next)
         {:noreply, %{state | retry_delay: next}}
     end
@@ -126,7 +126,9 @@ defmodule SecantService.NodeManager do
   end
 
   def handle_info({:new_node, _pubsub_topic, node_state}, state) do
-    Logger.info("New node: #{node_state.equipment_id} #{node_state.host} (#{node_state.port})")
+    Logger.info(
+      "Node #{node_state.equipment_id} connected at #{node_state.host}:#{node_state.port}"
+    )
 
     # Only this node: a sync of all nodes asks every state machine for its
     # state, so connecting many nodes would take quadratic time.
@@ -134,7 +136,7 @@ defmodule SecantService.NodeManager do
   end
 
   def handle_info({:description_change, _pubsub_topic, node_state}, state) do
-    Logger.info("Description change for node: #{node_state.equipment_id}")
+    Logger.debug("Description change for node: #{node_state.equipment_id}")
 
     # The message is a snapshot; when it is processed the node may already have
     # moved on to yet another description, so act on the current state. When
@@ -185,7 +187,7 @@ defmodule SecantService.NodeManager do
 
   defp maybe_retry(_error, state) do
     delay = retry_interval()
-    Logger.info("NodeManager: retrying sync in #{delay} ms")
+    Logger.warning("NodeManager: sync failed, retrying in #{delay} ms")
     Process.send_after(self(), :retry_sync, delay)
     %{state | retry_delay: delay}
   end
@@ -365,7 +367,7 @@ defmodule SecantService.NodeManager do
         case SecNodes.upsert_sec_node(transformed) do
           {:ok, node} ->
             Logger.info(
-              "Stored node: #{node_state.equipment_id} #{node_state.host}:#{node_state.port}"
+              "Stored new node record for #{node_state.equipment_id} at #{node_state.host}:#{node_state.port}"
             )
 
             # reload with the modules, parameters and commands

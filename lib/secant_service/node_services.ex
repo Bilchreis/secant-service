@@ -24,7 +24,12 @@ defmodule SecantService.NodeSupervisor do
 
     result = DynamicSupervisor.start_child(__MODULE__, {SecantService.NodeServices, opts})
 
-    Logger.info("Started Node Services for Node : #{inspect(node_db.node_id)} #{inspect(result)}")
+    # failures are logged by the caller (NodeManager)
+    with {:ok, _pid} <- result do
+      Logger.info(
+        "Started services for #{node_db.equipment_id} at #{node_db.host}:#{node_db.port} (#{node_db.uuid})"
+      )
+    end
 
     result
   end
@@ -32,11 +37,11 @@ defmodule SecantService.NodeSupervisor do
   def stop_node_services(node_id) do
     case get_services_pid(node_id) do
       nil ->
-        Logger.info("No Services running found for ID: #{inspect(node_id)}")
+        Logger.debug("No services running for #{inspect(node_id)}")
         {:error, :not_found}
 
       pid ->
-        Logger.info("Stopping Services for ID: #{inspect(node_id)}")
+        Logger.info("Stopping services for #{inspect(node_id)}")
         DynamicSupervisor.terminate_child(__MODULE__, pid)
     end
   end
@@ -111,7 +116,7 @@ defmodule SecantService.NodeServices do
 
   @impl true
   def init(node_db) do
-    Logger.info("Initializing NodeServices for #{inspect(node_db.node_id)}")
+    Logger.debug("Initializing NodeServices for #{inspect(node_db.node_id)}")
 
     children = [
       # Buffer process for this specific node
