@@ -305,4 +305,97 @@ defmodule SecantServiceWeb.NodeBrowserAcquisitionsTest do
     |> LazyHTML.query("#acquisition-cycles > tr")
     |> Enum.count()
   end
+
+  describe "a cycle as the session interval" do
+    defp ms(t), do: DateTime.to_unix(t, :millisecond)
+
+    defp bar_interval(view) do
+      doc = view |> render() |> LazyHTML.from_fragment() |> LazyHTML.query("#session-interval")
+
+      {doc |> LazyHTML.attribute("data-from") |> hd(),
+       doc |> LazyHTML.attribute("data-to") |> hd()}
+    end
+
+    # the session recorded 09:00-12:00
+    defp recorded_node do
+      node = acquisition_node()
+      record_span!(node, DateTime.add(@t0, -1, :hour), DateTime.add(@t0, 2, :hour))
+      node
+    end
+
+    test "a finished cycle sets the interval to its start and end" do
+      node = recorded_node()
+
+      finished =
+        done(node,
+          started_at: DateTime.add(@t0, 5, :minute),
+          ended_at: DateTime.add(@t0, 73, :minute)
+        )
+
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+      view |> element("#cycle-#{finished.id}-interval") |> render_click()
+
+      from = ms(finished.started_at)
+      to = ms(finished.ended_at)
+      assert_push_event(view, "session-interval", %{from: ^from, to: ^to})
+      assert bar_interval(view) == {to_string(from), to_string(to)}
+
+      path = assert_patch(view)
+
+      assert path =~
+               "from=" <>
+                 URI.encode_www_form(
+                   DateTime.to_iso8601(finished.started_at |> DateTime.truncate(:millisecond))
+                 )
+
+      assert path =~
+               "to=" <>
+                 URI.encode_www_form(
+                   DateTime.to_iso8601(finished.ended_at |> DateTime.truncate(:millisecond))
+                 )
+    end
+
+    test "a running cycle sets it from its start to the session's end" do
+      node = recorded_node()
+      running = cycle(node, started_at: DateTime.add(@t0, 1, :hour))
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+      view |> element("#cycle-#{running.id}-interval") |> render_click()
+
+      assert bar_interval(view) ==
+               {to_string(ms(running.started_at)), to_string(ms(DateTime.add(@t0, 2, :hour)))}
+    end
+
+    test "a cycle outside the session is cut to it" do
+      node = recorded_node()
+
+      early =
+        done(node,
+          started_at: DateTime.add(@t0, -2, :hour),
+          ended_at: DateTime.add(@t0, -30, :minute)
+        )
+
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+      view |> element("#cycle-#{early.id}-interval") |> render_click()
+
+      assert bar_interval(view) ==
+               {to_string(ms(DateTime.add(@t0, -1, :hour))),
+                to_string(ms(DateTime.add(@t0, -30, :minute)))}
+    end
+
+    test "a session without recording spans offers no such action" do
+      node = acquisition_node()
+      finished = done(node, [])
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+      assert has_element?(view, "#cycle-#{finished.id}")
+      refute has_element?(view, "#cycle-#{finished.id}-interval")
+
+      # however the browser came to send it
+      render_click(view, "cycle_interval", %{"from" => "1", "to" => "2"})
+      refute has_element?(view, "#session-interval")
+    end
+  end
 end

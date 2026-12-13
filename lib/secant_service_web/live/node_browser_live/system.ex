@@ -40,11 +40,13 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   alias SecantService.PlotDB.Gaps
   alias SecantService.SecNodes
+  alias SecantServiceWeb.SessionInterval
   alias SecantServiceWeb.Systems
   alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.History
 
+  import SecantServiceWeb.SessionInterval.Bar
   import SecantServiceWeb.SystemView.Timeline
 
   @speeds [1, 10, 60, 600]
@@ -64,6 +66,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:speeds, @speeds)
       |> assign(:speed, 60)
       |> assign(:playing, nil)
+      |> assign(:interval, nil)
       |> assign(:reading, nil)
       |> assign(:live_address, nil)
       |> assign(:live, false)
@@ -154,15 +157,20 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> pick.()
 
   @impl true
+  # the interval first, then the time inside it: without a time, an interval
+  # in the address puts the cursor at its end
   def handle_params(params, _uri, %{assigns: %{status: :ok}} = socket) do
-    case params["at"] do
-      nil ->
-        {:noreply, socket}
+    interval = SessionInterval.parse(params, socket.assigns.range)
+    socket = assign(socket, :interval, interval)
 
-      at ->
-        t = History.clamp(at, socket.assigns.range)
-        {:noreply, if(t == socket.assigns.wanted, do: socket, else: request(socket, t))}
-    end
+    t =
+      case {params["at"], interval} do
+        {nil, nil} -> nil
+        {nil, {_from, to}} -> to
+        {at, _interval} -> History.clamp(at, shown_range(socket))
+      end
+
+    {:noreply, if(t == nil or t == socket.assigns.wanted, do: socket, else: request(socket, t))}
   end
 
   def handle_params(_params, _uri, socket), do: {:noreply, socket}
@@ -217,19 +225,34 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     do: {:noreply, socket}
 
   def handle_event("scrub", %{"at" => at}, socket) when is_integer(at) do
-    t = History.clamp(at, socket.assigns.range)
+    t = History.clamp(at, shown_range(socket))
     {:noreply, socket |> rebase(t) |> request(t)}
   end
 
   def handle_event("scrub_end", %{"at" => at}, socket) when is_integer(at) do
-    t = History.clamp(at, socket.assigns.range)
+    t = History.clamp(at, shown_range(socket))
     socket = socket |> rebase(t) |> request(t)
     {:noreply, if(socket.assigns.playing, do: socket, else: patch_at(socket))}
   end
 
+  # the session bar moved the interval: the cursor comes along when it is
+  # left outside, and the address follows once the gesture ends
+  def handle_event(event, %{"from" => from, "to" => to}, socket)
+      when event in ["interval", "interval_end"] and is_integer(from) and is_integer(to) do
+    socket = assign(socket, :interval, SessionInterval.clamp({from, to}, socket.assigns.range))
+    %{start: lo, end: hi} = shown_range(socket)
+    wanted = socket.assigns.wanted
+    t = wanted |> max(lo) |> min(hi)
+    socket = if t == wanted, do: socket, else: socket |> rebase(t) |> request(t)
+
+    {:noreply,
+     if(event == "interval_end" and !socket.assigns.playing, do: patch_at(socket), else: socket)}
+  end
+
+  # from the end of the session, play from the start of what is shown
   def handle_event("play", _params, socket) do
     %{range: range, wanted: wanted} = socket.assigns
-    at0 = if wanted >= range.end, do: range.start, else: wanted
+    at0 = if wanted >= range.end, do: shown_range(socket).start, else: wanted
     # a new token per play: ticks of an earlier play still on their way are
     # ignored, so pausing and playing again runs one chain of ticks
     token = make_ref()
@@ -270,10 +293,11 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     target = History.advance(at0, speed * (clock().() - t0), range.gaps)
 
     if target >= range.end do
-      {:noreply, socket |> assign(:playing, nil) |> request(range.end) |> patch_at()}
+      {:noreply,
+       socket |> assign(:playing, nil) |> follow(range.end) |> request(range.end) |> patch_at()}
     else
       schedule_tick(token)
-      {:noreply, request(socket, target)}
+      {:noreply, socket |> follow(target) |> request(target)}
     end
   end
 
@@ -289,7 +313,9 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
     query =
       if is_integer(socket.assigns[:wanted]),
-        do: [at: History.iso(socket.assigns.wanted)],
+        do:
+          [at: History.iso(socket.assigns.wanted)] ++
+            SessionInterval.query(socket.assigns.interval),
         else: []
 
     {:noreply,
@@ -324,12 +350,28 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp load_live(socket), do: socket
 
   defp patch_at(socket) do
-    %{uuid: uuid, local_name: local_name, wanted: wanted} = socket.assigns
+    %{uuid: uuid, local_name: local_name, wanted: wanted, interval: interval} = socket.assigns
+    query = [at: History.iso(wanted)] ++ SessionInterval.query(interval)
 
     push_patch(socket,
-      to: ~p"/browse/node/#{uuid}/systems/#{local_name}?#{[at: History.iso(wanted)]}",
+      to: ~p"/browse/node/#{uuid}/systems/#{local_name}?#{query}",
       replace: true
     )
+  end
+
+  # playback carried the time past the interval: the interval moves to start
+  # there, keeping its width, inside the session
+  defp follow(%{assigns: %{interval: {from, to}, range: range}} = socket, t) when t > to do
+    start = min(t, range.end - (to - from))
+    assign(socket, :interval, {start, start + (to - from)})
+  end
+
+  defp follow(socket, _t), do: socket
+
+  # the part of the session the detail track shows: the interval, or all of it
+  defp shown_range(%{assigns: %{interval: interval, range: range}}) do
+    {start, stop} = SessionInterval.bounds(interval, range)
+    %{start: start, end: stop}
   end
 
   defp schedule_tick(token), do: Process.send_after(self(), {:tick, token}, tick_ms())
@@ -365,7 +407,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     <Layouts.app flash={@flash} active={:browse}>
       <:actions>
         <.link
-          navigate={~p"/browse/node/#{@uuid}"}
+          navigate={~p"/browse/node/#{@uuid}?#{SessionInterval.query(@interval)}"}
           class="btn btn-sm border-line bg-transparent font-normal"
           id="back-to-session"
         >
@@ -452,9 +494,16 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   class="font-mono text-xs text-muted"
                 />
               </div>
+              <.bar
+                id="history-interval"
+                mode="system"
+                range={@range}
+                interval={@interval}
+                at={@shown}
+              />
               <.timeline
                 id="history-timeline"
-                range={@range}
+                range={SessionInterval.clip(@range, @interval)}
                 at={@shown}
                 in_gap={History.in_gap?(@range.gaps, @shown)}
               />

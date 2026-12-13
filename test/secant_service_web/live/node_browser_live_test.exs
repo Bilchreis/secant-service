@@ -522,4 +522,249 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
     assert view |> element("#open-system-view") |> render() =~
              ~s(href="/browse/node/#{node.uuid}/systems/panel1")
   end
+
+  describe "the session interval" do
+    defp at(iso), do: iso |> DateTime.from_iso8601() |> elem(1)
+    defp ms(iso), do: DateTime.to_unix(at(iso), :millisecond)
+
+    defp iso_ms(iso),
+      do: iso |> ms() |> DateTime.from_unix!(:millisecond) |> DateTime.to_iso8601()
+
+    # a session recorded 08:00–12:00 and 13:00–17:00, with two modules
+    defp recorded_session(opts \\ []) do
+      node = generate(sec_node(Keyword.get(opts, :node, [])))
+
+      for name <- ["galvanostat", "potentiostat"] do
+        module =
+          generate(
+            sec_module(sec_node_id: node.uuid, name: name, interface_classes: ["Readable"])
+          )
+
+        generate(parameter(name: "value", module_id: module.id))
+        generate(parameter(name: "pollinterval", module_id: module.id))
+      end
+
+      for {from, to} <- Keyword.get(opts, :spans, [{"08", "12"}, {"13", "17"}]) do
+        record_span!(node, at("2026-03-02T#{from}:00:00Z"), at("2026-03-02T#{to}:00:00Z"))
+      end
+
+      node
+    end
+
+    defp page(node, query), do: "/browse/node/#{node.uuid}?" <> URI.encode_query(query)
+
+    defp interval_query(from, to), do: [from: iso_ms(from), to: iso_ms(to)]
+
+    defp attr(view, selector, name) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.attribute(name)
+      |> List.first()
+    end
+
+    test "without an interval the bar and the plot show the whole session" do
+      node = recorded_session()
+      {:ok, view, _html} = live(build_conn(), page(node, module: "galvanostat"))
+
+      assert has_element?(view, "#session-interval")
+
+      assert attr(view, "#session-interval", "data-start") ==
+               to_string(ms("2026-03-02T08:00:00Z"))
+
+      assert attr(view, "#session-interval", "data-end") == to_string(ms("2026-03-02T17:00:00Z"))
+      assert attr(view, "#session-interval", "data-from") == to_string(ms("2026-03-02T08:00:00Z"))
+      assert attr(view, "#session-interval", "data-to") == to_string(ms("2026-03-02T17:00:00Z"))
+
+      assert attr(view, "#session-interval", "data-gaps") ==
+               Jason.encode!([[ms("2026-03-02T12:00:00Z"), ms("2026-03-02T13:00:00Z")]])
+
+      assert attr(view, "#history-panel", "data-session-interval") == ""
+    end
+
+    test "an interval in the address goes to the bar and the plot's host" do
+      node = recorded_session()
+
+      {:ok, view, _html} =
+        live(
+          build_conn(),
+          page(
+            node,
+            [module: "galvanostat"] ++
+              interval_query("2026-03-02T09:00:00Z", "2026-03-02T10:00:00Z")
+          )
+        )
+
+      from = ms("2026-03-02T09:00:00Z")
+      to = ms("2026-03-02T10:00:00Z")
+      assert attr(view, "#session-interval", "data-from") == to_string(from)
+      assert attr(view, "#session-interval", "data-to") == to_string(to)
+      assert attr(view, "#history-panel", "data-session-interval") == "#{from},#{to}"
+    end
+
+    test "the interval stays while clicking through modules and parameters" do
+      node = recorded_session()
+      query = interval_query("2026-03-02T09:00:00Z", "2026-03-02T10:00:00Z")
+      {:ok, view, _html} = live(build_conn(), page(node, [module: "galvanostat"] ++ query))
+      host = attr(view, "#history-panel", "data-session-interval")
+
+      view |> element("#rail-potentiostat") |> render_click()
+      assert_patch(view, page(node, [module: "potentiostat"] ++ query))
+      assert attr(view, "#history-panel", "data-session-interval") == host
+
+      render_click(view, "plot_parameter", %{"param" => "pollinterval"})
+      assert attr(view, "#history-panel", "data-session-interval") == host
+    end
+
+    test "a gesture's interval goes into the address, and opening it shows it" do
+      node = recorded_session()
+      {:ok, view, _html} = live(build_conn(), page(node, module: "galvanostat"))
+
+      render_hook(view, "interval_end", %{
+        "from" => ms("2026-03-02T09:40:00Z"),
+        "to" => ms("2026-03-02T10:00:00Z")
+      })
+
+      path =
+        page(
+          node,
+          [module: "galvanostat"] ++
+            interval_query("2026-03-02T09:40:00Z", "2026-03-02T10:00:00Z")
+        )
+
+      assert_patch(view, path)
+
+      {:ok, fresh, _html} = live(build_conn(), path)
+
+      assert attr(fresh, "#session-interval", "data-from") ==
+               to_string(ms("2026-03-02T09:40:00Z"))
+
+      # back to the whole session: out of the address
+      render_hook(view, "interval_end", %{
+        "from" => ms("2026-03-02T08:00:00Z"),
+        "to" => ms("2026-03-02T17:00:00Z")
+      })
+
+      assert_patch(view, page(node, module: "galvanostat"))
+    end
+
+    test "an interval the bar did not send is pushed to it" do
+      node = recorded_session()
+      {:ok, view, _html} = live(build_conn(), page(node, module: "galvanostat"))
+
+      render_patch(
+        view,
+        page(
+          node,
+          [module: "galvanostat"] ++
+            interval_query("2026-03-02T09:00:00Z", "2026-03-02T10:00:00Z")
+        )
+      )
+
+      assert_push_event(view, "session-interval", %{
+        from: from,
+        to: to
+      })
+
+      assert {from, to} == {ms("2026-03-02T09:00:00Z"), ms("2026-03-02T10:00:00Z")}
+
+      render_patch(view, page(node, module: "galvanostat"))
+      assert_push_event(view, "session-interval", %{from: nil, to: nil})
+    end
+
+    test "another session opens at its whole session" do
+      node = recorded_session()
+      other = recorded_session(spans: [{"14", "15"}])
+
+      {:ok, _view, _html} =
+        live(
+          build_conn(),
+          page(node, interval_query("2026-03-02T09:00:00Z", "2026-03-02T10:00:00Z"))
+        )
+
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{other.uuid}")
+      assert attr(view, "#session-interval", "data-from") == to_string(ms("2026-03-02T14:00:00Z"))
+      assert attr(view, "#session-interval", "data-to") == to_string(ms("2026-03-02T15:00:00Z"))
+    end
+
+    test "a session without recording spans has no bar and ignores an interval" do
+      node = recorded_session(spans: [])
+
+      {:ok, view, _html} =
+        live(
+          build_conn(),
+          page(
+            node,
+            [module: "galvanostat"] ++
+              interval_query("2026-03-02T09:00:00Z", "2026-03-02T10:00:00Z")
+          )
+        )
+
+      refute has_element?(view, "#session-interval")
+      assert has_element?(view, "#history-panel")
+      refute has_element?(view, "#history-panel[data-session-interval]")
+
+      render_hook(view, "interval_end", %{"from" => 1, "to" => 2})
+      refute_patched(view)
+    end
+
+    test "a definitions load keeps the module and the interval" do
+      previous = Application.get_env(:secant_service, :systems)
+      on_exit(fn -> Application.put_env(:secant_service, :systems, previous) end)
+      Application.put_env(:secant_service, :systems, [SecantServiceWeb.TestSystems.ViewOnly])
+
+      systems = %{"panel1" => %{"system" => "Panel:0", "modules" => %{"main" => "galvanostat"}}}
+      node = recorded_session(node: [custom_properties: %{"systems" => systems}])
+      query = interval_query("2026-03-02T09:00:00Z", "2026-03-02T10:00:00Z")
+      {:ok, view, _html} = live(build_conn(), page(node, [module: "potentiostat"] ++ query))
+
+      Phoenix.PubSub.broadcast(
+        SecantService.PubSub,
+        SecantService.Topics.system_definitions(),
+        {:system_definitions, SecantServiceWeb.Systems.generation() + 1}
+      )
+
+      {to, _flash} = assert_redirect(view, 1_000)
+      assert to == page(node, [module: "potentiostat"] ++ query)
+    end
+
+    test "the session bar replaces the plot's time range slider" do
+      with_bar = recorded_session()
+      {:ok, view, _html} = live(build_conn(), page(with_bar, module: "galvanostat"))
+      render_async(view, @async_timeout)
+      assert has_element?(view, "#session-interval")
+      refute has_element?(view, "[id^='rangeslider-btn-']")
+
+      without = recorded_session(spans: [])
+      {:ok, view, _html} = live(build_conn(), page(without, module: "galvanostat"))
+      render_async(view, @async_timeout)
+      assert has_element?(view, "[id^='rangeslider-btn-']")
+    end
+
+    test "the links to the system views carry the interval" do
+      previous = Application.get_env(:secant_service, :systems)
+      on_exit(fn -> Application.put_env(:secant_service, :systems, previous) end)
+      Application.put_env(:secant_service, :systems, [SecantServiceWeb.TestSystems.ViewOnly])
+
+      systems = %{"panel1" => %{"system" => "Panel:0", "modules" => %{"main" => "galvanostat"}}}
+      node = recorded_session(node: [custom_properties: %{"systems" => systems}])
+      query = interval_query("2026-03-02T09:00:00Z", "2026-03-02T10:00:00Z")
+      {:ok, view, _html} = live(build_conn(), page(node, query))
+
+      expected = "/browse/node/#{node.uuid}/systems/panel1?" <> URI.encode_query(query)
+      assert attr(view, "#open-system-view", "href") == expected
+      assert attr(view, "#system-view-link-panel1", "href") == expected
+
+      # after a gesture, too
+      render_hook(view, "interval_end", %{
+        "from" => ms("2026-03-02T15:00:00Z"),
+        "to" => ms("2026-03-02T15:30:00Z")
+      })
+
+      assert attr(view, "#open-system-view", "href") ==
+               "/browse/node/#{node.uuid}/systems/panel1?" <>
+                 URI.encode_query(interval_query("2026-03-02T15:00:00Z", "2026-03-02T15:30:00Z"))
+    end
+  end
 end

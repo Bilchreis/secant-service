@@ -20,6 +20,7 @@ import { Setpoints } from "./setpoints";
 import { Gaps, regionPatches, regionSeries, seriesSymbols, stackedSeries, timeAxes } from "./gaps.mjs";
 import { scopeVisualMap, sliderGrids } from "./layout.mjs";
 import { Cursor } from "./cursor.mjs";
+import { SessionIntervalPlot } from "./interval.mjs";
 import { Readout } from "./readout";
 import { ActivityStrip } from "./activity.mjs";
 
@@ -34,6 +35,7 @@ export const EChartsChart = {
   ...ActivityStrip,
   ...Readout,
   ...Cursor,
+  ...SessionIntervalPlot,
 
   mounted() {
     this._seriesData = {};
@@ -141,6 +143,7 @@ export const EChartsChart = {
     this._listenGaps();
     this._listenActivity();
     this._listenCursor();
+    this._listenInterval();
 
     this._toggleRangeslider = (e) => {
       if (e.target.dataset.chartId !== this.el.id || !this._chart) return;
@@ -188,6 +191,8 @@ export const EChartsChart = {
     // in a system view also the width that follows its cursor (./cursor.mjs)
     const moved = () => {
       this._noteZoom();
+      // the history view's session bar follows (./interval.mjs)
+      this._noteInterval();
       this._onWindowMoved();
       // the strip's marks at the new zoom, and its detail (./activity.mjs;
       // after the event: ECharts takes no setOption while it dispatches)
@@ -558,6 +563,7 @@ export const EChartsChart = {
     this._sliderSaved = null;
     this._rebuild({ fresh: true });
     this._initCursor();
+    this._initInterval();
     this._renderScrub();
     this._renderRangeButtons();
     // the browser's preference differs from the server's default
@@ -592,6 +598,7 @@ export const EChartsChart = {
     this._resizeObserver && this._resizeObserver.disconnect();
     document.removeEventListener("toggle-rangeslider", this._toggleRangeslider);
     window.removeEventListener("myapp:close-modal", this._onCloseModal);
+    this._unlistenInterval();
     this._disposeChart();
   },
 };
