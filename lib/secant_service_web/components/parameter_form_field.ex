@@ -352,7 +352,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
         <%= for {member_info, index} <- Enum.with_index(@datainfo["members"]) do %>
           <div class="grid grid-cols-2 gap-2 items-center w-full">
             <div class="text-right text-xs font-medium text-muted wrap-anywhere">
-              {"f#{index}"}:
+              Item {index + 1}:
             </div>
             <div class="flex items-center gap-2 [&>.fieldset]:mb-0 [&>.fieldset]:min-w-0 [&>.fieldset]:flex-1">
               <.input_parameter

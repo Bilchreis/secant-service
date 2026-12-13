@@ -12,6 +12,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   import SecantServiceWeb.SECoPComponents
   import SecantServiceWeb.DashboardComponents
   import SecantServiceWeb.DashboardComponents.SystemLinks
+  import SecantServiceWeb.Components.LocalTime
 
   attr :node, :map, required: true
   attr :systems_tree, :list, default: [], doc: "`SecantService.Systems.tree/1` of the node"
@@ -55,7 +56,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
 
       <div class="flex shrink-0 flex-wrap gap-x-8 gap-y-1">
         <dl class="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-xs">
-          <dt class="text-muted">URI</dt>
+          <dt class="text-muted">Address</dt>
           <dd class="font-mono">{node_id_str(@node)}</dd>
           <dt class="text-muted">UUID</dt>
           <dd>
@@ -72,7 +73,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
               {String.slice(to_string(@node.uuid), 0, 8)}…
             </button>
           </dd>
-          <dt :if={@cfg_links != []} class="text-muted">Cfg</dt>
+          <dt :if={@cfg_links != []} class="text-muted">Config files</dt>
           <dd :if={@cfg_links != []} id="cfg-urls" class="flex max-w-[18rem] flex-col font-mono">
             <span
               :for={{link, i} <- Enum.with_index(@cfg_links)}
@@ -97,12 +98,9 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           <dd :if={@node.implementor} id="node-implementor">{@node.implementor}</dd>
           <dt :if={@node.secop_version} class="text-muted">SECoP</dt>
           <dd :if={@node.secop_version}>{@node.secop_version}</dd>
-          <dt class="text-muted">{if @state_map, do: "Connected", else: "Recorded"}</dt>
+          <dt class="text-muted">{if @state_map, do: "Connected", else: "Started"}</dt>
           <dd class="tabular-nums">
-            {@node.inserted_at
-            |> DateTime.from_naive!("Etc/UTC")
-            |> DateTime.shift_zone!("Europe/Berlin")
-            |> Calendar.strftime("%d.%m.%Y %H:%M")}
+            <.local_time id="node-started" at={@node.inserted_at} />
           </dd>
         </dl>
       </div>
@@ -117,11 +115,15 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           disabled={@state_map.state != :initialized}
           data-confirm={
             @state_map.active &&
-              "Pause live updates for this node? This stops updates for every viewer and pauses recording until resumed."
+              "Pause this node? Live updates and recording stop for every viewer until someone resumes."
           }
           aria-pressed={to_string(@state_map.active)}
           class="btn btn-sm gap-2 border-line bg-transparent font-normal"
-          title="Asynchronous update messages from the node"
+          title={
+            if @state_map.active,
+              do: "Pause live updates and recording of this node, for every viewer",
+              else: "Resume live updates and recording of this node"
+          }
         >
           <span class={[
             "relative inline-block h-3.5 w-6 rounded-full transition-colors",
@@ -132,7 +134,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
               if(@state_map.active, do: "right-0.5", else: "left-0.5")
             ]}></span>
           </span>
-          {if @state_map.active, do: "Live updates", else: "Updates paused"}
+          {if @state_map.active, do: "Live & recording", else: "Paused, not recording"}
         </button>
         <a
           :if={@node.ophyd_class}
@@ -193,8 +195,8 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
       />
       <%= if @conn_state == :paused do %>
         <span>
-          <strong>Live updates paused.</strong>
-          Values below are the last received and are not updating; nothing is recorded while paused.
+          <strong>Paused: not updating, not recording.</strong>
+          Values below are the last received. Nothing is recorded until someone resumes the node.
         </span>
       <% else %>
         <span>

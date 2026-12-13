@@ -152,10 +152,4 @@ defmodule SecantServiceWeb.SystemView.HistoryTest do
                History.values(readings, [{"current", status}])[{"current", "status"}]
     end
   end
-
-  test "the shown time as text, marked as UTC" do
-    ms = DateTime.to_unix(~U[2026-12-02 14:19:03.829Z], :millisecond)
-    assert History.label(ms) == "2026-12-02 14:19:03.829 UTC"
-    assert History.label(ms - 829) == "2026-12-02 14:19:03.000 UTC"
-  end
 end

@@ -615,8 +615,9 @@ defmodule SecantServiceWeb.Components.XYPlot do
         class="absolute top-1 right-1 z-10 flex rounded border border-line bg-base-100/90 p-0.5 backdrop-blur-xs"
       >
         <button
-          :for={{source, label} <- [{:acquisition, "Acquisition"}, {:value, "Value"}]}
+          :for={{source, label, tip} <- data_sources()}
           id={"#{@id}-source-#{source}"}
+          title={tip}
           type="button"
           aria-pressed={to_string(@data_source == source)}
           class={[
@@ -639,5 +640,14 @@ defmodule SecantServiceWeb.Components.XYPlot do
       </div>
     </div>
     """
+  end
+
+  @doc "The data sources a plot of acquisition data switches between: {source, label, tooltip}."
+  def data_sources do
+    [
+      {:acquisition, "Acquisition",
+       "The data recorded during each acquisition cycle, as the controller reported it"},
+      {:value, "Value", "The value readings recorded continuously, cycle or not"}
+    ]
   end
 end
