@@ -44,16 +44,59 @@ defmodule SecantService.Acquisition do
   The controller of `module` among `modules` and the role it has there, as
   `{controller, role}`, or nil when no controller claims it.
   """
-  def controller_of(%{name: name}, modules) do
-    Enum.find_value(modules, fn module ->
-      if controller?(module) do
-        Enum.find_value(channel_map(module), fn
-          {role, ^name} -> {module, role}
-          _ -> nil
-        end)
-      end
-    end)
+  def controller_of(%{} = module, modules) do
+    case controllers_of(module, modules) do
+      [first | _] -> first
+      [] -> nil
+    end
   end
+
+  @doc """
+  Every controller among `modules` that lists `module` as a channel, with the
+  role it has there, as `[{controller, role}]` in the order of `modules`.
+  """
+  def controllers_of(%{name: name}, modules) do
+    for module <- modules,
+        controller?(module),
+        role <- [Enum.find_value(channel_map(module), fn {role, n} -> n == name && role end)],
+        role,
+        do: {module, role}
+  end
+
+  @doc """
+  What the plots of `module` need to mark when its controller acquires
+  (`SecantService.PlotDB.Activity`): `%{sec_node_id, controller,
+  status_parameter, cycles?}`, or nil. `cycles?` says whether the recorder
+  keeps cycles of the controller (it has a recordable channel). Only a module listed by exactly one controller
+  among `modules`, which is not that controller and has a `status` parameter
+  (`parameters` loaded), gets one, whether or not its data can be recorded.
+  """
+  def activity_source(%{name: name} = module, modules) when is_list(modules) do
+    with [{%{name: controller_name} = controller, _role}] when controller_name != name <-
+           controllers_of(module, modules),
+         %{} = status <- Enum.find(loaded(controller, :parameters), &(&1.name == "status")) do
+      %{
+        sec_node_id: Map.get(module, :sec_node_id) || Map.get(controller, :sec_node_id),
+        controller: controller_name,
+        status_parameter: status,
+        cycles?: recordable_channels(controller, modules) != []
+      }
+    else
+      _ -> nil
+    end
+  end
+
+  def activity_source(_module, _modules), do: nil
+
+  @doc "`activity_source/2` of every module in `modules` that has one, by module name."
+  def activity_sources(modules) when is_list(modules) do
+    for module <- modules,
+        source = activity_source(module, modules),
+        into: %{},
+        do: {module.name, source}
+  end
+
+  def activity_sources(_modules), do: %{}
 
   @doc """
   The channels of `controller` whose full data can be recorded, as maps

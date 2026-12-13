@@ -386,6 +386,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       end
     end
 
+    forward_activity_status(sys, batch)
     forward_to_xy_plots(socket.assigns.xy_plots, batch)
     {:noreply, socket}
   end
@@ -553,6 +554,24 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
 
     :ok
+  end
+
+  # The status of a channel's controller, for the activity strip of the
+  # channel's plot (`SecantService.PlotDB.Activity`).
+  defp forward_activity_status(sys, batch) do
+    statuses = for {module, "status", reports} <- batch, into: %{}, do: {module, reports}
+
+    if statuses != %{} do
+      for {role, module} <- sys.modules,
+          %{controller: controller} <- [Map.get(sys.activity_sources, module.name)],
+          reports = Map.get(statuses, controller),
+          reports != nil do
+        send_update(SecantServiceWeb.Components.HistoryDB,
+          id: Widgets.plot_id(sys.node.uuid, role),
+          activity_status: reports
+        )
+      end
+    end
   end
 
   defp roles_by_module(sys) do

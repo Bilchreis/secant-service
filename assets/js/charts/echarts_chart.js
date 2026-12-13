@@ -21,6 +21,7 @@ import { Gaps, regionPatches, regionSeries, seriesSymbols, stackedSeries, timeAx
 import { scopeVisualMap, sliderGrids } from "./layout.mjs";
 import { Cursor } from "./cursor.mjs";
 import { Readout } from "./readout";
+import { ActivityStrip } from "./activity.mjs";
 
 export const EChartsChart = {
   ...HistoryWindow,
@@ -30,6 +31,7 @@ export const EChartsChart = {
   ...Live,
   ...Setpoints,
   ...Gaps,
+  ...ActivityStrip,
   ...Readout,
   ...Cursor,
 
@@ -55,8 +57,9 @@ export const EChartsChart = {
 
     // Register handlers immediately — server may push data before rAF fires
     this.handleEvent(`echarts-data-${this.el.id}`, ({ option }) => {
-      const { _rangeButtons, _activeButton, _arrayLen, _arrayUnit, _arrayName, _arrayLatest, _arrayTimes, _windowFetch, _envelope, _envelopes, _gaps, ...echartsOption } = option;
+      const { _rangeButtons, _activeButton, _arrayLen, _arrayUnit, _arrayName, _arrayLatest, _arrayTimes, _windowFetch, _envelope, _envelopes, _gaps, _activity, ...echartsOption } = option;
       this._resetGaps(_gaps);
+      this._resetActivity(_activity);
       this._windowFetch = !!_windowFetch;
       this._resolution = _windowFetch || null;
       this._overview = null;
@@ -136,6 +139,7 @@ export const EChartsChart = {
     this._listenLive();
     this._listenWindow();
     this._listenGaps();
+    this._listenActivity();
     this._listenCursor();
 
     this._toggleRangeslider = (e) => {
@@ -160,7 +164,10 @@ export const EChartsChart = {
       this._chart = this._initChart();
 
       this._resizeObserver = new ResizeObserver(() => {
-        this._chart && this._chart.resize();
+        if (!this._chart) return;
+        this._chart.resize();
+        // the strip's marks are sized in pixels (./activity.mjs)
+        this._refreshActivity();
       });
       this._resizeObserver.observe(this.el);
 
@@ -182,6 +189,10 @@ export const EChartsChart = {
     const moved = () => {
       this._noteZoom();
       this._onWindowMoved();
+      // the strip's marks at the new zoom, and its detail (./activity.mjs;
+      // after the event: ECharts takes no setOption while it dispatches)
+      queueMicrotask(() => this._refreshActivity());
+      if (!this._windowFetch) this._scheduleActivityFetch();
     };
     chart.on("datazoom", moved);
     chart.on("restore", () => {
@@ -207,11 +218,11 @@ export const EChartsChart = {
     );
   },
 
-  // A series patch with the gap regions' patches after it (by id), one per
-  // time axis
+  // A series patch with the gap regions' and the activity strip's patches
+  // after it (by id), one per time axis
   _withRegions(patches) {
-    if (!this._gapsOn) return patches;
-    return [...patches, ...regionPatches(this._xAxisCount, this._gapRegions())];
+    const regions = this._gapsOn ? regionPatches(this._xAxisCount, this._gapRegions()) : [];
+    return [...patches, ...regions, ...this._activityPatches()];
   },
 
   // The series that draw the gap regions, one per time axis (./gaps.mjs)
@@ -493,20 +504,26 @@ export const EChartsChart = {
   },
 
   // The option to draw, with envelope bands where they are on, the gap
-  // regions after every other series (./gaps.mjs), and last a system view's
-  // time cursor (./cursor.mjs).
+  // regions after every other series (./gaps.mjs), the acquisition activity
+  // strip (./activity.mjs), and last a system view's time cursor
+  // (./cursor.mjs).
   _composeOption(option) {
     const composed = this._withBands(this._composeBase(option));
-    // where the pointer finds a gap (./arrays.js)
+    // where the pointer finds a gap (./arrays.js) or the strip
     this._timeAxes = timeAxes(composed);
-    if (!this._gapsOn) return this._withCursor(composed);
+    if (!this._gapsOn && !this._activityOn) return this._withCursor(composed);
+    // the readout over a gap or the strip hides the axis tooltip by its class
     const visualMap = scopeVisualMap(composed.visualMap);
     const tooltip = composed.tooltip && { ...composed.tooltip, className: "sc-chart-tooltip" };
     return this._withCursor({
       ...composed,
       ...(visualMap ? { visualMap } : {}),
       ...(tooltip ? { tooltip } : {}),
-      series: [...(composed.series || []), ...this._regionSeries(composed)],
+      series: [
+        ...(composed.series || []),
+        ...(this._gapsOn ? this._regionSeries(composed) : []),
+        ...(this._activityOn ? this._activitySeries(composed) : []),
+      ],
     });
   },
 
@@ -567,6 +584,7 @@ export const EChartsChart = {
 
   destroyed() {
     clearTimeout(this._windowTimer);
+    clearTimeout(this._activityTimer);
     clearTimeout(this._cursorDeadline);
     ThemeWatch.remove(this._onThemeChange);
     ChartFlushDriver.unregister(this);

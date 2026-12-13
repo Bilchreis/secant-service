@@ -379,6 +379,87 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
       assert length(updates) == 5
     end
 
+    test "a mass spectrum channel's heatmap carries its controller's activity, through every fetch" do
+      systems = %{"sys" => %{"system" => "MassSpec:0", "modules" => %{"spectrometer" => "ms"}}}
+
+      node =
+        generate(sec_node(equipment_id: "sys ms acq", custom_properties: %{"systems" => systems}))
+
+      ctl =
+        generate(
+          sec_module(
+            sec_node_id: node.uuid,
+            name: "ctl",
+            interface_classes: ["AcquisitionController"],
+            custom_properties: %{"acquisition_channels" => %{"spectrum" => "ms"}}
+          )
+        )
+
+      status_info = %{"type" => "tuple", "members" => [%{"type" => "int"}, %{"type" => "string"}]}
+      status = generate(parameter(name: "status", datainfo: status_info, module_id: ctl.id))
+
+      ms =
+        generate(
+          sec_module(
+            sec_node_id: node.uuid,
+            name: "ms",
+            interface_classes: ["AcquisitionChannel", "Readable"]
+          )
+        )
+
+      value = generate(parameter(name: "value", datainfo: @spectrum, module_id: ms.id))
+      mass = generate(parameter(name: "_mass", datainfo: @spectrum, module_id: ms.id))
+
+      # within the current hour: only raw readings are read in the test database
+      now = DateTime.utc_now() |> DateTime.truncate(:millisecond)
+      t = &DateTime.add(now, &1, :second)
+
+      rows = [
+        Storage.to_row([1.0, 2.0, 28.0], mass, t.(-100), %{}),
+        Storage.to_row([0.1, 0.2, 0.3], value, t.(-100), %{}),
+        Storage.to_row([100, "idle"], status, t.(-100), %{}),
+        Storage.to_row([300, "single shot"], status, t.(-80), %{}),
+        Storage.to_row([0.2, 0.3, 0.4], value, t.(-78), %{}),
+        Storage.to_row([100, "idle"], status, t.(-76), %{})
+      ]
+
+      %Ash.BulkResult{status: :success} = SecantService.SecNodes.insert_readings(rows)
+
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}?module=ms")
+      render_async(view, @async_timeout)
+      id = "hplot:#{node.uuid}:ms:module"
+      chart = with_target(view, ~s([id="history-#{id}"]))
+
+      shot = [DateTime.to_unix(t.(-80), :millisecond), DateTime.to_unix(t.(-76), :millisecond)]
+      [shot_start, shot_end] = shot
+
+      assert_push_event(view, "echarts-data-" <> ^id, %{option: option})
+      assert option._indexLabels == ["m/z 1", "m/z 2", "m/z 28"]
+      assert %{controller: "ctl", entries: entries} = option._activity
+      assert [shot_start, shot_end, "acq", nil] in entries
+
+      window = %{"from" => shot_start - 5_000, "to" => shot_end + 5_000, "req" => 1, "gen" => 1}
+      render_hook(chart, "fetch-chart-window", Map.put(window, "envelope", false))
+      render_async(view, @async_timeout)
+      assert_push_event(view, "window-chart-data-" <> ^id, %{activity: %{entries: entries}})
+      assert [shot_start, shot_end, "acq", nil] in entries
+
+      render_hook(chart, "fetch-chart-overview", %{"gen" => 2, "envelope" => false})
+      render_async(view, @async_timeout)
+      assert_push_event(view, "overview-chart-data-" <> ^id, %{activity: %{entries: entries}})
+      assert [shot_start, shot_end, "acq", nil] in entries
+
+      render_hook(chart, "fetch-activity-window", Map.put(window, "req", 4))
+      render_async(view, @async_timeout)
+
+      assert_push_event(view, "activity-window-" <> ^id, %{
+        req: 4,
+        activity: %{aggregated: false, entries: entries}
+      })
+
+      assert [shot_start, shot_end, "acq", nil] in entries
+    end
+
     test "a mass spectrum's heatmap index is labelled by mass" do
       {view, id, _chart} =
         recorded(

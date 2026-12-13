@@ -349,7 +349,7 @@ defmodule SecantService.AcquisitionRecorderTest do
       assert channel_data(old.id) == []
     end
 
-    test "unequal lengths give no sample count", ctx do
+    test "channels of unequal lengths keep all their samples", ctx do
       start_statem(ctx)
       reply_with(ctx, Map.put(@data, "queue_i", [2.0, 2.2, 2.4]))
       pid = start_recorder(ctx)
@@ -358,7 +358,10 @@ defmodule SecantService.AcquisitionRecorderTest do
       status(ctx, pid, 300, @t0 + 1)
       status(ctx, pid, 100, @t0 + 2)
 
-      assert [%{complete: true, sample_count: nil}] = cycles(ctx, pid)
+      assert [%{id: id, complete: true, sample_count: 4}] = cycles(ctx, pid)
+
+      assert [%{role: "i", len: [3]}, %{role: "t", len: [4]}, %{role: "u", len: [4]}] =
+               channel_data(id)
     end
 
     test "a full buffer marks the cycle truncated", ctx do
@@ -736,7 +739,7 @@ defmodule SecantService.AcquisitionRecorderTest do
 
       assert [cycle] = cycles(ctx, pid)
 
-      assert %{state: :done, complete: true, truncated: false, sample_count: nil} = cycle
+      assert %{state: :done, complete: true, truncated: false, sample_count: 3} = cycle
 
       assert [%{elementtype: "<f8", len: [2, 3], data: ^floats, thin: nil} | _] =
                channel_data(cycle.id)

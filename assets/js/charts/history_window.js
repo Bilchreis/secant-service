@@ -14,6 +14,7 @@ export const HistoryWindow = {
     // gaps are facts, kept whatever happens to the reply's points
     this.handleEvent(`window-chart-data-${this.el.id}`, (reply) => {
       this._addGaps(reply);
+      this._addActivity(reply.activity);
       this._applyWindow(reply);
     });
     this.handleEvent(`window-chart-error-${this.el.id}`, ({ req }) => {
@@ -23,6 +24,7 @@ export const HistoryWindow = {
     });
     this.handleEvent(`overview-chart-data-${this.el.id}`, (reply) => {
       this._addGaps(reply);
+      this._addActivity(reply.activity);
       this._applyOverview(reply);
     });
     this.handleEvent(`overview-chart-error-${this.el.id}`, (reply) => this._overviewFailed(reply));
@@ -73,6 +75,13 @@ export const HistoryWindow = {
     this._windowTimer = setTimeout(() => this._fetchWindow(), 250);
   },
 
+  // A plot without window fetches still gets the detail of its activity
+  // strip (./activity.mjs)
+  _scheduleActivityFetch() {
+    clearTimeout(this._activityTimer);
+    this._activityTimer = setTimeout(() => this._fetchActivityWindow(), 250);
+  },
+
   _fetchWindow() {
     if (!this._chart || !this._windowFetch) return;
     // an overview in the other mode is on its way; the window follows it
@@ -88,6 +97,8 @@ export const HistoryWindow = {
     const raw = this._resolution && !this._resolution.aggregated;
     const outside = to < full[0] || from > full[1];
     if (raw || outside || (from <= full[0] && to >= full[1])) {
+      // no readings to fetch: the activity strip may still be thinned there
+      this._fetchActivityWindow(visible);
       this._windowReq++; // a reply still on its way is outdated
       // beyond the readings with no detail to drop: nothing to redraw (a
       // following plot gets here on every cursor move there)
@@ -103,6 +114,7 @@ export const HistoryWindow = {
     const d = this._detail;
     const [lo, hi] = [Math.max(from, full[0]), Math.min(to, full[1])];
     if (d && !d.aggregated && lo >= d.from && hi <= d.to) {
+      this._fetchActivityWindow(visible);
       // a reply still on its way is for a window the chart has left
       this._windowReq++;
       this._detailState = null;

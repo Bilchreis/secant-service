@@ -14,6 +14,12 @@ defmodule SecantService.PlotCache do
   `{:recording, :stopped | :resumed, ms, reason}` on the same topic, so a
   plot gets the readings from before a stop before the stop itself. `reason`
   is why recording stopped (a span's `end_reason`), nil on a resume.
+
+  `SecantServiceWeb.DashboardLive.Index` and `SecantServiceWeb.SystemsLive.Show`
+  consume it: they pass the reports of plotted parameters to their
+  `SecantServiceWeb.Components.HistoryDB` plots (and the sparklines and x–y
+  plots), the status reports of an acquisition controller to the plots of
+  its channels (their activity strip), and recording events to every plot.
   """
   use GenServer
 

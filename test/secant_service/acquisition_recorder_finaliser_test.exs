@@ -158,6 +158,50 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert_receive {:acquisition_cycle, ^uuid, ^cycle_id}
   end
 
+  test "a channel with fewer samples does not cut the others" do
+    node = node_with_incremental_controller()
+
+    cycle =
+      SecNodes.record_acquisition_cycle!(%{
+        id: Ecto.UUID.generate(),
+        sec_node_id: node.uuid,
+        controller: "queue",
+        started_at: dt(@t0),
+        acquisition: @t0,
+        state: :open
+      })
+
+    # "u" gets a sample only for some records, here for none
+    SecNodes.store_acquisition_chunk!(%{
+      cycle_id: cycle.id,
+      role: "t",
+      acquisition: @t0,
+      start: 0,
+      count: 4,
+      elementtype: "<f8",
+      len: [4],
+      data: chunk_blob("t", 4)
+    })
+
+    SecNodes.store_acquisition_chunk!(%{
+      cycle_id: cycle.id,
+      role: "u",
+      acquisition: @t0,
+      start: 0,
+      count: 0,
+      elementtype: "<f8",
+      len: [0],
+      data: <<>>
+    })
+
+    assert cycle.id in Finaliser.sweep()
+    eventually(fn -> Finaliser.idle?() end)
+
+    assert %{state: :done, sample_count: 4, channel_roles: ["t", "u"]} = cycle_by_id(cycle.id)
+    assert channel_values(cycle.id, "t") == [0.0, 0.5, 1.0, 1.5]
+    assert channel_values(cycle.id, "u") == []
+  end
+
   test "sweep_session finalises only the targeted session's orphaned cycles" do
     node_a = node_with_incremental_controller()
     node_b = node_with_incremental_controller()

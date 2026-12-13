@@ -53,6 +53,12 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         Acquisition.channel_source(module, assigns.node.modules)
       end
 
+    # the controller's acquiring time, on the plot of the channel's value
+    activity_source =
+      if plot_parameter == nil or plot_parameter.name == "value" do
+        Acquisition.activity_source(module, assigns.node.modules)
+      end
+
     assigns =
       assigns
       |> assign(:node_id_str, node_id_str(assigns.node))
@@ -65,6 +71,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       |> assign(:acq_channels, acq_channels(module, assigns.node.modules))
       |> assign(:acq_controller, Acquisition.controller_of(module, assigns.node.modules))
       |> assign(:acquisition_source, acquisition_source)
+      |> assign(:activity_source, activity_source)
       |> assign(:module_bindings, Map.get(assigns.bindings, module.name, []))
       |> assign(:plot_spec, plot_spec)
       |> assign(:origin, Module.origin(module))
@@ -228,6 +235,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             plot_spec={@plot_spec}
             plot_mode={@mode}
             acquisition_source={@acquisition_source}
+            activity_source={@activity_source}
             height={@chart_height}
             class=""
           />

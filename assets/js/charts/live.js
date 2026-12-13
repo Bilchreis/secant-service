@@ -16,8 +16,10 @@ export const Live = {
     // `to`, where the buffers started when they were asked for, and before
     // a series' first buffered reading (a setpoint keeps the one in force).
     // Only the answer to the last range click: the range may have changed.
-    this.handleEvent(`prepend-chart-data-${this.el.id}`, ({ req, seriesUpdates, arrayLen, from, to, aggregated, bucket_ms, gaps }) => {
+    this.handleEvent(`prepend-chart-data-${this.el.id}`, ({ req, seriesUpdates, arrayLen, from, to, aggregated, bucket_ms, gaps, activity }) => {
       this._addGaps({ gaps });
+      // the activity of the wider range is a fact, whatever the readings
+      this._addActivity(activity);
       if (req !== this._rangeReq) return;
       // the thinned readings this reply replaces (kept until it came)
       if (this._rangeTrim != null) this._trimBuffers(this._rangeTrim);
@@ -77,10 +79,11 @@ export const Live = {
 
     // Live acquisition refresh: replaces server-thinned series data in place
     // without resetting active range buttons or user zoom/slider state.
-    this.handleEvent(`replace-chart-data-${this.el.id}`, ({ seriesUpdates }) => {
+    this.handleEvent(`replace-chart-data-${this.el.id}`, ({ seriesUpdates, activity }) => {
       (seriesUpdates || []).forEach(({ seriesIndex, data }) => {
         this._seriesData[seriesIndex] = data || [];
       });
+      this._addActivity(activity);
       this._dataDirty = true;
     });
   },

@@ -210,7 +210,7 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
     end
 
     attribute :sample_count, :integer do
-      description "The common length of the cycle's aligned channels, nil if they differ."
+      description "The most samples any channel of the cycle has (channels may have different numbers)."
       public? true
     end
 

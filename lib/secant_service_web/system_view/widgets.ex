@@ -932,6 +932,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           plottable: plottable?(module, plot_spec) or acquisition_source != nil,
           plot_spec: plot_spec,
           acquisition_source: acquisition_source,
+          activity_source: module && Map.get(Map.get(a.sys, :activity_sources, %{}), module.name),
           plot_mode: a.sys.mode,
           cursor: if(a.sys.mode == :historical, do: a.sys.at),
           span: if(a.sys.mode == :historical, do: a.sys.span),
@@ -954,6 +955,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         plot_spec={@plot_spec}
         plot_mode={@plot_mode}
         acquisition_source={@acquisition_source}
+        activity_source={@activity_source}
         height={@height}
         class={@class}
       />

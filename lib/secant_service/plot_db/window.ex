@@ -184,6 +184,8 @@ defmodule SecantService.PlotDB.Window do
     stripped_option =
       option
       |> Map.drop([:_envelopes, :_arrayTimes])
+      # the activity strip's entries went to the client; it is marked as there
+      |> Map.replace_lazy(:_activity, &Map.put(&1, :entries, []))
       |> Map.update(:series, [], fn
         series when is_list(series) -> Enum.map(series, &Map.delete(&1, :data))
         other -> other

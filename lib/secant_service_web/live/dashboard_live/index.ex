@@ -4,6 +4,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   alias SecantClient
   alias SecantClient.NodeDiscover
   alias SecantClient.NodeSupervisor
+  alias SecantService.Acquisition
   alias SecantService.Model
   alias SecantServiceWeb.Components.AcquisitionGoal
 
@@ -540,6 +541,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       push_plot_data(node, selected, plot_param, module, accessible, data_report)
     end
 
+    push_activity_status(node, selected, plot_param, batch)
     {:noreply, socket}
   end
 
@@ -828,6 +830,24 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       )
     end
   end
+
+  # The status of the open channel's controller, for its plot's activity
+  # strip (`SecantService.PlotDB.Activity`); only the plot of its value has one.
+  defp push_activity_status(node, selected, plot_param, batch)
+       when node != nil and selected != nil and plot_param in [nil, "value"] do
+    with true <- Enum.any?(batch, &match?({_module, "status", _reports}, &1)),
+         %{} = module <- selected_module(node, selected),
+         %{controller: controller} <- Acquisition.activity_source(module, node.modules),
+         [_ | _] = reports <-
+           for({^controller, "status", reports} <- batch, report <- reports, do: report) do
+      send_update(SecantServiceWeb.Components.HistoryDB,
+        id: plot_id(node, selected, plot_param),
+        activity_status: reports
+      )
+    end
+  end
+
+  defp push_activity_status(_node, _selected, _plot_param, _batch), do: nil
 
   # goal progress on the acquisition channel tiles
   defp update_acquisition_goal(node_id_str, module, param, data_report) do
