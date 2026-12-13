@@ -369,8 +369,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         </span>
         <span class="font-mono text-xs text-muted">{@type_label}</span>
         <span :if={@unit != ""} class="font-mono text-xs text-muted">[{@unit}]</span>
-        <span class="rounded border border-line px-1 font-mono text-[11px] text-muted">
-          {if @parameter.readonly, do: "read-only", else: "writable"}
+        <span
+          class="rounded border border-line px-1 font-mono text-[11px] text-muted"
+          title={if @parameter.readonly, do: "Read only", else: "Can be read and set"}
+        >
+          {if @parameter.readonly, do: "r", else: "r/w"}
         </span>
         <button
           type="button"
