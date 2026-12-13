@@ -88,10 +88,6 @@ defmodule SecantServiceWeb.SystemView.History do
   @doc "The ISO 8601 text of `ms` for the address."
   def iso(ms), do: ms |> DateTime.from_unix!(:millisecond) |> DateTime.to_iso8601()
 
-  @doc "The text of `ms` on the page, to the millisecond and marked as UTC."
-  def label(ms),
-    do: ms |> DateTime.from_unix!(:millisecond) |> Calendar.strftime("%Y-%m-%d %H:%M:%S.%f UTC")
-
   @doc """
   The view's value map from stored readings (`%{parameter_id => reading}`):
   `slots` are `{role_path, %Parameter{}}`, each read into

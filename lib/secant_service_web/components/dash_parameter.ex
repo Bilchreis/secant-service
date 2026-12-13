@@ -33,7 +33,10 @@ defmodule SecantServiceWeb.Components.DashParameter do
         <span class="font-mono text-xs text-muted" title={Jason.encode!(@parameter.datainfo)}>
           {@type_label}
         </span>
-        <span class="rounded border border-line px-1 font-mono text-[11px] text-muted">
+        <span
+          class="rounded border border-line px-1 font-mono text-[11px] text-muted"
+          title={if @parameter.readonly, do: "Read only", else: "Can be read and set"}
+        >
           {if @parameter.readonly, do: "r", else: "r/w"}
         </span>
         <button
@@ -52,7 +55,7 @@ defmodule SecantServiceWeb.Components.DashParameter do
       <div :if={@parameter.description} class="mt-0.5 text-xs text-muted">
         {@parameter.description}
       </div>
-      <div :if={@limits} class="font-mono text-xs text-muted">range {@limits}</div>
+      <div :if={@limits} class="font-mono text-xs text-muted">allowed {@limits}</div>
       <div class="mt-1.5">
         <.live_component
           module={ParameterValueDisplay}

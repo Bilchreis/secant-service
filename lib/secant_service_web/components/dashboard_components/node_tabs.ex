@@ -228,13 +228,13 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   defp handshake_position(%{state: :connected} = node) do
     if node[:idn],
       do: {:describe, :current, "Waiting for the node's description."},
-      else: {:identify, :current, "Waiting for the answer to *IDN?."}
+      else: {:identify, :current, "Waiting for the node to identify itself (*IDN?)."}
   end
 
   defp handshake_position(%{state: :could_not_initialize} = node) do
     if node[:idn],
       do: {:describe, :failed, "The node did not answer the describe request."},
-      else: {:identify, :failed, "The node did not answer *IDN?."}
+      else: {:identify, :failed, "The node did not identify itself (no answer to *IDN?)."}
   end
 
   defp handshake_position(%{state: :initialized}),
