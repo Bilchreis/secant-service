@@ -5,7 +5,7 @@ defmodule SecantService.PlotDB.Activity do
 
   The states come from the controller's recorded `status` readings, by the
   rules the acquisition recorder opens and ends cycles with
-  (`SecantService.AcquisitionRecorder.Common`):
+  (`SecantService.AcquisitionRecorder`):
 
     * BUSY outside Preparing (300–339, 350–399) starts an acquisition;
     * a Prepared code (x50–x59 of IDLE, WARN, ERROR) inside one holds it,
@@ -390,6 +390,9 @@ defmodule SecantService.PlotDB.Activity do
 
   defp raw_one(_sql, _param_id, from, to, _classes) when from >= to, do: nil
 
+  # `sql` is always one of this module's constant queries; the values go in
+  # as query parameters
+  # sobelow_skip ["SQL.Query"]
   defp raw_one(sql, param_id, from, to, classes) do
     case Repo.query!(sql, [param_id, naive(from), naive(to), classes]).rows do
       [[ms, code, text]] -> {ms, code, text}
@@ -397,6 +400,9 @@ defmodule SecantService.PlotDB.Activity do
     end
   end
 
+  # `sql` is always one of this module's constant queries; the values go in
+  # as query parameters
+  # sobelow_skip ["SQL.Query"]
   defp agg_one(sql, param_id, from, to, classes, bound) do
     case Repo.query!(sql, [param_id, naive(from), naive(to), classes, naive(bound)]).rows do
       [[ms]] when is_integer(ms) -> ms

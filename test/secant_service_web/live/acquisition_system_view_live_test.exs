@@ -372,7 +372,9 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
 
       plot_id = Widgets.plot_id(uuid, "u")
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)
-      assert %{entries: [], controller: "queue"} = option._activity
+      # the node's first status may have been read before the plot loaded
+      assert %{entries: entries, controller: "queue"} = option._activity
+      assert Enum.all?(entries, &match?([_, nil, "idle", nil], &1))
 
       t = System.os_time(:millisecond) / 1000
       t_ms = trunc(t * 1000)
