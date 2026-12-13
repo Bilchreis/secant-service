@@ -96,7 +96,7 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
     cycle
   end
 
-  defp live_acq_system_description(node_id, mode) do
+  defp live_acq_system_description(node_id, mode, controller_accessibles \\ %{}) do
     classes =
       if mode == :incremental,
         do: ["_BufferedAcquisitionChannel", "AcquisitionChannel", "Readable"],
@@ -130,7 +130,7 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
         queue: %{
           interface_classes: ["AcquisitionController"],
           acquisition_channels: %{t: "queue_t", u: "queue_u", i: "queue_i"},
-          accessibles: %{}
+          accessibles: controller_accessibles
         },
         queue_t: %{interface_classes: classes, accessibles: channel_accessibles.("s")},
         queue_u: %{interface_classes: classes, accessibles: channel_accessibles.("V")},
@@ -159,14 +159,23 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
         )
       )
 
+    queue =
+      generate(
+        sec_module(
+          sec_node_id: node.uuid,
+          name: "queue",
+          interface_classes: ["AcquisitionController"],
+          custom_properties: %{
+            "acquisition_channels" => %{"t" => "queue_t", "u" => "queue_u", "i" => "queue_i"}
+          }
+        )
+      )
+
     generate(
-      sec_module(
-        sec_node_id: node.uuid,
-        name: "queue",
-        interface_classes: ["AcquisitionController"],
-        custom_properties: %{
-          "acquisition_channels" => %{"t" => "queue_t", "u" => "queue_u", "i" => "queue_i"}
-        }
+      parameter(
+        module_id: queue.id,
+        name: "status",
+        datainfo: %{"type" => "tuple", "members" => [%{"type" => "int"}, %{"type" => "string"}]}
       )
     )
 
@@ -345,6 +354,37 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       refute has_element?(view, ~s([id="data-source-#{plot_id}"]))
       refute has_element?(view, ~s([id="data-source-#{xy_id}"]))
     end
+
+    test "a channel's sv_plot carries the controller's activity, stepped live", %{conn: conn} do
+      node_id = unique_node_id()
+
+      status = %{
+        datainfo: %{type: "tuple", members: [%{type: "int"}, %{type: "string"}]},
+        readonly: true
+      }
+
+      description = live_acq_system_description(node_id, :end_of_cycle, %{status: status})
+      connect_node(node_id, description)
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+
+      {:ok, view, _html} = live(conn, ~p"/systems/#{topic(node_id)}/acq1")
+      render_async(view, 2_000)
+
+      plot_id = Widgets.plot_id(uuid, "u")
+      assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)
+      assert %{entries: [], controller: "queue"} = option._activity
+
+      t = System.os_time(:millisecond) / 1000
+      t_ms = trunc(t * 1000)
+      send_value_update(node_id, "queue", "status", [[300, "acquiring"], %{t: t}])
+      SecantService.PlotCache.flush(node_id)
+      render(view)
+
+      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
+        closed: nil,
+        open: [^t_ms, nil, "acq", nil]
+      })
+    end
   end
 
   describe "historical system view" do
@@ -362,6 +402,10 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       assert has_element?(view, ~s([id="#{plot_id}-source-acquisition"][aria-pressed="true"]))
       assert has_element?(view, ~s([id="#{xy_id}-source-acquisition"][aria-pressed="true"]))
       refute has_element?(view, ~s([id="data-source-#{cross_id}"]))
+
+      # the channel's plot carries its controller's activity strip
+      assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)
+      assert %{controller: "queue", entries: _} = option._activity
 
       # At 10:00:25, only samples at t=0, 10, 20 are shown
       data = xy_ready(view, xy_id)

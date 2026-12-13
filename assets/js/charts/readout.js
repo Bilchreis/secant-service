@@ -1,8 +1,10 @@
-// Pointer hover readout for canvas heatmaps and marked recording-gap regions.
+// Pointer hover readout for canvas heatmaps, marked recording-gap regions and
+// the acquisition activity strip.
 // Methods of the EChartsChart hook (see ./echarts_chart.js).
 
 import { formatAxisNumber, formatBucket, formatTime } from "./common";
 import { gapAt, gapText } from "./gaps.mjs";
+import { activityText } from "./activity.mjs";
 import { indexText } from "./labels.mjs";
 
 export const Readout = {
@@ -41,11 +43,13 @@ export const Readout = {
 
   _showReadout() {
     const p = this._pointer;
-    const hit = p && this._heatCellAt(p.x, p.y);
-    const gap = p && !hit && this._gapAtPixel(p.x, p.y);
-    this.el.classList.toggle("gap-hover", !!gap);
+    // the strip first: it lies over the readings at the top of the grid
+    const strip = p && this._activityAtPixel(p.x, p.y);
+    const hit = p && !strip && this._heatCellAt(p.x, p.y);
+    const gap = p && !strip && !hit && this._gapAtPixel(p.x, p.y);
+    this.el.classList.toggle("gap-hover", !!(gap || strip));
 
-    if (!hit && !gap) {
+    if (!strip && !hit && !gap) {
       if (this._heatTip) this._heatTip.style.display = "none";
       return;
     }
@@ -58,7 +62,9 @@ export const Readout = {
       this.el.appendChild(this._heatTip);
     }
 
-    if (hit) {
+    if (strip) {
+      this._heatTip.textContent = activityText(strip, Date.now(), { time: formatTime, duration: formatBucket });
+    } else if (hit) {
       const time = formatTime(hit.t);
       const unit = this._arrayUnit ? ` ${this._arrayUnit}` : "";
       const value = typeof hit.v === "number" ? formatAxisNumber(hit.v) : hit.v;
@@ -73,7 +79,9 @@ export const Readout = {
     this._heatTip.style.left = "0px";
     const left = Math.min(p.x + 12, this.el.clientWidth - this._heatTip.offsetWidth - 4);
     this._heatTip.style.left = `${Math.max(0, left)}px`;
-    const top = Math.min(p.y - 30, this.el.clientHeight - this._heatTip.offsetHeight - 4);
+    // below the strip, which it would hide; above the pointer elsewhere
+    const above = strip ? p.y + 14 : p.y - 30;
+    const top = Math.min(above, this.el.clientHeight - this._heatTip.offsetHeight - 4);
     this._heatTip.style.top = `${Math.max(0, top)}px`;
   },
 

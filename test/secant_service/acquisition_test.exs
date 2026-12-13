@@ -40,6 +40,55 @@ defmodule SecantService.AcquisitionTest do
     assert Acquisition.controller_of(mod("other"), [ctrl]) == nil
   end
 
+  describe "activity_source" do
+    @status %{name: "status", datainfo: %{"type" => "tuple"}}
+
+    defp with_status(module), do: Map.merge(module, %{sec_node_id: "n1", parameters: [@status]})
+
+    test "a listed channel gets its controller and the controller's status, recordable or not" do
+      ctrl = with_status(controller(%{"t" => "timer", "spectrum" => "ms"}))
+      # neither has get_data; ms would be a spectrum
+      modules = [ctrl, mod("timer"), mod("ms")]
+
+      assert %{sec_node_id: "n1", controller: "ctrl", status_parameter: @status} =
+               Acquisition.activity_source(mod("ms"), modules)
+
+      assert Acquisition.activity_source(mod("timer"), modules).controller == "ctrl"
+    end
+
+    test "the controller itself gets none, even when it lists itself" do
+      ctrl = with_status(controller(%{"t" => "ctrl"}))
+      assert Acquisition.activity_source(ctrl, [ctrl]) == nil
+    end
+
+    test "a channel listed by two controllers gets none" do
+      a = with_status(controller(%{"t" => "timer"}))
+      b = with_status(%{controller(%{"t" => "timer"}) | name: "ctrl2"})
+      modules = [a, b, mod("timer")]
+
+      assert length(Acquisition.controllers_of(mod("timer"), modules)) == 2
+      assert {%{name: "ctrl"}, "t"} = Acquisition.controller_of(mod("timer"), modules)
+      assert Acquisition.activity_source(mod("timer"), modules) == nil
+    end
+
+    test "an unlisted module, and a controller without status, give none" do
+      ctrl = with_status(controller(%{"t" => "timer"}))
+      assert Acquisition.activity_source(mod("loose"), [ctrl, mod("loose")]) == nil
+
+      bare = Map.put(controller(%{"t" => "timer"}), :parameters, [])
+      assert Acquisition.activity_source(mod("timer"), [bare, mod("timer")]) == nil
+    end
+
+    test "activity_sources maps every module that has one" do
+      ctrl = with_status(controller(%{"t" => "timer"}))
+
+      assert %{"timer" => %{controller: "ctrl"}} =
+               Acquisition.activity_sources([ctrl, mod("timer")])
+
+      assert map_size(Acquisition.activity_sources([ctrl, mod("timer")])) == 1
+    end
+  end
+
   describe "recordable_channels" do
     defp channel(name, commands, params \\ []) do
       name

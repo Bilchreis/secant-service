@@ -270,6 +270,50 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
     end
   end
 
+  describe "historical activity" do
+    @status_info %{"type" => "tuple", "members" => [%{"type" => "int"}, %{"type" => "string"}]}
+
+    test "a channel's plot marks the controller's recorded acquiring time" do
+      {node, modules} = recorded_session(:end_of_cycle)
+      queue = Ash.get!(SecantService.SecNodes.Module, sec_node_id: node.uuid, name: "queue")
+      status = generate(parameter(module_id: queue.id, name: "status", datainfo: @status_info))
+
+      # kept within the current hour: the status aggregates' watermark of
+      # the test database is far ahead, so only the raw readings are read
+      now = DateTime.utc_now() |> DateTime.truncate(:millisecond)
+      busy = DateTime.add(now, -120, :second)
+      idle = DateTime.add(now, -60, :second)
+
+      rows = [
+        Storage.to_row(1.0, modules["u"].value, DateTime.add(now, -150, :second), %{}),
+        Storage.to_row([100, "idle"], status, DateTime.add(now, -150, :second), %{}),
+        Storage.to_row([300, "acquiring"], status, busy, %{}),
+        Storage.to_row([100, "done"], status, idle, %{})
+      ]
+
+      %Ash.BulkResult{status: :success} = SecNodes.insert_readings(rows)
+
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}?module=queue_u")
+      render_async(view, 2_000)
+
+      plot_id = BrowserIndex.plot_id(node, "queue_u", nil)
+      assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)
+
+      busy_ms = DateTime.to_unix(busy, :millisecond)
+      idle_ms = DateTime.to_unix(idle, :millisecond)
+
+      assert %{controller: "queue", aggregated: false, entries: entries} = option._activity
+      assert [busy_ms, idle_ms, "acq", nil] in entries
+
+      # a plain module's plot has none
+      {:ok, plain, _html} = live(build_conn(), "/browse/node/#{node.uuid}?module=temp")
+      render_async(plain, 2_000)
+      temp_id = BrowserIndex.plot_id(node, "temp", nil)
+      assert_push_event(plain, "echarts-data-" <> ^temp_id, %{option: temp_option}, 2_000)
+      refute Map.has_key?(temp_option, :_activity)
+    end
+  end
+
   describe "live dashboard" do
     setup %{conn: conn} do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
@@ -411,6 +455,172 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       assert has_element?(view, ~s([id="#{plot_id}-source-acquisition"][aria-pressed="true"]))
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: opt}, 2_000)
       assert [%{data: [[_, 4.0], [_, 5.0]]}] = opt.series
+    end
+
+    test "an end-of-cycle channel's plot carries the controller's activity, stepped live",
+         %{conn: conn, node_id: node_id, path: path} do
+      connect_node(node_id, live_acq_description(node_id, :end_of_cycle))
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+
+      {:ok, view, _html} = live(conn, path)
+      render_async(view, 2_000)
+
+      node = SecNodes.get_sec_node!(uuid)
+      plot_id = DashboardIndex.plot_id(node, "queue_u", nil)
+
+      # nothing recorded yet: the controller's state is unknown
+      assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)
+      assert %{entries: [], controller: "queue"} = option._activity
+
+      t = System.os_time(:millisecond) / 1000
+      send_value_update(node_id, "queue", "status", [[300, "acquiring"], %{t: t}])
+      send_value_update(node_id, "queue", "status", [[300, "acquiring"], %{t: t + 1}])
+      send_value_update(node_id, "queue", "status", [[100, "done"], %{t: t + 2}])
+      SecantService.PlotCache.flush(node_id)
+      render(view)
+
+      t_ms = trunc(t * 1000)
+
+      # pushed on a change only: the repeated BUSY is not
+      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
+        closed: nil,
+        open: [^t_ms, nil, "acq", nil]
+      })
+
+      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
+        closed: [^t_ms, closed_end, "acq", nil],
+        open: [closed_end, nil, "idle", nil]
+      })
+
+      assert closed_end == t_ms + 2_000
+      # no other activity event (only they carry `closed` and `open`)
+      refute_push_event(view, event, %{closed: _, open: _})
+
+      # a stop of recording ends what is known
+      SecantService.PlotCache.recording(node_id, :stopped, t_ms + 5_000, :disconnected)
+      render(view)
+
+      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
+        closed: [^closed_end, stopped, "idle", nil],
+        open: nil
+      })
+
+      assert stopped == t_ms + 5_000
+
+      # after a reconnect, the first status opens the state again, unchanged
+      # or not; the node sends it again with the time it last changed, from
+      # before the gap: it holds from when it came
+      SecantService.PlotCache.recording(node_id, :resumed, t_ms + 8_000)
+      send_value_update(node_id, "queue", "status", [[300, "acquiring"], %{t: t}])
+      before_report = System.os_time(:millisecond)
+      SecantService.PlotCache.flush(node_id)
+      render(view)
+
+      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
+        closed: nil,
+        open: [reopened, nil, "acq", nil]
+      })
+
+      assert reopened >= before_report
+
+      # the strip of a window, without its readings
+      view
+      |> with_target(~s([id="history-#{plot_id}"]))
+      |> render_hook("fetch-activity-window", %{"from" => t_ms - 60_000, "to" => t_ms, "req" => 7})
+
+      render_async(view, 2_000)
+
+      assert_push_event(view, "activity-window-" <> ^plot_id, %{
+        activity: %{entries: [], aggregated: false},
+        req: 7
+      })
+    end
+
+    test "a disconnect closes the activity of an Acquisition-mode plot, also one reported during its load",
+         %{conn: conn, node_id: node_id, path: path} do
+      description =
+        node_id
+        |> live_acq_description(:incremental)
+        |> put_in([:modules, :queue, :interface_classes], ["AcquisitionController"])
+
+      connect_node(node_id, description)
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+
+      now = DateTime.utc_now()
+      now_s = DateTime.to_unix(now, :microsecond) / 1_000_000
+
+      open =
+        SecNodes.record_acquisition_cycle!(%{
+          id: Ecto.UUID.generate(),
+          sec_node_id: uuid,
+          controller: "queue",
+          started_at: DateTime.add(now, -5, :second),
+          acquisition: now_s - 5.0,
+          sample_count: 2,
+          state: :open
+        })
+
+      store_chunk(open.id, "t", 0, [0.0, 1.0], now_s - 5.0)
+      store_chunk(open.id, "u", 0, [1.5, 2.5], now_s - 5.0)
+
+      # reported before the plot has loaded: delivered after its load
+      {:ok, view, _html} = live(conn, path)
+      send_value_update(node_id, "queue", "status", [[300, "acquiring"], %{t: now_s}])
+      SecantService.PlotCache.flush(node_id)
+      render_async(view, 2_000)
+
+      node = SecNodes.get_sec_node!(uuid)
+      plot_id = DashboardIndex.plot_id(node, "queue_u", nil)
+      assert has_element?(view, ~s([id="#{plot_id}-source-acquisition"][aria-pressed="true"]))
+
+      assert_push_event(
+        view,
+        "echarts-data-" <> ^plot_id,
+        %{option: %{_activity: activity}},
+        2_000
+      )
+
+      # the load either read it (still pending in the writer) or applied it after
+      start =
+        case List.last(activity.entries) do
+          [start, nil, "acq", nil] ->
+            start
+
+          _ ->
+            assert_push_event(view, "activity-chart-" <> ^plot_id, %{
+              closed: nil,
+              open: [start, nil, "acq", nil]
+            })
+
+            start
+        end
+
+      assert_in_delta start, now_s * 1000, 1
+
+      SecantService.PlotCache.recording(node_id, :stopped, start + 3_000, :disconnected)
+      render(view)
+
+      stopped = start + 3_000
+
+      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
+        closed: [^start, ^stopped, "acq", nil],
+        open: nil
+      })
+    end
+
+    test "a plain module's plot has no activity", %{conn: conn, node_id: node_id} do
+      connect_node(node_id, live_acq_description(node_id, :end_of_cycle))
+      assert_receive {:node_services_ready, ^node_id, _uuid}, 5_000
+
+      {:ok, view, _html} = live(conn, "/dashboard?node=#{topic(node_id)}&module=queue")
+      render_async(view, 2_000)
+
+      send_value_update(node_id, "queue", "status", [[300, "acquiring"], %{t: 1.0}])
+      SecantService.PlotCache.flush(node_id)
+      render(view)
+
+      # no other activity event (only they carry `closed` and `open`)
+      refute_push_event(view, event, %{closed: _, open: _})
     end
   end
 end

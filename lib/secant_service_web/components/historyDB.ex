@@ -2,6 +2,14 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   @moduledoc """
   The history of a module or parameter: a chart of its recorded readings, or a
   table for values that are not plotted.
+
+  The page that renders it forwards the node's live data from
+  `SecantService.PlotCache`: `value_update` for the plotted parameters,
+  `recording` when recording stops or resumes, and, for a channel's plot
+  given an `activity_source`, `activity_status` with its controller's status
+  reports. These step the acquisition activity strip
+  (`SecantService.PlotDB.Activity`), pushed as `activity-chart-<id>` with the
+  entry a report closed and the one now open, only when the state changes.
   """
 
   use Phoenix.LiveComponent
@@ -11,7 +19,9 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   alias Phoenix.LiveView.AsyncResult
   alias Phoenix.LiveView.JS
   alias SecantService.AcquisitionData
+  alias SecantService.AcquisitionRecorder.Common, as: AcqCommon
   alias SecantService.PlotDB
+  alias SecantService.PlotDB.Activity
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.DTypes.ArrayLatest
   alias SecantService.PlotDB.DTypes.Struct, as: StructDType
@@ -43,6 +53,10 @@ defmodule SecantServiceWeb.Components.HistoryDB do
      |> assign(:chart_height, 340)
      |> assign(:gap_events, [])
      |> assign(:acquisition_source, nil)
+     |> assign(:activity_source, nil)
+     |> assign(:activity_state, Activity.unknown())
+     |> assign(:activity_events, [])
+     |> assign(:activity_stopped_at, nil)
      |> assign(:acquisition_eligible?, false)
      |> assign(:data_source, :value)
      |> assign(:user_chose_source, nil)
@@ -127,6 +141,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         # a system role's custom module plot (see SecantServiceWeb.SystemRole)
         plot_spec = assigns[:plot_spec]
         acq_source = assigns[:acquisition_source]
+        act_source = assigns[:activity_source]
         acq_eligible? = acquisition_eligible?(acq_source, plot_mode, plot_spec)
         initial_source = if acq_eligible?, do: :acquisition, else: :value
 
@@ -147,8 +162,11 @@ defmodule SecantServiceWeb.Components.HistoryDB do
               |> assign(:acquisition_eligible?, acq_eligible?)
               |> assign(:data_source, initial_source)
               |> assign(:plot, AsyncResult.loading())
+              |> assign(:activity_source, act_source)
               |> start_async(:load_plot, fn ->
-                init_plot(secop_obj, plot_mode, plot_spec, acq_source, acq_eligible?, nil)
+                secop_obj
+                |> init_plot(plot_mode, plot_spec, acq_source, acq_eligible?, nil)
+                |> with_activity(act_source, plot_mode)
               end)
 
             tabular?(secop_obj) ->
@@ -220,6 +238,19 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     {:ok, socket}
   end
 
+  # The controller's status reports (`SecantService.PlotCache`), for the
+  # activity strip of a channel's plot.
+  def update(%{activity_status: reports}, socket) do
+    stopped_at = socket.assigns[:activity_stopped_at]
+
+    socket =
+      for report <- reports, reading = status_reading(report), reduce: socket do
+        socket -> activity_event(socket, {:status, after_stop(reading, stopped_at)})
+      end
+
+    {:ok, socket}
+  end
+
   # Recording of the node stopped or resumed (`SecantService.PlotCache`):
   # a live plot that has gaps (number lines, numeric arrays) opens or
   # closes a gap there. Events that arrive while the plot loads are pushed
@@ -233,6 +264,12 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     }
 
     event = if reason, do: Map.put(event, :reason, to_string(reason)), else: event
+
+    # the strip: a stop ends what is known, until the first status after it
+    socket =
+      if kind == :stopped,
+        do: socket |> assign(:activity_stopped_at, ms) |> activity_event({:stopped, ms}),
+        else: socket
 
     socket =
       cond do
@@ -350,6 +387,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       when (is_number(from_ms) or is_nil(from_ms)) and is_number(to_ms) do
     req = params["req"]
     secop_obj = socket.assigns.secop_obj
+    act_source = socket.assigns.activity_source
     {from_ms, to_ms} = Window.clamp_range(from_ms, to_ms)
 
     socket =
@@ -358,7 +396,9 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       |> cancel_async(:fetch_chart_range)
       |> assign(:range_req, req)
       |> start_async(:fetch_chart_range, fn ->
-        Window.fetch_range(secop_obj, plot, from_ms, to_ms, req)
+        secop_obj
+        |> Window.fetch_range(plot, from_ms, to_ms, req)
+        |> add_activity(plot, act_source, {from_ms, to_ms})
       end)
 
     {:noreply, socket}
@@ -379,6 +419,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     secop_obj = socket.assigns.secop_obj
     envelope = envelope_flag(params)
     gen = gen(params)
+    act_source = socket.assigns.activity_source
     {from_ms, to_ms} = Window.clamp_range(from_ms, to_ms)
 
     socket =
@@ -386,11 +427,9 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       |> cancel_async(:fetch_chart_window)
       |> assign(:window_req, req)
       |> start_async(:fetch_chart_window, fn ->
-        Window.fetch_window(secop_obj, plot, from_ms, to_ms,
-          envelope: envelope,
-          req: req,
-          gen: gen
-        )
+        secop_obj
+        |> Window.fetch_window(plot, from_ms, to_ms, envelope: envelope, req: req, gen: gen)
+        |> add_activity(plot, act_source, {from_ms, to_ms})
       end)
 
     {:noreply, socket}
@@ -407,19 +446,47 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     secop_obj = socket.assigns.secop_obj
     envelope = envelope_flag(params)
     gen = gen(params)
+    act_source = socket.assigns.activity_source
 
     socket =
       socket
       |> assign(:overview_gen, gen)
       |> cancel_async(:fetch_chart_overview)
       |> start_async(:fetch_chart_overview, fn ->
-        Window.fetch_overview(secop_obj, plot, envelope: envelope, gen: gen)
+        secop_obj
+        |> Window.fetch_overview(plot, envelope: envelope, gen: gen)
+        |> add_activity(plot, act_source, {nil, nil})
       end)
 
     {:noreply, socket}
   end
 
   def handle_event("fetch-chart-overview", _params, socket), do: {:noreply, socket}
+
+  # The activity strip of a window whose readings needed no load: its
+  # activity was drawn from the aggregates and is wanted in detail.
+  def handle_event(
+        "fetch-activity-window",
+        %{"from" => from_ms, "to" => to_ms} = params,
+        %{assigns: %{plot: %AsyncResult{ok?: true, result: %{option: %{_activity: _}} = plot}}} =
+          socket
+      )
+      when is_number(from_ms) and is_number(to_ms) and from_ms <= to_ms do
+    act_source = socket.assigns.activity_source
+    req = params["req"]
+    {from_ms, to_ms} = Window.clamp_range(from_ms, to_ms)
+
+    socket =
+      socket
+      |> cancel_async(:fetch_activity)
+      |> start_async(:fetch_activity, fn ->
+        plot |> Activity.reply(act_source, {trunc(from_ms), trunc(to_ms)}) |> Map.put(:req, req)
+      end)
+
+    {:noreply, socket}
+  end
+
+  def handle_event("fetch-activity-window", _params, socket), do: {:noreply, socket}
 
   @impl true
   def handle_event("request-chart-data", %{"id" => chart_id}, %{assigns: assigns} = socket) do
@@ -617,6 +684,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         Map.get(plot, :option) != nil
 
     stored_plot = if push?, do: Window.strip_payload(plot), else: plot
+    socket = seed_activity(socket, plot)
 
     socket =
       socket
@@ -635,6 +703,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       end
 
     socket = push_gap_events(socket, stored_plot)
+    socket = push_activity_events(socket, stored_plot)
 
     socket =
       if socket.assigns.acq_refresh_pending? and socket.assigns.data_source == :acquisition and
@@ -676,6 +745,18 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   def handle_async(:refresh_acquisition, {:exit, reason}, socket) do
     Logger.warning("Refreshing live acquisition plot failed: #{inspect(reason)}")
     {:noreply, assign(socket, acq_refreshing?: false, acq_refresh_pending?: false)}
+  end
+
+  def handle_async(:fetch_activity, {:ok, %{activity: _} = reply}, socket),
+    do: {:noreply, push_event(socket, "activity-window-#{socket.assigns.id}", reply)}
+
+  def handle_async(:fetch_activity, {:ok, _reply}, socket), do: {:noreply, socket}
+
+  def handle_async(:fetch_activity, {:exit, {:shutdown, :cancel}}, socket), do: {:noreply, socket}
+
+  def handle_async(:fetch_activity, {:exit, reason}, socket) do
+    Logger.error("Activity window fetch failed: #{inspect(reason)}")
+    {:noreply, socket}
   end
 
   def handle_async(:array_reading, {:ok, nil}, socket), do: {:noreply, socket}
@@ -1036,6 +1117,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     acq_source = socket.assigns.acquisition_source
     acq_eligible? = socket.assigns.acquisition_eligible?
     chosen = socket.assigns.user_chose_source
+    act_source = socket.assigns.activity_source
 
     socket
     |> assign(:plot, AsyncResult.loading())
@@ -1044,7 +1126,9 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     |> assign(:acq_refreshing?, false)
     |> assign(:acq_refresh_pending?, false)
     |> start_async(:load_plot, fn ->
-      init_plot(secop_obj, plot_mode, plot_spec, acq_source, acq_eligible?, chosen)
+      secop_obj
+      |> init_plot(plot_mode, plot_spec, acq_source, acq_eligible?, chosen)
+      |> with_activity(act_source, plot_mode)
     end)
   end
 
@@ -1072,12 +1156,16 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   defp start_acquisition_refresh(socket) do
     source = socket.assigns.acquisition_source
     from_ms = socket.assigns.live_range_from
+    act_source = socket.assigns.activity_source
+    plot = async_result_value(socket.assigns.plot)
 
     socket
     |> assign(:acq_refreshing?, true)
     |> assign(:acq_refresh_pending?, false)
     |> start_async(:refresh_acquisition, fn ->
-      Window.fetch_acquisition_replace(source, from_ms, nil)
+      source
+      |> Window.fetch_acquisition_replace(from_ms, nil)
+      |> add_activity(plot, act_source, {from_ms, nil})
     end)
   end
 
@@ -1121,4 +1209,96 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   end
 
   defp push_gap_events(socket, _plot), do: assign(socket, :gap_events, [])
+
+  # -- the activity strip (SecantService.PlotDB.Activity) ------------------------
+
+  defp with_activity(loaded, nil, _plot_mode), do: loaded
+
+  defp with_activity({source, plot}, act_source, plot_mode),
+    do: {source, Activity.put(plot, act_source, Activity.load_window(plot_mode))}
+
+  defp add_activity(%{} = reply, %{} = plot, act_source, window),
+    do: Map.merge(reply, Activity.reply(plot, act_source, window))
+
+  defp add_activity(reply, _plot, _act_source, _window), do: reply
+
+  # the state in force at the end of a load: its last entry, if open
+  defp seed_activity(socket, %{option: %{_activity: %{entries: entries}}}) do
+    state =
+      case List.last(entries) do
+        [t0, nil, s, _] when s in ["acq", "held", "idle"] ->
+          %{state: String.to_existing_atom(s), since: t0}
+
+        _ ->
+          Activity.unknown()
+      end
+
+    assign(socket, :activity_state, state)
+  end
+
+  defp seed_activity(socket, _plot), do: assign(socket, :activity_state, Activity.unknown())
+
+  # Status reports and recording stops for the strip, in arrival order:
+  # applied once the plot has loaded, queued while it loads.
+  defp activity_event(socket, event) do
+    cond do
+      socket.assigns[:plot_mode] != :live or not socket.assigns[:plottable] ->
+        socket
+
+      socket.assigns.plot.loading || socket.assigns[:rebuilding_plot] ->
+        update(socket, :activity_events, &(&1 ++ [event]))
+
+      not socket.assigns.plot.ok? ->
+        socket
+
+      match?(%{option: %{_activity: _}}, socket.assigns.plot.result) ->
+        apply_activity(socket, event)
+
+      true ->
+        socket
+    end
+  end
+
+  defp push_activity_events(socket, %{option: %{_activity: _}}) do
+    socket.assigns.activity_events
+    |> Enum.reduce(assign(socket, :activity_events, []), &apply_activity(&2, &1))
+  end
+
+  defp push_activity_events(socket, _plot), do: assign(socket, :activity_events, [])
+
+  defp apply_activity(socket, event) do
+    old = socket.assigns.activity_state
+
+    {new, closed} =
+      case event do
+        {:status, reading} -> Activity.step(old, reading)
+        {:stopped, ms} -> Activity.stop(old, ms)
+      end
+
+    socket = assign(socket, :activity_state, new)
+
+    if new == old do
+      socket
+    else
+      push_event(socket, "activity-chart-#{socket.assigns.id}", %{
+        closed: closed,
+        open: Activity.open_entry(new)
+      })
+    end
+  end
+
+  # After a reconnect the node sends its values again, with the times they
+  # last changed: a status from before recording stopped holds from when it
+  # came, not from before the gap.
+  defp after_stop({ms, code, text}, stopped_at) when is_integer(stopped_at) and ms < stopped_at,
+    do: {System.os_time(:millisecond), code, text}
+
+  defp after_stop(reading, _stopped_at), do: reading
+
+  # a status report `[[code, text | _], qualifiers]` as `{ms, code, text}`
+  defp status_reading([[code, text | _], qualifiers]),
+    do: {DateTime.to_unix(AcqCommon.at(qualifiers), :millisecond), code, text}
+
+  defp status_reading([[code], qualifiers]), do: status_reading([[code, nil], qualifiers])
+  defp status_reading(_report), do: nil
 end
