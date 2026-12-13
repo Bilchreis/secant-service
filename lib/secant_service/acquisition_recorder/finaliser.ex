@@ -390,18 +390,18 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     by_role =
       chunks |> Enum.filter(&(&1.acquisition == acquisition)) |> Enum.group_by(& &1.role)
 
-    cut =
-      by_role
-      |> Enum.map(fn {_role, cs} -> Decode.joined_end(cs) end)
-      |> Enum.min(fn -> 0 end)
+    # every channel keeps all of its samples: channels need not have the same
+    # number of them (some get a sample only for some records)
+    lens =
+      for {_role, [first | _] = cs} <- by_role,
+          do: Enum.drop(first.len, -1) ++ [Decode.joined_end(cs)]
 
-    lens = for {_role, [first | _]} <- by_role, do: Enum.drop(first.len, -1) ++ [cut]
     stride = Common.common_stride(lens)
 
     stored =
       for channel <- channels,
           Map.has_key?(by_role, channel.role),
-          data = join_channel(cycle.id, channel, acquisition, cut, deadline),
+          data = join_channel(cycle.id, channel, acquisition, deadline),
           data != nil,
           row = Common.channel_row(cycle.id, channel, data, stride),
           :ok == Common.store_row(row, deadline),
@@ -443,7 +443,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
   end
 
-  defp join_channel(cycle_id, channel, acquisition, cut, deadline) do
+  defp join_channel(cycle_id, channel, acquisition, deadline) do
     read = fn ->
       SecNodes.acquisition_chunks(cycle_id,
         query: [filter: [role: channel.role, acquisition: acquisition]],
@@ -452,7 +452,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
 
     case Common.retrying(read, deadline, "read #{channel.role} of cycle #{cycle_id}") do
-      {:ok, chunks} -> chunks |> Decode.join() |> Decode.take(cut)
+      {:ok, chunks} -> Decode.join(chunks)
       :error -> nil
     end
   end

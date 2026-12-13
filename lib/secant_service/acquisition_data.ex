@@ -64,9 +64,14 @@ defmodule SecantService.AcquisitionData do
   thinned copies (at most ~20 000 rows) unless `full: true`. A sample whose
   time is not a number (NaN) is left out; other values that are NaN are nil.
 
+  Channels need not have the same number of samples (some get one only for
+  some records), so the channels of a complete cycle line up by index only
+  when their lengths match. Unfinished and incomplete cycles are cut at their
+  shortest channel, since their channels may lack the latest samples.
+
   Errors: `:not_found` (no such cycle), `:no_time_channel` (no `t` channel
   stored), `:not_aligned` (a channel of `roles` is missing, not
-  one-dimensional, or — for finalised cycles — of another length).
+  one-dimensional, or — for complete cycles — of another length).
   """
   def aligned_rows(cycle_id, roles, opts \\ []) when is_list(roles) do
     full? = Keyword.get(opts, :full, false)
@@ -255,7 +260,7 @@ defmodule SecantService.AcquisitionData do
       |> Ash.Query.load([column])
       |> Ash.read!()
 
-    decode_channel_data_rows(rows, roles, column)
+    decode_channel_data_rows(rows, roles, column, cycle)
   end
 
   defp load_single_cycle(cycle, roles, full?) do
@@ -313,7 +318,7 @@ defmodule SecantService.AcquisitionData do
 
     Map.new(cycles, fn cycle ->
       rows = Map.get(rows_by_cycle, cycle.id, [])
-      {cycle.id, decode_channel_data_rows(rows, roles, column)}
+      {cycle.id, decode_channel_data_rows(rows, roles, column, cycle)}
     end)
   end
 
@@ -341,14 +346,19 @@ defmodule SecantService.AcquisitionData do
     end)
   end
 
-  defp decode_channel_data_rows(rows, roles, column) do
+  # Channels need not have the same number of samples, so those of a complete
+  # cycle line up by index only when their lengths match. An incomplete
+  # cycle's channels may lack their last samples: they are cut at the
+  # shortest of them.
+  defp decode_channel_data_rows(rows, roles, column, cycle) do
     by_role = Map.new(rows, &{&1.role, &1})
+    cut? = cycle.complete != true
 
     with {:ok, t} <- fetch_time(by_role),
          {:ok, channels} <- fetch_channels(by_role, roles),
-         :ok <- aligned([t | channels], column) do
+         :ok <- aligned([t | channels], column, cut?) do
       unique = Enum.uniq_by([t | channels], & &1.role)
-      numbers_by_role = Map.new(unique, &{&1.role, numbers(&1, column)})
+      numbers_by_role = unique |> Map.new(&{&1.role, numbers(&1, column)}) |> cut_at_shortest()
 
       thinned? =
         column == :thin and
@@ -607,13 +617,18 @@ defmodule SecantService.AcquisitionData do
     if Enum.all?(channels), do: {:ok, channels}, else: {:error, :not_aligned}
   end
 
-  defp aligned(channels, column) do
+  defp aligned(channels, column, cut?) do
     one_dimensional? = Enum.all?(channels, &match?([_], &1.len))
+    readable? = Enum.all?(channels, &(column == :data or is_binary(&1.thin)))
+    same_length? = cut? or match?([_], channels |> Enum.map(& &1.len) |> Enum.uniq())
 
-    lengths =
-      channels |> Enum.map(&{&1.len, column == :data or is_binary(&1.thin)}) |> Enum.uniq()
+    if one_dimensional? and readable? and same_length?, do: :ok, else: {:error, :not_aligned}
+  end
 
-    if one_dimensional? and match?([{_, true}], lengths), do: :ok, else: {:error, :not_aligned}
+  # all channels thinned with one stride, so their first n values line up
+  defp cut_at_shortest(numbers_by_role) do
+    n = numbers_by_role |> Map.values() |> Enum.map(&length/1) |> Enum.min(fn -> 0 end)
+    Map.new(numbers_by_role, fn {role, values} -> {role, Enum.take(values, n)} end)
   end
 
   defp numbers(channel, :thin), do: Decode.to_numbers("<f8", channel.thin)

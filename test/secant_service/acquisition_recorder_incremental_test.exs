@@ -598,7 +598,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
   end
 
   @tag :capture_log
-  test "a cycle ended early is cut at its shortest channel", ctx do
+  test "a cycle ended early keeps every channel's samples and is read up to its shortest", ctx do
     pid = start_recorder(ctx)
     status(ctx, pid, 100, @t0)
     status(ctx, pid, 300, @t0 + 1)
@@ -611,9 +611,11 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     poll(pid)
 
     assert [old, _new] = cycles(ctx, pid)
-    assert %{state: :done, complete: false, sample_count: 5} = old
+    assert %{state: :done, complete: false, sample_count: 8} = old
     assert {:ok, rows} = AcquisitionData.aligned_rows(old.id, ["u", "i"])
     assert length(rows) == 5
+    assert {:ok, rows} = AcquisitionData.aligned_rows(old.id, ["u"])
+    assert length(rows) == 8
   end
 
   test "a channel that gave its last sample stays done when a later poll fails", ctx do

@@ -148,13 +148,11 @@ defmodule SecantService.AcquisitionRecorder.Common do
 
   # -- channel storage, thinning & summaries -------------------------------------
 
-  # `whole?`: every stored channel holds all of its samples
+  # `whole?`: every stored channel holds all of its samples. Channels need not
+  # have the same number of samples: `sample_count` is the most any has.
   def summary(channels, stored, whole?) do
     sample_count =
-      case stored |> Enum.map(fn {_channel, row} -> row.len end) |> Enum.uniq() do
-        [[n]] -> n
-        _ -> nil
-      end
+      stored |> Enum.map(fn {_channel, row} -> List.last(row.len) end) |> Enum.max(fn -> nil end)
 
     %{
       complete: whole? and length(stored) == length(channels) and channels != [],

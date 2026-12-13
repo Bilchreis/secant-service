@@ -1011,9 +1011,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     roles = Enum.map(state.channels, & &1.role)
     pos = res.pos || active.pos
 
+    # the most samples any channel has: channels need not have the same number
     sample_count =
       if pos != nil and roles != [] and Enum.all?(roles, &Map.has_key?(pos, &1)),
-        do: roles |> Enum.map(&pos[&1]) |> Enum.min(),
+        do: roles |> Enum.map(&pos[&1]) |> Enum.max(),
         else: active.sample_count
 
     updated = %{

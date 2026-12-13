@@ -15,6 +15,7 @@ defmodule SecantService.AcquisitionDataTest do
     ended_at = Keyword.get(opts, :ended_at)
     acquisition = Keyword.get(opts, :acquisition)
     state = Keyword.get(opts, :state, :done)
+    complete = Keyword.get(opts, :complete, false)
     controller = Keyword.get(opts, :controller, "queue")
 
     sample_count =
@@ -34,6 +35,7 @@ defmodule SecantService.AcquisitionDataTest do
         ended_at: ended_at,
         acquisition: acquisition,
         sample_count: sample_count,
+        complete: complete,
         state: state
       })
 
@@ -86,9 +88,25 @@ defmodule SecantService.AcquisitionDataTest do
     assert t1 == @start_us + 500_000
   end
 
-  test "channels of different lengths are not aligned" do
-    cycle = cycle(%{"t" => [0.0, 0.5], "u" => [1.0]})
+  test "channels of different lengths in a complete cycle are not aligned" do
+    cycle = cycle(%{"t" => [0.0, 0.5], "u" => [1.0]}, complete: true)
     assert {:error, :not_aligned} = AcquisitionData.aligned_rows(cycle.id, ["u"])
+  end
+
+  test "a channel with fewer samples leaves the others of a complete cycle alone" do
+    cycle =
+      cycle(%{"t" => [0.0, 0.5, 1.0], "u" => [1.0, 1.1, 1.2], "index" => [1]}, complete: true)
+
+    assert {:ok, [_, _, _]} = AcquisitionData.aligned_rows(cycle.id, ["u"])
+    assert {:ok, [_, _, _]} = AcquisitionData.aligned_rows(cycle.id, ["u"], full: true)
+  end
+
+  test "an incomplete cycle is read up to its shortest channel" do
+    cycle = cycle(%{"t" => [0.0, 0.5, 1.0], "u" => [1.0, 1.1]})
+
+    assert {:ok, [[@start_us, 1.0], [t1, 1.1]]} = AcquisitionData.aligned_rows(cycle.id, ["u"])
+    assert {:ok, [_, _]} = AcquisitionData.aligned_rows(cycle.id, ["u"], full: true)
+    assert t1 == @start_us + 500_000
   end
 
   test "a missing channel is not aligned" do
