@@ -7,8 +7,9 @@ import {
   arrayLineColor,
   escHtml,
   formatAxisNumber,
+  formatTime,
 } from "./common";
-import { indexTick } from "./labels.mjs";
+import { indexText, indexTick } from "./labels.mjs";
 
 export const Arrays = {
   // the array is wider than the chart has room for
