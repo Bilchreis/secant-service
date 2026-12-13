@@ -113,7 +113,7 @@ Start after `mark-acquisition-activity` is archived (design.md, Risks).
   - "Recording" opens the history view at the same interval;
   - "System view" from there opens it again;
   - opening another node's history view shows its whole session.
-- [ ] 6.2 Run `mix precommit` and fix anything it reports.
+- [x] 6.2 Run `mix precommit` and fix anything it reports.
 
 ## 7. Review fixes (PR #268)
 
