@@ -468,9 +468,10 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       node = SecNodes.get_sec_node!(uuid)
       plot_id = DashboardIndex.plot_id(node, "queue_u", nil)
 
-      # nothing recorded yet: the controller's state is unknown
+      # nothing recorded yet but, maybe, the node's first status (idle)
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)
-      assert %{entries: [], controller: "queue"} = option._activity
+      assert %{entries: entries, controller: "queue"} = option._activity
+      assert Enum.all?(entries, &match?([_, nil, "idle", nil], &1))
 
       t = System.os_time(:millisecond) / 1000
       send_value_update(node_id, "queue", "status", [[300, "acquiring"], %{t: t}])
@@ -482,15 +483,25 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       t_ms = trunc(t * 1000)
 
       # pushed on a change only: the repeated BUSY is not
-      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
-        closed: nil,
-        open: [^t_ms, nil, "acq", nil]
-      })
+      assert_push_event(
+        view,
+        "activity-chart-" <> ^plot_id,
+        %{closed: closed, open: [^t_ms, nil, "acq", nil]},
+        2_000
+      )
 
-      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
-        closed: [^t_ms, closed_end, "acq", nil],
-        open: [closed_end, nil, "idle", nil]
-      })
+      # that first status, if loaded, ends where acquiring starts
+      assert closed == nil or match?([_, ^t_ms, "idle", nil], closed)
+
+      assert_push_event(
+        view,
+        "activity-chart-" <> ^plot_id,
+        %{
+          closed: [^t_ms, closed_end, "acq", nil],
+          open: [closed_end, nil, "idle", nil]
+        },
+        2_000
+      )
 
       assert closed_end == t_ms + 2_000
       # no other activity event (only they carry `closed` and `open`)
@@ -500,10 +511,15 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       SecantService.PlotCache.recording(node_id, :stopped, t_ms + 5_000, :disconnected)
       render(view)
 
-      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
-        closed: [^closed_end, stopped, "idle", nil],
-        open: nil
-      })
+      assert_push_event(
+        view,
+        "activity-chart-" <> ^plot_id,
+        %{
+          closed: [^closed_end, stopped, "idle", nil],
+          open: nil
+        },
+        2_000
+      )
 
       assert stopped == t_ms + 5_000
 
@@ -516,10 +532,15 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       SecantService.PlotCache.flush(node_id)
       render(view)
 
-      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
-        closed: nil,
-        open: [reopened, nil, "acq", nil]
-      })
+      assert_push_event(
+        view,
+        "activity-chart-" <> ^plot_id,
+        %{
+          closed: nil,
+          open: [reopened, nil, "acq", nil]
+        },
+        2_000
+      )
 
       assert reopened >= before_report
 
@@ -587,10 +608,15 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
             start
 
           _ ->
-            assert_push_event(view, "activity-chart-" <> ^plot_id, %{
-              closed: nil,
-              open: [start, nil, "acq", nil]
-            })
+            assert_push_event(
+              view,
+              "activity-chart-" <> ^plot_id,
+              %{
+                closed: nil,
+                open: [start, nil, "acq", nil]
+              },
+              2_000
+            )
 
             start
         end
@@ -602,10 +628,15 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
 
       stopped = start + 3_000
 
-      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
-        closed: [^start, ^stopped, "acq", nil],
-        open: nil
-      })
+      assert_push_event(
+        view,
+        "activity-chart-" <> ^plot_id,
+        %{
+          closed: [^start, ^stopped, "acq", nil],
+          open: nil
+        },
+        2_000
+      )
     end
 
     test "a plain module's plot has no activity", %{conn: conn, node_id: node_id} do

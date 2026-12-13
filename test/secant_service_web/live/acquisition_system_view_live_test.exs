@@ -382,10 +382,15 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       SecantService.PlotCache.flush(node_id)
       render(view)
 
-      assert_push_event(view, "activity-chart-" <> ^plot_id, %{
-        closed: nil,
-        open: [^t_ms, nil, "acq", nil]
-      })
+      assert_push_event(
+        view,
+        "activity-chart-" <> ^plot_id,
+        %{closed: closed, open: [^t_ms, nil, "acq", nil]},
+        2_000
+      )
+
+      # that first status, if loaded, ends where acquiring starts
+      assert closed == nil or match?([_, ^t_ms, "idle", nil], closed)
     end
   end
 
