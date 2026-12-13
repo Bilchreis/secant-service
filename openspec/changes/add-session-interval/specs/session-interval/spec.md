@@ -58,6 +58,17 @@ The session bar SHALL offer a date+time picker for the interval's start and one 
 - **WHEN** the user drags the brush
 - **THEN** both pickers show the new start and end
 
+### Requirement: A typed time takes effect when it is done
+An entry in a picker SHALL take effect when the user leaves the picker or presses Enter, not while it is typed, and the picker SHALL then show the interval as it became.
+
+#### Scenario: Typing part by part
+- **WHEN** the interval is 15:40–16:00 and the user types 16 as the start's hour, then 05 as its minutes, then presses Enter
+- **THEN** the interval is 16:05–16:25, and nothing changed before Enter
+
+#### Scenario: A clamped entry
+- **WHEN** the session ends at 16:12, the interval is 15:40–16:00, and the user enters 16:05 as the start and leaves the picker
+- **THEN** the start picker shows 15:52
+
 ### Requirement: Presets
 The session bar SHALL offer the widths 10 min, 1 h, 6 h and 1 d, each only when shorter than the session, and "all", which makes the interval the whole session. On a system view a width SHALL centre on the chosen time. In the history view it SHALL keep the interval's centre, but from the whole session it SHALL end at the session's end. The result SHALL be kept inside the session.
 
@@ -91,6 +102,17 @@ In the history view, the time axis of the module plot, or of the plotted paramet
 #### Scenario: Plot without a time axis
 - **WHEN** the plotted parameter is drawn as an x–y plot, or as a long array's latest reading
 - **THEN** the plot is drawn as before, and the interval stays as it was
+
+### Requirement: The history view's plot spans the session
+In the history view, the plot's time axis SHALL span the whole session, and any readings beyond it, so that an interval reaching past a module's readings is shown as it is, its stretch without readings empty.
+
+#### Scenario: Interval past the readings
+- **WHEN** a module's last reading is at 15:50, in a session ending at 16:12, and the interval is 16:02–16:12
+- **THEN** the plot shows 16:02–16:12, without readings, and the bar and the address keep 16:02–16:12
+
+#### Scenario: The whole session
+- **WHEN** the interval is the whole session and a module recorded only from 10:00 in a session from 08:00
+- **THEN** the plot's time axis starts at 08:00
 
 ### Requirement: The interval across modules
 In the history view the interval SHALL stay the same when the user selects another module or plots another parameter of the same session, and the newly shown plot SHALL open at the interval.

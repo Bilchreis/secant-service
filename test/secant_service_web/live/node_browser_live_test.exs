@@ -581,6 +581,12 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
                Jason.encode!([[ms("2026-03-02T12:00:00Z"), ms("2026-03-02T13:00:00Z")]])
 
       assert attr(view, "#history-panel", "data-session-interval") == ""
+      # the plot's time axis spans the session
+      assert attr(view, "#history-panel", "data-session-start") ==
+               to_string(ms("2026-03-02T08:00:00Z"))
+
+      assert attr(view, "#history-panel", "data-session-end") ==
+               to_string(ms("2026-03-02T17:00:00Z"))
     end
 
     test "an interval in the address goes to the bar and the plot's host" do

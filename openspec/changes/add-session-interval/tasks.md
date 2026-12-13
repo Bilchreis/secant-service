@@ -115,6 +115,13 @@ Start after `mark-acquisition-activity` is archived (design.md, Risks).
   - opening another node's history view shows its whole session.
 - [ ] 6.2 Run `mix precommit` and fix anything it reports.
 
+## 7. Review fixes (PR #268)
+
+- [x] 7.1 Span the history plot's time axis over the session, widened to readings beyond it (`plotBounds`, `boundAxes`), and redraw it when the session grew past it. ECharts slid an interval past a module's readings back onto them. Mark the redraw's restored window as the plot's own. Extend `interval.test.mjs`.
+- [x] 7.2 Apply a typed time when the picker is left or Enter pressed, and show the interval as it became on leaving.
+- [x] 7.3 Read the session's spans again on a module switch and before a cycle's action, so a cycle after the page opened is not clamped away. Extend `node_browser_acquisitions_test.exs`.
+- [x] 7.4 Ignore malformed `"interval_end"` and `"cycle_interval"` events instead of crashing.
+
 ## Workflow follow-up
 
 - Archive the change after review and merge, and sync the `session-interval`, `system-view-history` and `acquisition-cycle-browser` specs.

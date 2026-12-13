@@ -94,6 +94,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   @impl true
   def handle_event("select_module", %{"module" => module}, socket) do
+    # the next plot spans the session as it is now (a recording one grew)
+    socket = refresh_session_range(socket)
     {:noreply, push_patch(socket, to: page_path(socket, module))}
   end
 
@@ -110,6 +112,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     end
   end
 
+  def handle_event("interval_end", _params, socket), do: {:noreply, socket}
+
   @impl true
   def handle_event("plot_parameter", %{"param" => param}, socket) do
     plot_param = if param in ["", socket.assigns.plot_param], do: nil, else: param
@@ -118,15 +122,13 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   # a cycle's time as the interval: from its start to its end, or to the
   # session's end while it runs
-  def handle_event("cycle_interval", %{"from" => from} = params, socket) do
-    with range when range != :none <- socket.assigns.session_range,
-         {from, ""} <- Integer.parse(from) do
-      to =
-        case Integer.parse(params["to"] || "") do
-          {to, ""} -> to
-          _ -> range.end
-        end
+  # (the session as it is now: a cycle can have started after the page opened)
+  def handle_event("cycle_interval", params, socket) do
+    socket = refresh_session_range(socket)
 
+    with range when range != :none <- socket.assigns.session_range,
+         from when is_integer(from) <- parse_ms(params["from"]) do
+      to = parse_ms(params["to"]) || range.end
       interval = SessionInterval.clamp({from, to}, range)
 
       {:noreply,
@@ -394,6 +396,21 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   # The session's timeline from its recording spans (one query), as a system
   # view has it: `:none` without spans, or when they cannot be read.
+  defp parse_ms(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {ms, ""} -> ms
+      _ -> nil
+    end
+  end
+
+  defp parse_ms(_value), do: nil
+
+  # a session still recording ends later now than when the page opened
+  defp refresh_session_range(%{assigns: %{session_range: :none}} = socket), do: socket
+
+  defp refresh_session_range(socket),
+    do: assign(socket, :session_range, session_range(socket.assigns.node))
+
   defp session_range(nil), do: :none
 
   defp session_range(node) do

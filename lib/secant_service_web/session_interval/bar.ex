@@ -99,14 +99,21 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           this.track.addEventListener("keyup", () => this.gesture?.key && this.endGesture());
           this.track.addEventListener("blur", () => this.gesture?.key && this.endGesture());
 
-          this.fromInput.addEventListener("change", () => {
-            const t = fromLocalInput(this.fromInput.value);
-            this.commit(pickStart(t, this.local.from, this.local.to, this.start, this.end));
-          });
-          this.toInput.addEventListener("change", () => {
-            const t = fromLocalInput(this.toInput.value);
-            this.commit(pickEnd(t, this.local.from, this.local.to, this.start, this.end));
-          });
+          // a typed time counts once the field is left or Enter pressed: the
+          // browser reports every edited part of it (the hour before the
+          // minutes), and each would move the interval
+          for (const input of [this.fromInput, this.toInput]) {
+            input.addEventListener("keydown", (e) => {
+              if (e.key !== "Enter") return;
+              e.preventDefault();
+              this.pick(input);
+            });
+            // the field shows the interval again, as clamped or moved
+            input.addEventListener("blur", () => {
+              this.pick(input);
+              this.draw();
+            });
+          }
           for (const button of this.presets) {
             button.addEventListener("click", () => {
               const width = button.dataset.preset === "" ? null : Number(button.dataset.preset);
@@ -302,6 +309,18 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           this.gesture = null;
           clearTimeout(this.throttle);
           this.pushEvent("interval_end", this.local);
+        },
+
+        // the time typed in a picker, unless it is the one shown (to the
+        // second: Chrome gives 16:03:00 as 16:03)
+        pick(input) {
+          const shown = input === this.fromInput ? this.local.from : this.local.to;
+          const t = fromLocalInput(input.value);
+          if (t !== null && Math.floor(t / 1000) === Math.floor(shown / 1000)) return;
+          const pickIt = input === this.fromInput ? pickStart : pickEnd;
+          const next = pickIt(t, this.local.from, this.local.to, this.start, this.end);
+          if (next.from === this.local.from && next.to === this.local.to) return;
+          this.commit(next);
         },
 
         // a single change (a typed time, a preset)

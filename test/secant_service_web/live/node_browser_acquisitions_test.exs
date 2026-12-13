@@ -385,6 +385,48 @@ defmodule SecantServiceWeb.NodeBrowserAcquisitionsTest do
                 to_string(ms(DateTime.add(@t0, -30, :minute)))}
     end
 
+    test "a cycle after the session the page opened on uses the session as it is now" do
+      node = recorded_node()
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+      # the node recorded again after the page opened, 12:30-13:30, and a
+      # cycle ran then
+      record_span!(node, DateTime.add(@t0, 150, :minute), DateTime.add(@t0, 210, :minute))
+      from = ms(DateTime.add(@t0, 160, :minute))
+      to = ms(DateTime.add(@t0, 170, :minute))
+
+      render_click(view, "cycle_interval", %{"from" => to_string(from), "to" => to_string(to)})
+
+      assert_push_event(view, "session-interval", %{from: ^from, to: ^to})
+      assert bar_interval(view) == {to_string(from), to_string(to)}
+    end
+
+    test "malformed times leave the interval as it is" do
+      node = recorded_node()
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+      whole = bar_interval(view)
+
+      for params <- [%{"from" => "soon"}, %{"from" => 1}, %{"from" => ["1"]}, %{}] do
+        render_click(view, "cycle_interval", params)
+      end
+
+      for params <- [%{"from" => "1", "to" => "2"}, %{}] do
+        render_click(view, "interval_end", params)
+      end
+
+      assert bar_interval(view) == whole
+    end
+
+    test "an end it cannot read is the session's end" do
+      node = recorded_node()
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+      render_click(view, "cycle_interval", %{"from" => to_string(ms(@t0)), "to" => ["2"]})
+
+      assert bar_interval(view) ==
+               {to_string(ms(@t0)), to_string(ms(DateTime.add(@t0, 2, :hour)))}
+    end
+
     test "a session without recording spans offers no such action" do
       node = acquisition_node()
       finished = done(node, [])

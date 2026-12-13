@@ -92,24 +92,25 @@ Events and their effects:
 
 `NodeBrowserLive.Index`:
 
-- reads the session's spans once at mount (`SecNodes.spans_of_session/1`) and builds `session_range` with `Gaps.from_spans/2` and `History.range/3` (no readings: `nil`, `nil`). Without spans it is `:none`: no bar, `from`/`to` ignored, ⇄ kept;
+- reads the session's spans at mount, and again on a module switch and before a cycle's action (a session still recording has grown since; `SecNodes.spans_of_session/1`), and builds `session_range` with `Gaps.from_spans/2` and `History.range/3` (no readings: `nil`, `nil`). Without spans it is `:none`: no bar, `from`/`to` ignored, ⇄ kept;
 - parses `from`/`to` in `handle_params` into `interval`;
 - `push_patch`es `?module=…&from=…&to=…` (`replace: true`) on `"interval_end"`;
 - keeps `query(interval)` on every module switch, on its system-definitions reload, and on `view_paths`. Those become a function of the interval at render instead of a mount-time map.
 
-It wraps the module panel in a host carrying `data-session-interval="from,to"` (empty for the whole session).
+It wraps the module panel in a host carrying `data-session-interval="from,to"` (empty for the whole session), and the session's `data-session-start` and `data-session-end`.
 
 The chart hook gets a small mixin, `assets/js/charts/interval.mjs`, modelled on `cursor.mjs`:
 
 - **Host:** `_intervalOn()` is true for a window-fetching plot inside `[data-session-interval]`.
+- **Time axis:** the plot's time axes span the session, widened to any readings beyond it (`plotBounds`, applied with the system view's `boundAxes`). ECharts slides a `dataZoom` window that leaves the axis back onto it, keeping its width (checked against ECharts 6.1): on an axis of the readings alone, an interval past a module's last reading would show earlier readings under the bar's times, and the next pan would write that shifted window into the address. On a session-wide axis every interval is shown as asked, a stretch without readings as empty. When the session has grown past the axis since the plot was drawn, the plot is drawn again before it zooms.
 - **Plot opens:** after the initial option is applied, it reads the host's attribute and dispatches `dataZoom` with `startValue`/`endValue`, under an `_ownZoom`-style flag. The normal `_onWindowMoved` then fetches the detail.
 - **Bar → plot:** the bar hook dispatches a `window` CustomEvent, `session-interval` `{from, to}` (`null` meaning the whole session). The plot applies it the same way, with `start: 0, end: 100` for `null`.
-- **Plot → bar:** in the `datazoom` / `restore` handler, unless the move is its own, the plot dispatches `session-interval:plot` with the visible window, or `null` when the zoom is 0–100 %. The bar redraws, then pushes `"interval_end"` debounced by 250 ms (the same delay as the window fetch).
+- **Plot → bar:** in the `datazoom` / `restore` handler, unless the move is its own (its opening zoom, the bar's interval, or a redraw restoring its window), the plot dispatches `session-interval:plot` with the visible window, or `null` when it shows the whole axis. The bar redraws, then pushes `"interval_end"` debounced by 250 ms (the same delay as the window fetch).
 - **Server-originated changes:** the acquisitions button and browser back/forward. The server `push_event`s `"session-interval"` to the bar, which forwards it to the plot. The bar is the client-side hub, so there is one path into the plot.
 - **Slider:** `HistoryDB` gets a `range_slider` attr (default `true`), passed through `ModuleDetail`, that hides the ⇄ button. `Index` sets it to `false` when it shows the bar.
 
 *Alternatives:*
-- **Bounding the plot's time axis to the session**, like `boundAxes` in the system view: rejected for now. It changes the default view of every history plot, and readings stamped before the first span would be cut off. ECharts clamps a `dataZoom` outside the data to the data, which is what the spec's "whole session" means for a plot.
+- **Cutting the interval to the plot's readings** instead of widening the axis: rejected. The plot would show less than the bar says, and an interval with no readings at all has no window to show.
 - **Every interval change through the server and back as a `push_event`:** rejected. It is a round trip per brush step, and the plot already zooms locally.
 
 ### 5. Acquisitions row: a server event
@@ -120,6 +121,8 @@ Each row gets a small button (`phx-click="cycle_interval"`) carrying the cycle's
 
 - **A module click right after a wheel zoom**, inside the 250 ms debounce, opens the next plot at the old interval. → The bar flushes its pending `"interval_end"` on `pointerdown` anywhere outside the plot, and LiveView handles events in order, so the click sees the new interval. The cost of a miss is one stale plot, fixed by the next zoom.
 - **The sticky controls on the system view grow** by about 60 px (overview, pickers, presets). → Keep the overview at 12 px and put the pickers and presets on one wrapping row with the play controls.
+- **A history plot's whole view shows the whole session**, with empty stretches where a module has no readings. → It lines up with the bar above it, and readings outside the session still show.
+- **A typed time applies when the picker is left or Enter pressed**, not on each `change`: Chrome reports every edited part of a `datetime-local` field, and an hour typed before its minutes would move the interval.
 - **`datetime-local` behaves differently across browsers:** Firefox has no time popup, Safari < 14.1 had no picker. → Typing always works, and the brush and presets remain.
 - **The session's end differs slightly between pages.** The history view uses spans only, while the system view also extends the end to the last reading of its parameters (node clock ahead). → `parse` clamps a carried interval into each page's own range, so a carried interval at most loses a few seconds at the end.
 - **Conflicts with `mark-acquisition-activity`** in `echarts_chart.js`. → Start after it is archived. The new mixin is a separate file with two call sites.

@@ -279,7 +279,8 @@ export const EChartsChart = {
     const current = fresh ? {} : this._chart.getOption() || {};
     const shown = !fresh && this._windowFetch ? this._visibleWindow() : null;
     // a system view's plot spans its session, not only its readings
-    const full = (this._cursorOn() && this._cursorBounds()) || this._overviewExtent();
+    // (in the history view too, ./interval.mjs)
+    const full = (this._cursorOn() && this._cursorBounds()) || this._intervalBounds() || this._overviewExtent();
     const legend = (current.legend || [])[0];
     const selected = legend && legend.selected;
     const slider = (current.dataZoom || []).some((dz) => dz && dz.type === "slider");
@@ -301,7 +302,10 @@ export const EChartsChart = {
     this._stacked = stackedSeries(option.series);
     if (slider) this._setSlider(true);
     if (shown && full && (shown[0] > full[0] || shown[1] < full[1])) {
-      this._chart.dispatchAction({ type: "dataZoom", startValue: shown[0], endValue: shown[1] });
+      // the same window again: nothing for the session bar to hear of
+      this._ownInterval(() =>
+        this._chart.dispatchAction({ type: "dataZoom", startValue: shown[0], endValue: shown[1] }),
+      );
     }
     this._bindHeatTooltip();
     // the buffers as they are now (the option holds the data of the load),
@@ -516,11 +520,11 @@ export const EChartsChart = {
     const composed = this._withBands(this._composeBase(option));
     // where the pointer finds a gap (./arrays.js) or the strip
     this._timeAxes = timeAxes(composed);
-    if (!this._gapsOn && !this._activityOn) return this._withCursor(composed);
+    if (!this._gapsOn && !this._activityOn) return this._withInterval(this._withCursor(composed));
     // the readout over a gap or the strip hides the axis tooltip by its class
     const visualMap = scopeVisualMap(composed.visualMap);
     const tooltip = composed.tooltip && { ...composed.tooltip, className: "sc-chart-tooltip" };
-    return this._withCursor({
+    return this._withInterval(this._withCursor({
       ...composed,
       ...(visualMap ? { visualMap } : {}),
       ...(tooltip ? { tooltip } : {}),
@@ -529,7 +533,7 @@ export const EChartsChart = {
         ...(this._gapsOn ? this._regionSeries(composed) : []),
         ...(this._activityOn ? this._activitySeries(composed) : []),
       ],
-    });
+    }));
   },
 
   // The data of each drawn series, from the buffers: as buffered, or one

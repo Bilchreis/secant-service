@@ -50,6 +50,8 @@
           :if={@selected_module}
           id="history-panel"
           data-session-interval={interval_host(@session_range, @interval)}
+          data-session-start={@session_range != :none && @session_range.start}
+          data-session-end={@session_range != :none && @session_range.end}
           class="min-w-0 flex-1 rounded-box border border-line bg-base-100 p-4"
         >
           <.module_detail
