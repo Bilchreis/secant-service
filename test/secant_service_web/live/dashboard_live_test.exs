@@ -649,5 +649,12 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     end
   end
 
+  test "a live plot keeps its time range slider", %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    {:ok, view, _html} = live(conn, path <> "&module=temp")
+    render_async(view, 5_000)
+    assert has_element?(view, "[id^='rangeslider-btn-']")
+  end
+
   defp escape(id), do: String.replace(id, ~r/([.:])/, "\\\\\\1")
 end

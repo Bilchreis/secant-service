@@ -538,6 +538,281 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
     end
   end
 
+  describe "the session interval" do
+    defp data(view, selector, name) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.attribute("data-" <> name)
+      |> List.first()
+    end
+
+    defp iso_ms(iso),
+      do: iso |> ms() |> DateTime.from_unix!(:millisecond) |> DateTime.to_iso8601()
+
+    defp assigned(view, key), do: Map.fetch!(:sys.get_state(view.pid).socket.assigns, key)
+
+    test "the detail track spans the interval, the session bar the whole session" do
+      node = session()
+      view = open(node, from: "2026-03-02T11:30:00Z", to: "2026-03-02T12:30:00Z")
+
+      assert data(view, "#history-timeline", "start") == to_string(ms("2026-03-02T11:30:00Z"))
+      assert data(view, "#history-timeline", "end") == to_string(ms("2026-03-02T12:30:00Z"))
+
+      assert data(view, "#history-timeline", "gaps") ==
+               Jason.encode!([[ms("2026-03-02T12:00:00Z"), ms("2026-03-02T12:30:00Z")]])
+
+      assert data(view, "#history-interval", "start") == to_string(ms("2026-03-02T08:00:00Z"))
+      assert data(view, "#history-interval", "end") == to_string(ms("2026-03-02T17:00:00Z"))
+      assert data(view, "#history-interval", "from") == to_string(ms("2026-03-02T11:30:00Z"))
+
+      # an interval without a time: the cursor at its end
+      wait_shown(view, "2026-03-02T12:30:00.000Z")
+    end
+
+    test "without an interval the detail track spans the whole session" do
+      view = open(session())
+      assert data(view, "#history-timeline", "start") == to_string(ms("2026-03-02T08:00:00Z"))
+      assert data(view, "#history-timeline", "end") == to_string(ms("2026-03-02T17:00:00Z"))
+      wait_shown(view, "2026-03-02T17:00:00.000Z")
+    end
+
+    test "a 20-minute interval of a long session gives a 20-minute detail track" do
+      view = open(session(), from: "2026-03-02T10:00:00Z", to: "2026-03-02T10:20:00Z")
+      start = String.to_integer(data(view, "#history-timeline", "start"))
+      stop = String.to_integer(data(view, "#history-timeline", "end"))
+      # keyboard steps are 1/200 of the track (assets/js/system_timeline.mjs): 6 s
+      assert div(stop - start, 200) == 6_000
+    end
+
+    test "a time outside the interval is put at its nearest end" do
+      view =
+        open(session(),
+          from: "2026-03-02T10:00:00Z",
+          to: "2026-03-02T10:20:00Z",
+          at: "2026-03-02T10:30:00Z"
+        )
+
+      wait_shown(view, "2026-03-02T10:20:00.000Z")
+
+      # scrubbing stays inside it too
+      render_hook(view, "scrub_end", %{"at" => ms("2026-03-02T09:00:00Z")})
+      wait_shown(view, "2026-03-02T10:00:00.000Z")
+    end
+
+    test "brushing away from the cursor brings it along, and the address follows" do
+      node = session()
+      view = open(node, at: "2026-03-02T10:05:00Z")
+      wait_shown(view, "2026-03-02T10:05:00.000Z")
+
+      from = ms("2026-03-02T11:00:00Z")
+      to = ms("2026-03-02T11:10:00Z")
+      render_hook(view, "interval", %{"from" => from, "to" => to})
+      wait_shown(view, "2026-03-02T11:00:00.000Z")
+      assert has_element?(view, "#sv-current", "11.0")
+      assert data(view, "#history-timeline", "start") == to_string(from)
+
+      render_hook(view, "interval_end", %{"from" => from, "to" => to})
+
+      assert_patch(
+        view,
+        history_path(node,
+          at: iso_ms("2026-03-02T11:00:00Z"),
+          from: iso_ms("2026-03-02T11:00:00Z"),
+          to: iso_ms("2026-03-02T11:10:00Z")
+        )
+      )
+    end
+
+    test "a new interval that holds the cursor leaves it where it is" do
+      node = session()
+      view = open(node, at: "2026-03-02T10:05:00Z")
+      wait_shown(view, "2026-03-02T10:05:00.000Z")
+
+      render_hook(view, "interval_end", %{
+        "from" => ms("2026-03-02T09:35:00Z"),
+        "to" => ms("2026-03-02T10:35:00Z")
+      })
+
+      assert_patch(
+        view,
+        history_path(node,
+          at: iso_ms("2026-03-02T10:05:00Z"),
+          from: iso_ms("2026-03-02T09:35:00Z"),
+          to: iso_ms("2026-03-02T10:35:00Z")
+        )
+      )
+
+      assert assigned(view, :wanted) == ms("2026-03-02T10:05:00Z")
+    end
+
+    test "the whole session as an interval leaves the address without one" do
+      node = session()
+      view = open(node, from: "2026-03-02T10:00:00Z", to: "2026-03-02T10:20:00Z")
+      wait_shown(view, "2026-03-02T10:20:00.000Z")
+
+      render_hook(view, "interval_end", %{
+        "from" => ms("2026-03-02T08:00:00Z"),
+        "to" => ms("2026-03-02T17:00:00Z")
+      })
+
+      assert_patch(view, history_path(node, at: iso_ms("2026-03-02T10:20:00Z")))
+      assert assigned(view, :interval) == nil
+    end
+
+    test "playing from the interval's end plays on from the cursor" do
+      _agent = clock()
+      view = open(session(), from: "2026-03-02T10:00:00Z", to: "2026-03-02T10:20:00Z")
+      wait_shown(view, "2026-03-02T10:20:00.000Z")
+
+      view |> element("#history-play") |> render_click()
+      assert %{at0: at0} = assigned(view, :playing)
+      assert at0 == ms("2026-03-02T10:20:00Z")
+    end
+
+    test "playing past the interval moves it on, keeping its width" do
+      agent = clock()
+      node = session()
+
+      view =
+        open(node,
+          from: "2026-03-02T10:00:00Z",
+          to: "2026-03-02T10:20:00Z",
+          at: "2026-03-02T10:15:00Z"
+        )
+
+      wait_shown(view, "2026-03-02T10:15:00.000Z")
+
+      # 60×: 6 s play 6 min, to 10:21
+      view |> element("#history-play") |> render_click()
+      advance_clock(agent, 6_000)
+      tick(view)
+      wait_shown(view, "2026-03-02T10:21:00.000Z")
+
+      assert assigned(view, :interval) == {ms("2026-03-02T10:21:00Z"), ms("2026-03-02T10:41:00Z")}
+      assert data(view, "#history-timeline", "start") == to_string(ms("2026-03-02T10:21:00Z"))
+
+      # pausing puts the moved interval into the address
+      render_click(view, "pause", %{})
+
+      assert_patch(
+        view,
+        history_path(node,
+          at: iso_ms("2026-03-02T10:21:00Z"),
+          from: iso_ms("2026-03-02T10:21:00Z"),
+          to: iso_ms("2026-03-02T10:41:00Z")
+        )
+      )
+    end
+
+    test "playing over a gap past the interval starts it where the cursor lands" do
+      agent = clock()
+
+      view =
+        open(session(),
+          from: "2026-03-02T11:50:00Z",
+          to: "2026-03-02T12:00:00Z",
+          at: "2026-03-02T11:55:00Z"
+        )
+
+      wait_shown(view, "2026-03-02T11:55:00.000Z")
+      view |> element("#history-speed-600") |> render_click()
+      view |> element("#history-play") |> render_click()
+
+      # 600×: 1 s plays 10 min of recorded time, 5 before the gap 12–13, 5 after
+      advance_clock(agent, 1_000)
+      tick(view)
+      wait_shown(view, "2026-03-02T13:05:00.000Z")
+      assert assigned(view, :interval) == {ms("2026-03-02T13:05:00Z"), ms("2026-03-02T13:15:00Z")}
+    end
+
+    test "near the end of the session the moved interval ends at the end" do
+      agent = clock()
+      node = session()
+
+      view =
+        open(node,
+          from: "2026-03-02T16:40:00Z",
+          to: "2026-03-02T16:50:00Z",
+          at: "2026-03-02T16:45:00Z"
+        )
+
+      wait_shown(view, "2026-03-02T16:45:00.000Z")
+      view |> element("#history-play") |> render_click()
+      advance_clock(agent, 10_000)
+      tick(view)
+      wait_shown(view, "2026-03-02T16:55:00.000Z")
+      assert assigned(view, :interval) == {ms("2026-03-02T16:50:00Z"), ms("2026-03-02T17:00:00Z")}
+
+      # and playback stops at the end, the interval in the address
+      advance_clock(agent, 3_600_000)
+      tick(view)
+      wait_shown(view, "2026-03-02T17:00:00.000Z")
+
+      assert_patch(
+        view,
+        history_path(node,
+          at: iso_ms("2026-03-02T17:00:00Z"),
+          from: iso_ms("2026-03-02T16:50:00Z"),
+          to: iso_ms("2026-03-02T17:00:00Z")
+        )
+      )
+    end
+
+    test "the Recording link carries the interval back to the history view" do
+      node = session()
+      view = open(node)
+
+      assert view |> element("#back-to-session") |> render() =~
+               ~s(href="/browse/node/#{node.uuid}")
+
+      refute view |> element("#back-to-session") |> render() =~ "from="
+
+      view = open(node, from: "2026-03-02T15:50:00Z", to: "2026-03-02T16:05:00Z")
+      href = data_href(view, "#back-to-session")
+
+      assert href ==
+               "/browse/node/#{node.uuid}?" <>
+                 URI.encode_query(
+                   from: iso_ms("2026-03-02T15:50:00Z"),
+                   to: iso_ms("2026-03-02T16:05:00Z")
+                 )
+    end
+
+    test "a definitions load keeps the interval" do
+      node = session()
+
+      view =
+        open(node,
+          from: "2026-03-02T10:00:00Z",
+          to: "2026-03-02T10:20:00Z",
+          at: "2026-03-02T10:03:00Z"
+        )
+
+      wait_shown(view, "2026-03-02T10:03:00.000Z")
+
+      Phoenix.PubSub.broadcast(
+        SecantService.PubSub,
+        SecantService.Topics.system_definitions(),
+        {:system_definitions, 2}
+      )
+
+      {to, _flash} = assert_redirect(view, 1_000)
+      assert to =~ "from=2026-03-02T10%3A00%3A00.000Z"
+      assert to =~ "to=2026-03-02T10%3A20%3A00.000Z"
+    end
+
+    defp data_href(view, selector) do
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query(selector)
+      |> LazyHTML.attribute("href")
+      |> List.first()
+    end
+  end
+
   describe "a view's component" do
     alias SecantServiceWeb.SystemView.Context
     alias SecantServiceWeb.TestSystems.SampleQueue

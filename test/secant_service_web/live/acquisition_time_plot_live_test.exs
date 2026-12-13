@@ -552,9 +552,12 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       render_async(view, 2_000)
 
       assert_push_event(view, "activity-window-" <> ^plot_id, %{
-        activity: %{entries: [], aggregated: false},
+        activity: %{entries: entries, aggregated: false},
         req: 7
       })
+
+      # nothing in the window but, maybe, the node's first status (idle)
+      assert Enum.all?(entries, &match?([_, _, "idle", nil], &1))
     end
 
     test "a disconnect closes the activity of an Acquisition-mode plot, also one reported during its load",

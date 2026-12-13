@@ -31,6 +31,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   attr :bindings, :map, default: %{}, doc: "module name → SECoP system bindings"
   attr :matches, :map, default: %{}, doc: "module name → system match"
   attr :schemata, :map, default: nil, doc: "the node's resolved schemata, nil while loading"
+  attr :range_slider, :boolean, default: true, doc: "false hides the plot's ⇄ time range slider"
 
   attr :nodes, :map,
     default: nil,
@@ -236,6 +237,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             plot_mode={@mode}
             acquisition_source={@acquisition_source}
             activity_source={@activity_source}
+            range_slider={@range_slider}
             height={@chart_height}
             class=""
           />

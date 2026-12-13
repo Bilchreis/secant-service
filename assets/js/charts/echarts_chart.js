@@ -20,6 +20,7 @@ import { Setpoints } from "./setpoints";
 import { Gaps, regionPatches, regionSeries, seriesSymbols, stackedSeries, timeAxes } from "./gaps.mjs";
 import { scopeVisualMap, sliderGrids } from "./layout.mjs";
 import { Cursor } from "./cursor.mjs";
+import { SessionIntervalPlot } from "./interval.mjs";
 import { Readout } from "./readout";
 import { ActivityStrip } from "./activity.mjs";
 
@@ -34,6 +35,7 @@ export const EChartsChart = {
   ...ActivityStrip,
   ...Readout,
   ...Cursor,
+  ...SessionIntervalPlot,
 
   mounted() {
     this._seriesData = {};
@@ -141,6 +143,7 @@ export const EChartsChart = {
     this._listenGaps();
     this._listenActivity();
     this._listenCursor();
+    this._listenInterval();
 
     this._toggleRangeslider = (e) => {
       if (e.target.dataset.chartId !== this.el.id || !this._chart) return;
@@ -188,6 +191,8 @@ export const EChartsChart = {
     // in a system view also the width that follows its cursor (./cursor.mjs)
     const moved = () => {
       this._noteZoom();
+      // the history view's session bar follows (./interval.mjs)
+      this._noteInterval();
       this._onWindowMoved();
       // the strip's marks at the new zoom, and its detail (./activity.mjs;
       // after the event: ECharts takes no setOption while it dispatches)
@@ -274,7 +279,8 @@ export const EChartsChart = {
     const current = fresh ? {} : this._chart.getOption() || {};
     const shown = !fresh && this._windowFetch ? this._visibleWindow() : null;
     // a system view's plot spans its session, not only its readings
-    const full = (this._cursorOn() && this._cursorBounds()) || this._overviewExtent();
+    // (in the history view too, ./interval.mjs)
+    const full = (this._cursorOn() && this._cursorBounds()) || this._intervalBounds() || this._overviewExtent();
     const legend = (current.legend || [])[0];
     const selected = legend && legend.selected;
     const slider = (current.dataZoom || []).some((dz) => dz && dz.type === "slider");
@@ -296,7 +302,10 @@ export const EChartsChart = {
     this._stacked = stackedSeries(option.series);
     if (slider) this._setSlider(true);
     if (shown && full && (shown[0] > full[0] || shown[1] < full[1])) {
-      this._chart.dispatchAction({ type: "dataZoom", startValue: shown[0], endValue: shown[1] });
+      // the same window again: nothing for the session bar to hear of
+      this._ownInterval(() =>
+        this._chart.dispatchAction({ type: "dataZoom", startValue: shown[0], endValue: shown[1] }),
+      );
     }
     this._bindHeatTooltip();
     // the buffers as they are now (the option holds the data of the load),
@@ -511,11 +520,11 @@ export const EChartsChart = {
     const composed = this._withBands(this._composeBase(option));
     // where the pointer finds a gap (./arrays.js) or the strip
     this._timeAxes = timeAxes(composed);
-    if (!this._gapsOn && !this._activityOn) return this._withCursor(composed);
+    if (!this._gapsOn && !this._activityOn) return this._withInterval(this._withCursor(composed));
     // the readout over a gap or the strip hides the axis tooltip by its class
     const visualMap = scopeVisualMap(composed.visualMap);
     const tooltip = composed.tooltip && { ...composed.tooltip, className: "sc-chart-tooltip" };
-    return this._withCursor({
+    return this._withInterval(this._withCursor({
       ...composed,
       ...(visualMap ? { visualMap } : {}),
       ...(tooltip ? { tooltip } : {}),
@@ -524,7 +533,7 @@ export const EChartsChart = {
         ...(this._gapsOn ? this._regionSeries(composed) : []),
         ...(this._activityOn ? this._activitySeries(composed) : []),
       ],
-    });
+    }));
   },
 
   // The data of each drawn series, from the buffers: as buffered, or one
@@ -558,6 +567,7 @@ export const EChartsChart = {
     this._sliderSaved = null;
     this._rebuild({ fresh: true });
     this._initCursor();
+    this._initInterval();
     this._renderScrub();
     this._renderRangeButtons();
     // the browser's preference differs from the server's default
@@ -592,6 +602,7 @@ export const EChartsChart = {
     this._resizeObserver && this._resizeObserver.disconnect();
     document.removeEventListener("toggle-rangeslider", this._toggleRangeslider);
     window.removeEventListener("myapp:close-modal", this._onCloseModal);
+    this._unlistenInterval();
     this._disposeChart();
   },
 };

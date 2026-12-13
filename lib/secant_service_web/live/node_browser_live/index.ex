@@ -3,16 +3,26 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   Historical view of one recorded SEC node: the same header and module rail
   as the live dashboard, with the selected module's history as the main
   panel (no live values, no controls).
+
+  A session with recording spans gets a session bar
+  (`SecantServiceWeb.SessionInterval.Bar`): its interval is what the plot
+  shows, kept in the address (`from`, `to`) across modules and on the links
+  to the session's system views. The bar and the plot follow each other in
+  the browser; the page hears of the interval when a gesture ends.
   """
   use SecantServiceWeb, :live_view
 
+  alias SecantService.PlotDB.Gaps
   alias SecantService.SecNodes
   alias SecantServiceWeb.DashboardComponents
+  alias SecantServiceWeb.SessionInterval
+  alias SecantServiceWeb.SystemView.History
 
   import SecantServiceWeb.DashboardComponents.NodeHeader
   import SecantServiceWeb.DashboardComponents.ModuleRail
   import SecantServiceWeb.DashboardComponents.ModuleDetail
   import SecantServiceWeb.NodeBrowserLive.AcquisitionCycles
+  import SecantServiceWeb.SessionInterval.Bar
 
   @impl true
   def mount(params, _session, socket) do
@@ -32,6 +42,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       |> follow_schemata(node)
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
+      |> assign(:session_range, session_range(node))
+      |> assign(:interval, nil)
       |> assign(:page_title, if(node, do: node.equipment_id, else: "Recording not found"))
       |> stream_configure(:cycles, dom_id: &"cycle-#{&1.id}")
       |> follow_cycles(node)
@@ -61,19 +73,71 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
         socket |> assign(:selected_module, selected) |> assign(:plot_param, nil)
       end
 
-    {:noreply, socket}
+    {:noreply, follow_interval(socket, interval_of(params, socket.assigns.session_range))}
+  end
+
+  defp interval_of(_params, :none), do: nil
+  defp interval_of(params, range), do: SessionInterval.parse(params, range)
+
+  # an interval the page did not hear from the bar (browser back or forward,
+  # an acquisition picked) is sent to it, and from it to the plot
+  defp follow_interval(%{assigns: %{interval: interval}} = socket, interval), do: socket
+
+  defp follow_interval(socket, interval) do
+    {from, to} =
+      if interval, do: interval, else: {nil, nil}
+
+    socket
+    |> assign(:interval, interval)
+    |> push_event("session-interval", %{from: from, to: to})
   end
 
   @impl true
   def handle_event("select_module", %{"module" => module}, socket) do
-    {:noreply,
-     push_patch(socket, to: ~p"/browse/node/#{socket.assigns.node.uuid}?module=#{module}")}
+    # the next plot spans the session as it is now (a recording one grew)
+    socket = refresh_session_range(socket)
+    {:noreply, push_patch(socket, to: page_path(socket, module))}
   end
+
+  # the bar's interval once a gesture ended, or the plot's after a zoom
+  def handle_event("interval_end", %{"from" => from, "to" => to}, socket)
+      when is_integer(from) and is_integer(to) do
+    case socket.assigns.session_range do
+      :none ->
+        {:noreply, socket}
+
+      range ->
+        socket = assign(socket, :interval, SessionInterval.clamp({from, to}, range))
+        {:noreply, push_patch(socket, to: page_path(socket), replace: true)}
+    end
+  end
+
+  def handle_event("interval_end", _params, socket), do: {:noreply, socket}
 
   @impl true
   def handle_event("plot_parameter", %{"param" => param}, socket) do
     plot_param = if param in ["", socket.assigns.plot_param], do: nil, else: param
     {:noreply, assign(socket, :plot_param, plot_param)}
+  end
+
+  # a cycle's time as the interval: from its start to its end, or to the
+  # session's end while it runs
+  # (the session as it is now: a cycle can have started after the page opened)
+  def handle_event("cycle_interval", params, socket) do
+    socket = refresh_session_range(socket)
+
+    with range when range != :none <- socket.assigns.session_range,
+         from when is_integer(from) <- parse_ms(params["from"]) do
+      to = parse_ms(params["to"]) || range.end
+      interval = SessionInterval.clamp({from, to}, range)
+
+      {:noreply,
+       socket
+       |> follow_interval(interval)
+       |> then(&push_patch(&1, to: page_path(&1), replace: true))}
+    else
+      _ -> {:noreply, socket}
+    end
   end
 
   def handle_event("more_cycles", _params, %{assigns: %{cycles_after: after_key}} = socket)
@@ -139,9 +203,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     %{systems_generation: seen, systems: systems, node: node} = socket.assigns
 
     if is_integer(seen) and generation > seen and node != nil and systems.tree != [] do
-      query = if module = socket.assigns.selected_module, do: [module: module], else: []
-
-      {:noreply, push_navigate(socket, to: ~p"/browse/node/#{node.uuid}?#{query}", replace: true)}
+      {:noreply, push_navigate(socket, to: page_path(socket), replace: true)}
     else
       {:noreply, socket}
     end
@@ -321,6 +383,58 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       :lt -> true
       :eq -> id < oldest_id
       :gt -> false
+    end
+  end
+
+  # this page's address: the module (the selected one unless given) and the interval
+  defp page_path(socket, module \\ nil) do
+    %{node: node, selected_module: selected, interval: interval} = socket.assigns
+    module = module || selected
+    query = if(module, do: [module: module], else: []) ++ SessionInterval.query(interval)
+    ~p"/browse/node/#{node.uuid}?#{query}"
+  end
+
+  # The session's timeline from its recording spans (one query), as a system
+  # view has it: `:none` without spans, or when they cannot be read.
+  defp parse_ms(value) when is_binary(value) do
+    case Integer.parse(value) do
+      {ms, ""} -> ms
+      _ -> nil
+    end
+  end
+
+  defp parse_ms(_value), do: nil
+
+  # a session still recording ends later now than when the page opened
+  defp refresh_session_range(%{assigns: %{session_range: :none}} = socket), do: socket
+
+  defp refresh_session_range(socket),
+    do: assign(socket, :session_range, session_range(socket.assigns.node))
+
+  defp session_range(nil), do: :none
+
+  defp session_range(node) do
+    with {:ok, spans} <- SecNodes.spans_of_session(node.uuid),
+         {{_, _}, _gaps} = covered <- Gaps.from_spans(spans, System.os_time(:millisecond)) do
+      History.range(covered, nil, nil)
+    else
+      _ -> :none
+    end
+  end
+
+  @doc "The value of the plot host's `data-session-interval`: `from,to`, empty for all, nil without a bar."
+  def interval_host(:none, _interval), do: nil
+  def interval_host(_range, nil), do: ""
+  def interval_host(_range, {from, to}), do: "#{from},#{to}"
+
+  @doc "The paths of the session's system views, with the interval in each."
+  def view_paths(paths, interval) do
+    case SessionInterval.query(interval) do
+      [] ->
+        paths
+
+      query ->
+        Map.new(paths, fn {name, path} -> {name, path <> "?" <> URI.encode_query(query)} end)
     end
   end
 

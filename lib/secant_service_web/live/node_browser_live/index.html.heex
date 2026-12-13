@@ -14,7 +14,7 @@
       <.node_header
         node={@node}
         systems_tree={@systems.tree}
-        view_paths={@systems.view_paths}
+        view_paths={view_paths(@systems.view_paths, @interval)}
         schemata={@schemata}
       >
         <:extra>
@@ -35,12 +35,23 @@
         </:extra>
       </.node_header>
 
+      <section
+        :if={@session_range != :none}
+        id="session-interval-panel"
+        class="rounded-box border border-line bg-base-100 px-4 py-3"
+      >
+        <.bar id="session-interval" mode="history" range={@session_range} interval={@interval} />
+      </section>
+
       <div class="flex flex-col gap-3 lg:flex-row lg:items-start">
         <.module_rail node={@node} selected={@selected_module} mode={:historical} />
 
         <section
           :if={@selected_module}
           id="history-panel"
+          data-session-interval={interval_host(@session_range, @interval)}
+          data-session-start={@session_range != :none && @session_range.start}
+          data-session-end={@session_range != :none && @session_range.end}
           class="min-w-0 flex-1 rounded-box border border-line bg-base-100 p-4"
         >
           <.module_detail
@@ -53,6 +64,7 @@
             bindings={@systems.bindings}
             matches={@systems.matches}
             schemata={@schemata}
+            range_slider={@session_range == :none}
           />
         </section>
       </div>
@@ -63,6 +75,7 @@
         more?={@cycles_after != nil}
         live?={@node.state == :active}
         expected_roles={@expected_roles}
+        pick_interval?={@session_range != :none}
       />
     </div>
   <% else %>

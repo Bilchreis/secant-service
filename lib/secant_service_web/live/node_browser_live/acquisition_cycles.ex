@@ -20,6 +20,10 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
 
   attr :expected_roles, :map, default: %{}, doc: "controller name => roles it should store"
 
+  attr :pick_interval?, :boolean,
+    default: false,
+    doc: "whether a cycle can set the session interval (the page has a session bar)"
+
   def acquisition_cycles(assigns) do
     ~H"""
     <section
@@ -110,7 +114,20 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
                 {if cycle.state == :done, do: Util.format_bytes(cycle.data_bytes)}
               </td>
               <td>
-                <div class="flex flex-wrap justify-end gap-1">
+                <div class="flex flex-wrap items-center justify-end gap-1">
+                  <button
+                    :if={@pick_interval? and cycle.started_at}
+                    id={dom_id <> "-interval"}
+                    type="button"
+                    phx-click="cycle_interval"
+                    phx-value-from={DateTime.to_unix(cycle.started_at, :millisecond)}
+                    phx-value-to={cycle.ended_at && DateTime.to_unix(cycle.ended_at, :millisecond)}
+                    class="btn btn-ghost btn-xs btn-square text-muted hover:text-base-content"
+                    title="Show this cycle's time in the plot"
+                    aria-label="Show this cycle's time in the plot"
+                  >
+                    <.icon name="hero-magnifying-glass-plus-micro" class="size-4" />
+                  </button>
                   <span
                     :if={cycle.state == :pending and @live?}
                     class="badge badge-soft badge-info badge-sm gap-1 whitespace-nowrap"

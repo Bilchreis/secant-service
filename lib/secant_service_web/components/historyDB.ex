@@ -62,7 +62,9 @@ defmodule SecantServiceWeb.Components.HistoryDB do
      |> assign(:user_chose_source, nil)
      |> assign(:acq_refreshing?, false)
      |> assign(:acq_refresh_pending?, false)
-     |> assign(:live_range_from, nil)}
+     |> assign(:live_range_from, nil)
+     # the ⇄ time range slider; the history view's session bar replaces it
+     |> assign(:range_slider, true)}
   end
 
   defp chart_height(%{option: %{_structFields: fields}}, base) when is_map(fields) do
@@ -126,6 +128,11 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   @impl true
   def update(%{secop_obj: secop_obj} = assigns, socket) do
     initialized = socket.assigns[:initialised] || false
+
+    socket =
+      if Map.has_key?(assigns, :range_slider),
+        do: assign(socket, :range_slider, assigns.range_slider),
+        else: socket
 
     socket =
       if initialized do
@@ -965,7 +972,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         </a>
         <%!-- a long array's latest reading is drawn over its index, not time --%>
         <button
-          :if={@display_mode == :graph and not latest_reading_plot?(@plot)}
+          :if={@range_slider and @display_mode == :graph and not latest_reading_plot?(@plot)}
           id={"rangeslider-btn-#{@id}"}
           type="button"
           class="rounded border border-line px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-base-200 aria-pressed:bg-base-300 aria-pressed:text-base-content"
