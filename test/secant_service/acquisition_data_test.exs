@@ -20,10 +20,7 @@ defmodule SecantService.AcquisitionDataTest do
 
     sample_count =
       Keyword.get_lazy(opts, :sample_count, fn ->
-        case channels |> Map.values() |> Enum.map(&length/1) |> Enum.uniq() do
-          [n] -> n
-          _ -> nil
-        end
+        channels |> Map.values() |> Enum.map(&length/1) |> Enum.max(fn -> nil end)
       end)
 
     cycle =
@@ -109,6 +106,15 @@ defmodule SecantService.AcquisitionDataTest do
     assert t1 == @start_us + 500_000
   end
 
+  test "an incomplete cycle's thinned copies of different strides are not aligned" do
+    # thinned on their own: "t" with stride 2, "u" with stride 1
+    t = for k <- 0..20_004, do: k / 10
+    cycle = cycle(%{"t" => t, "u" => [1.0, 1.1, 1.2]})
+
+    assert {:error, :not_aligned} = AcquisitionData.aligned_rows(cycle.id, ["u"])
+    assert {:ok, [_, _, _]} = AcquisitionData.aligned_rows(cycle.id, ["u"], full: true)
+  end
+
   test "a missing channel is not aligned" do
     cycle = cycle(%{"t" => [0.0, 0.5], "u" => [1.0, 1.1]})
     assert {:error, :not_aligned} = AcquisitionData.aligned_rows(cycle.id, ["u", "i"])
@@ -190,6 +196,40 @@ defmodule SecantService.AcquisitionDataTest do
                AcquisitionData.aligned_rows(open.id, ["u", "i"])
 
       assert t1 == @start_us + 500_000
+    end
+
+    test "a complete cycle awaiting the Finaliser is not cut" do
+      node = generate(sec_node())
+
+      pending =
+        SecNodes.record_acquisition_cycle!(%{
+          id: Ecto.UUID.generate(),
+          sec_node_id: node.uuid,
+          controller: "queue",
+          started_at: @start,
+          acquisition: 1_796_724_000.0,
+          complete: true,
+          state: :pending
+        })
+
+      store_chunk(pending.id, "t", 0, [0.0, 0.5, 1.0, 1.5])
+      store_chunk(pending.id, "u", 0, [10.0, 11.0, 12.0, 13.0])
+      store_chunk(pending.id, "i", 0, [1.0])
+
+      assert {:ok, [_, _, _, _]} = AcquisitionData.aligned_rows(pending.id, ["u"])
+      assert {:error, :not_aligned} = AcquisitionData.aligned_rows(pending.id, ["i"])
+    end
+
+    test "the handoff fallback reads whether the finalised cycle is complete" do
+      node = generate(sec_node())
+      channels = %{"t" => [0.0, 0.5, 1.0], "i" => [1.0]}
+
+      # still :pending, but the Finaliser has stored the channels and deleted the chunks
+      complete = cycle(channels, node: node, state: :pending, complete: true)
+      incomplete = cycle(channels, node: node, state: :pending)
+
+      assert {:error, :not_aligned} = AcquisitionData.aligned_rows(complete.id, ["i"])
+      assert {:ok, [_]} = AcquisitionData.aligned_rows(incomplete.id, ["i"])
     end
 
     test "finalisation handoff falls back to channel data when chunks are gone" do

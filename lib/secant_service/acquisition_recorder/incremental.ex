@@ -1031,7 +1031,9 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
         last_acq: max_acq(state.last_acq, res.seen)
     }
 
-    decide(state, updated, res.new_acquisition, updated.sample_count != active.sample_count)
+    # any channel's progress counts: the sample count (the most any has) can
+    # stay while a lagging channel catches up
+    decide(state, updated, res.new_acquisition, updated.pos != active.pos)
   end
 
   defp decide(state, active, id, _count_changed?) when id != nil do
