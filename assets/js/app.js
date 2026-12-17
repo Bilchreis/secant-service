@@ -135,6 +135,17 @@ const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
   params: { _csrf_token: csrfToken },
   hooks: { ...Hooks, ...colocatedHooks },
+  dom: {
+    // Preserve the browser-managed `open` attribute on modal <dialog> elements
+    // across LiveView patches so morphdom does not strip `open` before `.Modal`'s
+    // `updated()` hook can call `close()` (stripping `open` directly leaves a
+    // `showModal()` dialog in `:modal`, keeping the page behind it inert).
+    onBeforeElUpdated(from, to) {
+      if (from.tagName === "DIALOG" && from.open && !to.hasAttribute("open")) {
+        to.setAttribute("open", "");
+      }
+    },
+  },
 });
 
 topbar.config({ barColors: { 0: "#29d" }, shadowColor: "rgba(0, 0, 0, .3)" });

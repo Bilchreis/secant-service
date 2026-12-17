@@ -76,6 +76,7 @@ defmodule SecantServiceWeb.CoreComponents do
         destroyed() {
           window.removeEventListener("myapp:close-modal", this.onClose);
           this.el.removeEventListener("cancel", this.onCancel);
+          if (this.el.open) this.el.close();
         }
       }
     </script>
