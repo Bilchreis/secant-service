@@ -76,6 +76,7 @@ defmodule SecantServiceWeb.CoreComponents do
         destroyed() {
           window.removeEventListener("myapp:close-modal", this.onClose);
           this.el.removeEventListener("cancel", this.onCancel);
+          if (this.el.open) this.el.close();
         }
       }
     </script>
@@ -83,6 +84,7 @@ defmodule SecantServiceWeb.CoreComponents do
       id={@id}
       class="modal"
       data-show={to_string(@show)}
+      phx-mounted={JS.ignore_attributes("open")}
       phx-hook=".Modal"
     >
       <div class="modal-box w-full max-w-3xl overflow-visible">

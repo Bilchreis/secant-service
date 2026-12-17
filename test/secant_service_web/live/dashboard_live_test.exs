@@ -355,13 +355,14 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.flash == %{}
   end
 
-  test "this tab's node closes the form quietly; another node is announced" do
+  test "this tab's node closes the form and opens in the dashboard; another node is announced" do
     socket = connecting_socket()
 
     {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", %{}}, socket)
     assert socket.assigns.show_connect_modal
     assert socket.assigns.connecting == "127.0.0.1:5"
     assert socket.assigns.flash["info"] =~ "10.9.9.9:1"
+    assert socket.redirected == nil
     assert Map.has_key?(socket.assigns.active_nodes, {~c"10.9.9.9", 1})
 
     socket = put_in(socket.assigns.flash, %{})
@@ -370,6 +371,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connecting == nil
     assert socket.assigns.connect_ref == nil
     assert socket.assigns.flash == %{}
+    assert {:live, :patch, %{to: "/dashboard?node=127.0.0.1%3A5"}} = socket.redirected
     assert Map.has_key?(socket.assigns.active_nodes, {~c"127.0.0.1", 5})
   end
 

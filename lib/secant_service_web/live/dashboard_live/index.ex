@@ -421,10 +421,13 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       socket.assigns.active_nodes
       |> Map.put(pubsubtopic_to_node_id(pubsub_topic), Model.node_summary(state))
 
-    # the node this tab is connecting to closes its form; any other is news
+    # the node this tab is connecting to closes its form and opens in the
+    # dashboard; any other is news
     socket =
       if socket.assigns.connecting == pubsub_topic do
-        assign(socket, show_connect_modal: false, connecting: nil, connect_ref: nil)
+        socket
+        |> assign(show_connect_modal: false, connecting: nil, connect_ref: nil)
+        |> push_patch(to: ~p"/dashboard?node=#{pubsub_topic}")
       else
         put_timed_flash(socket, :info, "New node '#{pubsub_topic}' discovered.")
       end
