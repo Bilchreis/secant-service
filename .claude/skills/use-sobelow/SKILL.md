@@ -20,5 +20,6 @@ mix usage_rules.search_docs "search term" -p sobelow
 
 ## Available Mix Tasks
 
+- `mix compile.sobelow`
 - `mix sobelow`
 <!-- usage-rules-skill-end -->

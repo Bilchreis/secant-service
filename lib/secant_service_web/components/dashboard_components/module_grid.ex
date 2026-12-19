@@ -226,8 +226,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             class="rounded-box border border-dashed border-line p-2.5 text-xs text-muted"
           >
             <span class="font-mono font-semibold">{role}</span>
-            → <span class="font-mono">{name}</span>
-            is not a module of this node
+            → <span class="font-mono">{name}</span> is not a module of this node
           </div>
         <% end %>
       </div>
