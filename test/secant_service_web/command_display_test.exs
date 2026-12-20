@@ -56,7 +56,7 @@ defmodule SecantServiceWeb.CommandDisplayTest do
     assert socket.assigns.last_result == {:error, "Not sent: node not connected"}
   end
 
-  test "button variant exposes command description as hover title" do
+  test "button variant exposes command description as hover title and uses primary tone for custom commands" do
     cmd = %{
       id: 10,
       name: "calibrate",
@@ -66,6 +66,8 @@ defmodule SecantServiceWeb.CommandDisplayTest do
 
     html = render_cmd(cmd, variant: :button)
     assert html =~ ~s(title="Run sensor calibration")
+    assert html =~ "border-primary"
+    assert html =~ "text-ink"
   end
 
   test "struct command renders typed controls, optional marker, editable JSON preview, and collapsed datatype" do

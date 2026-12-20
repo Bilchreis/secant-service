@@ -179,7 +179,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     do: "border-st-error text-st-error hover:bg-st-error hover:text-base-100"
 
   defp tone(%{name: "go"}), do: "border-st-idle text-st-idle hover:bg-st-idle hover:text-base-100"
-  defp tone(_), do: "border-line text-base-content hover:bg-base-300"
+  defp tone(_), do: "border-primary text-ink hover:bg-primary hover:text-primary-content"
 
   @impl true
   def render(assigns) do
