@@ -164,5 +164,336 @@ defmodule SecantService.NodeControlTest do
       assert f.errors == []
       assert_raise ArgumentError, fn -> String.to_existing_atom(name) end
     end
+
+    test "assembles a struct from an empty base and accepts unquoted strings" do
+      di = %{
+        "type" => "struct",
+        "members" => %{
+          "target" => %{"type" => "double"},
+          "label" => %{"type" => "string"},
+          "note" => %{"type" => "string"}
+        },
+        "optional" => ["note"]
+      }
+
+      empty_form = form(%{"value" => ""})
+
+      f1 =
+        NodeControl.validate_modal(
+          %{"_target" => ["value.target"], "value" => "", "value.target" => "300.5"},
+          di,
+          empty_form
+        )
+
+      assert Jason.decode!(f1.params["value"]) == %{"target" => 300.5}
+      assert [{"Missing required fields: label", []}] = f1[:value].errors
+
+      f2 =
+        NodeControl.validate_modal(
+          %{
+            "_target" => ["value.label"],
+            "value" => f1.params["value"],
+            "value.target" => "300.5",
+            "value.label" => "sample_A"
+          },
+          di,
+          f1
+        )
+
+      assert f2.errors == []
+      assert Jason.decode!(f2.params["value"]) == %{"target" => 300.5, "label" => "sample_A"}
+    end
+
+    test "optional struct members can be filled and cleared back to omitted" do
+      di = %{
+        "type" => "struct",
+        "members" => %{
+          "target" => %{"type" => "double"},
+          "note" => %{"type" => "string"}
+        },
+        "optional" => ["note"]
+      }
+
+      f1 =
+        NodeControl.validate_modal(
+          %{"_target" => ["value.note"], "value" => ~s({"target": 10}), "value.note" => "hi"},
+          di,
+          modal(%{"target" => 10})
+        )
+
+      assert f1.errors == []
+      assert Jason.decode!(f1.params["value"]) == %{"target" => 10, "note" => "hi"}
+
+      f2 =
+        NodeControl.validate_modal(
+          %{"_target" => ["value.note"], "value" => f1.params["value"], "value.note" => ""},
+          di,
+          f1
+        )
+
+      assert f2.errors == []
+      assert Jason.decode!(f2.params["value"]) == %{"target" => 10}
+    end
+
+    test "clearing a required struct member removes it and reports it missing" do
+      di = %{
+        "type" => "struct",
+        "members" => %{
+          "target" => %{"type" => "double"},
+          "rate" => %{"type" => "double"}
+        }
+      }
+
+      f =
+        NodeControl.validate_modal(
+          %{
+            "_target" => ["value.target"],
+            "value" => ~s({"target": 10, "rate": 2}),
+            "value.target" => ""
+          },
+          di,
+          modal(%{"target" => 10, "rate" => 2})
+        )
+
+      assert f["value.target"].errors == []
+      assert [{"Missing required fields: target", []}] = f[:value].errors
+      assert Jason.decode!(f.params["value"]) == %{"rate" => 2}
+    end
+
+    test "assembles a tuple from an empty base" do
+      di = %{"type" => "tuple", "members" => [%{"type" => "int"}, %{"type" => "string"}]}
+
+      f1 =
+        NodeControl.validate_modal(
+          %{"_target" => ["value.f0"], "value" => "", "value.f0" => "1"},
+          di,
+          form(%{"value" => ""})
+        )
+
+      assert Jason.decode!(f1.params["value"]) == [1, nil]
+      assert f1[:value].errors != []
+
+      f2 =
+        NodeControl.validate_modal(
+          %{"_target" => ["value.f1"], "value" => f1.params["value"], "value.f1" => "hi"},
+          di,
+          f1
+        )
+
+      assert f2.errors == []
+      assert Jason.decode!(f2.params["value"]) == [1, "hi"]
+    end
+
+    test "editing JSON preview reverse-syncs valid values back into form fields" do
+      di = %{
+        "type" => "struct",
+        "members" => %{
+          "target" => %{"type" => "double"},
+          "label" => %{"type" => "string"},
+          "note" => %{"type" => "string"}
+        },
+        "optional" => ["note"]
+      }
+
+      initial = form(%{"value" => "", "value.note" => "stale"})
+
+      f =
+        NodeControl.validate_modal(
+          %{"_target" => ["value"], "value" => ~s({"target": 250.5, "label": "cool"})},
+          di,
+          initial
+        )
+
+      assert f.errors == []
+      assert f.params["value.target"] == "250.5"
+      assert f.params["value.label"] == "cool"
+      assert f.params["value.note"] == ""
+    end
+
+    test "invalid JSON in preview reports error and keeps existing field values intact" do
+      di = %{"type" => "struct", "members" => %{"target" => %{"type" => "double"}}}
+      initial = form(%{"value" => ~s({"target": 1}), "value.target" => "1"})
+
+      f =
+        NodeControl.validate_modal(
+          %{"_target" => ["value"], "value" => "{broken"},
+          di,
+          initial
+        )
+
+      assert [{"Invalid JSON format", []}] = f[:value].errors
+      assert f.params["value.target"] == "1"
+    end
+
+    test "supports top-level scalar arg field synced two-way with JSON preview" do
+      enum_di = %{"type" => "enum", "members" => %{"off" => 0, "on" => 1}}
+
+      f1 =
+        NodeControl.validate_modal(
+          %{"_target" => ["arg"], "arg" => "1", "value" => ""},
+          enum_di,
+          form(%{"value" => ""})
+        )
+
+      assert f1.errors == []
+      assert f1.params["arg"] == "1"
+      assert f1.params["value"] == "1"
+
+      f2 =
+        NodeControl.validate_modal(
+          %{"_target" => ["value"], "arg" => "1", "value" => "0"},
+          enum_di,
+          f1
+        )
+
+      assert f2.errors == []
+      assert f2.params["arg"] == "0"
+      assert f2.params["value"] == "0"
+
+      string_di = %{"type" => "string"}
+
+      f3 =
+        NodeControl.validate_modal(
+          %{"_target" => ["arg"], "arg" => "hello", "value" => ""},
+          string_di,
+          form(%{"value" => ""})
+        )
+
+      assert f3.errors == []
+      assert f3.params["arg"] == "hello"
+      assert f3.params["value"] == ~s("hello")
+
+      f4 =
+        NodeControl.validate_modal(
+          %{"_target" => ["value"], "arg" => "hello", "value" => ~s("world")},
+          string_di,
+          f3
+        )
+
+      assert f4.errors == []
+      assert f4.params["arg"] == "world"
+    end
+  end
+
+  describe "validate_modal_submit/4" do
+    test "blocks blank required struct and accepts blank all-optional struct as {}" do
+      req_di = %{"type" => "struct", "members" => %{"target" => %{"type" => "double"}}}
+
+      f_req =
+        NodeControl.validate_modal_submit(
+          %{"value" => ""},
+          req_di,
+          form(%{"value" => ""}),
+          blank_error: "Enter an argument"
+        )
+
+      assert [{"Missing required fields: target", []}] = f_req[:value].errors
+
+      opt_di = %{
+        "type" => "struct",
+        "members" => %{"note" => %{"type" => "string"}},
+        "optional" => ["note"]
+      }
+
+      f_opt =
+        NodeControl.validate_modal_submit(
+          %{"value" => ""},
+          opt_di,
+          form(%{"value" => ""}),
+          blank_error: "Enter an argument"
+        )
+
+      assert f_opt.errors == []
+      assert f_opt.params["value"] == "{}"
+    end
+
+    test "flushes pending field edits on fast submit before debounce" do
+      di = %{"type" => "struct", "members" => %{"target" => %{"type" => "double"}}}
+
+      f =
+        NodeControl.validate_modal_submit(
+          %{"value" => "", "value.target" => "42.5"},
+          di,
+          form(%{"value" => ""})
+        )
+
+      assert f.errors == []
+      assert Jason.decode!(f.params["value"]) == %{"target" => 42.5}
+    end
+  end
+
+  describe "flatten_value/3" do
+    test "returns an empty map for a nil top-level value" do
+      di = %{"type" => "struct", "members" => %{"a" => %{"type" => "int"}}}
+      assert NodeControl.flatten_value(nil, di) == %{}
+    end
+
+    test "flattens struct members with string or atom keys without creating atoms" do
+      unseen = "unseen_opt_#{System.unique_integer([:positive])}"
+
+      di = %{
+        "type" => "struct",
+        "members" => %{
+          "label" => %{"type" => "string"},
+          "enabled" => %{"type" => "bool"},
+          "mode" => %{"type" => "enum", "members" => %{"off" => 0, "on" => 1}},
+          "rate" => %{"type" => "double"},
+          unseen => %{"type" => "string"}
+        },
+        "optional" => [unseen]
+      }
+
+      flat =
+        NodeControl.flatten_value(
+          %{"label" => "sample_A", "enabled" => true, "mode" => 1, "rate" => 2.5},
+          di
+        )
+
+      assert flat == %{
+               "value.label" => "sample_A",
+               "value.enabled" => "true",
+               "value.mode" => "1",
+               "value.rate" => "2.5",
+               "value.#{unseen}" => ""
+             }
+
+      assert_raise ArgumentError, fn -> String.to_existing_atom(unseen) end
+
+      atom_flat =
+        NodeControl.flatten_value(%{label: "cool", enabled: false, mode: 0, rate: 1.0}, di)
+
+      assert atom_flat["value.label"] == "cool"
+      assert atom_flat["value.enabled"] == "false"
+      assert atom_flat["value.mode"] == "0"
+    end
+
+    test "flattens tuples and respects max_depth" do
+      di = %{
+        "type" => "tuple",
+        "members" => [
+          %{"type" => "int"},
+          %{"type" => "string"},
+          %{"type" => "struct", "members" => %{"x" => %{"type" => "int"}}}
+        ]
+      }
+
+      assert NodeControl.flatten_value([1, "hi", %{"x" => 3}], di) == %{
+               "value.f0" => "1",
+               "value.f1" => "hi",
+               "value.f2" => ~s({"x":3})
+             }
+
+      assert NodeControl.flatten_value([1, nil, nil], di) == %{
+               "value.f0" => "1",
+               "value.f1" => "",
+               "value.f2" => ""
+             }
+    end
+
+    test "flattens top-level scalar values under arg by default" do
+      assert NodeControl.flatten_value("hello", %{"type" => "string"}) == %{"arg" => "hello"}
+      assert NodeControl.flatten_value(true, %{"type" => "bool"}) == %{"arg" => "true"}
+      assert NodeControl.flatten_value(2.5, %{"type" => "double"}) == %{"arg" => "2.5"}
+    end
   end
 end

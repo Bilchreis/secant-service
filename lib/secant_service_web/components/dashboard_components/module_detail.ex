@@ -67,6 +67,10 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       |> assign(:plot_obj, plot_parameter || module)
       |> assign(:has_value, Module.get_parameter(module, "value") != nil)
       |> assign(:param_groups, group_accessibles(sort_parameters(module.parameters)))
+      |> assign(
+        :quick_commands,
+        if(assigns.mode == :live, do: sort_commands(module.commands), else: [])
+      )
       |> assign(:command_groups, group_accessibles(module.commands))
       |> assign(:module_json, module_json && Jason.encode!(module_json, pretty: true))
       |> assign(:acq_channels, acq_channels(module, assigns.node.modules))
@@ -247,6 +251,31 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             <.icon name="hero-chart-bar-micro" class="size-4" /> button to plot it.
           </div>
         <% end %>
+      </section>
+
+      <section
+        :if={@quick_commands != []}
+        id="quick-commands"
+        aria-label="Quick commands"
+      >
+        <h3 class="mb-1.5 text-[11px] font-semibold tracking-wider text-muted uppercase">
+          Commands <span class="font-normal">· {length(@quick_commands)}</span>
+        </h3>
+        <div class="flex flex-wrap items-center gap-1.5">
+          <.live_component
+            :for={command <- @quick_commands}
+            module={CommandDisplay}
+            id={"inspector_bar:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
+            class=""
+            host={@node.host}
+            port={@node.port}
+            location="inspector_bar"
+            module_name={@module.name}
+            command={command}
+            variant={:button}
+            id_str={"inspector_bar:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
+          />
+        </div>
       </section>
 
       <section :for={{group, params} <- @param_groups} aria-label="Parameters">
@@ -457,6 +486,12 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   defp sort_parameters(parameters) do
     order = %{"value" => 0, "target" => 1, "status" => 2}
     Enum.sort_by(parameters, fn p -> Map.get(order, p.name, 3) end)
+  end
+
+  # stop and go first, then the rest in description order
+  defp sort_commands(commands) do
+    order = %{"stop" => 0, "go" => 1}
+    Enum.sort_by(commands, fn c -> Map.get(order, c.name, 2) end)
   end
 
   # a matched system role's custom plot replaces the module plot (never a

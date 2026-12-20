@@ -46,83 +46,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     end
   end
 
-  def flattened_form_map(
-        flattened_map \\ %{},
-        path \\ ["value"],
-        current_value,
-        datainfo,
-        depth,
-        max_depth
-      )
-
-  def flattened_form_map(flattened_map, _path, nil, _datainfo, depth, max_depth)
-      when depth < max_depth do
-    Map.put(flattened_map, "value", "null")
-  end
-
-  def flattened_form_map(flattened_map, path, current_value, datainfo, depth, max_depth)
-      when depth < max_depth do
-    case datainfo["type"] do
-      "struct" ->
-        Enum.reduce(datainfo["members"], %{}, fn {member_name, member_info}, acc ->
-          if member_info["type"] in ["struct", "tuple"] do
-            member_value = Map.get(current_value, String.to_existing_atom(member_name))
-
-            Map.merge(
-              acc,
-              flattened_form_map(
-                %{},
-                path ++ [member_name],
-                member_value,
-                member_info,
-                depth + 1,
-                max_depth
-              )
-            )
-          else
-            member_value = Map.get(current_value, String.to_existing_atom(member_name))
-            Map.put(acc, Enum.join(path ++ [member_name], "."), Jason.encode!(member_value))
-          end
-        end)
-
-      "tuple" ->
-        Enum.with_index(datainfo["members"])
-        |> Enum.reduce(%{}, fn {member_info, index}, acc ->
-          if member_info["type"] in ["struct", "tuple"] do
-            member_value = Enum.at(current_value, index)
-
-            Map.merge(
-              acc,
-              flattened_form_map(
-                %{},
-                path ++ ["f#{Integer.to_string(index)}"],
-                member_value,
-                member_info,
-                depth + 1,
-                max_depth
-              )
-            )
-          else
-            member_value = Enum.at(current_value, index)
-
-            Map.put(
-              acc,
-              Enum.join(path ++ ["f#{Integer.to_string(index)}"], "."),
-              Jason.encode!(member_value)
-            )
-          end
-        end)
-
-      _ ->
-        Map.put(flattened_map, Enum.join(path, "."), Jason.encode!(current_value))
-    end
-  end
-
-  def flattened_form_map(flattened_map, path, current_value, _datainfo, depth, max_depth)
-      when depth == max_depth do
-    Map.put(flattened_map, Enum.join(path, "."), Jason.encode!(current_value))
-  end
-
   @impl true
   def update(
         %{
@@ -177,9 +100,14 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     socket =
       case result do
         {:changed, _module, _parameter, [value, _qualifiers]} ->
-          {:ok, str_value} = Jason.encode(value)
-          unsigned_params = Map.put(unsigned_params, "value", str_value)
-          updated_form = NodeControl.validate(unsigned_params, datainfo, form)
+          updated_form =
+            if form_key == :modal_form do
+              build_modal_form(form.params, value, datainfo)
+            else
+              {:ok, str_value} = Jason.encode(value)
+              unsigned_params = Map.put(unsigned_params, "value", str_value)
+              NodeControl.validate(unsigned_params, datainfo, form)
+            end
 
           socket
           |> then(&if(&1.assigns.draft_dirty, do: &1, else: assign(&1, form_key, updated_form)))
@@ -251,6 +179,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
           socket
           |> assign(:modal_form, updated_modal_form)
+          |> assign(:modal_dirty, true)
           |> assign(:set_feedback, nil)
 
         _ ->
@@ -278,18 +207,20 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     form_key = form_key(unsigned_params["form_type"])
     form = Map.fetch!(socket.assigns, form_key)
 
-    member_errors = Enum.reject(form.errors, &match?({:value, _}, &1))
-
     validated_form =
-      cond do
-        blank?(unsigned_params["value"]) ->
+      if form_key == :modal_form do
+        NodeControl.validate_modal_submit(
+          unsigned_params,
+          socket.assigns.parameter.datainfo,
+          form,
+          blank_error: "Enter a value"
+        )
+      else
+        if blank?(unsigned_params["value"]) do
           %{form | errors: [value: {"Enter a value", []}]}
-
-        member_errors != [] ->
-          form
-
-        true ->
+        else
           NodeControl.validate(unsigned_params, socket.assigns.parameter.datainfo, form)
+        end
       end
 
     if validated_form.errors != [] do
@@ -316,6 +247,20 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   end
 
   def handle_event("open_parameter_value_modal", _params, socket) do
+    socket =
+      if not socket.assigns[:modal_dirty] and not is_nil(socket.assigns.parameter_value) do
+        modal_form =
+          build_modal_form(
+            socket.assigns.modal_form.params,
+            socket.assigns.parameter_value,
+            socket.assigns.parameter.datainfo
+          )
+
+        assign(socket, :modal_form, modal_form)
+      else
+        socket
+      end
+
     {:noreply, assign(socket, show_parameter_value_modal: true)}
   end
 
@@ -364,6 +309,10 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
       assigns
       |> assign(:writable, not assigns.parameter.readonly)
       |> assign(:size, if(assigns.variant == :hero, do: :lg, else: :md))
+      |> assign(
+        :modal_value_errors,
+        Enum.map(assigns.modal_form[:value].errors, &translate_error/1)
+      )
 
     ~H"""
     <div class={["min-w-0", @class]}>
@@ -422,6 +371,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
               modal_form={@set_form}
               parameter_id={to_string(@parameter.id)}
               show_tooltip={false}
+              prompt={if is_nil(@parameter_value), do: "choose…", else: nil}
               class="select-sm w-full font-mono text-xs"
             />
           <% "bool" -> %>
@@ -523,16 +473,31 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
           <input type="hidden" name="parameter" value={@parameter.name} />
           <div class="mt-2 text-xs text-muted">JSON preview</div>
-          <.input
-            id={to_string(@parameter.id) <> @location <> "_preview"}
-            name="value"
-            type="textarea"
-            aria-label="JSON preview"
-            field={@modal_form[:value]}
-            value={Phoenix.HTML.Form.input_value(@modal_form, :value)}
-            rows="6"
-            class="textarea w-full font-mono text-xs"
-          />
+          <div class="[&>.fieldset]:mb-0">
+            <.input
+              id={to_string(@parameter.id) <> @location <> "_preview"}
+              name="value"
+              type="textarea"
+              aria-label="JSON preview"
+              value={Phoenix.HTML.Form.input_value(@modal_form, :value)}
+              rows="6"
+              class={
+                if(@modal_value_errors != [],
+                  do: "textarea w-full font-mono text-xs textarea-error",
+                  else: "textarea w-full font-mono text-xs"
+                )
+              }
+            />
+          </div>
+          <div class="mt-1 min-h-5" role="status" aria-live="polite">
+            <p
+              :for={msg <- @modal_value_errors}
+              class="flex items-center gap-1.5 text-xs text-st-error"
+            >
+              <.icon name="hero-exclamation-circle-mini" class="size-4 flex-none" />
+              {msg}
+            </p>
+          </div>
           <div class="mt-2 flex items-center gap-3">
             <button type="submit" class="btn btn-sm btn-primary" disabled={@set_pending}>
               {if @set_pending, do: "Setting…", else: "Set"}
@@ -575,16 +540,17 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
     socket = assign_current(socket, val_map)
 
-    flat_map =
-      flattened_form_map(%{}, ["value"], socket.assigns.parameter_value, parameter.datainfo, 0, 1)
-
     base_form = %{
       "location" => "#{location}",
       "host" => to_string(host),
       "port" => Integer.to_string(port),
       "parameter" => parameter.name,
       "module" => module_name,
-      "value" => Jason.encode!(socket.assigns.parameter_value, pretty: true),
+      "value" =>
+        if(is_nil(socket.assigns.parameter_value),
+          do: "",
+          else: Jason.encode!(socket.assigns.parameter_value, pretty: true)
+        ),
       "form_type" => "simple"
     }
 
@@ -596,11 +562,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
     set_form = to_form(set_form)
 
-    modal_form =
-      base_form
-      |> Map.put("form_type", "modal")
-      |> Map.merge(flat_map)
-      |> to_form()
+    modal_form = build_modal_form(base_form, socket.assigns.parameter_value, parameter.datainfo)
 
     socket
     |> assign(:parameter, parameter)
@@ -612,6 +574,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     |> assign(:variant, variant)
     |> assign(:set_form, set_form)
     |> assign(:modal_form, modal_form)
+    |> assign(:modal_dirty, false)
     |> assign(:location, location)
     |> assign(:show_parameter_value_modal, false)
     |> assign(:is_composite, parameter.datainfo["type"] in ["struct", "tuple"])
@@ -619,6 +582,17 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     |> assign(:draft_dirty, false)
     |> assign(:set_feedback, nil)
     |> assign(:id_str, id_str)
+  end
+
+  defp build_modal_form(base_params, value, datainfo) do
+    encoded = if is_nil(value), do: "", else: Jason.encode!(value, pretty: true)
+    flat_map = NodeControl.flatten_value(value, datainfo)
+
+    base_params
+    |> Map.take(["location", "host", "port", "parameter", "module"])
+    |> Map.merge(%{"form_type" => "modal", "value" => encoded})
+    |> Map.merge(flat_map)
+    |> to_form()
   end
 
   defp set_placeholder(datainfo) do

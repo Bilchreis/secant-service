@@ -82,7 +82,7 @@ defmodule SecantServiceWeb.CoreComponents do
     </script>
     <dialog
       id={@id}
-      class="modal"
+      class="modal items-start justify-items-center overflow-y-auto pt-12 pb-8 sm:pt-16"
       data-show={to_string(@show)}
       phx-mounted={JS.ignore_attributes("open")}
       phx-hook=".Modal"
