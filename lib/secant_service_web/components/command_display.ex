@@ -12,6 +12,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   alias SecantService.NodeControl
   alias SecantServiceWeb.InFlight
   import SecantServiceWeb.CoreComponents
+  import SecantServiceWeb.Components.ParameterFormFieldComponents
 
   @impl true
   def mount(socket) do
@@ -105,12 +106,12 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   end
 
   def handle_event("validate_arg", params, socket) do
-    Logger.debug("Validating cmd arg #{params["command"]} with value #{params["value"]}")
+    Logger.debug("Validating cmd arg #{params["command"]}")
 
     updated_arg_form =
-      NodeControl.validate(
+      NodeControl.validate_modal(
         params,
-        socket.assigns.command.datainfo["argument"],
+        socket.assigns.arg_datainfo,
         socket.assigns.arg_form
       )
 
@@ -131,9 +132,9 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   def handle_event("set_arg", params, socket) do
     params = Map.merge(params, target_params(socket))
 
-    with {:ok, params} <- normalise_argument(params, socket),
+    with {:ok, params, arg_form} <- normalise_argument(params, socket),
          true <- claim_command(params) do
-      run_command(params, socket)
+      run_command(params, assign(socket, :arg_form, arg_form))
     else
       {:invalid, arg_form} ->
         {:noreply, assign(socket, :arg_form, arg_form)}
@@ -178,7 +179,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     do: "border-st-error text-st-error hover:bg-st-error hover:text-base-100"
 
   defp tone(%{name: "go"}), do: "border-st-idle text-st-idle hover:bg-st-idle hover:text-base-100"
-  defp tone(_), do: "border-line text-base-content hover:bg-base-300"
+  defp tone(_), do: "border-primary text-ink hover:bg-primary hover:text-primary-content"
 
   @impl true
   def render(assigns) do
@@ -186,6 +187,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
       assigns
       |> assign(:tone, tone(assigns.command))
       |> assign(:confirm, confirm_text(assigns.command, assigns.module_name))
+      |> assign(:value_errors, Enum.map(assigns.arg_form[:value].errors, &translate_error/1))
 
     ~H"""
     <div class={[@variant == :row && "border-t border-line py-2 first:border-t-0", @class]}>
@@ -214,6 +216,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
             type="button"
             phx-click="open_arg_modal"
             phx-target={@myself}
+            title={@variant == :button && @command.description}
             class={["cmd-btn btn btn-sm shrink-0 border bg-transparent font-mono", @tone]}
             mod-highlight={@command_success}
           >
@@ -243,6 +246,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
             <input type="hidden" name="value" value={nil} />
             <button
               type="submit"
+              title={@variant == :button && @command.description}
               class={["cmd-btn btn btn-sm border bg-transparent font-mono", @tone]}
               mod-highlight={@command_success}
               data-confirm={@confirm}
@@ -263,16 +267,13 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
         show={@show_arg_modal}
         on_cancel={JS.push("close_arg_modal", target: @myself)}
       >
-        <div class="mb-2 text-sm text-muted">{@command.description}</div>
-        <div class="mb-1 text-xs text-muted">Argument datatype</div>
-        <pre class="max-h-[40vh] overflow-y-auto rounded border border-line bg-base-200 p-2 font-mono text-xs">{@arg_dtype}</pre>
+        <div :if={@command.description} class="mb-3 text-sm text-muted">{@command.description}</div>
         <.form
           for={@arg_form}
           id={"cmd-arg-form:" <> @id_str}
           phx-submit="set_arg"
           phx-change="validate_arg"
           phx-target={@myself}
-          class="form-row mt-3 flex items-start gap-2"
         >
           <input type="hidden" name="port" value={Phoenix.HTML.Form.input_value(@arg_form, :port)} />
           <input type="hidden" name="host" value={Phoenix.HTML.Form.input_value(@arg_form, :host)} />
@@ -287,40 +288,94 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
             value={Phoenix.HTML.Form.input_value(@arg_form, :module)}
           />
           <input type="hidden" name="command" value={@command.name} />
-          <.input
-            name="value"
-            type="text"
-            field={@arg_form[:value]}
-            placeholder="argument as JSON"
-            aria-label={"Argument for #{@command.name}"}
-            phx-debounce="400"
-            autocomplete="off"
-            id={"form:" <> to_string(@command.id) <> @location}
-            class="input input-sm w-full font-mono text-xs"
-          />
-          <button type="submit" class="btn btn-sm btn-primary shrink-0" disabled={@running}>
-            <span :if={@running} class="loading loading-spinner loading-xs"></span>
-            {if @running, do: "Running…", else: "Run"}
-          </button>
+
+          <%= if @is_composite_arg do %>
+            <div class="max-h-[45vh] overflow-y-auto">
+              <.input_parameter
+                datainfo={@arg_datainfo}
+                modal_form={@arg_form}
+                path={@arg_path}
+                parameter_id={"cmd-" <> to_string(@command.id)}
+                location={@location}
+              />
+            </div>
+          <% else %>
+            <div class="flex items-center gap-2 [&>.fieldset]:mb-0 [&>.fieldset]:min-w-0 [&>.fieldset]:flex-1">
+              <.input_parameter
+                datainfo={@arg_datainfo}
+                modal_form={@arg_form}
+                path={@arg_path}
+                parameter_id={"cmd-" <> to_string(@command.id)}
+                location={@location}
+              />
+            </div>
+          <% end %>
+
+          <div class="mt-3 text-xs text-muted">JSON preview</div>
+          <div class="[&>.fieldset]:mb-0">
+            <.input
+              id={"form:" <> to_string(@command.id) <> @location}
+              name="value"
+              type="textarea"
+              aria-label={"Argument for #{@command.name}"}
+              value={Phoenix.HTML.Form.input_value(@arg_form, :value)}
+              placeholder="argument as JSON"
+              rows={if @is_composite_arg, do: "4", else: "2"}
+              phx-debounce="300"
+              autocomplete="off"
+              class={
+                if(@value_errors != [],
+                  do: "textarea w-full font-mono text-xs placeholder:text-muted textarea-error",
+                  else: "textarea w-full font-mono text-xs placeholder:text-muted"
+                )
+              }
+            />
+          </div>
+          <div class="mt-1 min-h-5" role="status" aria-live="polite">
+            <p
+              :for={msg <- @value_errors}
+              class="flex items-center gap-1.5 text-xs text-st-error"
+            >
+              <.icon name="hero-exclamation-circle-mini" class="size-4 flex-none" />
+              {msg}
+            </p>
+          </div>
+
+          <div class="mt-2 flex items-center gap-3">
+            <button type="submit" class="btn btn-sm btn-primary shrink-0" disabled={@running}>
+              <span :if={@running} class="loading loading-spinner loading-xs"></span>
+              {if @running, do: "Running…", else: "Run"}
+            </button>
+            <div
+              :if={@last_result}
+              class={[
+                "font-mono text-xs break-words",
+                if(elem(@last_result, 0) == :ok, do: "text-muted", else: "text-st-error")
+              ]}
+            >
+              → {elem(@last_result, 1) || "done"}
+            </div>
+          </div>
         </.form>
-        <div
-          :if={@last_result}
-          class={[
-            "mt-2 font-mono text-xs break-words",
-            if(elem(@last_result, 0) == :ok, do: "text-muted", else: "text-st-error")
-          ]}
-        >
-          → {elem(@last_result, 1) || "done"}
-        </div>
+
+        <details class="mt-3 rounded border border-line">
+          <summary class="cursor-pointer px-2 py-1 text-xs text-muted hover:bg-base-200">
+            Argument datatype
+          </summary>
+          <pre class="max-h-[30vh] overflow-y-auto border-t border-line bg-base-200 p-2 font-mono text-xs">{@arg_dtype}</pre>
+        </details>
       </.modal>
     </div>
     """
   end
 
   defp init(socket, assigns, host, port, module_name, command, location, id_str, class) do
-    has_arg = Map.has_key?(command.datainfo, "argument") and command.datainfo["argument"] != nil
+    arg_datainfo = Map.get(command.datainfo || %{}, "argument")
+    has_arg = is_map(arg_datainfo)
+    is_composite_arg = has_arg and arg_datainfo["type"] in ["struct", "tuple"]
+    arg_path = if is_composite_arg, do: ["value"], else: ["arg"]
 
-    arg_dtype = if has_arg, do: Jason.encode!(command.datainfo["argument"], pretty: true)
+    arg_dtype = if has_arg, do: Jason.encode!(arg_datainfo, pretty: true)
 
     node_id = {String.to_charlist(host), port}
 
@@ -331,7 +386,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
         "port" => Integer.to_string(port),
         "command" => command.name,
         "module" => module_name,
-        "value" => nil
+        "value" => ""
       })
 
     socket =
@@ -346,8 +401,11 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
       |> assign(:show_arg_modal, false)
       |> assign(:arg_form, arg_form)
       |> assign(:return, nil)
+      |> assign(:arg_datainfo, arg_datainfo)
       |> assign(:arg_dtype, arg_dtype)
       |> assign(:has_arg, has_arg)
+      |> assign(:is_composite_arg, is_composite_arg)
+      |> assign(:arg_path, arg_path)
       |> assign_new(:command_success, fn -> nil end)
       |> assign_new(:running, fn -> false end)
       |> assign(:id_str, id_str)
@@ -376,28 +434,25 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   defp claim_command(params), do: InFlight.claim(command_key(params))
 
   # Commands without an argument are sent unchanged. With an argument, the
-  # typed value must pass validation and is sent as normalised JSON (so plain
-  # text typed for a string argument is quoted).
-  defp normalise_argument(params, %{assigns: %{has_arg: false}}), do: {:ok, params}
+  # modal fields and JSON preview must pass validation and are sent as compact
+  # normalised JSON.
+  defp normalise_argument(params, %{assigns: %{has_arg: false}} = socket),
+    do: {:ok, params, socket.assigns.arg_form}
 
   defp normalise_argument(params, socket) do
     arg_form =
-      NodeControl.validate(
+      NodeControl.validate_modal_submit(
         params,
-        socket.assigns.command.datainfo["argument"],
-        socket.assigns.arg_form
+        socket.assigns.arg_datainfo,
+        socket.assigns.arg_form,
+        blank_error: "Enter an argument"
       )
 
-    cond do
-      params["value"] in [nil, ""] ->
-        {:invalid, %{arg_form | errors: [value: {"Enter an argument", []}]}}
-
-      arg_form.errors != [] ->
-        {:invalid, arg_form}
-
-      true ->
-        value = arg_form.params["value"] |> Jason.decode!() |> Jason.encode!()
-        {:ok, Map.put(params, "value", value)}
+    if arg_form.errors != [] do
+      {:invalid, arg_form}
+    else
+      value = arg_form.params["value"] |> Jason.decode!() |> Jason.encode!()
+      {:ok, Map.put(params, "value", value), arg_form}
     end
   end
 

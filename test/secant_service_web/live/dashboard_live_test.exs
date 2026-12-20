@@ -658,5 +658,80 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "[id^='rangeslider-btn-']")
   end
 
+  describe "inspector quick command bar" do
+    test "shows ordered command buttons between Plot and Parameters in live mode while keeping generic cards to standard commands",
+         %{conn: conn, node_id: node_id, path: path} do
+      raw =
+        "eq-#{elem(node_id, 1)}"
+        |> raw_description(@desc_a)
+        |> update_in([:modules, :temp, :accessibles], fn acc ->
+          Map.merge(acc, %{
+            calibrate: %{
+              datainfo: %{
+                type: "command",
+                argument: %{
+                  type: "struct",
+                  members: %{target: %{type: "double"}, note: %{type: "string"}},
+                  optional: ["note"]
+                }
+              },
+              description: "Calibrate sensor"
+            },
+            go: %{datainfo: %{type: "command"}, description: "Start control"},
+            reset: %{datainfo: %{type: "command"}, description: "Reset controller"},
+            stop: %{datainfo: %{type: "command"}, description: "Stop immediately"}
+          })
+        end)
+
+      state = connect_node(node_id, raw)
+      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+
+      view = open_dashboard(conn, path <> "&module=temp")
+      html = render(view)
+
+      # Quick command bar sits between Plot and Parameters, and full Commands stays below Parameters
+      assert has_element?(view, "#inspector #quick-commands")
+      {plot_pos, _} = :binary.match(html, ~s(aria-label="Plot"))
+      {quick_pos, _} = :binary.match(html, ~s(id="quick-commands"))
+      {params_pos, _} = :binary.match(html, ~s(aria-label="Parameters"))
+      {cmds_pos, _} = :binary.match(html, ~s(aria-label="Commands"))
+      assert plot_pos < quick_pos
+      assert quick_pos < params_pos
+      assert params_pos < cmds_pos
+
+      # stop first, go second, then remaining commands with description tooltips
+      quick_html = view |> element("#inspector #quick-commands") |> render()
+      {stop_pos, _} = :binary.match(quick_html, "stop")
+      {go_pos, _} = :binary.match(quick_html, "go")
+      {cal_pos, _} = :binary.match(quick_html, "calibrate…")
+      {reset_pos, _} = :binary.match(quick_html, "reset")
+      assert stop_pos < go_pos
+      assert go_pos < cal_pos
+      assert go_pos < reset_pos
+      assert quick_html =~ ~s(title="Calibrate sensor")
+      assert quick_html =~ ~s(title="Stop immediately")
+
+      # Generic module card keeps only stop and go and counts the 2 custom commands
+      card_html = view |> element("#card-temp") |> render()
+      assert card_html =~ "stop"
+      assert card_html =~ "go"
+      refute card_html =~ "calibrate"
+      refute card_html =~ "reset"
+      assert card_html =~ "2 cmds"
+
+      # A module with no commands renders no quick command bar
+      render_patch(view, path <> "&module=press")
+      render_async(view)
+      refute has_element?(view, "#inspector #quick-commands")
+
+      # Data browser (non-live history mode) renders no quick command bar
+      {:ok, browse_view, _browse_html} =
+        live(conn, "/browse/node/#{state.uuid}?module=temp")
+
+      render_async(browse_view)
+      refute has_element?(browse_view, "#quick-commands")
+    end
+  end
+
   defp escape(id), do: String.replace(id, ~r/([.:])/, "\\\\\\1")
 end
