@@ -190,4 +190,83 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     refute has_element?(view, "#system-tabs [aria-current=page]")
     refute has_element?(view, "#subsystem-menu")
   end
+
+  test "navigating back and forth renders all nodes' tabs on the first render without pop-in", %{
+    conn: conn
+  } do
+    {a, b} = two_nodes()
+    start(a, @systems_a, @modules_a)
+    start(b, @systems_b, @modules_b)
+
+    # Explicitly ensure both nodes are warm in ETS before testing warm navigation
+    assert {:ok, _} = SystemNav.Cache.fetch_node(a)
+    assert {:ok, _} = SystemNav.Cache.fetch_node(b)
+
+    expected =
+      Enum.map([tab(b, "huge"), tab(a, "magnet"), tab(a, "solo")], &String.trim_leading(&1, "#"))
+
+    # Even the very first visit renders every tab synchronously in the initial HTML
+    {:ok, view, html} = live(conn, view_path(a, "solo"))
+
+    assert html
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("#system-tabs > a")
+           |> LazyHTML.attribute("id") == expected
+
+    # Click to the other node's system view: initial HTML already has every tab in sorted order
+    assert {:error, {:live_redirect, %{to: to_b}}} =
+             view |> element(tab(b, "huge")) |> render_click()
+
+    {:ok, view_b, html_b} = live(conn, to_b)
+
+    assert html_b
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("#system-tabs > a")
+           |> LazyHTML.attribute("id") == expected
+
+    assert has_element?(view_b, tab(b, "huge") <> "[aria-current=page]")
+
+    # Click back to node A: again all tabs are present in the very first render
+    assert {:error, {:live_redirect, %{to: to_a}}} =
+             view_b |> element(tab(a, "solo")) |> render_click()
+
+    {:ok, view_a, html_a} = live(conn, to_a)
+
+    assert html_a
+           |> LazyHTML.from_fragment()
+           |> LazyHTML.query("#system-tabs > a")
+           |> LazyHTML.attribute("id") == expected
+
+    assert has_element?(view_a, tab(a, "solo") <> "[aria-current=page]")
+  end
+
+  test "cold cache or config_key change falls back to async fetch and refreshes ETS", %{
+    conn: conn
+  } do
+    {a, b} = two_nodes()
+    start(a, @systems_a, @modules_a)
+    start(b, @systems_b, @modules_b)
+    assert {:ok, _} = SystemNav.Cache.fetch_node(b)
+
+    # Change configured systems without broadcasting :system_definitions -> config_key changes
+    Application.put_env(:secant_service, :systems, [])
+    assert {%{}, missing} = SystemNav.Cache.snapshot(exclude: a)
+    assert b in missing
+
+    # Opening the view while uncached under [] fetches asynchronously and caches empty entries
+    {:ok, view_empty, _html} = live(conn, view_path(a, "solo"))
+    render_async(view_empty, 2_000)
+    refute has_element?(view_empty, tab(b, "huge"))
+    assert {%{^b => {_uuid, []}}, []} = SystemNav.Cache.snapshot(exclude: a)
+
+    # Restore PowerSupply -> cache miss again -> async fetch repopulates ETS and shows huge
+    Application.put_env(:secant_service, :systems, [PowerSupply])
+    assert {%{}, [^b]} = SystemNav.Cache.snapshot(exclude: a)
+
+    {:ok, view, _html} = live(conn, view_path(a, "solo"))
+    render_async(view, 2_000)
+
+    assert has_element?(view, tab(b, "huge"))
+    assert {%{^b => {_uuid, [_ | _]}}, []} = SystemNav.Cache.snapshot(exclude: a)
+  end
 end
