@@ -12,10 +12,10 @@ Live parameter values on the dashboard and in system views currently drop their 
 - Preserve qualifiers (including on `Set` replies) in `ParameterValueDisplay`, `ValueDisplay`, `ModuleIndicator`, and `SystemView.Widgets`.
 - Show live freshness across the UI using a single shared 1 s client ticker (no LiveView re-renders per tick) and semantic theme tokens from `assets/css/app.css`:
   - **Dashboard cards (`:hero`) & Inspector (`:row`)**: inline relative age (`"updated X s ago"`), stale greying for read-only parameters, and hover/focus details (absolute local time + `e` qualifier when present).
-  - **Dashboard `:target` & `ModuleIndicator`**: layout-safe hover/focus details; `ModuleIndicator` greys out when `status` is stale while the node is initialized, whereas writable `:target` never greys out.
-  - **System views (`:live`)**: layout-safe stale greying (read-only parameters only) and hover/focus details on `sv_value`, `sv_status`, and `sv_svg_text`, plus an opt-in `freshness` attribute on `sv_value` for inline relative age.
+  - **Dashboard `:target` & `ModuleIndicator`**: layout-safe hover/focus details; neither writable `:target` nor `status` (`ModuleIndicator`) greys out as stale (since nodes often send `status` updates only on state change).
+  - **System views (`:live`)**: layout-safe stale greying (read-only parameters other than `status`) and hover/focus details on `sv_value`, `sv_status`, and `sv_svg_text`, plus an opt-in `freshness` attribute on `sv_value` for inline relative age.
   - **System views (`:historical`)**: no live 1 s ticker or live-clock staleness; hover/focus displays the recorded timestamp (and `e` qualifier if present).
-- Apply stale greying only to `readonly` parameters when older than `10 × pollinterval` (when the module has a positive `pollinterval`) or `60 s` otherwise; writable settings (`target`, `pollinterval`, etc.) show age and hover details but never grey out.
+- Apply stale greying only to `readonly` parameters other than `status` when older than `10 × pollinterval` (when the module has a positive `pollinterval`) or `60 s` otherwise; writable settings (`target`, `pollinterval`, etc.) and `status` show hover/focus timestamp details but never grey out.
 - Format absolute timestamps to match `SecantServiceWeb.Components.LocalTime` (UTC server fallback, browser local time with short zone name on client).
 - Render inline absolute timestamp and `e` qualifier elements hidden by default and revealed via CSS when `html[data-dev]` is present, providing a clean seam for issue #259 (developer-details toggle).
 
