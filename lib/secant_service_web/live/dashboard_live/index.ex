@@ -519,10 +519,20 @@ defmodule SecantServiceWeb.DashboardLive.Index do
           node_id_str = "#{host}:#{port}"
           selected = socket.assigns.selected_module
           shown = socket.assigns.systems.shown
+          node = socket.assigns.current_node
 
           Enum.reduce(batch, socket, fn {{module, accessible}, data_report}, socket ->
             if Map.has_key?(values, module) do
-              update_components(node_id_str, module, accessible, data_report, selected, shown)
+              update_components(
+                node_id_str,
+                module,
+                accessible,
+                data_report,
+                selected,
+                shown,
+                node
+              )
+
               put_status_color(socket, module, accessible, data_report)
             else
               socket
@@ -743,7 +753,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   # The module cards are rendered for every module, the inspector only for
   # the selected one: skip the inspector components of the others.
-  defp update_components(node_id_str, module, accessible, data_report, selected, shown) do
+  defp update_components(node_id_str, module, accessible, data_report, selected, shown, node) do
     update_cards(node_id_str, module, accessible, data_report)
 
     if card_route(shown, module, accessible) do
@@ -755,6 +765,51 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     if module == selected do
       update_inspector(node_id_str, module, accessible, data_report)
+    end
+
+    if accessible == "pollinterval" do
+      update_pollinterval(node_id_str, module, data_report, selected, shown, node)
+    end
+  end
+
+  defp update_pollinterval(node_id_str, module, data_report, selected, shown, node) do
+    for prefix <- ["module_indicator:", "module_indicator_mod:"] do
+      send_update(SecantServiceWeb.Components.ModuleIndicator,
+        id: prefix <> node_id_str <> ":" <> module,
+        pollinterval_update: data_report
+      )
+    end
+
+    send_update(SecantServiceWeb.Components.ParameterValueDisplay,
+      id: "module_dash:" <> node_id_str <> ":" <> module <> ":value",
+      pollinterval_update: data_report
+    )
+
+    for {^module, param} <- shown, param not in ["value", "target"] do
+      send_update(SecantServiceWeb.Components.ParameterValueDisplay,
+        id: "module_dash:" <> node_id_str <> ":" <> module <> ":" <> param,
+        pollinterval_update: data_report
+      )
+    end
+
+    if module == selected do
+      send_update(SecantServiceWeb.Components.ModuleIndicator,
+        id: "module_indicator_insp:" <> node_id_str <> ":" <> module,
+        pollinterval_update: data_report
+      )
+
+      case selected_module(node, module) do
+        %{parameters: params} ->
+          for param <- params do
+            send_update(SecantServiceWeb.Components.ParameterValueDisplay,
+              id: "parameter_value:" <> node_id_str <> ":" <> module <> ":" <> param.name,
+              pollinterval_update: data_report
+            )
+          end
+
+        _ ->
+          :ok
+      end
     end
   end
 

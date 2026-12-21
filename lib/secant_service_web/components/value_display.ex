@@ -12,6 +12,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
   attr :id, :string, required: true
   attr :value, :any, required: true
   attr :datainfo, :map, required: true
+  attr :qualifiers, :map, default: %{}
   attr :size, :atom, default: :md
 
   def value_block(assigns) do

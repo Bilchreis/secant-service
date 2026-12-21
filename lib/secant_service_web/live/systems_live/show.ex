@@ -60,6 +60,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
   alias SecantServiceWeb.ValueFormat
+  alias SecantServiceWeb.ValueFreshness
 
   @impl true
   def mount(%{"node" => address, "local_name" => local_name}, _session, socket) do
@@ -73,6 +74,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:body, nil)
       |> assign(:sys, nil)
       |> assign(:index, %{})
+      |> assign(:poll_index, %{})
       |> assign(:xy_plots, %{})
       |> assign(:xy_acq_plots, %{})
       |> assign(:acq_cycles_uuid, nil)
@@ -135,6 +137,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
               match
               |> Context.new(node)
               |> Map.put(:values, initial_values(match, values))
+              |> Map.put(:poll_intervals, initial_poll_intervals(match, values))
               |> Map.put(:writable?, connected)
 
             socket
@@ -143,6 +146,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             |> assign(:body, Systems.view_body(match))
             |> assign(:sys, sys)
             |> assign(:index, index(match))
+            |> assign(:poll_index, poll_index(match))
             |> assign(:connected, connected)
             |> assign(:status, :ok)
             |> assign_own_nav(node, views, connected)
@@ -302,6 +306,14 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         do: {{role, param}, processed}
   end
 
+  defp initial_poll_intervals(match, values) do
+    for {role, %{name: module}} <- match.modules,
+        ms = ValueFreshness.pollinterval_ms(get_in(values, [module, "pollinterval"])),
+        ms != nil,
+        into: %{},
+        do: {role, ms}
+  end
+
   @doc """
   `%{{module_name, parameter} => [role_path]}`: where a reading of the node
   lands in the view's value map. A module can play several roles.
@@ -317,11 +329,21 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @doc """
+  `%{module_name => [role_path]}`: every matched role played by a module, used
+  to keep `sys.poll_intervals` current when `pollinterval` changes without
+  requiring views to declare `pollinterval` in `reads`.
+  """
+  def poll_index(match) do
+    Enum.reduce(match.modules, %{}, fn {role, %{name: module}}, acc ->
+      Map.update(acc, module, [role], &[role | &1])
+    end)
+  end
+
+  @doc """
   Applies a batch of processed readings (`%{{module, parameter} =>
   processed}`) to the view's `values`: `{:changed, values}` when a parameter
-  the view reads got a different value, `:unchanged` otherwise. Values are
-  compared without the `t` qualifier, so a reading that repeats the value
-  changes nothing.
+  the view reads got a new value or a fresher timestamp, `:unchanged`
+  otherwise.
   """
   def apply_batch(values, index, batch) do
     {values, changed?} =
@@ -329,7 +351,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         Enum.reduce(Map.get(index, key, []), {values, changed?}, fn role, {values, changed?} ->
           slot = {role, elem(key, 1)}
 
-          if without_t(Map.get(values, slot)) == without_t(processed),
+          if Map.get(values, slot) == processed,
             do: {values, changed?},
             else: {Map.put(values, slot, processed), true}
         end)
@@ -338,13 +360,33 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     if changed?, do: {:changed, values}, else: :unchanged
   end
 
-  defp without_t(%{data_report: [value, qualifiers]} = processed) when is_map(qualifiers),
-    do: %{processed | data_report: [value, Map.drop(qualifiers, [:t, "t"])]}
+  @doc """
+  Applies `{module, "pollinterval"}` entries from `batch` to `poll_intervals`
+  (`%{role_path => pollinterval_ms}`): `{:changed, poll_intervals}` or
+  `:unchanged`.
+  """
+  def apply_poll_intervals(poll_intervals, poll_index, batch) do
+    {updated, changed?} =
+      Enum.reduce(batch, {poll_intervals, false}, fn
+        {{module, "pollinterval"}, processed}, {acc, changed?} ->
+          ms = ValueFreshness.pollinterval_ms(processed)
 
-  defp without_t(%{error_report: [cls, msg, qualifiers]} = processed) when is_map(qualifiers),
-    do: %{processed | error_report: [cls, msg, Map.drop(qualifiers, [:t, "t"])]}
+          Enum.reduce(Map.get(poll_index, module, []), {acc, changed?}, fn role,
+                                                                           {acc, changed?} ->
+            if Map.get(acc, role) == ms do
+              {acc, changed?}
+            else
+              next = if is_nil(ms), do: Map.delete(acc, role), else: Map.put(acc, role, ms)
+              {next, true}
+            end
+          end)
 
-  defp without_t(processed), do: processed
+        _other, acc ->
+          acc
+      end)
+
+    if changed?, do: {:changed, updated}, else: :unchanged
+  end
 
   ## Messages
 
@@ -354,9 +396,30 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         %{assigns: %{node_id: node_id, sys: sys}} = socket
       )
       when sys != nil do
-    case apply_batch(sys.values, socket.assigns.index, batch) do
-      {:changed, values} -> {:noreply, assign(socket, :sys, %{sys | values: values})}
-      :unchanged -> {:noreply, socket}
+    values_res = apply_batch(sys.values, socket.assigns.index, batch)
+    polls_res = apply_poll_intervals(sys.poll_intervals, socket.assigns.poll_index, batch)
+
+    case {values_res, polls_res} do
+      {:unchanged, :unchanged} ->
+        {:noreply, socket}
+
+      _ ->
+        sys =
+          sys
+          |> then(fn s ->
+            case values_res do
+              {:changed, values} -> %{s | values: values}
+              :unchanged -> s
+            end
+          end)
+          |> then(fn s ->
+            case polls_res do
+              {:changed, polls} -> %{s | poll_intervals: polls}
+              :unchanged -> s
+            end
+          end)
+
+        {:noreply, assign(socket, :sys, sys)}
     end
   end
 

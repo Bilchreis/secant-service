@@ -899,4 +899,67 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert has_element?(fresh, "##{id}-clicks", "0")
     end
   end
+
+  describe "live value freshness and pollinterval tracking" do
+    test "tracks role pollinterval without declaring it in reads and refreshes timestamps on steady polling",
+         ctx do
+      prev_t_interval = Application.get_env(:secant_service, :values_timestamp_publish_interval)
+      Application.put_env(:secant_service, :values_timestamp_publish_interval, 0)
+
+      on_exit(fn ->
+        if is_nil(prev_t_interval),
+          do: Application.delete_env(:secant_service, :values_timestamp_publish_interval),
+          else:
+            Application.put_env(
+              :secant_service,
+              :values_timestamp_publish_interval,
+              prev_t_interval
+            )
+      end)
+
+      raw =
+        ctx.node_id
+        |> description()
+        |> put_in([:modules, :magcur_x, :accessibles, :pollinterval], %{
+          datainfo: %{type: "double", unit: "s"},
+          description: "poll interval",
+          readonly: false
+        })
+
+      view = open(ctx, raw)
+
+      old_t = System.system_time(:second) - 120.0
+      fresh_t = System.system_time(:second) - 1.0
+
+      # PowerSupply does not declare pollinterval in reads, yet pollinterval updates the threshold
+      send_value_update(ctx.node_id, "magcur_x", "pollinterval", [2.0, %{t: fresh_t}])
+      send_value_update(ctx.node_id, "magcur_x", "value", [42.5, %{t: old_t, e: 0.02}])
+
+      eventually(fn ->
+        has_element?(
+          view,
+          ~s(#sv-current [data-value-stale="true"][data-threshold-ms="20000"]),
+          "42.5"
+        )
+      end)
+
+      # Same value with a fresher timestamp updates the widget and clears staleness
+      send_value_update(ctx.node_id, "magcur_x", "value", [42.5, %{t: fresh_t, e: 0.02}])
+
+      eventually(fn ->
+        has_element?(
+          view,
+          ~s(#sv-current [data-value-stale="false"][data-threshold-ms="20000"]),
+          "42.5"
+        )
+      end)
+
+      # Live pollinterval change updates the threshold without declaring pollinterval in reads
+      send_value_update(ctx.node_id, "magcur_x", "pollinterval", [5.0, %{t: fresh_t}])
+
+      eventually(fn ->
+        has_element?(view, ~s(#sv-current [data-threshold-ms="50000"]))
+      end)
+    end
+  end
 end
