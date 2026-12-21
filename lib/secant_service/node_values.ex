@@ -17,7 +17,7 @@ defmodule SecantService.NodeValues do
 
   @pubsub_name :secant_client_pubsub
   @default_publish_interval 250
-  @default_timestamp_publish_interval 1_000
+  @default_timestamp_publish_interval 900
 
   def start_link(node_db) do
     state = %{node_db: node_db}
@@ -156,14 +156,7 @@ defmodule SecantService.NodeValues do
       {:value_updates, state.node_db.node_id, state.pending}
     )
 
-    now_mono = System.monotonic_time(:millisecond)
-
-    last_published_at =
-      Enum.reduce(state.pending, state.last_published_at, fn {key, _processed}, acc ->
-        Map.put(acc, key, now_mono)
-      end)
-
-    {:noreply, %{state | pending: %{}, last_published_at: last_published_at}}
+    {:noreply, %{state | pending: %{}}}
   end
 
   # The topics carry more than this process acts on, and anything can be sent
@@ -199,7 +192,18 @@ defmodule SecantService.NodeValues do
     if map_size(state.pending) == 0,
       do: Process.send_after(self(), :publish, publish_interval())
 
-    %{state | pending: Map.put(state.pending, key, processed)}
+    last_published_at =
+      if Map.has_key?(state.pending, key) do
+        state.last_published_at
+      else
+        Map.put(state.last_published_at, key, System.monotonic_time(:millisecond))
+      end
+
+    %{
+      state
+      | pending: Map.put(state.pending, key, processed),
+        last_published_at: last_published_at
+    }
   end
 
   defp should_publish_timestamp?(state, key) do

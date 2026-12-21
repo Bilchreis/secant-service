@@ -314,6 +314,46 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
       refute target_html =~ "data-freshness-age"
       assert target_html =~ "current setpoint (target)"
       assert target_html =~ "14.11.2023 22:13:20 UTC"
+
+      # Secondary config param on a custom card (location: module_dash) omits inline age
+      gastype_card_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :row,
+            location: "module_dash",
+            parameter: %{id: 3, name: "gastype", readonly: false, datainfo: di}
+          })
+        )
+
+      refute gastype_card_html =~ "data-freshness-age"
+      assert gastype_card_html =~ "14.11.2023 22:13:20 UTC"
+
+      # Main parameter (`target`) rendered as :row on a custom card keeps freshness metadata
+      target_card_row_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :row,
+            location: "module_dash",
+            parameter: %{id: 4, name: "target", readonly: false, datainfo: di}
+          })
+        )
+
+      assert target_card_row_html =~ "data-freshness-age"
+
+      # Secondary param in the inspector (location: parameter_value) keeps inline age
+      gastype_insp_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :row,
+            location: "parameter_value",
+            parameter: %{id: 3, name: "gastype", readonly: false, datainfo: di}
+          })
+        )
+
+      assert gastype_insp_html =~ "data-freshness-age"
     end
   end
 

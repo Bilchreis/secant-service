@@ -29,6 +29,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
     mode = Map.get(opts, :mode, :live)
     readonly = Map.get(opts, :readonly, false)
     threshold_ms = Map.get(opts, :threshold_ms, 60_000)
+    age_threshold_ms = Map.get(opts, :age_threshold_ms, 9_000)
     datainfo = Map.get(opts, :datainfo)
     base_title = Map.get(opts, :base_title)
     live? = mode == :live
@@ -59,6 +60,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
       ts_source: freshness.source && Atom.to_string(freshness.source),
       stale_attr: stale_attr,
       age_text: if(live?, do: ValueFreshness.format_age(ts_ms, now_ms)),
+      age_visible?: live? and ValueFreshness.show_age?(ts_ms, age_threshold_ms, now_ms),
       abs_text: abs_text,
       e_text: ValueFreshness.format_e(freshness.e, datainfo),
       tooltip: tooltip
@@ -70,6 +72,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
   attr :datainfo, :map, default: nil
   attr :readonly, :boolean, default: false
   attr :threshold_ms, :integer, default: 60_000
+  attr :age_threshold_ms, :integer, default: 9_000
   attr :mode, :atom, default: :live, values: [:live, :historical]
   attr :show_age, :boolean, default: false
   attr :show_dev, :boolean, default: false
@@ -100,6 +103,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         data-ts-ms={@ts_ms}
         data-ts-source={@ts_source}
         data-threshold-ms={@live? && @threshold_ms}
+        data-age-threshold-ms={@live? && @age_threshold_ms}
         data-readonly={@live? && to_string(@readonly)}
         data-e={@e_text}
         data-base-title={@base_title}
@@ -112,7 +116,10 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         <span
           :if={@live? and @show_age and @age_text != nil}
           data-freshness-age
-          class="ml-1.5 font-sans text-[11px] font-normal text-muted"
+          class={[
+            "ml-1.5 font-sans text-[11px] font-normal text-muted tabular-nums whitespace-nowrap",
+            not @age_visible? && "hidden"
+          ]}
         >
           {@age_text}
         </span>
@@ -134,6 +141,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         data-ts-ms={@ts_ms}
         data-ts-source={@ts_source}
         data-threshold-ms={@live? && @threshold_ms}
+        data-age-threshold-ms={@live? && @age_threshold_ms}
         data-readonly={@live? && to_string(@readonly)}
         data-e={@e_text}
         data-base-title={@base_title}
@@ -144,13 +152,14 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
       >
         {render_slot(@inner_block)}
         <div
-          :if={
-            (@live? and @show_age and @age_text != nil) or
-              (@show_dev and (@abs_text != nil or @e_text != nil))
-          }
-          class="mt-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] text-muted"
+          :if={(@live? and @show_age) or (@show_dev and (@abs_text != nil or @e_text != nil))}
+          class="mt-0.5 flex min-h-4 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted"
         >
-          <span :if={@live? and @show_age and @age_text != nil} data-freshness-age>
+          <span
+            :if={@live? and @show_age and @age_text != nil}
+            data-freshness-age
+            class={["tabular-nums whitespace-nowrap", not @age_visible? && "hidden"]}
+          >
             {@age_text}
           </span>
           <span
@@ -206,7 +215,15 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         const baseTitle = el.dataset.baseTitle || null;
 
         const ageEl = el.querySelector("[data-freshness-age]");
-        if (ageEl && age) ageEl.textContent = age;
+        if (ageEl && age) {
+          ageEl.textContent = age;
+          const ageThresholdMs = Number(el.dataset.ageThresholdMs);
+          const showAge =
+            isLive && Number.isFinite(ageThresholdMs) && ageThresholdMs > 0
+              ? elapsedMs > ageThresholdMs
+              : isLive;
+          ageEl.classList.toggle("hidden", !showAge);
+        }
 
         const absEl = el.querySelector("[data-freshness-abs]");
         if (absEl && absText) absEl.textContent = absText;
@@ -277,6 +294,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
   attr :datainfo, :map, default: nil
   attr :readonly, :boolean, default: false
   attr :threshold_ms, :integer, default: 60_000
+  attr :age_threshold_ms, :integer, default: 9_000
   attr :mode, :atom, default: :live, values: [:live, :historical]
   attr :base_title, :string, default: nil
   attr :now_ms, :integer, default: nil

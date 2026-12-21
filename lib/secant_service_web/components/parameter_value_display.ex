@@ -18,6 +18,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   alias SecantServiceWeb.ValueFormat
   alias SecantServiceWeb.ValueFreshness
 
+  @card_freshness_params ~w(value status target)
+
   @impl true
   def mount(socket) do
     {:ok, socket}
@@ -324,12 +326,18 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         Map.get(assigns, :parameter_received_at)
       )
 
+    pollinterval_ms = Map.get(assigns, :pollinterval_ms)
+    card_surface? = assigns.location == "module_dash"
+    show_card_age? = not card_surface? or assigns.parameter.name in @card_freshness_params
+
     assigns =
       assigns
       |> assign(:writable, not assigns.parameter.readonly)
       |> assign(:size, if(assigns.variant == :hero, do: :lg, else: :md))
       |> assign(:freshness, freshness)
-      |> assign(:threshold_ms, ValueFreshness.threshold_ms(Map.get(assigns, :pollinterval_ms)))
+      |> assign(:threshold_ms, ValueFreshness.threshold_ms(pollinterval_ms))
+      |> assign(:age_threshold_ms, ValueFreshness.age_threshold_ms(pollinterval_ms))
+      |> assign(:show_card_age?, show_card_age?)
       |> assign(
         :modal_value_errors,
         Enum.map(assigns.modal_form[:value].errors, &translate_error/1)
@@ -346,6 +354,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             datainfo={@parameter.datainfo}
             readonly={false}
             threshold_ms={@threshold_ms}
+            age_threshold_ms={@age_threshold_ms}
             mode={:live}
             show_age={false}
             show_dev={true}
@@ -364,9 +373,10 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
           datainfo={@parameter.datainfo}
           readonly={@parameter.readonly}
           threshold_ms={@threshold_ms}
+          age_threshold_ms={@age_threshold_ms}
           mode={:live}
-          show_age={true}
-          show_dev={true}
+          show_age={@show_card_age?}
+          show_dev={@show_card_age?}
           now_ms={@now_ms}
         >
           <.value_block
