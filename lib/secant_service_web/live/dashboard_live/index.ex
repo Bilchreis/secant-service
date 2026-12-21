@@ -773,19 +773,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   defp update_pollinterval(node_id_str, module, data_report, selected, shown, node) do
-    for prefix <- ["module_indicator:", "module_indicator_mod:"] do
-      send_update(SecantServiceWeb.Components.ModuleIndicator,
-        id: prefix <> node_id_str <> ":" <> module,
-        pollinterval_update: data_report
-      )
-    end
-
     send_update(SecantServiceWeb.Components.ParameterValueDisplay,
       id: "module_dash:" <> node_id_str <> ":" <> module <> ":value",
       pollinterval_update: data_report
     )
 
-    for {^module, param} <- shown, param not in ["value", "target"] do
+    for {^module, param} <- shown, param not in ["value", "target", "status"] do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
         id: "module_dash:" <> node_id_str <> ":" <> module <> ":" <> param,
         pollinterval_update: data_report
@@ -793,14 +786,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
 
     if module == selected do
-      send_update(SecantServiceWeb.Components.ModuleIndicator,
-        id: "module_indicator_insp:" <> node_id_str <> ":" <> module,
-        pollinterval_update: data_report
-      )
-
       case selected_module(node, module) do
         %{parameters: params} ->
-          for param <- params do
+          for param <- params, param.name != "status" do
             send_update(SecantServiceWeb.Components.ParameterValueDisplay,
               id: "parameter_value:" <> node_id_str <> ":" <> module <> ":" <> param.name,
               pollinterval_update: data_report

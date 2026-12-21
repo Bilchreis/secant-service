@@ -329,6 +329,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     pollinterval_ms = Map.get(assigns, :pollinterval_ms)
     card_surface? = assigns.location == "module_dash"
     show_card_age? = not card_surface? or assigns.parameter.name in @card_freshness_params
+    status_param? = assigns.parameter.name == "status"
 
     assigns =
       assigns
@@ -336,7 +337,9 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
       |> assign(:size, if(assigns.variant == :hero, do: :lg, else: :md))
       |> assign(:freshness, freshness)
       |> assign(:threshold_ms, ValueFreshness.threshold_ms(pollinterval_ms))
+      |> assign(:stale_eligible?, assigns.parameter.readonly and not status_param?)
       |> assign(:show_card_age?, show_card_age?)
+      |> assign(:show_age?, show_card_age? and not status_param?)
       |> assign(
         :modal_value_errors,
         Enum.map(assigns.modal_form[:value].errors, &translate_error/1)
@@ -369,10 +372,10 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
           id={"freshness:" <> @id_str}
           freshness={@freshness}
           datainfo={@parameter.datainfo}
-          readonly={@parameter.readonly}
+          readonly={@stale_eligible?}
           threshold_ms={@threshold_ms}
           mode={:live}
-          show_age={@show_card_age?}
+          show_age={@show_age?}
           show_dev={@show_card_age?}
           now_ms={@now_ms}
         >
