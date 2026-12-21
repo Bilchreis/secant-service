@@ -318,8 +318,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     <div class={["min-w-0", @class]}>
       <%= if @variant == :target do %>
         <div class="flex items-baseline justify-between gap-2 text-xs text-muted">
-          <span title="SECoP parameter: target">setpoint</span>
-          <span class="truncate font-mono" title="current setpoint (target)">
+          <span>target</span>
+          <span class="truncate font-mono" title="current target">
             {ValueFormat.short(@parameter_value, @parameter.datainfo)}
           </span>
         </div>
