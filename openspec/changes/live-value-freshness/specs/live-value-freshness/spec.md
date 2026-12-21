@@ -37,15 +37,15 @@ When a node reports an unchanged value or error with a newer timestamp, the serv
 - **THEN** the value change is broadcast on the normal batch interval without waiting for the timestamp throttle window
 
 ### Requirement: Live reading age updates on the client
-Dashboard cards (restricted to main module parameters `value`, `status`, and `target`) and inspector parameter rows SHALL display the reading's relative age (`"updated X s ago"`) only once elapsed time exceeds `1.5 × pollinterval` (or `9 s` when `pollinterval` is absent), using tabular numerals and reserved line height to prevent layout jitter. Age text SHALL tick once per second on the client using a shared timer without LiveView server re-renders.
+Dashboard cards (restricted to main module parameters `value`, `status`, and `target`) and inspector parameter rows SHALL display the reading's relative age (`"updated X s ago"`) only once elapsed time exceeds the staleness threshold (`10 × pollinterval`, or `60 s` when `pollinterval` is absent), using tabular numerals and reserved line height to prevent layout jitter. Age text SHALL tick once per second on the client using a shared timer without LiveView server re-renders.
 
 #### Scenario: Freshly polled reading hides inline age
-- **WHEN** a module has `pollinterval` equal to `2` seconds and its `value` updated 2 seconds ago
+- **WHEN** a module has `pollinterval` equal to `2` seconds and its `value` updated 10 seconds ago
 - **THEN** the inline `"updated X s ago"` text is hidden while hover and focus still expose the reading age and absolute timestamp
 
-#### Scenario: Delayed reading reveals inline age without layout shift
-- **WHEN** a module has `pollinterval` equal to `2` seconds and its `value` has not updated for 4 seconds
-- **THEN** the inline `"updated 4 s ago"` text becomes visible in its reserved line with tabular numerals and advances on the client without LiveView server re-renders
+#### Scenario: Stale reading reveals inline age without layout shift
+- **WHEN** a module has `pollinterval` equal to `2` seconds and its `value` has not updated for 21 seconds
+- **THEN** the inline `"updated 21 s ago"` text becomes visible in its reserved line with tabular numerals and advances on the client without LiveView server re-renders
 
 #### Scenario: Secondary config parameters on custom cards omit inline age
 - **WHEN** a custom system module card displays a secondary parameter such as `gastype` alongside main module parameters

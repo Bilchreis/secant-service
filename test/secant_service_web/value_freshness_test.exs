@@ -70,19 +70,14 @@ defmodule SecantServiceWeb.ValueFreshnessTest do
 
       assert ValueFreshness.threshold_ms(nil) == 60_000
       assert ValueFreshness.threshold_ms(0) == 60_000
-
-      assert ValueFreshness.age_threshold_ms(2_000) == 3_000
-      assert ValueFreshness.age_threshold_ms(1_000) == 1_500
-      assert ValueFreshness.age_threshold_ms(nil) == 9_000
-      assert ValueFreshness.age_threshold_ms(0) == 9_000
     end
   end
 
   describe "show_age?/3" do
-    test "shows inline age only strictly past 1.5x pollinterval" do
-      refute ValueFreshness.show_age?(@now_ms - 3_000, 3_000, @now_ms)
-      assert ValueFreshness.show_age?(@now_ms - 3_001, 3_000, @now_ms)
-      refute ValueFreshness.show_age?(nil, 3_000, @now_ms)
+    test "shows inline age only strictly past the staleness threshold" do
+      refute ValueFreshness.show_age?(@now_ms - 20_000, 20_000, @now_ms)
+      assert ValueFreshness.show_age?(@now_ms - 20_001, 20_000, @now_ms)
+      refute ValueFreshness.show_age?(nil, 20_000, @now_ms)
     end
   end
 
@@ -170,7 +165,6 @@ defmodule SecantServiceWeb.ValueFreshnessTest do
       assert html =~ ~s(data-value-stale="true")
       assert html =~ ~s(data-ts-ms="1700000020000")
       assert html =~ ~s(data-threshold-ms="60000")
-      assert html =~ ~s(data-age-threshold-ms="9000")
       assert html =~ ~s(data-readonly="true")
       assert html =~ ~s(phx-hook="SecantServiceWeb.Components.ValueFreshness.ValueFreshness")
       assert html =~ "updated 1 min ago"
@@ -181,8 +175,8 @@ defmodule SecantServiceWeb.ValueFreshnessTest do
       assert html =~ "14.11.2023 22:13:40 UTC"
     end
 
-    test "hides inline age below 1.5x pollinterval while keeping reserved line height and hover tooltip" do
-      freshness = ValueFreshness.extract(%{t: 1_700_000_098.0}, nil)
+    test "hides inline age while below staleness threshold while keeping reserved line height and hover tooltip" do
+      freshness = ValueFreshness.extract(%{t: 1_700_000_090.0}, nil)
 
       html =
         render_component(&ValueFreshnessComponent.freshness_wrap/1,
@@ -190,7 +184,6 @@ defmodule SecantServiceWeb.ValueFreshnessTest do
           freshness: freshness,
           readonly: true,
           threshold_ms: 20_000,
-          age_threshold_ms: 3_000,
           mode: :live,
           show_age: true,
           show_dev: true,
@@ -198,10 +191,11 @@ defmodule SecantServiceWeb.ValueFreshnessTest do
           inner_block: [%{__slot__: :inner_block, inner_block: fn _, _ -> "25.0 K" end}]
         )
 
-      assert html =~ ~s(data-age-threshold-ms="3000")
+      assert html =~ ~s(data-threshold-ms="20000")
+      assert html =~ ~s(data-value-stale="false")
       assert html =~ ~r/<span[^>]*data-freshness-age[^>]*class="[^"]*hidden[^"]*"/
       assert html =~ "min-h-4"
-      assert html =~ "updated 2 s ago"
+      assert html =~ "updated 10 s ago"
     end
 
     test "historical wrapper omits live staleness and inline age while exposing recorded timestamp" do

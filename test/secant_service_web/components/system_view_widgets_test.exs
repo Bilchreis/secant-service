@@ -1085,7 +1085,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert inline_html =~ "updated 1 min ago"
       assert inline_html =~ "tabular-nums"
 
-      # Fresh opt-in sv_value below 1.5x pollinterval hides inline age
+      # Fresh opt-in sv_value below staleness threshold (10x pollinterval = 20 s) hides inline age
       fresh_inline_html =
         html(&Widgets.sv_value/1, %{
           sys: readonly_sys(),
@@ -1093,7 +1093,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
           param: "value",
           path: "pressure",
           freshness: true,
-          now_ms: 1_700_000_002_000
+          now_ms: 1_700_000_010_000
         })
 
       assert fresh_inline_html =~ ~r/<span[^>]*data-freshness-age[^>]*class="[^"]*hidden[^"]*"/

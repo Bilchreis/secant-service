@@ -12,8 +12,6 @@ defmodule SecantServiceWeb.ValueFreshness do
 
   @default_threshold_ms 60_000
   @pollinterval_multiplier 10
-  @default_age_threshold_ms 9_000
-  @age_visible_multiplier 1.5
 
   @type source :: :t | :received_at | nil
   @type t :: %{
@@ -112,29 +110,19 @@ defmodule SecantServiceWeb.ValueFreshness do
   def threshold_ms(_pollinterval_ms), do: @default_threshold_ms
 
   @doc """
-  Minimum reading age (ms) before the inline `"updated X s ago"` string is
-  shown: `1.5 × pollinterval` when a positive `pollinterval` is known,
-  otherwise `9_000` (9 s).
-  """
-  @spec age_threshold_ms(integer() | nil) :: pos_integer()
-  def age_threshold_ms(pollinterval_ms) when is_integer(pollinterval_ms) and pollinterval_ms > 0,
-    do: max(1, round(pollinterval_ms * @age_visible_multiplier))
-
-  def age_threshold_ms(_pollinterval_ms), do: @default_age_threshold_ms
-
-  @doc """
   Whether the inline `"updated X s ago"` string should be visible at `now_ms`
-  (only once elapsed time strictly exceeds `age_threshold_ms`).
+  (only once elapsed time strictly exceeds the staleness `threshold_ms`, i.e.
+  `10 × pollinterval` or `60 s`).
   """
   @spec show_age?(integer() | nil, pos_integer(), integer()) :: boolean()
-  def show_age?(ts_ms, age_threshold_ms, now_ms \\ System.system_time(:millisecond))
+  def show_age?(ts_ms, threshold_ms, now_ms \\ System.system_time(:millisecond))
 
-  def show_age?(ts_ms, age_threshold_ms, now_ms)
-      when is_integer(ts_ms) and is_integer(age_threshold_ms) and is_integer(now_ms) do
-    now_ms - ts_ms > age_threshold_ms
+  def show_age?(ts_ms, threshold_ms, now_ms)
+      when is_integer(ts_ms) and is_integer(threshold_ms) and is_integer(now_ms) do
+    now_ms - ts_ms > threshold_ms
   end
 
-  def show_age?(_ts_ms, _age_threshold_ms, _now_ms), do: false
+  def show_age?(_ts_ms, _threshold_ms, _now_ms), do: false
 
   @doc """
   Whether a reading at `ts_ms` is stale at `now_ms`. Only `readonly? == true`

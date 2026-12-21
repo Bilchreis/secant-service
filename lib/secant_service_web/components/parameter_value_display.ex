@@ -336,7 +336,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
       |> assign(:size, if(assigns.variant == :hero, do: :lg, else: :md))
       |> assign(:freshness, freshness)
       |> assign(:threshold_ms, ValueFreshness.threshold_ms(pollinterval_ms))
-      |> assign(:age_threshold_ms, ValueFreshness.age_threshold_ms(pollinterval_ms))
       |> assign(:show_card_age?, show_card_age?)
       |> assign(
         :modal_value_errors,
@@ -354,7 +353,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             datainfo={@parameter.datainfo}
             readonly={false}
             threshold_ms={@threshold_ms}
-            age_threshold_ms={@age_threshold_ms}
             mode={:live}
             show_age={false}
             show_dev={true}
@@ -373,7 +371,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
           datainfo={@parameter.datainfo}
           readonly={@parameter.readonly}
           threshold_ms={@threshold_ms}
-          age_threshold_ms={@age_threshold_ms}
           mode={:live}
           show_age={@show_card_age?}
           show_dev={@show_card_age?}

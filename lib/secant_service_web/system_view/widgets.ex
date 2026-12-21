@@ -244,7 +244,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
               datainfo: meta.info,
               readonly: meta.readonly,
               threshold_ms: meta.threshold_ms,
-              age_threshold_ms: meta.age_threshold_ms,
               mode: a.sys.mode,
               base_title: base_title,
               now_ms: a.now_ms
@@ -259,7 +258,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             ts_ms: prepared.ts_ms,
             ts_source: prepared.ts_source,
             threshold_ms: prepared.live? && meta.threshold_ms,
-            age_threshold_ms: prepared.live? && meta.age_threshold_ms,
             readonly_attr: prepared.live? && to_string(meta.readonly),
             e_text: prepared.e_text,
             stale_attr: prepared.stale_attr,
@@ -282,7 +280,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-ts-ms={@ts_ms}
       data-ts-source={@ts_source}
       data-threshold-ms={@threshold_ms}
-      data-age-threshold-ms={@age_threshold_ms}
       data-readonly={@readonly_attr}
       data-e={@e_text}
       data-base-title={@base_title}
@@ -1501,7 +1498,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       freshness: ValueFreshness.extract(processed),
       readonly: match?(%{readonly: true}, param_meta),
       threshold_ms: ValueFreshness.threshold_ms(pollinterval_ms),
-      age_threshold_ms: ValueFreshness.age_threshold_ms(pollinterval_ms),
       info: info
     }
   end

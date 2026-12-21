@@ -29,7 +29,6 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
     mode = Map.get(opts, :mode, :live)
     readonly = Map.get(opts, :readonly, false)
     threshold_ms = Map.get(opts, :threshold_ms, 60_000)
-    age_threshold_ms = Map.get(opts, :age_threshold_ms, 9_000)
     datainfo = Map.get(opts, :datainfo)
     base_title = Map.get(opts, :base_title)
     live? = mode == :live
@@ -60,7 +59,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
       ts_source: freshness.source && Atom.to_string(freshness.source),
       stale_attr: stale_attr,
       age_text: if(live?, do: ValueFreshness.format_age(ts_ms, now_ms)),
-      age_visible?: live? and ValueFreshness.show_age?(ts_ms, age_threshold_ms, now_ms),
+      age_visible?: live? and ValueFreshness.show_age?(ts_ms, threshold_ms, now_ms),
       abs_text: abs_text,
       e_text: ValueFreshness.format_e(freshness.e, datainfo),
       tooltip: tooltip
@@ -72,7 +71,6 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
   attr :datainfo, :map, default: nil
   attr :readonly, :boolean, default: false
   attr :threshold_ms, :integer, default: 60_000
-  attr :age_threshold_ms, :integer, default: 9_000
   attr :mode, :atom, default: :live, values: [:live, :historical]
   attr :show_age, :boolean, default: false
   attr :show_dev, :boolean, default: false
@@ -103,7 +101,6 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         data-ts-ms={@ts_ms}
         data-ts-source={@ts_source}
         data-threshold-ms={@live? && @threshold_ms}
-        data-age-threshold-ms={@live? && @age_threshold_ms}
         data-readonly={@live? && to_string(@readonly)}
         data-e={@e_text}
         data-base-title={@base_title}
@@ -141,7 +138,6 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         data-ts-ms={@ts_ms}
         data-ts-source={@ts_source}
         data-threshold-ms={@live? && @threshold_ms}
-        data-age-threshold-ms={@live? && @age_threshold_ms}
         data-readonly={@live? && to_string(@readonly)}
         data-e={@e_text}
         data-base-title={@base_title}
@@ -214,15 +210,16 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         const errText = el.dataset.e || null;
         const baseTitle = el.dataset.baseTitle || null;
 
+        const thresholdMs = Number(el.dataset.thresholdMs);
+        const pastThreshold =
+          isLive && Number.isFinite(thresholdMs) && thresholdMs > 0
+            ? elapsedMs > thresholdMs
+            : false;
+
         const ageEl = el.querySelector("[data-freshness-age]");
         if (ageEl && age) {
           ageEl.textContent = age;
-          const ageThresholdMs = Number(el.dataset.ageThresholdMs);
-          const showAge =
-            isLive && Number.isFinite(ageThresholdMs) && ageThresholdMs > 0
-              ? elapsedMs > ageThresholdMs
-              : isLive;
-          ageEl.classList.toggle("hidden", !showAge);
+          ageEl.classList.toggle("hidden", !pastThreshold);
         }
 
         const absEl = el.querySelector("[data-freshness-abs]");
@@ -238,11 +235,8 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
           el.setAttribute("title", tip);
         }
 
-        if (isLive && el.dataset.readonly === "true") {
-          const thresholdMs = Number(el.dataset.thresholdMs);
-          if (Number.isFinite(thresholdMs) && thresholdMs > 0) {
-            el.dataset.valueStale = elapsedMs > thresholdMs ? "true" : "false";
-          }
+        if (isLive && el.dataset.readonly === "true" && Number.isFinite(thresholdMs) && thresholdMs > 0) {
+          el.dataset.valueStale = pastThreshold ? "true" : "false";
         }
       };
 
@@ -294,7 +288,6 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
   attr :datainfo, :map, default: nil
   attr :readonly, :boolean, default: false
   attr :threshold_ms, :integer, default: 60_000
-  attr :age_threshold_ms, :integer, default: 9_000
   attr :mode, :atom, default: :live, values: [:live, :historical]
   attr :base_title, :string, default: nil
   attr :now_ms, :integer, default: nil
