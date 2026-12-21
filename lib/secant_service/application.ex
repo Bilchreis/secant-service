@@ -33,6 +33,8 @@ defmodule SecantService.Application do
         [
           # node connections and recording, restarted together
           SecantService.NodeRuntime,
+          # shared ETS cache of system-view tabs across all running nodes
+          SecantServiceWeb.SystemNav.Cache,
           SecantServiceWeb.Endpoint,
           {AshAuthentication.Supervisor, [otp_app: :secant_service]}
         ]

@@ -23,6 +23,9 @@ defmodule SecantService.Topics do
     * `system_definitions/0`: `{:system_definitions, generation}` after each
       successful load of the definitions directory, from
       `SecantServiceWeb.Systems.Load`
+    * `system_nav/0`: `{:system_nav_updated, node_id, config_key, {uuid, entries}}`,
+      `{:system_nav_removed, node_id}` and `:system_nav_reset` when the cached
+      system-view tabs of a node change, from `SecantServiceWeb.SystemNav.Cache`
     * `acquisition_cycles/1`: `{:acquisition_cycle, uuid, cycle_id}` after a
       change of a session's acquisition cycle is stored, from
       `SecantService.AcquisitionRecorder`
@@ -53,6 +56,9 @@ defmodule SecantService.Topics do
 
   @spec system_definitions() :: String.t()
   def system_definitions, do: "system_definitions"
+
+  @spec system_nav() :: String.t()
+  def system_nav, do: "system_nav"
 
   @spec acquisition_cycles(String.t()) :: String.t()
   def acquisition_cycles(uuid), do: "acquisition_cycles:" <> uuid
