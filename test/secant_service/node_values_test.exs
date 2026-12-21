@@ -85,28 +85,94 @@ defmodule SecantService.NodeValuesTest do
     assert value.data_report == [4.2, %{t: 1_700_000_300.0}]
   end
 
-  test "an unchanged value is not broadcast again", %{node_id: node_id} do
-    send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_400.0}])
-    assert_receive {:value_updates, _, %{{"temp", "value"} => _}}
+  defp with_timestamp_publish_interval(ms, fun) do
+    previous = Application.get_env(:secant_service, :values_timestamp_publish_interval)
+    Application.put_env(:secant_service, :values_timestamp_publish_interval, ms)
 
-    # same value, newer timestamp
-    send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_401.0}])
-    refute_receive {:value_updates, _, %{{"temp", "value"} => _}}, 200
+    on_exit(fn ->
+      if is_nil(previous),
+        do: Application.delete_env(:secant_service, :values_timestamp_publish_interval),
+        else: Application.put_env(:secant_service, :values_timestamp_publish_interval, previous)
+    end)
+
+    fun.()
   end
 
-  test "an error repeated with only a new timestamp is not broadcast again",
+  test "received_at is recorded separately when a reading omits t", %{node_id: node_id} do
+    before_ms = System.system_time(:millisecond)
+    send_value_update(node_id, "temp", "value", [2.5, %{}])
+
+    assert_receive {:value_updates, _, %{{"temp", "value"} => processed}}
+    assert processed.data_report == [2.5, %{}]
+    assert is_integer(processed.received_at)
+    assert processed.received_at >= before_ms
+    refute Map.has_key?(Enum.at(processed.data_report, 1), :t)
+    refute Map.has_key?(Enum.at(processed.data_report, 1), "t")
+  end
+
+  test "timestamp-only updates store fresh t in ETS immediately and throttle broadcasts", %{
+    node_id: node_id,
+    values_pid: pid
+  } do
+    with_timestamp_publish_interval(5_000, fn ->
+      send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_400.0}])
+      assert_receive {:value_updates, _, %{{"temp", "value"} => _}}
+
+      # same value, newer timestamp within throttle window: stored in ETS, not broadcast
+      send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_401.0}])
+      _ = :sys.get_state(pid)
+
+      assert {:ok, %{data_report: [1.5, %{t: 1_700_000_401.0}]}} =
+               NodeValues.get_value(node_id, "temp", "value")
+
+      refute_receive {:value_updates, _, %{{"temp", "value"} => _}}, 100
+
+      # a substantive value change is NOT delayed by the timestamp throttle window
+      send_value_update(node_id, "temp", "value", [1.6, %{t: 1_700_000_402.0}])
+
+      assert_receive {:value_updates, _,
+                      %{{"temp", "value"} => %{data_report: [1.6, %{t: 1_700_000_402.0}]}}}
+    end)
+  end
+
+  test "timestamp-only updates are broadcast once the throttle window elapses, while identical t is suppressed",
        %{node_id: node_id} do
-    send_error_update(node_id, "temp", "value", @error)
-    assert_receive {:value_updates, _, %{{"temp", "value"} => _}}
+    with_timestamp_publish_interval(0, fn ->
+      send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_400.0}])
+      assert_receive {:value_updates, _, %{{"temp", "value"} => _}}
 
-    [cls, msg, _qualifiers] = @error
-    send_error_update(node_id, "temp", "value", [cls, msg, %{t: 1_700_000_201.0}])
-    refute_receive {:value_updates, _, %{{"temp", "value"} => _}}, 200
+      # exact duplicate t is suppressed even with 0 ms throttle
+      send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_400.0}])
+      refute_receive {:value_updates, _, %{{"temp", "value"} => _}}, 100
 
-    send_error_update(node_id, "temp", "value", [cls, "sensor broken", %{t: 1_700_000_202.0}])
+      # newer t is forwarded
+      send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_401.0}])
 
-    assert_receive {:value_updates, _,
-                    %{{"temp", "value"} => %{error_report: [_, "sensor broken", _]}}}
+      assert_receive {:value_updates, _,
+                      %{{"temp", "value"} => %{data_report: [1.5, %{t: 1_700_000_401.0}]}}}
+    end)
+  end
+
+  test "an error repeated with only a new timestamp is throttled, and a changed error broadcasts immediately",
+       %{node_id: node_id, values_pid: pid} do
+    with_timestamp_publish_interval(5_000, fn ->
+      send_error_update(node_id, "temp", "value", @error)
+      assert_receive {:value_updates, _, %{{"temp", "value"} => _}}
+
+      [cls, msg, _qualifiers] = @error
+      send_error_update(node_id, "temp", "value", [cls, msg, %{t: 1_700_000_201.0}])
+      _ = :sys.get_state(pid)
+
+      assert {:ok, %{error_report: [^cls, ^msg, %{t: 1_700_000_201.0}]}} =
+               NodeValues.get_value(node_id, "temp", "value")
+
+      refute_receive {:value_updates, _, %{{"temp", "value"} => _}}, 100
+
+      send_error_update(node_id, "temp", "value", [cls, "sensor broken", %{t: 1_700_000_202.0}])
+
+      assert_receive {:value_updates, _,
+                      %{{"temp", "value"} => %{error_report: [_, "sensor broken", _]}}}
+    end)
   end
 
   # Runs `send_updates` while NodeValues is suspended, so all the updates are

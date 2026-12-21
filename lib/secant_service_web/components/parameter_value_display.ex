@@ -13,8 +13,10 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
   import SecantServiceWeb.Components.ParameterFormFieldComponents
   import SecantServiceWeb.Components.ValueDisplay
+  import SecantServiceWeb.Components.ValueFreshness, only: [freshness_wrap: 1]
   alias SecantService.NodeValues
   alias SecantServiceWeb.ValueFormat
+  alias SecantServiceWeb.ValueFreshness
 
   @impl true
   def mount(socket) do
@@ -60,16 +62,24 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         socket
       ) do
     variant = Map.get(assigns, :variant, :row)
+    now_ms = Map.get(assigns, :now_ms)
 
     # The parent re-renders these components whenever its own assigns change
     # (e.g. selecting another module). Only (re)initialise forms on first
     # mount or when the parameter itself changed, so text typed into a Set
     # field is not wiped by unrelated re-renders.
     if socket.assigns[:parameter] && socket.assigns.parameter.id == parameter.id do
-      {:ok, socket |> assign(:class, class) |> assign(:variant, variant)}
+      {:ok,
+       socket |> assign(:class, class) |> assign(:variant, variant) |> assign(:now_ms, now_ms)}
     else
-      {:ok, init(socket, host, port, module_name, parameter, location, id_str, class, variant)}
+      {:ok,
+       init(socket, host, port, module_name, parameter, location, id_str, class, variant, now_ms)}
     end
+  end
+
+  @impl true
+  def update(%{pollinterval_update: processed}, socket) do
+    {:ok, assign(socket, :pollinterval_ms, ValueFreshness.pollinterval_ms(processed))}
   end
 
   @impl true
@@ -99,7 +109,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
     socket =
       case result do
-        {:changed, _module, _parameter, [value, _qualifiers]} ->
+        {:changed, _module, _parameter, [value, qualifiers]} ->
           updated_form =
             if form_key == :modal_form do
               build_modal_form(form.params, value, datainfo)
@@ -110,6 +120,9 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             end
 
           socket
+          |> assign(:parameter_value, value)
+          |> assign(:parameter_qualifiers, if(is_map(qualifiers), do: qualifiers, else: %{}))
+          |> assign(:parameter_received_at, System.system_time(:millisecond))
           |> then(&if(&1.assigns.draft_dirty, do: &1, else: assign(&1, form_key, updated_form)))
           |> assign(:set_feedback, {:ok, set_summary(value, datainfo)})
 
@@ -305,10 +318,18 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
   @impl true
   def render(assigns) do
+    freshness =
+      ValueFreshness.extract(
+        Map.get(assigns, :parameter_qualifiers, %{}),
+        Map.get(assigns, :parameter_received_at)
+      )
+
     assigns =
       assigns
       |> assign(:writable, not assigns.parameter.readonly)
       |> assign(:size, if(assigns.variant == :hero, do: :lg, else: :md))
+      |> assign(:freshness, freshness)
+      |> assign(:threshold_ms, ValueFreshness.threshold_ms(Map.get(assigns, :pollinterval_ms)))
       |> assign(
         :modal_value_errors,
         Enum.map(assigns.modal_form[:value].errors, &translate_error/1)
@@ -319,17 +340,43 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
       <%= if @variant == :target do %>
         <div class="flex items-baseline justify-between gap-2 text-xs text-muted">
           <span title="SECoP parameter: target">setpoint</span>
-          <span class="truncate font-mono" title="current setpoint (target)">
+          <.freshness_wrap
+            id={"freshness:" <> @id_str}
+            freshness={@freshness}
+            datainfo={@parameter.datainfo}
+            readonly={false}
+            threshold_ms={@threshold_ms}
+            mode={:live}
+            show_age={false}
+            show_dev={true}
+            inline={true}
+            base_title="current setpoint (target)"
+            now_ms={@now_ms}
+            class="truncate font-mono"
+          >
             {ValueFormat.short(@parameter_value, @parameter.datainfo)}
-          </span>
+          </.freshness_wrap>
         </div>
       <% else %>
-        <.value_block
-          id={"value:" <> @id_str}
-          value={@parameter_value}
+        <.freshness_wrap
+          id={"freshness:" <> @id_str}
+          freshness={@freshness}
           datainfo={@parameter.datainfo}
-          size={@size}
-        />
+          readonly={@parameter.readonly}
+          threshold_ms={@threshold_ms}
+          mode={:live}
+          show_age={true}
+          show_dev={true}
+          now_ms={@now_ms}
+        >
+          <.value_block
+            id={"value:" <> @id_str}
+            value={@parameter_value}
+            datainfo={@parameter.datainfo}
+            qualifiers={@parameter_qualifiers}
+            size={@size}
+          />
+        </.freshness_wrap>
       <% end %>
 
       <div
@@ -515,8 +562,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   end
 
   # The current value of the parameter, as NodeValues keeps it: the latest
-  # reading, and the error reported after it, if any. Both are shown, the
-  # same way on mount and on a live update.
+  # reading, its qualifiers and receive time, and the error reported after it,
+  # if any. Both are shown, the same way on mount and on a live update.
   defp assign_current(socket, current) do
     value =
       case current do
@@ -530,13 +577,33 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         _ -> nil
       end
 
-    assign(socket, parameter_value: value, parameter_error: error)
+    freshness = ValueFreshness.extract(current)
+
+    assign(socket,
+      parameter_value: value,
+      parameter_error: error,
+      parameter_qualifiers: freshness.qualifiers,
+      parameter_received_at: Map.get(current || %{}, :received_at)
+    )
   end
 
-  defp init(socket, host, port, module_name, parameter, location, id_str, class, variant) do
+  defp get_module_pollinterval_ms(module_name, node_id) do
+    case NodeTable.lookup(
+           {:service, node_id},
+           {:data_report, String.to_existing_atom(module_name), :pollinterval}
+         ) do
+      {:ok, processed} -> ValueFreshness.pollinterval_ms(processed)
+      _ -> nil
+    end
+  rescue
+    ArgumentError -> nil
+  end
+
+  defp init(socket, host, port, module_name, parameter, location, id_str, class, variant, now_ms) do
     node_id = {String.to_charlist(host), port}
 
     val_map = get_parameter_value(module_name, node_id, parameter)
+    pollinterval_ms = get_module_pollinterval_ms(module_name, node_id)
 
     socket = assign_current(socket, val_map)
 
@@ -581,6 +648,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     |> assign(:set_pending, false)
     |> assign(:draft_dirty, false)
     |> assign(:set_feedback, nil)
+    |> assign(:pollinterval_ms, pollinterval_ms)
+    |> assign(:now_ms, now_ms)
     |> assign(:id_str, id_str)
   end
 

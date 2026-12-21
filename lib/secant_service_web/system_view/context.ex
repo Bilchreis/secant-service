@@ -7,6 +7,8 @@ defmodule SecantServiceWeb.SystemView.Context do
     * `values`: `%{{role_path, parameter} => processed}` in the shape of
       `SecantService.NodeValues.process_data_report/3`, live or recorded
       alike; a missing key is a parameter without a value yet.
+    * `poll_intervals`: `%{role_path => pollinterval_ms}` for matched role
+      modules with a positive `pollinterval`, used for live staleness thresholds.
     * `mode`: `:live` or `:historical`; `at` the time of the shown state in
       a historical view (Unix ms), which its plots mark and follow, and
       `span` the session's `{start, end}` there, which bounds their time axes.
@@ -33,6 +35,7 @@ defmodule SecantServiceWeb.SystemView.Context do
             commands: %{},
             plots: %{},
             values: %{},
+            poll_intervals: %{},
             mode: :live,
             writable?: false,
             node: %{},
@@ -51,6 +54,7 @@ defmodule SecantServiceWeb.SystemView.Context do
           commands: %{String.t() => [String.t()]},
           plots: %{String.t() => struct() | nil},
           values: %{{String.t(), String.t()} => map() | nil},
+          poll_intervals: %{String.t() => pos_integer()},
           mode: :live | :historical,
           writable?: boolean(),
           node: map(),
