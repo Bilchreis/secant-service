@@ -346,7 +346,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     <div class={["min-w-0", @class]}>
       <%= if @variant == :target do %>
         <div class="flex items-baseline justify-between gap-2 text-xs text-muted">
-          <span title="SECoP parameter: target">setpoint</span>
+          <span>target</span>
           <.freshness_wrap
             id={"freshness:" <> @id_str}
             freshness={@freshness}
@@ -357,7 +357,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             show_age={false}
             show_dev={true}
             inline={true}
-            base_title="current setpoint (target)"
+            base_title="current target"
             now_ms={@now_ms}
             class="truncate font-mono"
           >

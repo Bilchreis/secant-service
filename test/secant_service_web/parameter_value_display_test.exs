@@ -312,7 +312,7 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
 
       refute target_html =~ ~s(data-value-stale="true")
       refute target_html =~ "data-freshness-age"
-      assert target_html =~ "current setpoint (target)"
+      assert target_html =~ "current target"
       assert target_html =~ "14.11.2023 22:13:20 UTC"
 
       # Secondary config param on a custom card (location: module_dash) omits inline age
