@@ -354,13 +354,30 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
         )
 
       assert gastype_insp_html =~ "data-freshness-age"
+      # Read-only status parameter in the inspector never greys out or shows inline age,
+      # while still exposing hover/focus timestamp and dev details
+      status_insp_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :row,
+            location: "parameter_value",
+            parameter: %{id: 5, name: "status", readonly: true, datainfo: di}
+          })
+        )
+
+      refute status_insp_html =~ "data-value-stale"
+      refute status_insp_html =~ "data-freshness-age"
+      assert status_insp_html =~ "updated 1 min ago"
+      assert status_insp_html =~ "14.11.2023 22:13:20 UTC"
+      assert status_insp_html =~ "sc-dev-detail"
     end
   end
 
   describe "ModuleIndicator freshness" do
     @now_ms 1_700_000_100_000
 
-    test "marks initialized stale status as stale and leaves offline status un-marked" do
+    test "never marks status stale while still exposing last update time on hover" do
       alias SecantServiceWeb.Components.ModuleIndicator
 
       base = %{
@@ -374,23 +391,23 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
           stat_color: :idle,
           stat_string: "idle"
         },
-        pollinterval_ms: 2_000,
         now_ms: @now_ms,
         indicator_select: :inner
       }
 
-      stale_html =
+      online_html =
         render_component(&ModuleIndicator.render/1, Map.put(base, :node_state, :initialized))
 
-      assert stale_html =~ ~s(data-value-stale="true")
-      assert stale_html =~ "data-status-dot"
-      assert stale_html =~ "14.11.2023 22:13:20 UTC"
+      refute online_html =~ "data-value-stale"
+      assert online_html =~ ~s(data-readonly="false")
+      assert online_html =~ "idle · updated 1 min ago · 14.11.2023 22:13:20 UTC"
 
       offline_html =
         render_component(&ModuleIndicator.render/1, Map.put(base, :node_state, :disconnected))
 
-      refute offline_html =~ ~s(data-value-stale="true")
+      refute offline_html =~ "data-value-stale"
       assert offline_html =~ "offline"
+      assert offline_html =~ "last known: idle · updated 1 min ago · 14.11.2023 22:13:20 UTC"
     end
   end
 end

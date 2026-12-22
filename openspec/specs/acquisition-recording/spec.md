@@ -149,7 +149,7 @@ A cycle SHALL be marked truncated when any stored channel's number of samples re
 - **THEN** the cycle is not complete and not truncated
 
 ### Requirement: Index alignment
-Channels of one cycle SHALL count as aligned when they belong to the same controller, are one-dimensional, and have equal lengths in that cycle. The cycle's sample count SHALL be that common length; a cycle without such a common length SHALL have no sample count.
+Channels of one cycle need not have the same number of samples: some get a sample only for some records. Channels of one complete cycle SHALL count as aligned when they belong to the same controller, are one-dimensional, and have equal lengths in that cycle. The cycle's sample count SHALL be the most samples any of its channels has.
 
 #### Scenario: Equal columns
 - **WHEN** `time`, `voltage` and `current` each have 42 000 samples
@@ -157,7 +157,11 @@ Channels of one cycle SHALL count as aligned when they belong to the same contro
 
 #### Scenario: Unequal lengths
 - **WHEN** `time` has 42 000 and `current` 41 999 samples
-- **THEN** the cycle has no sample count and its channels are not aligned
+- **THEN** the cycle's sample count is 42 000, and `time` and `current` are not aligned
+
+#### Scenario: A channel with a sample for only some records
+- **WHEN** a cycle's `t` and `potential` have 600 samples and `waveform_index` has none
+- **THEN** the cycle's sample count is 600, and `t` and `potential` are aligned
 
 ### Requirement: Aligned rows
 For an aligned cycle with a `t` role channel, the service SHALL return chosen channels as rows `[t_us, v1, …, vn]`, one per sample index in index order, where `t_us` is the cycle's time origin plus the `t` channel's value in seconds, in microseconds since the Unix epoch. The time origin SHALL be the cycle's `acquisition` id when it has one, and its start otherwise. It SHALL read the thinned copies unless full data is asked for.
@@ -252,7 +256,7 @@ A reply with a newer id, or an older one the previous requirement doesn't treat 
 - **THEN** that cycle is done with the 5 samples and not complete, and a cycle with id B opens, starting at time B
 
 ### Requirement: End of an incremental cycle
-An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: its samples are joined into the channel data, all cut at the shortest channel, and the parts stored while it ran are deleted after the cycle is stored as done. If the cycle is still open then, it SHALL end at the controller's current status reading (at its own start, if that reading is older), unless that status is BUSY outside Preparing. An open cycle with at least one channel complete SHALL end the same way, and is then finalised like any ended cycle. Preparing alone SHALL NOT end a cycle: nodebook passes it within one acquisition when it reloads its queue.
+An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: each channel's samples are joined into its channel data as recorded, and the parts stored while it ran are deleted after the cycle is stored as done. If the cycle is still open then, it SHALL end at the controller's current status reading (at its own start, if that reading is older), unless that status is BUSY outside Preparing. An open cycle with at least one channel complete SHALL end the same way, and is then finalised like any ended cycle. Preparing alone SHALL NOT end a cycle: nodebook passes it within one acquisition when it reloads its queue.
 
 #### Scenario: prepare during a run
 - **WHEN** the controller goes BUSY → 340 PREPARING → 150 PREPARED and the node then reports the acquisition complete
@@ -270,9 +274,17 @@ An incrementally fetched cycle SHALL be finalised once every channel has replied
 - **WHEN** an acquisition ends with `total` 0 on every channel
 - **THEN** the cycle is complete, with sample count 0 and an empty channel data row per channel
 
+#### Scenario: A channel without samples
+- **WHEN** an acquisition ends with 11 samples on `t` and `potential` and `total` 0 on `waveform_potential`
+- **THEN** the cycle is complete, `t` and `potential` keep their 11 samples, and `waveform_potential` gets an empty channel data row
+
 #### Scenario: Complete while BUSY
 - **WHEN** the node reports the acquisition complete while the controller's status is still 300 BUSY
 - **THEN** the cycle stays open until the status leaves BUSY
+
+#### Scenario: A lagging channel catches up
+- **WHEN** during an open cycle `t` has 8 samples, `i` catches up from 5 to 8, and no channel gets more than 8
+- **THEN** the open cycle is updated and its plots are told, though its sample count stays 8
 
 ### Requirement: Finalising an incremental cycle early
 An ended incremental cycle whose channels still miss samples after three polls SHALL be handed to the database finaliser with the samples it has, and not be complete. So SHALL one whose controller opens a new cycle, and an older unfinished cycle found at start. Finalising chunks SHALL run independently of live polling, and orphaned cycles with unjoined chunks from stopped or archived sessions SHALL be swept and finalised automatically.
@@ -291,4 +303,4 @@ An ended incremental cycle whose channels still miss samples after three polls S
 
 #### Scenario: Channels of different lengths
 - **WHEN** a cycle is finalised early with 8 samples stored for `t` and `u` and 5 for `i`
-- **THEN** every channel keeps 5 samples, and the cycle's sample count is 5
+- **THEN** `t` and `u` keep 8 samples and `i` keeps 5, the cycle's sample count is 8, and rows of `u` and `i` are read up to the 5th sample

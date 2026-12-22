@@ -363,18 +363,11 @@ html {
   }
 }
 
-/* Live value freshness: stale read-only readings and status indicators use
-   semantic theme tokens, never hard-coded colours. */
+/* Live value freshness: stale read-only readings use semantic theme tokens,
+   never hard-coded colours. */
 [data-value-stale="true"] {
   color: var(--color-muted);
   opacity: 0.65;
-}
-[data-value-stale="true"] [data-status-dot] {
-  background-color: var(--color-st-off);
-}
-[data-value-stale="true"] [data-status-alarm] {
-  background-color: var(--color-st-off);
-  color: var(--color-base-100);
 }
 svg text[data-value-stale="true"] {
   fill: var(--color-muted);

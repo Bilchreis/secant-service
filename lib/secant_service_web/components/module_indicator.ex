@@ -45,18 +45,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     stat_val
   end
 
-  defp get_module_pollinterval_ms(module_name, node_id) do
-    case NodeTable.lookup(
-           {:service, node_id},
-           {:data_report, String.to_existing_atom(module_name), :pollinterval}
-         ) do
-      {:ok, processed} -> ValueFreshness.pollinterval_ms(processed)
-      _ -> nil
-    end
-  rescue
-    ArgumentError -> nil
-  end
-
   @impl true
   def update(
         %{
@@ -83,7 +71,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
       |> assign(:indicator_select, indicator_select)
       |> assign(:now_ms, Map.get(assigns, :now_ms))
       |> assign_new(:status_value, fn -> get_status_value(module_name, node_id, status_param) end)
-      |> assign_new(:pollinterval_ms, fn -> get_module_pollinterval_ms(module_name, node_id) end)
 
     {:ok, socket}
   end
@@ -91,10 +78,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   @impl true
   def update(%{value_update: processed_value_update} = _assigns, socket) do
     {:ok, assign(socket, :status_value, processed_value_update)}
-  end
-
-  def update(%{pollinterval_update: processed} = _assigns, socket) do
-    {:ok, assign(socket, :pollinterval_ms, ValueFreshness.pollinterval_ms(processed))}
   end
 
   # Live values are only trustworthy while the node is connected and sending
@@ -124,7 +107,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   attr :module_name, :string, required: true
   attr :has_status, :boolean, default: true
   attr :freshness, :map, required: true
-  attr :threshold_ms, :integer, required: true
   attr :now_ms, :integer, default: nil
 
   # Row in the module rail: dot, name, status code.
@@ -146,15 +128,14 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     <.freshness_wrap
       id={"freshness:" <> @id}
       freshness={@freshness}
-      readonly={@node_state == :initialized and @has_status}
-      threshold_ms={@threshold_ms}
+      readonly={false}
       mode={:live}
       inline={true}
       base_title={@string}
       now_ms={@now_ms}
       class="flex min-w-0 flex-1 items-center gap-2"
     >
-      <span data-status-dot class={["size-2 shrink-0 rounded-full", @dot]}></span>
+      <span class={["size-2 shrink-0 rounded-full", @dot]}></span>
       <span class="min-w-0 flex-1 truncate">{Util.display_name(@module_name)}</span>
       <span :if={@code} class={["shrink-0 font-mono text-xs font-semibold", @text]}>{@code}</span>
     </.freshness_wrap>
@@ -167,7 +148,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   attr :layout, :atom, default: :stacked
   attr :has_status, :boolean, default: true
   attr :freshness, :map, required: true
-  attr :threshold_ms, :integer, required: true
   attr :now_ms, :integer, default: nil
 
   # Status chip for cards and the inspector: dot + code, then the status text.
@@ -192,8 +172,7 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     <.freshness_wrap
       id={"freshness:" <> @id}
       freshness={@freshness}
-      readonly={@node_state == :initialized and @has_status}
-      threshold_ms={@threshold_ms}
+      readonly={false}
       mode={:live}
       base_title={@string}
       now_ms={@now_ms}
@@ -201,7 +180,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     >
       <span
         :if={@alarm}
-        data-status-alarm
         class={[
           "inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs font-semibold text-base-100",
           @dot
@@ -214,7 +192,7 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
         :if={!@alarm}
         class={["inline-flex items-center gap-1.5 font-mono text-xs font-semibold", @text]}
       >
-        <span data-status-dot class={["size-2 rounded-full", @dot]}></span>
+        <span class={["size-2 rounded-full", @dot]}></span>
         {@code || "no data"}
       </span>
       <div
@@ -232,7 +210,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     assigns =
       assigns
       |> assign(:freshness, ValueFreshness.extract(assigns.status_value))
-      |> assign(:threshold_ms, ValueFreshness.threshold_ms(Map.get(assigns, :pollinterval_ms)))
       |> assign(:has_status, assigns.status_param != nil)
 
     ~H"""
@@ -246,7 +223,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
             module_name={@module_name}
             has_status={@has_status}
             freshness={@freshness}
-            threshold_ms={@threshold_ms}
             now_ms={@now_ms}
           />
         <% :inner -> %>
@@ -257,7 +233,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
             layout={:stacked}
             has_status={@has_status}
             freshness={@freshness}
-            threshold_ms={@threshold_ms}
             now_ms={@now_ms}
           />
         <% :compact -> %>
@@ -268,7 +243,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
             layout={:inline}
             has_status={@has_status}
             freshness={@freshness}
-            threshold_ms={@threshold_ms}
             now_ms={@now_ms}
           />
       <% end %>

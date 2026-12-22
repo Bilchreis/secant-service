@@ -1,10 +1,10 @@
-# Spec Delta
+# live-value-freshness Specification
 
 ## Purpose
 
 Shows how fresh every live SECoP reading is across the dashboard by retaining reading qualifiers (`t` and `e`), ticking reading age on the client without server re-renders, greying out stale read-only readings, and exposing absolute timestamps and uncertainties on hover, focus, and in developer mode.
 
-## ADDED Requirements
+## Requirements
 
 ### Requirement: Reading qualifiers and receive-time fallback are preserved
 The service SHALL retain SECoP qualifiers (`t`, `e`, and any other reported qualifiers) on every live parameter reading, error report, and accepted parameter write reply. When a node omits `t`, the service SHALL record the server receive time separately as a fallback timestamp without injecting a synthetic `t` into the reading's qualifiers.
@@ -37,7 +37,7 @@ When a node reports an unchanged value or error with a newer timestamp, the serv
 - **THEN** the value change is broadcast on the normal batch interval without waiting for the timestamp throttle window
 
 ### Requirement: Live reading age updates on the client
-Dashboard cards (restricted to main module parameters `value`, `status`, and `target`) and inspector parameter rows SHALL display the reading's relative age (`"updated X s ago"`) only once elapsed time exceeds the staleness threshold (`10 × pollinterval`, or `60 s` when `pollinterval` is absent), using tabular numerals and reserved line height to prevent layout jitter. Age text SHALL tick once per second on the client using a shared timer without LiveView server re-renders.
+Dashboard cards (restricted to main module parameters `value` and `target`) and inspector parameter rows (excluding `status`) SHALL display the reading's relative age (`"updated X s ago"`) only once elapsed time exceeds the staleness threshold (`10 × pollinterval`, or `60 s` when `pollinterval` is absent), using tabular numerals and reserved line height to prevent layout jitter. Age text SHALL tick once per second on the client using a shared timer without LiveView server re-renders.
 
 #### Scenario: Freshly polled reading hides inline age
 - **WHEN** a module has `pollinterval` equal to `2` seconds and its `value` updated 10 seconds ago
@@ -56,7 +56,7 @@ Dashboard cards (restricted to main module parameters `value`, `status`, and `ta
 - **THEN** the displayed age clamps at zero seconds rather than showing a negative duration
 
 ### Requirement: Stale read-only readings are visually muted
-Read-only live parameters (including `value`, `status`, and other read-only parameters) SHALL be marked stale and visually muted using theme tokens when their reading age exceeds `10 × pollinterval` for modules with a positive `pollinterval`, or `60 s` otherwise. Writable parameters (such as `target` and `pollinterval`) SHALL show freshness metadata but SHALL NOT be styled as stale.
+Read-only live parameters other than `status` (including `value` and other read-only measurements) SHALL be marked stale and visually muted using theme tokens when their reading age exceeds `10 × pollinterval` for modules with a positive `pollinterval`, or `60 s` otherwise. Writable parameters (such as `target` and `pollinterval`) and `status` SHALL expose freshness metadata on hover and focus but SHALL NOT be styled as stale.
 
 #### Scenario: Read-only sensor exceeds pollinterval threshold
 - **WHEN** a module has `pollinterval` equal to `2` seconds and its read-only `value` has not updated for 21 seconds
@@ -70,9 +70,9 @@ Read-only live parameters (including `value`, `status`, and other read-only para
 - **WHEN** a writable `target` parameter was last updated 2 hours ago
 - **THEN** its age and timestamp details are available, and the value is not styled as stale
 
-#### Scenario: Module status chip greys out when status is stale
-- **WHEN** a connected, initialized node's module `status` has not updated past its staleness threshold
-- **THEN** the module status indicator is visually muted as stale while keeping its last known status text
+#### Scenario: Module status never greys out as stale
+- **WHEN** a connected, initialized node's module `status` has not updated past the module's staleness threshold
+- **THEN** the module status indicator keeps its active status colour and text without stale styling while still exposing the last update age and timestamp on hover or focus
 
 #### Scenario: Pollinterval update adjusts staleness threshold live
 - **WHEN** a module's `pollinterval` changes from `1` second to `10` seconds while the dashboard is open

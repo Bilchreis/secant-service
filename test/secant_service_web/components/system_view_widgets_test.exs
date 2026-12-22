@@ -1111,13 +1111,25 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert writable_html =~ "14.11.2023 22:13:20 UTC"
     end
 
-    test "live sv_status and sv_svg_text mark stale readonly values and expose tooltips" do
+    test "live sv_status never marks stale while exposing tooltips, and sv_svg_text marks stale readonly values" do
       status_html =
         html(&Widgets.sv_status/1, %{sys: readonly_sys(), role: "manifold", now_ms: @now_ms})
 
-      assert status_html =~ ~s(data-value-stale="true")
-      assert status_html =~ "data-status-dot"
+      refute status_html =~ "data-value-stale"
+      assert status_html =~ ~s(data-readonly="false")
       assert status_html =~ "ramping · updated 1 min ago"
+      assert status_html =~ "14.11.2023 22:13:20 UTC"
+
+      status_value_html =
+        html(&Widgets.sv_value/1, %{
+          sys: readonly_sys(),
+          role: "manifold",
+          param: "status",
+          now_ms: @now_ms
+        })
+
+      refute status_value_html =~ "data-value-stale"
+      assert status_value_html =~ "14.11.2023 22:13:20 UTC"
 
       svg_html =
         html(&Widgets.sv_svg_text/1, %{

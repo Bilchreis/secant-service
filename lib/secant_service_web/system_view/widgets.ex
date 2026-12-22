@@ -396,8 +396,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         prepared =
           ValueFreshnessComponent.prepare(%{
             freshness: meta.freshness,
-            readonly: meta.readonly,
-            threshold_ms: meta.threshold_ms,
+            readonly: false,
             mode: a.sys.mode,
             base_title: text,
             now_ms: a.now_ms
@@ -409,10 +408,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           tooltip: prepared.tooltip,
           ts_ms: prepared.ts_ms,
           ts_source: prepared.ts_source,
-          threshold_ms: prepared.live? && meta.threshold_ms,
-          readonly_attr: prepared.live? && to_string(meta.readonly),
           e_text: prepared.e_text,
-          stale_attr: prepared.stale_attr,
           mode: a.sys.mode,
           id: dom_id(a.sys, [:s, role, a.param], a.key)
         }
@@ -427,11 +423,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-mode={@mode}
       data-ts-ms={@ts_ms}
       data-ts-source={@ts_source}
-      data-threshold-ms={@threshold_ms}
-      data-readonly={@readonly_attr}
+      data-readonly={@mode == :live && "false"}
       data-e={@e_text}
       data-base-title={@text}
-      data-value-stale={@stale_attr}
       data-status={@color}
       class={[
         "inline-flex items-center gap-1.5 text-sm",
@@ -441,13 +435,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       ]}
       style={@width && "width: #{@width}ch"}
     >
-      <span
-        data-status-dot
-        class={[
-          "size-2.5 shrink-0 rounded-full transition-colors",
-          SecantServiceWeb.SECoPComponents.status_to_color(@color)
-        ]}
-      ></span>
+      <span class={[
+        "size-2.5 shrink-0 rounded-full transition-colors",
+        SecantServiceWeb.SECoPComponents.status_to_color(@color)
+      ]}></span>
       <span class={["min-w-0 truncate", @color == nil && "text-muted"]}>{@text}</span>
     </span>
     """
@@ -1496,7 +1487,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
     %{
       freshness: ValueFreshness.extract(processed),
-      readonly: match?(%{readonly: true}, param_meta),
+      readonly: param != "status" and match?(%{readonly: true}, param_meta),
       threshold_ms: ValueFreshness.threshold_ms(pollinterval_ms),
       info: info
     }
