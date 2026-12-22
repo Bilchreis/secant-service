@@ -44,6 +44,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   alias SecantService.SecNodes.Module
   alias SecantService.ValuePath
   alias SecantServiceWeb.Components.ValueFreshness, as: ValueFreshnessComponent
+  alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.ValueFormat
   alias SecantServiceWeb.ValueFreshness
 
@@ -110,7 +111,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   @doc "Whether a write of `role`/`param` can be sent from this page now."
   def writable?(sys, role, param) do
-    sys.mode == :live and sys.writable? and
+    sys.mode == :live and Context.online?(sys, role) and
       match?(%{readonly: false}, parameter(sys, role, param)) and
       param in Map.get(sys.reads, role, [])
   end
@@ -710,7 +711,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           found: command != nil,
           has_arg: command != nil and is_map(command.argument),
-          enabled: command != nil and a.sys.mode == :live and a.sys.writable?,
+          enabled: command != nil and a.sys.mode == :live and Context.online?(a.sys, role),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
           write: Map.get(a.sys.writes, target),
           id: dom_id(a.sys, [:x, role, a.command], a.key)
@@ -1013,7 +1014,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
         acquisition_source =
           if plot_spec == nil and module != nil do
-            Map.get(Map.get(a.sys, :acquisition_sources, %{}), module.name)
+            source(a.sys, :acquisition_sources, role, module)
           end
 
         %{
@@ -1022,11 +1023,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           plottable: plottable?(module, plot_spec) or acquisition_source != nil,
           plot_spec: plot_spec,
           acquisition_source: acquisition_source,
-          activity_source: module && Map.get(Map.get(a.sys, :activity_sources, %{}), module.name),
+          activity_source: module && source(a.sys, :activity_sources, role, module),
           plot_mode: a.sys.mode,
           cursor: if(a.sys.mode == :historical, do: a.sys.at),
           span: if(a.sys.mode == :historical, do: a.sys.span),
-          id: plot_id(a.sys.node.uuid, role)
+          id: plot_id(Context.node(a.sys, role).uuid, role)
         }
       end)
 
@@ -1059,6 +1060,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     </div>
     """
   end
+
+  defp source(sys, kind, role, module),
+    do: sys |> Map.get(kind, %{}) |> Map.get(Context.module_key(sys, role, module.name))
 
   # as HistoryDB decides: a module with a value, or one the role's plot can draw
   defp plottable?(nil, _spec), do: false
@@ -1096,7 +1100,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           target_param:
             if(a.param == "value", do: module && Module.get_parameter(module, "target")),
           at: if(a.sys.mode == :historical, do: a.sys.at),
-          id: sparkline_id(a.sys.node.uuid, a.role, a.param)
+          id: sparkline_id(Context.node(a.sys, a.role).uuid, a.role, a.param)
         }
       end)
 
@@ -1256,12 +1260,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
       acq_channel =
         if param == "value" and path == nil do
-          Map.get(Map.get(sys, :acquisition_sources, %{}), module.name)
+          source(sys, :acquisition_sources, role, module)
         end
 
       %{
         quantity: quantity,
-        want: {module.name, param},
+        want: {Context.module_key(sys, role, module.name), param},
         acq_channel: acq_channel,
         label: label,
         unit: ValueFormat.unit(quantity.datainfo)

@@ -3,7 +3,9 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   Navigation of the live system view (`SecantServiceWeb.SystemNav` builds its
   entries): tabs for the top-level systems of every node, styled like the
   dashboard's node tabs, and a menu for the subsystems of the system on
-  screen. Both link to live views with `navigate`.
+  screen. Both link to live views with `navigate`. Also the nodes and
+  problems of a system spread over several nodes
+  (`SecantServiceWeb.DistributedSystems`), on its view and the Systems page.
   """
   use Phoenix.Component
 
@@ -12,6 +14,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   import SecantServiceWeb.CoreComponents
 
   alias SecantService.Util
+  alias SecantServiceWeb.DistributedSystems
 
   attr :entries, :list, required: true, doc: "`SystemNav.node_entries/4` of every node, sorted"
   attr :current, :string, default: nil, doc: "key of the entry on screen"
@@ -24,7 +27,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         id={"system-tab-" <> dom_id(entry.key)}
         navigate={~p"/systems/#{entry.address}/#{entry.target}"}
         aria-current={if(entry.key == @current, do: "page")}
-        title={if(entry.connected?, do: "Node connected", else: "Node disconnected")}
+        title={tab_title(entry)}
         data-connected={to_string(entry.connected?)}
         class={[
           "flex min-h-11 min-w-0 items-center gap-2.5 rounded-lg border py-1.5 pr-4 pl-3 text-left transition-colors",
@@ -64,7 +67,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         class="btn btn-xs border-line bg-transparent font-mono font-normal"
       >
         <.icon name="hero-squares-2x2-micro" class="size-3.5 text-muted" />
-        {@local_name}
+        {label(@entry.address, @local_name)}
         <.icon name="hero-chevron-down-micro" class="size-3.5 text-muted" />
       </div>
       <ul
@@ -82,7 +85,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
               class={["font-mono", member.local_name == @local_name && "menu-active"]}
               style={indent(member.depth)}
             >
-              {member.local_name}
+              {label(@entry.address, member.local_name)}
             </.link>
           <% else %>
             <span
@@ -91,13 +94,83 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
               class="menu-disabled font-mono text-muted"
               style={indent(member.depth)}
             >
-              {member.local_name}
+              {label(@entry.address, member.local_name)}
             </span>
           <% end %>
         </li>
       </ul>
     </div>
     """
+  end
+
+  attr :listed, :map, required: true, doc: "one of `DistributedSystems.list/0`"
+
+  @doc "The nodes a distributed system is assembled from, each leading to its dashboard."
+  def contributors(assigns) do
+    ~H"""
+    <ul class="flex flex-wrap items-center gap-1.5 text-[11px]" aria-label="Nodes" data-contributors>
+      <li :for={node <- @listed.contributors}>
+        <.link
+          navigate={~p"/dashboard?#{%{node: node.address}}"}
+          title={"#{node.address}, #{if(node.connected?, do: "connected", else: "disconnected")}"}
+          data-contributor={node.equipment_id}
+          data-connected={to_string(node.connected?)}
+          class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 font-mono transition-colors hover:bg-base-300"
+        >
+          <span class={[
+            "size-2 rounded-full",
+            if(node.connected?, do: "bg-st-idle-fill", else: "bg-st-off")
+          ]}></span>
+          {node.equipment_id || node.address}
+        </.link>
+      </li>
+      <li
+        :for={equipment_id <- @listed.missing}
+        title="This node contributed earlier and is gone"
+        data-missing={equipment_id}
+        class="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2 py-0.5 font-mono text-muted"
+      >
+        <.icon name="hero-exclamation-triangle-micro" class="size-3 text-warning" />
+        {equipment_id} missing
+      </li>
+    </ul>
+    """
+  end
+
+  attr :problems, :list, required: true
+
+  @doc "Why the parts of a distributed system cannot be assembled: the first few reasons."
+  def problems(assigns) do
+    assigns = assign(assigns, :more, length(assigns.problems) - 5)
+
+    ~H"""
+    <ul class="mt-2 flex flex-col gap-1 text-left text-sm" data-problems>
+      <li :for={problem <- Enum.take(@problems, 5)} class="flex items-start gap-1.5">
+        <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0 text-warning" />
+        <span class="break-words">{problem}</span>
+      </li>
+      <li :if={@more > 0} class="pl-[1.375rem] text-muted">and {@more} more</li>
+    </ul>
+    """
+  end
+
+  @doc """
+  The name to show for a system: of a subsystem of a distributed system, which
+  is named by its path, the last role.
+  """
+  def label(address, local_name) do
+    if address == DistributedSystems.address(),
+      do: local_name |> String.split(".") |> List.last(),
+      else: local_name
+  end
+
+  defp tab_title(entry) do
+    case {entry.address == DistributedSystems.address(), entry.connected?} do
+      {false, true} -> "Node connected"
+      {false, false} -> "Node disconnected"
+      {true, true} -> "All nodes connected"
+      {true, false} -> "Not all nodes are connected"
+    end
   end
 
   defp menu?(nil), do: false

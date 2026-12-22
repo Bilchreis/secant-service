@@ -40,6 +40,18 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   stay whatever its services do. A definitions load re-mounts the page, which
   rebuilds everything.
 
+  ## Distributed systems
+
+  At `/systems/distributed/<path>` the page shows a system spread over
+  several nodes (`SecantServiceWeb.DistributedSystems`), `path` being its
+  root name and the roles down to a subsystem (`hotel.slot1`). It follows
+  every contributing node: their modules are told apart by
+  `t:SecantServiceWeb.SystemView.Context.module_key/0`, values and writes go
+  by the node of the role, and a role whose node is not connected cannot be
+  written to. When a node joins, leaves or changes its description the
+  system is matched again in place; writes and drafts of the other nodes'
+  roles stay.
+
   The task starter, the reader of current values and the write timeout can
   be replaced for tests (`:system_view_task_starter`, `:system_view_reader`,
   `:system_view_write_timeout_ms`).
@@ -53,6 +65,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantService.NodeValues
   alias SecantService.Topics
   alias SecantService.ValuePath
+  alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.InFlight
   alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
@@ -86,17 +99,26 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:nav_others, %{})
       |> assign(:nav, [])
       |> assign(:nav_current, nil)
+      |> assign(:distributed?, address == DistributedSystems.address())
+      |> assign(:listed, nil)
+      |> assign(:sessions, %{})
+
+    node_id =
+      case Topics.parse_node_address(address) do
+        {:ok, node_id} -> node_id
+        :error -> nil
+      end
+
+    if connected?(socket), do: subscribe(node_id)
 
     socket =
-      case Topics.parse_node_address(address) do
-        {:ok, node_id} ->
-          if connected?(socket), do: subscribe(node_id)
-          socket |> assign(:node_id, node_id) |> load()
+      socket
+      |> assign(:node_id, node_id)
+      |> assign(:distributed, DistributedSystems.list())
+      |> assign(:status, :unknown_node)
 
-        :error ->
-          if connected?(socket), do: subscribe(nil)
-          socket |> assign(:node_id, nil) |> assign(:status, :unknown_node)
-      end
+    socket =
+      if node_id != nil or socket.assigns.distributed?, do: load(socket), else: socket
 
     {:ok, load_nav_others(socket)}
   end
@@ -112,7 +134,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_nav())
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
   end
+
+  defp load(%{assigns: %{distributed?: true}} = socket), do: load_distributed(socket)
 
   # The node's description and current values, matched to the view
   defp load(socket) do
@@ -162,6 +187,147 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
+  # As for one node, of every node that contributes to the system
+  defp load_distributed(socket) do
+    path = socket.assigns.local_name
+
+    case DistributedSystems.fetch(DistributedSystems.root(path)) do
+      {:ok, listed, assembly} ->
+        # followed before their values are read, so no update falls in between
+        socket = socket |> assign(:listed, listed) |> follow(listed.contributors)
+
+        assign_assembled(socket, listed, DistributedSystems.view(assembly, path))
+
+      :error ->
+        socket
+        |> follow([])
+        |> assign(listed: nil, match: nil, body: nil, sys: nil, status: :unknown_node)
+    end
+  end
+
+  defp assign_assembled(socket, listed, nil) do
+    socket
+    |> assign(match: nil, body: nil, sys: nil)
+    |> assign(:status, if(listed.problems == [], do: :no_view, else: :invalid))
+  end
+
+  defp assign_assembled(socket, listed, match) do
+    {modules, values} = contributions(listed.contributors)
+    page = %{host: DistributedSystems.address(), port: nil, uuid: "distributed"}
+
+    sys =
+      match
+      |> Context.new_distributed(page, modules)
+      |> Map.put(:values, initial_values(match, values))
+      |> Map.put(:poll_intervals, initial_poll_intervals(match, values))
+      |> keep_writes(socket.assigns.sys)
+
+    socket
+    |> assign(:match, match)
+    |> assign(:body, Systems.view_body(match))
+    |> assign(:sys, sys)
+    |> assign(:index, index(match))
+    |> assign(:poll_index, poll_index(match))
+    |> assign(:status, :ok)
+    |> assign_connections()
+  end
+
+  # the modules of each contributing session and their values, `{%{uuid =>
+  # modules}, %{module_key => %{parameter => value}}}`; nothing of a node on
+  # another session by now, whose new assembly is on its way
+  defp contributions(contributors) do
+    snapshots =
+      for %{node_id: node_id, uuid: uuid} <- contributors,
+          {:ok, {%{uuid: ^uuid} = node, values}} <- [NodeValues.get_snapshot(node_id)],
+          do: {uuid, node.modules, values}
+
+    {
+      Map.new(snapshots, fn {uuid, modules, _values} -> {uuid, modules} end),
+      for({uuid, _, values} <- snapshots, {name, v} <- values, into: %{}, do: {{uuid, name}, v})
+    }
+  end
+
+  # Subscribes to the sessions that contribute now, and only to them
+  defp follow(socket, contributors) do
+    before = socket.assigns.sessions
+    now = Map.new(contributors, &{&1.node_id, &1.uuid})
+
+    if connected?(socket) do
+      for session <- Map.to_list(before) -- Map.to_list(now),
+          topic <- session_topics(session),
+          do: Phoenix.PubSub.unsubscribe(SecantService.PubSub, topic)
+
+      for session <- Map.to_list(now) -- Map.to_list(before),
+          topic <- session_topics(session),
+          do: Phoenix.PubSub.subscribe(SecantService.PubSub, topic)
+    end
+
+    assign(socket, :sessions, now)
+  end
+
+  defp session_topics({node_id, uuid}) do
+    [
+      Topics.processed_values(node_id),
+      Topics.node_plot_data(node_id),
+      Topics.acquisition_cycles(uuid)
+    ]
+  end
+
+  # what is typed or being sent for the roles of nodes that did not change
+  defp keep_writes(sys, nil), do: sys
+
+  defp keep_writes(sys, before) do
+    kept? = fn {target, _} ->
+      role = target_role(target)
+      is_map_key(sys.nodes, role) and sys.nodes[role] == before.nodes[role]
+    end
+
+    %{sys | writes: Map.filter(before.writes, kept?), drafts: Map.filter(before.drafts, kept?)}
+  end
+
+  defp target_role({role, _param, _path}) when is_binary(role), do: role
+  defp target_role(target), do: elem(target, 1)
+
+  # which of the contributing nodes are connected
+  defp assign_connections(%{assigns: %{sys: sys, listed: listed}} = socket)
+       when sys != nil and listed != nil do
+    connected = for %{connected?: true, uuid: uuid} <- listed.contributors, do: uuid
+
+    offline =
+      for {role, node} <- sys.nodes, node.uuid not in connected, into: MapSet.new(), do: role
+
+    socket
+    |> assign(:connected, DistributedSystems.complete?(listed))
+    |> assign(:sys, %{sys | writable?: connected != [], offline: offline})
+  end
+
+  defp assign_connections(socket), do: socket
+
+  # the distributed systems changed: the tabs, and on the page of one its
+  # nodes; it is matched again only when another set of sessions makes it up
+  defp update_distributed(socket) do
+    list = DistributedSystems.list()
+    socket = assign(socket, :distributed, list)
+
+    socket =
+      if socket.assigns.distributed? do
+        root = DistributedSystems.root(socket.assigns.local_name)
+        before = socket.assigns.listed
+        listed = Enum.find(list, &(&1.root == root))
+
+        if listed != nil and before != nil and made_up_of(listed) == made_up_of(before),
+          do: socket |> assign(:listed, listed) |> assign_connections(),
+          else: load(socket)
+      else
+        socket
+      end
+
+    assign_nav(socket)
+  end
+
+  defp made_up_of(listed),
+    do: {Enum.map(listed.contributors, &{&1.node_id, &1.uuid}), listed.problems}
+
   # x–y plot ids contain the node's uuid: with another uuid the plots mount
   # anew and register again, and the old registrations would only be sent
   # to components that are gone
@@ -207,12 +373,26 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   # the tabs in order, and the one of the system on screen
   defp assign_nav(socket) do
     %{nav_own: own, nav_others: others, node_id: node_id} = socket.assigns
-    entries = SystemNav.sort(own ++ Enum.flat_map(others, fn {_id, {_uuid, e}} -> e end))
+    %{distributed: distributed, local_name: local_name} = socket.assigns
     address = if node_id, do: Topics.node_address(node_id), else: socket.assigns.address
+    of_nodes = own ++ Enum.flat_map(others, fn {_id, {_uuid, e}} -> e end)
+    current = SystemNav.current(of_nodes, address, local_name)
+
+    # a node's part of a distributed system has no tab of its own, but when
+    # it is on screen
+    hidden = DistributedSystems.hidden(distributed)
+
+    of_nodes =
+      Enum.reject(
+        of_nodes,
+        &(&1 != current and MapSet.member?(hidden, {&1.address, &1.local_name}))
+      )
+
+    entries = SystemNav.sort(for(%{entry: %{} = entry} <- distributed, do: entry) ++ of_nodes)
 
     socket
     |> assign(:nav, entries)
-    |> assign(:nav_current, SystemNav.current(entries, address, socket.assigns.local_name))
+    |> assign(:nav_current, SystemNav.current(entries, address, local_name))
   end
 
   # read cached tabs synchronously from ETS; only uncached nodes fall back to
@@ -288,7 +468,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp initial_values(match, values) do
     for {role, params} <- match.reads,
-        %{name: module} = Map.fetch!(match.modules, role),
+        module = module_key(match, role),
         param <- params,
         processed = get_in(values, [module, param]),
         processed != nil,
@@ -296,8 +476,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         do: {{role, param}, processed}
   end
 
+  # the key of a role's module in values and batches
+  defp module_key(match, role),
+    do: Context.module_key(match, role, Map.fetch!(match.modules, role).name)
+
   defp initial_poll_intervals(match, values) do
-    for {role, %{name: module}} <- match.modules,
+    for {role, _module} <- match.modules,
+        module = module_key(match, role),
         ms = ValueFreshness.pollinterval_ms(get_in(values, [module, "pollinterval"])),
         ms != nil,
         into: %{},
@@ -305,12 +490,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @doc """
-  `%{{module_name, parameter} => [role_path]}`: where a reading of the node
+  `%{{module_key, parameter} => [role_path]}`: where a reading of the node
   lands in the view's value map. A module can play several roles.
   """
   def index(match) do
     Enum.reduce(match.reads, %{}, fn {role, params}, acc ->
-      %{name: module} = Map.fetch!(match.modules, role)
+      module = module_key(match, role)
 
       Enum.reduce(params, acc, fn param, acc ->
         Map.update(acc, {module, param}, [role], &[role | &1])
@@ -319,13 +504,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @doc """
-  `%{module_name => [role_path]}`: every matched role played by a module, used
+  `%{module_key => [role_path]}`: every matched role played by a module, used
   to keep `sys.poll_intervals` current when `pollinterval` changes without
   requiring views to declare `pollinterval` in `reads`.
   """
   def poll_index(match) do
-    Enum.reduce(match.modules, %{}, fn {role, %{name: module}}, acc ->
-      Map.update(acc, module, [role], &[role | &1])
+    Enum.reduce(match.modules, %{}, fn {role, _module}, acc ->
+      Map.update(acc, module_key(match, role), [role], &[role | &1])
     end)
   end
 
@@ -385,62 +570,47 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         {:value_updates, node_id, batch},
         %{assigns: %{node_id: node_id, sys: sys}} = socket
       )
-      when sys != nil do
-    values_res = apply_batch(sys.values, socket.assigns.index, batch)
-    polls_res = apply_poll_intervals(sys.poll_intervals, socket.assigns.poll_index, batch)
+      when sys != nil,
+      do: {:noreply, apply_values(socket, batch)}
 
-    case {values_res, polls_res} do
-      {:unchanged, :unchanged} ->
-        {:noreply, socket}
+  # of a node that contributes to the distributed system on screen
+  def handle_info({:value_updates, node_id, batch}, %{assigns: %{sys: sys}} = socket)
+      when sys != nil and is_map_key(socket.assigns.sessions, node_id) do
+    uuid = socket.assigns.sessions[node_id]
 
-      _ ->
-        sys =
-          sys
-          |> then(fn s ->
-            case values_res do
-              {:changed, values} -> %{s | values: values}
-              :unchanged -> s
-            end
-          end)
-          |> then(fn s ->
-            case polls_res do
-              {:changed, polls} -> %{s | poll_intervals: polls}
-              :unchanged -> s
-            end
-          end)
+    batch =
+      Map.new(batch, fn {{module, param}, value} -> {{{uuid, module}, param}, value} end)
 
-        {:noreply, assign(socket, :sys, sys)}
+    {:noreply, apply_values(socket, batch)}
+  end
+
+  def handle_info({:node_plots, node_id, message}, %{assigns: %{sys: sys}} = socket)
+      when sys != nil and is_map_key(socket.assigns.sessions, node_id) do
+    uuid = socket.assigns.sessions[node_id]
+
+    case message do
+      {:plot_data, batch} ->
+        forward_plot_data(
+          socket,
+          for({module, param, reports} <- batch, do: {{uuid, module}, param, reports})
+        )
+
+      {:recording, kind, ms, reason} ->
+        forward_recording(sys, uuid, {kind, ms, reason})
     end
+
+    {:noreply, socket}
   end
 
   def handle_info({:plot_data, batch}, %{assigns: %{sys: sys}} = socket) when sys != nil do
-    roles = roles_by_module(sys)
+    forward_plot_data(socket, batch)
+    {:noreply, socket}
+  end
 
-    for {module, param, report} <- batch, role <- Map.get(roles, module, []) do
-      send_update(SecantServiceWeb.Components.HistoryDB,
-        id: Widgets.plot_id(sys.node.uuid, role),
-        value_update: report,
-        parameter: param
-      )
-
-      # the trend of the parameter itself, and the dashed line of the value's
-      send_update(SecantServiceWeb.Components.Sparkline,
-        id: Widgets.sparkline_id(sys.node.uuid, role, param),
-        append: report,
-        series: "value"
-      )
-
-      if param == "target" do
-        send_update(SecantServiceWeb.Components.Sparkline,
-          id: Widgets.sparkline_id(sys.node.uuid, role, "value"),
-          append: report,
-          series: "target"
-        )
-      end
-    end
-
-    forward_activity_status(sys, batch)
-    forward_to_xy_plots(socket.assigns.xy_plots, batch)
+  # recording of the node stopped or resumed: the open plots break their lines
+  def handle_info({:recording, kind, ms, reason}, %{assigns: %{sys: sys}} = socket)
+      when sys != nil do
+    forward_recording(sys, sys.node.uuid, {kind, ms, reason})
     {:noreply, socket}
   end
 
@@ -463,25 +633,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
      |> assign(:xy_acq_plots, xy_acq_plots)}
   end
 
-  # recording of the node stopped or resumed: the open plots break their lines
-  def handle_info({:recording, kind, ms, reason}, %{assigns: %{sys: sys}} = socket)
+  def handle_info({:acquisition_cycle, uuid, cycle_id}, %{assigns: %{sys: sys}} = socket)
       when sys != nil do
-    for role <- Map.keys(sys.modules) do
-      send_update(SecantServiceWeb.Components.HistoryDB,
-        id: Widgets.plot_id(sys.node.uuid, role),
-        recording: {kind, ms, reason}
-      )
-    end
-
-    {:noreply, socket}
-  end
-
-  def handle_info(
-        {:acquisition_cycle, uuid, cycle_id},
-        %{assigns: %{sys: %{node: %{uuid: uuid}} = sys}} = socket
-      ) do
-    for {role, module} <- sys.modules,
-        %{mode: :incremental} <- [Map.get(sys.acquisition_sources, module.name)] do
+    for {role, _module} <- sys.modules,
+        Context.node(sys, role).uuid == uuid,
+        %{mode: :incremental} <- [Map.get(sys.acquisition_sources, module_key(sys, role))] do
       send_update(SecantServiceWeb.Components.HistoryDB,
         id: Widgets.plot_id(uuid, role),
         acquisition_update: cycle_id
@@ -497,6 +653,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
     {:noreply, socket}
   end
+
+  def handle_info(:distributed_systems, socket), do: {:noreply, update_distributed(socket)}
 
   def handle_info({:node_services_ready, node_id, uuid}, %{assigns: %{node_id: node_id}} = socket) do
     current = socket.assigns.node && socket.assigns.node.uuid
@@ -580,6 +738,73 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
+  defp apply_values(%{assigns: %{sys: sys}} = socket, batch) do
+    values_res = apply_batch(sys.values, socket.assigns.index, batch)
+    polls_res = apply_poll_intervals(sys.poll_intervals, socket.assigns.poll_index, batch)
+
+    case {values_res, polls_res} do
+      {:unchanged, :unchanged} ->
+        socket
+
+      _ ->
+        sys =
+          sys
+          |> then(fn s ->
+            case values_res do
+              {:changed, values} -> %{s | values: values}
+              :unchanged -> s
+            end
+          end)
+          |> then(fn s ->
+            case polls_res do
+              {:changed, polls} -> %{s | poll_intervals: polls}
+              :unchanged -> s
+            end
+          end)
+
+        assign(socket, :sys, sys)
+    end
+  end
+
+  defp forward_plot_data(%{assigns: %{sys: sys}} = socket, batch) do
+    roles = roles_by_module(sys)
+
+    for {module, param, report} <- batch, role <- Map.get(roles, module, []) do
+      send_update(SecantServiceWeb.Components.HistoryDB,
+        id: Widgets.plot_id(Context.node(sys, role).uuid, role),
+        value_update: report,
+        parameter: param
+      )
+
+      # the trend of the parameter itself, and the dashed line of the value's
+      send_update(SecantServiceWeb.Components.Sparkline,
+        id: Widgets.sparkline_id(Context.node(sys, role).uuid, role, param),
+        append: report,
+        series: "value"
+      )
+
+      if param == "target" do
+        send_update(SecantServiceWeb.Components.Sparkline,
+          id: Widgets.sparkline_id(Context.node(sys, role).uuid, role, "value"),
+          append: report,
+          series: "target"
+        )
+      end
+    end
+
+    forward_activity_status(sys, batch)
+    forward_to_xy_plots(socket.assigns.xy_plots, batch)
+  end
+
+  defp forward_recording(sys, uuid, recording) do
+    for role <- Map.keys(sys.modules), Context.node(sys, role).uuid == uuid do
+      send_update(SecantServiceWeb.Components.HistoryDB,
+        id: Widgets.plot_id(uuid, role),
+        recording: recording
+      )
+    end
+  end
+
   defp own_state_change(%{assigns: %{node: node}} = socket, state) when node != nil do
     connected = Map.get(state, :state) == :initialized and Map.get(state, :uuid) == node.uuid
 
@@ -627,12 +852,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     statuses = for {module, "status", reports} <- batch, into: %{}, do: {module, reports}
 
     if statuses != %{} do
-      for {role, module} <- sys.modules,
-          %{controller: controller} <- [Map.get(sys.activity_sources, module.name)],
-          reports = Map.get(statuses, controller),
+      for {role, _module} <- sys.modules,
+          %{controller: controller} <- [Map.get(sys.activity_sources, module_key(sys, role))],
+          reports = Map.get(statuses, Context.module_key(sys, role, controller)),
           reports != nil do
         send_update(SecantServiceWeb.Components.HistoryDB,
-          id: Widgets.plot_id(sys.node.uuid, role),
+          id: Widgets.plot_id(Context.node(sys, role).uuid, role),
           activity_status: reports
         )
       end
@@ -640,8 +865,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   defp roles_by_module(sys) do
-    Enum.reduce(sys.modules, %{}, fn {role, %{name: name}}, acc ->
-      Map.update(acc, name, [role], &[role | &1])
+    Enum.reduce(sys.modules, %{}, fn {role, _module}, acc ->
+      Map.update(acc, module_key(sys, role), [role], &[role | &1])
     end)
   end
 
@@ -690,11 +915,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   def handle_event("sv_write", %{"members" => members} = params, socket) when is_map(members) do
     sys = socket.assigns.sys
 
-    with true <- sys != nil and sys.writable?,
+    with true <- sys != nil and Context.online?(sys, params["role"]),
          {:ok, {role, param, path}, module, parameter, _info} <- write_target(sys, params),
          false <- parameter.readonly,
          {:ok, fields} <- form_fields(sys, role, param, params["path"], members) do
       target = Widgets.form_target(role, param, path)
+      {node, node_id} = node_of(socket, role)
       changes = Enum.filter(fields, &edited?(sys, role, param, &1))
 
       # a select the node has reached by itself follows the node again
@@ -727,8 +953,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           before = Map.get(socket.assigns.sys.writes, target)
 
           key =
-            {:set, to_string(sys.node.host), to_string(sys.node.port), module.name,
-             parameter.name}
+            {:set, to_string(node.host), to_string(node.port), module.name, parameter.name}
 
           socket =
             start_write(socket, target, key, fn page, ref ->
@@ -736,8 +961,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 page,
                 key,
                 ref,
-                socket.assigns.node_id,
-                sys.node.uuid,
+                node_id,
+                node.uuid,
                 module,
                 parameter,
                 values
@@ -764,10 +989,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   def handle_event("sv_write", %{"value" => raw} = params, socket) when is_binary(raw) do
     sys = socket.assigns.sys
 
-    with true <- sys != nil and sys.writable?,
+    with true <- sys != nil and Context.online?(sys, params["role"]),
          {:ok, target, module, parameter, info} <- write_target(sys, params),
          false <- parameter.readonly do
-      {_role, _param, path} = target
+      {role, _param, path} = target
+      {node, node_id} = node_of(socket, role)
 
       case decode(raw, info) do
         {:ok, value} ->
@@ -775,8 +1001,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           before = Map.get(socket.assigns.sys.writes, target)
 
           key =
-            {:set, to_string(sys.node.host), to_string(sys.node.port), module.name,
-             parameter.name}
+            {:set, to_string(node.host), to_string(node.port), module.name, parameter.name}
 
           socket =
             start_write(socket, target, key, fn page, ref ->
@@ -784,8 +1009,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 page,
                 key,
                 ref,
-                socket.assigns.node_id,
-                sys.node.uuid,
+                node_id,
+                node.uuid,
                 module,
                 parameter,
                 blank_to_nil(path),
@@ -827,7 +1052,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp run_declared_command(socket, role, name, arg) do
     sys = socket.assigns.sys
 
-    with true <- sys != nil and sys.writable?,
+    with true <- sys != nil and Context.online?(sys, role),
          %{} = command <- Widgets.command(sys, role, name),
          %{} = module <- Map.get(sys.modules, role) do
       target = Widgets.command_target(role, name)
@@ -835,15 +1060,16 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       case NodeControl.command_payload(%{"argument" => command.argument}, arg) do
         {:ok, json} ->
           socket = put_draft(socket, target, arg, nil)
-          key = {:cmd, to_string(sys.node.host), to_string(sys.node.port), module.name, name}
+          {node, node_id} = node_of(socket, role)
+          key = {:cmd, to_string(node.host), to_string(node.port), module.name, name}
 
           start_write(socket, target, key, fn page, ref ->
             run_command(
               page,
               key,
               ref,
-              socket.assigns.node_id,
-              sys.node.uuid,
+              node_id,
+              node.uuid,
               module,
               name,
               json
@@ -858,6 +1084,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         Logger.debug("system view: command refused: #{inspect(%{role: role, command: name})}")
         socket
     end
+  end
+
+  # the node of a role's module, and its id
+  defp node_of(socket, role) do
+    node = Context.node(socket.assigns.sys, role)
+    {node, Map.get(node, :node_id, socket.assigns.node_id)}
   end
 
   # The declared write target an event names: `{:ok, target, module,
@@ -1253,7 +1485,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             <Nav.subsystem_menu entry={@nav_current} local_name={@local_name} />
             <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
             <span class="flex-1"></span>
-            <span class="font-mono text-xs text-muted">{@node.equipment_id} · {@address}</span>
+            <span :if={!@distributed?} class="font-mono text-xs text-muted">
+              {@node.equipment_id} · {@address}
+            </span>
             <span
               id="system-connection"
               data-connected={to_string(@connected)}
@@ -1266,23 +1500,27 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 "size-2 rounded-full",
                 if(@connected, do: "bg-st-idle-fill", else: "bg-st-off")
               ]}></span>
-              {if @connected, do: "live", else: "disconnected"}
+              {connection_text(@connected, @sys)}
             </span>
             <%!-- the node's generic dashboard: every module, not only the view's --%>
             <.link
+              :if={!@distributed?}
               id="open-dashboard"
               navigate={~p"/dashboard?#{%{node: @address}}"}
               class="btn btn-xs btn-ghost"
             >
               <.icon name="hero-squares-2x2-micro" class="size-4" /> Dashboard
             </.link>
+            <%!-- a recorded session is one node's: a distributed system has none --%>
             <.link
+              :if={!@distributed?}
               id="open-history"
               navigate={~p"/browse/node/#{@node.uuid}/systems/#{@match.local_name}"}
               class="btn btn-xs btn-ghost"
             >
               <.icon name="hero-clock-micro" class="size-4" /> History
             </.link>
+            <Nav.contributors :if={@listed} listed={@listed} />
           </header>
           <section class="rounded-box border border-line bg-base-100 p-4">
             <.view_body body={@body} sys={@sys} />
@@ -1296,6 +1534,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         >
           <p class="font-semibold">{unavailable_title(@status, @local_name)}</p>
           <p class="mt-1 text-sm text-muted">{unavailable_text(@status)}</p>
+          <Nav.problems :if={@status == :invalid} problems={@listed.problems} />
+          <div :if={@listed} class="mt-3 flex justify-center">
+            <Nav.contributors listed={@listed} />
+          </div>
           <.link navigate={~p"/systems"} class="btn btn-sm btn-ghost mt-3">All systems</.link>
         </div>
       <% end %>
@@ -1303,12 +1545,22 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     """
   end
 
+  defp connection_text(true, _sys), do: "live"
+  defp connection_text(false, %{writable?: true}), do: "partly connected"
+  defp connection_text(false, _sys), do: "disconnected"
+
   defp unavailable_title(:starting, _name), do: "The node is starting"
   defp unavailable_title(:unknown_node, _name), do: "Node not connected"
+
+  defp unavailable_title(:invalid, name),
+    do: "The nodes' parts of #{DistributedSystems.root(name)} do not fit together"
+
   defp unavailable_title(_status, name), do: "No view for #{name}"
 
   defp unavailable_text(:starting), do: "The view opens once the node's services are ready."
   defp unavailable_text(:unknown_node), do: "No connected node has this address."
+
+  defp unavailable_text(:invalid), do: "Each node's own part is listed with the node."
 
   defp unavailable_text(_status),
     do: "The node does not declare this system, or no system definition gives it a view."

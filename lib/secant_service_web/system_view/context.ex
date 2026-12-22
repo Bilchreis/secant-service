@@ -19,6 +19,12 @@ defmodule SecantServiceWeb.SystemView.Context do
     * `drafts`: text typed per target and its validation error,
       `%{text: text, error: message | nil}`.
     * `location`: the prefix of every widget's DOM id on this page.
+    * `nodes`: `%{role_path => node}` in a system spread over several nodes
+      (`SecantService.Systems.Distributed`), the node of each role's module as
+      `%{node_id:, host:, port:, uuid:, equipment_id:}`; empty when all are
+      on `node`. Read it with `node/2`.
+    * `offline`: the role paths whose node is not connected while others of
+      the system are; `writable?` says whether any is.
 
   A LiveView component that a body renders may read `writes` and `drafts`
   too, for the commands it runs with
@@ -43,13 +49,21 @@ defmodule SecantServiceWeb.SystemView.Context do
             span: nil,
             writes: %{},
             drafts: %{},
-            location: "sv"
+            location: "sv",
+            nodes: %{},
+            offline: MapSet.new()
+
+  @typedoc """
+  What names a module on the page: its name, or `{uuid, name}` in a system
+  spread over several nodes, where two nodes can have modules of one name.
+  """
+  @type module_key :: String.t() | {String.t(), String.t()}
 
   @type t :: %__MODULE__{
           system: map(),
           modules: %{String.t() => struct()},
-          acquisition_sources: %{String.t() => map()},
-          activity_sources: %{String.t() => map()},
+          acquisition_sources: %{module_key() => map()},
+          activity_sources: %{module_key() => map()},
           reads: %{String.t() => [String.t()]},
           commands: %{String.t() => [String.t()]},
           plots: %{String.t() => struct() | nil},
@@ -62,7 +76,9 @@ defmodule SecantServiceWeb.SystemView.Context do
           span: {integer(), integer()} | nil,
           writes: map(),
           drafts: map(),
-          location: String.t()
+          location: String.t(),
+          nodes: %{String.t() => map()},
+          offline: MapSet.t(String.t())
         }
 
   @doc """
@@ -83,6 +99,43 @@ defmodule SecantServiceWeb.SystemView.Context do
       location: location(node.uuid, match.local_name)
     }
   end
+
+  @doc """
+  The context for a view match of a distributed system: `match.nodes` has
+  the node of every role, `node` is the page's stand-in for the whole
+  (`host`, `port`, `uuid`), and `modules` the modules of each contributing
+  session, `%{uuid => [module]}`.
+  """
+  def new_distributed(match, node, modules) do
+    %{
+      new(match, node)
+      | nodes: match.nodes,
+        acquisition_sources: by_key(modules, &Acquisition.sources_by_module/1),
+        activity_sources: by_key(modules, &Acquisition.activity_sources/1)
+    }
+  end
+
+  defp by_key(modules, sources) do
+    for {uuid, modules} <- modules,
+        {name, source} <- sources.(modules),
+        into: %{},
+        do: {{uuid, name}, source}
+  end
+
+  @doc "The node of the module in `role`."
+  def node(sys, role), do: Map.get(Map.get(sys, :nodes, %{}), role, sys.node)
+
+  @doc "The key of the module `name` on the node of `role` (`t:module_key/0`)."
+  def module_key(sys, role, name) do
+    case Map.get(sys, :nodes, %{}) do
+      %{^role => %{uuid: uuid}} -> {uuid, name}
+      _ -> name
+    end
+  end
+
+  @doc "Whether the node of `role` can be written to now."
+  def online?(sys, role),
+    do: sys.writable? and not MapSet.member?(Map.get(sys, :offline, MapSet.new()), role)
 
   @doc "The DOM id prefix of a view: the session and the local system name."
   def location(uuid, local_name), do: "sv-#{uuid}-#{Base.encode16(local_name, case: :lower)}"

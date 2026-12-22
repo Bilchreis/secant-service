@@ -335,6 +335,45 @@ end
 A role is absent when the node's `systems` property leaves it out, or names
 a module the node does not have.
 
+## Systems spread over several nodes
+
+Following the draft SECoP RFC-110, a system can be declared in parts by
+several SEC nodes. Each node declares what it hosts, with the chain of systems
+up to a shared root: a system no other system of that node contains. Roots of
+the same name on several running nodes are one system, merged from the root
+down by role name:
+
+```json
+{
+  "slot1": {"system": "BatteryHotelSlot", "description": "slot 1",
+            "modules": {"potentiostat": "potentiostat_channel1"}},
+  "HZB_sotex_hotel1": {"system": "BatteryHotel", "description": "hotel 1",
+                       "modules": {"slot1": "slot1"}}
+}
+```
+
+Another node declares the same root with the other roles of `slot1`. A view
+needs no change for this: its role paths lead to modules wherever they are,
+and values, plots and writes go by the node of each module.
+
+  * The assembled system is on the Systems page and in the tabs once, at
+    `/systems/distributed/<root>`, and its subsystems at
+    `/systems/distributed/<root>.<role>`. `@sys.node` stands for the whole
+    there; `SecantServiceWeb.SystemView.Context.node/2` gives a role's node.
+  * Widgets of a node that is disconnected cannot be written to; the others
+    can. A node that is gone takes its modules with it: declare them optional
+    for the view to stay up without them.
+  * Parts that contradict each other (two nodes provide one role, different
+    schemas, a missing target) are not assembled. The Systems page says why,
+    and lists each part with its node.
+  * Whether all required roles are there is not checked here; secop-checker
+    checks several descriptions together.
+  * There is no historical view of the assembled system. A recorded session
+    belongs to one node and shows that node's part.
+
+**Root names must be unique in a deployment**, like equipment ids: two
+unrelated nodes that both call a root `cryo` are taken for one system.
+
 ## Views with state
 
 A body is a function of `sys` and keeps nothing between renders. A view
