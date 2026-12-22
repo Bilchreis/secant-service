@@ -360,8 +360,9 @@ and values, plots and writes go by the node of each module.
     `/systems/distributed/<root>`, and its subsystems at
     `/systems/distributed/<root>.<role>`. `@sys.node` stands for the whole
     there; `SecantServiceWeb.SystemView.Context.node/2` gives a role's node.
-  * Widgets of a node that is disconnected cannot be written to; the others
-    can. A node that is gone takes its modules with it: declare them optional
+  * Widgets of a node that is disconnected keep their last values, hatched and
+    with an icon, and cannot be written to; the others go on. A body that
+    shows a value without a widget can ask `offline?/2`. A node that is gone takes its modules with it: declare them optional
     for the view to stay up without them.
   * Parts that contradict each other (two nodes provide one role, different
     schemas, a missing target) are not assembled. The Systems page says why,

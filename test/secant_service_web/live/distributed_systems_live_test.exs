@@ -180,6 +180,8 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     disconnect(a, @systems_a, %{"dev" => ~w(value status target)}, :disconnected)
     eventually(fn -> has_element?(view, "#system-connection", "partly connected") end)
     assert has_element?(view, contributor(a) <> "[data-connected=false]")
+    assert has_element?(view, "#sv-current [data-offline]", "1.0")
+    refute has_element?(view, "#sv-voltage [data-offline]")
     render_submit(view, "sv_write", write)
     refute_receive :job, 100
   end

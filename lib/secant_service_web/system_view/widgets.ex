@@ -26,6 +26,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   `SecantServiceWeb.SystemsLive.Show`). They are disabled in a historical
   view, while the node is disconnected and for read-only parameters.
 
+  While the node of a role is disconnected (in a system spread over several
+  nodes, others may not be), its widgets keep the last values but mark them:
+  they are dimmed and hatched, with an icon and `data-offline`, and the
+  tooltip says so. A status loses its colour.
+
   A DOM id is built from `sys.location`, the role, the parameter and the
   path; show one target twice by giving the second a `key`.
 
@@ -47,6 +52,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.ValueFormat
   alias SecantServiceWeb.ValueFreshness
+
+  @offline_title "Node disconnected, last value"
 
   ## Reading
 
@@ -115,6 +122,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       match?(%{readonly: false}, parameter(sys, role, param)) and
       param in Map.get(sys.reads, role, [])
   end
+
+  @doc """
+  Whether what is shown for `role` is only its last value: the view is live,
+  and the node of its module is not connected.
+  """
+  def offline?(sys, role),
+    do: sys.mode == :live and present?(sys, role) and not Context.online?(sys, role)
 
   @doc "The key of a write target in `sys.writes` and `sys.drafts`."
   def target(role, param, path), do: {role, param, path || ""}
@@ -237,7 +251,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role = role_path(a.at, a.role)
           shown = lookup(a.sys, role, a.param, a.path)
           meta = widget_freshness(a.sys, role, a.param, shown)
-          base_title = title(shown)
+          offline = offline?(a.sys, role)
+          base_title = title(shown, offline)
 
           prepared =
             ValueFreshnessComponent.prepare(%{
@@ -252,6 +267,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
           %{
             shown: shown,
+            offline: offline,
             text: value_text(shown, a.digits, a.unit, a.blank, a.width),
             state: value_class(shown, a.blank),
             base_title: base_title,
@@ -285,6 +301,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-e={@e_text}
       data-base-title={@base_title}
       data-value-stale={@stale_attr}
+      data-offline={@offline}
       class={[
         "font-mono tabular-nums",
         @tooltip && "sc-freshness-focusable",
@@ -295,7 +312,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       ]}
       style={@width && "min-width: #{@width}ch"}
     >
-      {@text}<span
+      <.offline_icon :if={@offline} />{@text}<span
         :if={@age_text != nil}
         data-freshness-age
         class={[
@@ -392,6 +409,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       derive(assigns, [:at, :role, :param, :key, :now_ms], fn a ->
         role = role_path(a.at, a.role)
         {color, text} = status_of(a.sys, role, a.param)
+        offline = offline?(a.sys, role)
+        base_title = if offline, do: @offline_title <> ": " <> text, else: text
         meta = widget_freshness(a.sys, role, a.param, nil)
 
         prepared =
@@ -399,13 +418,15 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             freshness: meta.freshness,
             readonly: false,
             mode: a.sys.mode,
-            base_title: text,
+            base_title: base_title,
             now_ms: a.now_ms
           })
 
         %{
-          color: color,
+          color: if(not offline, do: color),
           text: text,
+          offline: offline,
+          base_title: base_title,
           tooltip: prepared.tooltip,
           ts_ms: prepared.ts_ms,
           ts_source: prepared.ts_source,
@@ -426,8 +447,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-ts-source={@ts_source}
       data-readonly={@mode == :live && "false"}
       data-e={@e_text}
-      data-base-title={@text}
+      data-base-title={@base_title}
       data-status={@color}
+      data-offline={@offline}
       class={[
         "inline-flex items-center gap-1.5 text-sm",
         @tooltip && "sc-freshness-focusable",
@@ -436,12 +458,22 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       ]}
       style={@width && "width: #{@width}ch"}
     >
-      <span class={[
-        "size-2.5 shrink-0 rounded-full transition-colors",
-        SecantServiceWeb.SECoPComponents.status_to_color(@color)
-      ]}></span>
+      <.offline_icon :if={@offline} />
+      <span
+        :if={!@offline}
+        class={[
+          "size-2.5 shrink-0 rounded-full transition-colors",
+          SecantServiceWeb.SECoPComponents.status_to_color(@color)
+        ]}
+      ></span>
       <span class={["min-w-0 truncate", @color == nil && "text-muted"]}>{@text}</span>
     </span>
+    """
+  end
+
+  defp offline_icon(assigns) do
+    ~H"""
+    <.icon name="hero-signal-slash-micro" class="sv-offline-icon mr-0.5 size-3 shrink-0" />
     """
   end
 
@@ -491,6 +523,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           role_path: role,
           shown: lookup(a.sys, role, a.param, a.path),
+          offline: offline?(a.sys, role),
           enabled: writable?(a.sys, role, a.param),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
           write: Map.get(a.sys.writes, target),
@@ -516,6 +549,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           aria-label={name(@field_label, @role_path, @path, @param)}
           value={@draft.text}
           placeholder={placeholder(@shown)}
+          title={@offline && offline_title()}
+          data-offline={@offline}
           disabled={not @enabled}
           autocomplete="off"
           class={[
@@ -560,6 +595,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           shown: shown,
           states: states,
+          offline: offline?(a.sys, role),
           on: on?(shown, states),
           write: Map.get(a.sys.writes, target(role, a.param, a.path)),
           enabled:
@@ -582,6 +618,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           aria-label={name(@label, @role_path, @path, @param)}
           aria-describedby={@label in [nil, ""] && @id <> "-state"}
           class="toggle toggle-sm toggle-primary"
+          title={@offline && offline_title()}
+          data-offline={@offline}
           disabled={not @enabled or match?({:pending, _}, @write)}
           phx-click={@enabled && "sv_write"}
           phx-value-role={@role_path}
@@ -591,7 +629,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           value={@states && other_state(@on, @states)}
         ></button>
         <label :if={@label not in [nil, ""]} for={@id} class="cursor-pointer text-sm">{@label}</label>
-        <span :if={@label in [nil, ""]} id={@id <> "-state"} class={["text-sm", state_class(@shown)]}>
+        <span
+          :if={@label in [nil, ""]}
+          id={@id <> "-state"}
+          data-offline={@offline}
+          class={["text-sm", state_class(@shown)]}
+        >
           {text(@shown)}
         </span>
       </span>
@@ -639,6 +682,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           role_path: role,
           missing: members == [],
+          offline: offline?(a.sys, role),
           options: options,
           current: current,
           # shown as chosen when no option is: a member that is not offered
@@ -673,6 +717,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         id={@id <> "-select"}
         aria-label={name(@label, @role_path, @path, @param)}
         class="select select-sm"
+        title={@offline && offline_title()}
+        data-offline={@offline}
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
         <option :if={@missing} value="">missing</option>
@@ -860,6 +906,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           shown: shown,
           options: options,
+          offline: offline?(a.sys, role),
           chosen: chosen,
           # no option to show as chosen: a select must not fall back to its first
           unknown: options != nil and not Enum.any?(options, &(elem(&1, 1) == chosen)),
@@ -879,6 +926,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         name={"members[#{@path}]"}
         aria-label={name(@label, @role_path, @path, @param)}
         id={@id}
+        title={@offline && offline_title()}
+        data-offline={@offline}
         disabled={not @enabled}
         class={["select select-sm", @draft.error && "select-error"]}
       >
@@ -896,7 +945,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         id={@id}
         value={@draft.text}
         placeholder={if @resolves, do: placeholder(@shown), else: "missing"}
-        title={if not @resolves, do: "Not available on this node"}
+        title={
+          cond do
+            not @resolves -> "Not available on this node"
+            @offline -> offline_title()
+            true -> nil
+          end
+        }
+        data-offline={@offline}
         disabled={not @enabled}
         autocomplete="off"
         class={["input input-sm min-w-0 font-mono", @draft.error && "input-error"]}
@@ -1100,6 +1156,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           target_param:
             if(a.param == "value", do: module && Module.get_parameter(module, "target")),
           at: if(a.sys.mode == :historical, do: a.sys.at),
+          offline: offline?(a.sys, a.role),
           id: sparkline_id(Context.node(a.sys, a.role).uuid, a.role, a.param)
         }
       end)
@@ -1112,6 +1169,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       value_param={@value_param}
       target_param={@target_param}
       at={@at}
+      offline={@offline}
       height={@height}
     />
     """
@@ -1301,7 +1359,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         role = role_path(a.at, a.role)
         shown = lookup(a.sys, role, a.param, a.path)
         meta = widget_freshness(a.sys, role, a.param, shown)
-        base_title = title(shown)
+        offline = offline?(a.sys, role)
+        base_title = title(shown, offline)
 
         prepared =
           ValueFreshnessComponent.prepare(%{
@@ -1317,6 +1376,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           role_path: role,
           shown: shown,
+          offline: offline,
           text: text(shown),
           state: state_class(shown),
           base_title: base_title,
@@ -1344,6 +1404,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-e={@e_text}
       data-base-title={@base_title}
       data-value-stale={@stale_attr}
+      data-offline={@offline}
       class={["fill-current font-mono", @state, @class]}
       {@rest}
     >
@@ -1393,6 +1454,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           role_path: role,
           state: svg_state(shown, a.sys, role, a.param),
+          offline: offline?(a.sys, role),
           enabled:
             states != nil and match?({:ok, _, _}, shown) and writable?(a.sys, role, a.param),
           on: states && match?({:ok, _, _}, shown) && to_string(on),
@@ -1410,6 +1472,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       id={@id}
       data-state={@state}
       data-on={@on}
+      data-offline={@offline}
       data-write={write_state(@write)}
       role={@enabled && "button"}
       tabindex={@enabled && "0"}
@@ -1427,6 +1490,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       {@rest}
     >
       <title :if={match?({:error, _}, @write)} id={@id <> "-feedback"}>{elem(@write, 1)}</title>
+      <title :if={@offline and not match?({:error, _}, @write)}>{offline_title()}</title>
       {render_slot(@inner_block)}
     </g>
     """
@@ -1471,6 +1535,15 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp text({:error, cls, msg}), do: "#{cls}: #{msg}"
   defp text({:none, _info}), do: "—"
   defp text(:missing), do: "missing"
+
+  defp offline_title, do: @offline_title
+
+  defp title(:missing, _offline), do: title(:missing)
+
+  defp title(shown, true),
+    do: Enum.join([@offline_title | List.wrap(title(shown))], ": ")
+
+  defp title(shown, false), do: title(shown)
 
   defp title({:error, cls, msg}), do: "#{cls}: #{msg}"
   defp title(:missing), do: "Not available on this node"

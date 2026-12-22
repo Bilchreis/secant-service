@@ -117,10 +117,13 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
           data-connected={to_string(node.connected?)}
           class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 font-mono transition-colors hover:bg-base-300"
         >
-          <span class={[
-            "size-2 rounded-full",
-            if(node.connected?, do: "bg-st-idle-fill", else: "bg-st-off")
-          ]}></span>
+          <span :if={node.connected?} class="size-2 rounded-full bg-st-idle-fill"></span>
+          <%!-- the icon that marks this node's values in the view --%>
+          <.icon
+            :if={!node.connected?}
+            name="hero-signal-slash-micro"
+            class="sv-offline-icon size-3"
+          />
           {node.equipment_id || node.address}
         </.link>
       </li>

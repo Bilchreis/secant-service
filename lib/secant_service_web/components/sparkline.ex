@@ -62,7 +62,9 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
     ids = Enum.map(params, fn {_, p} -> p.id end)
     at = assigns[:at]
-    socket = assign(socket, :height, assigns[:height] || 32)
+
+    socket =
+      assign(socket, height: assigns[:height] || 32, offline: assigns[:offline] || false)
 
     cond do
       socket.assigns[:param_ids] != ids ->
@@ -242,6 +244,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
       phx-hook="Sparkline"
       phx-update="ignore"
       data-label={@name}
+      data-offline={@offline}
       data-unit={@unit}
       data-min={elem(@limits, 0)}
       data-max={elem(@limits, 1)}

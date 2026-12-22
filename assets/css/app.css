@@ -374,6 +374,32 @@ svg text[data-value-stale="true"] {
   opacity: 0.65;
 }
 
+/* System views: the last value of a node that is disconnected (`data-offline`,
+   see SecantServiceWeb.SystemView.Widgets). Hatched, not only dimmed: a stale
+   or secondary value is dimmed too. */
+[data-offline] {
+  color: var(--color-muted);
+  opacity: 0.85;
+  border-radius: 0.25rem;
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--color-muted) 16%, transparent) 0 1.5px,
+    transparent 1.5px 6px
+  );
+}
+.sv-offline-icon {
+  color: var(--color-warning);
+}
+svg text[data-offline] {
+  fill: var(--color-muted);
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.sv-svg-state[data-offline] .sv-shape {
+  fill: transparent;
+  stroke-dasharray: 3 2;
+}
+
 /* Keyboard-accessible freshness details on focus without shifting layout. */
 .sc-freshness-focusable {
   position: relative;
