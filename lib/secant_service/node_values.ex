@@ -17,6 +17,7 @@ defmodule SecantService.NodeValues do
 
   @pubsub_name :secant_client_pubsub
   @default_publish_interval 250
+  @default_timestamp_publish_interval 900
 
   def start_link(node_db) do
     state = %{node_db: node_db}
@@ -116,6 +117,7 @@ defmodule SecantService.NodeValues do
       |> Map.put(:table, table)
       |> Map.put(:values, values)
       |> Map.put(:pending, %{})
+      |> Map.put(:last_published_at, %{})
 
     Logger.debug(
       "Started NodeValues for Node: #{state.node_db.equipment_id} (#{state.node_db.uuid})"
@@ -166,21 +168,65 @@ defmodule SecantService.NodeValues do
   end
 
   defp apply_update(state, module, accessible, report) do
+    key = {module, accessible}
+
     case value_update(state.values, state.table, module, accessible, report) do
       {:ok, :updated, values, processed} ->
-        if map_size(state.pending) == 0,
-          do: Process.send_after(self(), :publish, publish_interval())
+        enqueue_pending(%{state | values: values}, key, processed)
 
-        pending = Map.put(state.pending, {module, accessible}, processed)
-        %{state | values: values, pending: pending}
+      {:ok, :timestamp_only, values, processed} ->
+        state = %{state | values: values}
+
+        if should_publish_timestamp?(state, key) do
+          enqueue_pending(state, key, processed)
+        else
+          state
+        end
 
       _ ->
         state
     end
   end
 
+  defp enqueue_pending(state, key, processed) do
+    if map_size(state.pending) == 0,
+      do: Process.send_after(self(), :publish, publish_interval())
+
+    last_published_at =
+      if Map.has_key?(state.pending, key) do
+        state.last_published_at
+      else
+        Map.put(state.last_published_at, key, System.monotonic_time(:millisecond))
+      end
+
+    %{
+      state
+      | pending: Map.put(state.pending, key, processed),
+        last_published_at: last_published_at
+    }
+  end
+
+  defp should_publish_timestamp?(state, key) do
+    if Map.has_key?(state.pending, key) do
+      true
+    else
+      case Map.get(state.last_published_at, key) do
+        nil -> true
+        last -> System.monotonic_time(:millisecond) - last >= timestamp_publish_interval()
+      end
+    end
+  end
+
   defp publish_interval,
     do: Application.get_env(:secant_service, :values_publish_interval, @default_publish_interval)
+
+  defp timestamp_publish_interval,
+    do:
+      Application.get_env(
+        :secant_service,
+        :values_timestamp_publish_interval,
+        @default_timestamp_publish_interval
+      )
 
   @impl true
   def handle_call(:get_values, _from, state) do
@@ -198,6 +244,7 @@ defmodule SecantService.NodeValues do
 
   def get_val_map(db_node, service_table) do
     node_id = db_node.node_id
+    now_ms = System.system_time(:millisecond)
 
     Enum.reduce(db_node.modules, %{}, fn module, mod_acc ->
       parameter_map =
@@ -222,6 +269,7 @@ defmodule SecantService.NodeValues do
           param_val =
             process_data_report(parameter.name, param_val, parameter.datainfo)
             |> Map.put(:datainfo, parameter.datainfo)
+            |> maybe_put_received_at(param_val, now_ms)
 
           # write processed param val to service ets table
           insert_parameter_value(service_table, module.name, parameter.name, param_val)
@@ -233,6 +281,11 @@ defmodule SecantService.NodeValues do
     end)
   end
 
+  defp maybe_put_received_at(param_val, nil, _now_ms), do: param_val
+
+  defp maybe_put_received_at(param_val, _report, now_ms),
+    do: Map.put(param_val, :received_at, now_ms)
+
   def insert_parameter_value(table, module, accessible, param_val) do
     # write param val to service ets table
     key = {:data_report, String.to_existing_atom(module), String.to_existing_atom(accessible)}
@@ -242,16 +295,24 @@ defmodule SecantService.NodeValues do
     {:ok}
   end
 
-  def value_update(values, table, module, accessible, data_report) do
+  def value_update(
+        values,
+        table,
+        module,
+        accessible,
+        data_report,
+        now_ms \\ System.system_time(:millisecond)
+      ) do
     # Check if the module exists
-
     case get_in(values, [module, accessible]) do
       nil ->
         Logger.warning("Parameter #{accessible} in module #{module} not found in values")
         {:error, :parameter_not_found, values}
 
       old_param_val ->
-        new_param_val = process_data_report(accessible, data_report, old_param_val.datainfo)
+        new_param_val =
+          process_data_report(accessible, data_report, old_param_val.datainfo)
+          |> maybe_put_received_at(data_report, now_ms)
 
         # Merge the old parameter value with the new one
         merged_param_val = Map.merge(old_param_val, new_param_val)
@@ -264,25 +325,35 @@ defmodule SecantService.NodeValues do
             merged_param_val
           end
 
-        # Compare without timestamps
+        # Compare without timestamps or server receive time
         old_without_timestamp = remove_timestamp(old_param_val)
         merged_without_timestamp = remove_timestamp(merged_param_val)
+        old_t = report_t(old_param_val)
+        new_t = report_t(merged_param_val)
 
-        if old_without_timestamp == merged_without_timestamp do
-          {:ok, :equal, values}
-        else
-          insert_parameter_value(table, module, accessible, merged_param_val)
+        cond do
+          old_without_timestamp != merged_without_timestamp ->
+            insert_parameter_value(table, module, accessible, merged_param_val)
 
-          {:ok, :updated, put_in(values, [module, accessible], merged_param_val),
-           merged_param_val}
+            {:ok, :updated, put_in(values, [module, accessible], merged_param_val),
+             merged_param_val}
+
+          new_t != nil and new_t == old_t ->
+            {:ok, :equal, values}
+
+          true ->
+            insert_parameter_value(table, module, accessible, merged_param_val)
+
+            {:ok, :timestamp_only, put_in(values, [module, accessible], merged_param_val),
+             merged_param_val}
         end
     end
   end
 
-  # A report that only differs in its timestamp is not a change: drop the
-  # timestamp from the qualifiers of the reading and of the error.
+  # Compare substantive value/error/non-t qualifiers by ignoring t and received_at.
   defp remove_timestamp(param_val) do
     param_val
+    |> Map.delete(:received_at)
     |> Map.replace_lazy(:data_report, &without_t/1)
     |> Map.replace_lazy(:error_report, &without_t/1)
   end
@@ -293,6 +364,16 @@ defmodule SecantService.NodeValues do
   defp without_t(report), do: report
 
   defp drop_t(qualifiers), do: Map.drop(qualifiers, [:t, "t"])
+
+  defp report_t(%{error_report: [_cls, _msg, %{} = qualifiers]}),
+    do: Map.get(qualifiers, :t, Map.get(qualifiers, "t"))
+
+  defp report_t(%{error_report: _}), do: nil
+
+  defp report_t(%{data_report: [_value, %{} = qualifiers]}),
+    do: Map.get(qualifiers, :t, Map.get(qualifiers, "t"))
+
+  defp report_t(_), do: nil
 
   # Error reports come first: they can arrive for any accessible, including
   # "status", whose clause below expects a [value, qualifiers] data report.

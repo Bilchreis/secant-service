@@ -13,24 +13,57 @@ defmodule SecantServiceWeb.SystemViewTest do
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.TestSystems.SampleQueue
 
-  describe "apply_batch/3" do
+  describe "apply_batch/3 and apply_poll_intervals/3" do
     @index %{{"cur", "value"} => ["current"], {"cur", "target"} => ["current", "X.current"]}
+    @poll_index %{"cur" => ["current", "X.current"]}
 
     defp reading(value, t \\ 1.0), do: %{data_report: [value, %{t: t}], datainfo: %{}}
 
-    test "ignores unread parameters and timestamp-only updates, and fans out changed values to every role" do
+    test "ignores unread parameters and identical readings, propagates timestamp-only refreshes, and fans out to every role" do
       values = %{{"current", "value"} => reading(1.0, 1.0)}
       assert Show.apply_batch(values, @index, %{{"cur", "status"} => reading(2.0)}) == :unchanged
       assert Show.apply_batch(values, @index, %{{"other", "value"} => reading(2.0)}) == :unchanged
 
-      assert Show.apply_batch(values, @index, %{{"cur", "value"} => reading(1.0, 2.0)}) ==
+      assert Show.apply_batch(values, @index, %{{"cur", "value"} => reading(1.0, 1.0)}) ==
                :unchanged
+
+      assert {:changed, refreshed} =
+               Show.apply_batch(values, @index, %{{"cur", "value"} => reading(1.0, 2.0)})
+
+      assert refreshed[{"current", "value"}] == reading(1.0, 2.0)
 
       assert {:changed, updated} =
                Show.apply_batch(%{}, @index, %{{"cur", "target"} => reading(3.0)})
 
       assert updated[{"current", "target"}] == reading(3.0)
       assert updated[{"X.current", "target"}] == reading(3.0)
+    end
+
+    test "tracks role module pollinterval changes without requiring pollinterval in reads" do
+      assert Show.apply_poll_intervals(%{}, @poll_index, %{{"cur", "status"} => reading(1.0)}) ==
+               :unchanged
+
+      assert Show.apply_poll_intervals(%{}, @poll_index, %{
+               {"other", "pollinterval"} => reading(2.0)
+             }) == :unchanged
+
+      assert {:changed, polls} =
+               Show.apply_poll_intervals(%{}, @poll_index, %{
+                 {"cur", "pollinterval"} => reading(2.5)
+               })
+
+      assert polls == %{"current" => 2_500, "X.current" => 2_500}
+
+      assert Show.apply_poll_intervals(polls, @poll_index, %{
+               {"cur", "pollinterval"} => reading(2.5)
+             }) == :unchanged
+
+      assert {:changed, cleared} =
+               Show.apply_poll_intervals(polls, @poll_index, %{
+                 {"cur", "pollinterval"} => reading(0.0)
+               })
+
+      assert cleared == %{}
     end
   end
 

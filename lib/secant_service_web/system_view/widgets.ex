@@ -43,7 +43,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   alias SecantService.PlotDB.XY.Quantity
   alias SecantService.SecNodes.Module
   alias SecantService.ValuePath
+  alias SecantServiceWeb.Components.ValueFreshness, as: ValueFreshnessComponent
   alias SecantServiceWeb.ValueFormat
+  alias SecantServiceWeb.ValueFreshness
 
   ## Reading
 
@@ -209,6 +211,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :align, :atom, default: :right, values: [:left, :right], doc: "within `width`"
   attr :blank, :string, default: nil, doc: "shown for an empty string"
+
+  attr :freshness, :boolean,
+    default: false,
+    doc: "show inline relative reading age next to the value in live views"
+
+  attr :now_ms, :integer, default: nil
   attr :class, :any, default: nil
 
   @doc """
@@ -221,33 +229,85 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   """
   def sv_value(assigns) do
     assigns =
-      derive(assigns, [:at, :role, :param, :path, :key, :digits, :unit, :blank, :width], fn a ->
-        role = role_path(a.at, a.role)
-        shown = lookup(a.sys, role, a.param, a.path)
+      derive(
+        assigns,
+        [:at, :role, :param, :path, :key, :digits, :unit, :blank, :width, :freshness, :now_ms],
+        fn a ->
+          role = role_path(a.at, a.role)
+          shown = lookup(a.sys, role, a.param, a.path)
+          meta = widget_freshness(a.sys, role, a.param, shown)
+          base_title = title(shown)
 
-        %{
-          shown: shown,
-          text: value_text(shown, a.digits, a.unit, a.blank, a.width),
-          state: value_class(shown, a.blank),
-          title: title(shown),
-          id: dom_id(a.sys, [:v, role, a.param, a.path], a.key)
-        }
-      end)
+          prepared =
+            ValueFreshnessComponent.prepare(%{
+              freshness: meta.freshness,
+              datainfo: meta.info,
+              readonly: meta.readonly,
+              threshold_ms: meta.threshold_ms,
+              mode: a.sys.mode,
+              base_title: base_title,
+              now_ms: a.now_ms
+            })
+
+          %{
+            shown: shown,
+            text: value_text(shown, a.digits, a.unit, a.blank, a.width),
+            state: value_class(shown, a.blank),
+            base_title: base_title,
+            tooltip: prepared.tooltip,
+            ts_ms: prepared.ts_ms,
+            ts_source: prepared.ts_source,
+            threshold_ms: prepared.live? && meta.threshold_ms,
+            readonly_attr: prepared.live? && to_string(meta.readonly),
+            e_text: prepared.e_text,
+            stale_attr: prepared.stale_attr,
+            age_text: if(prepared.live? and a.freshness, do: prepared.age_text),
+            age_visible?: prepared.live? and a.freshness and prepared.age_visible?,
+            abs_text: if(a.freshness, do: prepared.abs_text),
+            mode: a.sys.mode,
+            id: dom_id(a.sys, [:v, role, a.param, a.path], a.key)
+          }
+        end
+      )
 
     ~H"""
     <span
       id={@id}
+      phx-hook={ValueFreshnessComponent.hook_name()}
+      tabindex={@tooltip && "0"}
+      title={@tooltip}
+      data-mode={@mode}
+      data-ts-ms={@ts_ms}
+      data-ts-source={@ts_source}
+      data-threshold-ms={@threshold_ms}
+      data-readonly={@readonly_attr}
+      data-e={@e_text}
+      data-base-title={@base_title}
+      data-value-stale={@stale_attr}
       class={[
         "font-mono tabular-nums",
+        @tooltip && "sc-freshness-focusable",
         @width && "inline-block whitespace-nowrap",
         @width && @align == :right && "text-right",
         @state,
         @class
       ]}
       style={@width && "min-width: #{@width}ch"}
-      title={@title}
     >
-      {@text}
+      {@text}<span
+        :if={@age_text != nil}
+        data-freshness-age
+        class={[
+          "ml-1.5 font-sans text-[11px] font-normal text-muted tabular-nums whitespace-nowrap",
+          not @age_visible? && "hidden"
+        ]}
+      >{@age_text}</span><span
+        :if={@freshness and (@abs_text != nil or @e_text != nil)}
+        class="sc-dev-detail ml-1.5 items-center gap-1.5 font-mono text-[11px] font-normal text-muted"
+      ><span :if={@abs_text} data-freshness-abs>{@abs_text}</span><span
+        :if={@e_text}
+        data-freshness-e
+      >{@e_text}</span></span>
     </span>
     """
   end
@@ -318,6 +378,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     default: nil,
     doc: "a fixed width in characters, the text cut off to fit (its whole text is the tooltip)"
 
+  attr :now_ms, :integer, default: nil
   attr :class, :any, default: nil
 
   @doc """
@@ -327,23 +388,52 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   """
   def sv_status(assigns) do
     assigns =
-      derive(assigns, [:at, :role, :param, :key], fn a ->
+      derive(assigns, [:at, :role, :param, :key, :now_ms], fn a ->
         role = role_path(a.at, a.role)
         {color, text} = status_of(a.sys, role, a.param)
-        %{color: color, text: text, id: dom_id(a.sys, [:s, role, a.param], a.key)}
+        meta = widget_freshness(a.sys, role, a.param, nil)
+
+        prepared =
+          ValueFreshnessComponent.prepare(%{
+            freshness: meta.freshness,
+            readonly: false,
+            mode: a.sys.mode,
+            base_title: text,
+            now_ms: a.now_ms
+          })
+
+        %{
+          color: color,
+          text: text,
+          tooltip: prepared.tooltip,
+          ts_ms: prepared.ts_ms,
+          ts_source: prepared.ts_source,
+          e_text: prepared.e_text,
+          mode: a.sys.mode,
+          id: dom_id(a.sys, [:s, role, a.param], a.key)
+        }
       end)
 
     ~H"""
     <span
       id={@id}
+      phx-hook={ValueFreshnessComponent.hook_name()}
+      tabindex={@tooltip && "0"}
+      title={@tooltip}
+      data-mode={@mode}
+      data-ts-ms={@ts_ms}
+      data-ts-source={@ts_source}
+      data-readonly={@mode == :live && "false"}
+      data-e={@e_text}
+      data-base-title={@text}
+      data-status={@color}
       class={[
         "inline-flex items-center gap-1.5 text-sm",
+        @tooltip && "sc-freshness-focusable",
         @width && "justify-end align-middle",
         @class
       ]}
       style={@width && "width: #{@width}ch"}
-      data-status={@color}
-      title={@text}
     >
       <span class={[
         "size-2.5 shrink-0 rounded-full transition-colors",
@@ -1196,25 +1286,65 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :param, :string, required: true
   attr :path, :string, default: nil
   attr :key, :string, default: nil
+  attr :now_ms, :integer, default: nil
   attr :class, :any, default: nil
   attr :rest, :global, include: ~w(x y dx dy text-anchor dominant-baseline font-size)
 
   @doc "An SVG `<text>` showing what `sv_value` shows."
   def sv_svg_text(assigns) do
     assigns =
-      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
+      derive(assigns, [:at, :role, :param, :path, :key, :now_ms], fn a ->
         role = role_path(a.at, a.role)
+        shown = lookup(a.sys, role, a.param, a.path)
+        meta = widget_freshness(a.sys, role, a.param, shown)
+        base_title = title(shown)
+
+        prepared =
+          ValueFreshnessComponent.prepare(%{
+            freshness: meta.freshness,
+            datainfo: meta.info,
+            readonly: meta.readonly,
+            threshold_ms: meta.threshold_ms,
+            mode: a.sys.mode,
+            base_title: base_title,
+            now_ms: a.now_ms
+          })
 
         %{
           role_path: role,
-          shown: lookup(a.sys, role, a.param, a.path),
+          shown: shown,
+          text: text(shown),
+          state: state_class(shown),
+          base_title: base_title,
+          tooltip: prepared.tooltip,
+          ts_ms: prepared.ts_ms,
+          ts_source: prepared.ts_source,
+          threshold_ms: prepared.live? && meta.threshold_ms,
+          readonly_attr: prepared.live? && to_string(meta.readonly),
+          e_text: prepared.e_text,
+          stale_attr: prepared.stale_attr,
+          mode: a.sys.mode,
           id: dom_id(a.sys, [:vt, role, a.param, a.path], a.key)
         }
       end)
 
     ~H"""
-    <text id={@id} class={["fill-current font-mono", state_class(@shown), @class]} {@rest}>
-      {text(@shown)}
+    <text
+      id={@id}
+      phx-hook={ValueFreshnessComponent.hook_name()}
+      data-mode={@mode}
+      data-ts-ms={@ts_ms}
+      data-ts-source={@ts_source}
+      data-threshold-ms={@threshold_ms}
+      data-readonly={@readonly_attr}
+      data-e={@e_text}
+      data-base-title={@base_title}
+      data-value-stale={@stale_attr}
+      class={["fill-current font-mono", @state, @class]}
+      {@rest}
+    >
+      <title :if={@tooltip} data-freshness-title>{@tooltip}</title>
+      {@text}
     </text>
     """
   end
@@ -1341,6 +1471,27 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp title({:error, cls, msg}), do: "#{cls}: #{msg}"
   defp title(:missing), do: "Not available on this node"
   defp title(_shown), do: nil
+
+  defp widget_freshness(sys, role, param, shown) do
+    reads? = param in Map.get(sys.reads, role, [])
+    param_meta = parameter(sys, role, param)
+    processed = if reads? and shown != :missing, do: Map.get(sys.values, {role, param})
+    pollinterval_ms = Map.get(Map.get(sys, :poll_intervals, %{}), role)
+
+    info =
+      case shown do
+        {:ok, _val, member_info} -> member_info
+        {:none, member_info} -> member_info
+        _ -> param_meta && param_meta.datainfo
+      end
+
+    %{
+      freshness: ValueFreshness.extract(processed),
+      readonly: param != "status" and match?(%{readonly: true}, param_meta),
+      threshold_ms: ValueFreshness.threshold_ms(pollinterval_ms),
+      info: info
+    }
+  end
 
   defp state_class({:error, _, _}), do: "text-error"
   defp state_class({:none, _}), do: "text-muted"

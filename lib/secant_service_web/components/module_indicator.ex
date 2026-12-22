@@ -9,6 +9,8 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   alias SecantService.NodeValues
   alias SecantService.Util
   alias SecantServiceWeb.SECoPComponents
+  alias SecantServiceWeb.ValueFreshness
+  import SecantServiceWeb.Components.ValueFreshness, only: [freshness_wrap: 1]
   import SecantServiceWeb.CoreComponents, only: [icon: 1]
 
   @impl true
@@ -53,19 +55,21 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
           status_param: status_param,
           node_state: node_state,
           indicator_select: indicator_select
-        } = _assigns,
+        } = assigns,
         socket
       ) do
     node_id = {String.to_charlist(host), port}
 
     socket =
       socket
+      |> assign(:id, assigns.id)
       |> assign(:highest_if_class, highest_if_class)
       |> assign(:status_param, status_param)
       |> assign(:module_name, module_name)
       |> assign(:node_state, node_state)
       |> assign(:node_id, node_id)
       |> assign(:indicator_select, indicator_select)
+      |> assign(:now_ms, Map.get(assigns, :now_ms))
       |> assign_new(:status_value, fn -> get_status_value(module_name, node_id, status_param) end)
 
     {:ok, socket}
@@ -97,10 +101,13 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   # no status received yet
   defp status_parts(_status_value), do: {"bg-st-off", "text-muted", nil, nil}
 
+  attr :id, :string, required: true
   attr :status_value, :map, default: nil
   attr :node_state, :atom, default: :initialized
   attr :module_name, :string, required: true
   attr :has_status, :boolean, default: true
+  attr :freshness, :map, required: true
+  attr :now_ms, :integer, default: nil
 
   # Row in the module rail: dot, name, status code.
   defp rail_row(assigns) do
@@ -118,17 +125,30 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
       |> assign(dot: dot, text: text, code: code, string: string)
 
     ~H"""
-    <span class="flex min-w-0 flex-1 items-center gap-2" title={@string}>
+    <.freshness_wrap
+      id={"freshness:" <> @id}
+      freshness={@freshness}
+      readonly={false}
+      mode={:live}
+      inline={true}
+      base_title={@string}
+      now_ms={@now_ms}
+      class="flex min-w-0 flex-1 items-center gap-2"
+    >
       <span class={["size-2 shrink-0 rounded-full", @dot]}></span>
       <span class="min-w-0 flex-1 truncate">{Util.display_name(@module_name)}</span>
       <span :if={@code} class={["shrink-0 font-mono text-xs font-semibold", @text]}>{@code}</span>
-    </span>
+    </.freshness_wrap>
     """
   end
 
+  attr :id, :string, required: true
   attr :status_value, :map, default: nil
   attr :node_state, :atom, default: :initialized
   attr :layout, :atom, default: :stacked
+  attr :has_status, :boolean, default: true
+  attr :freshness, :map, required: true
+  attr :now_ms, :integer, default: nil
 
   # Status chip for cards and the inspector: dot + code, then the status text.
   defp status_chip(assigns) do
@@ -149,7 +169,15 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     assigns = assign(assigns, dot: dot, text: text, code: code, string: string, alarm: alarm)
 
     ~H"""
-    <div class="min-w-0">
+    <.freshness_wrap
+      id={"freshness:" <> @id}
+      freshness={@freshness}
+      readonly={false}
+      mode={:live}
+      base_title={@string}
+      now_ms={@now_ms}
+      class="min-w-0"
+    >
       <span
         :if={@alarm}
         class={[
@@ -170,30 +198,53 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
       <div
         :if={@layout == :stacked}
         class="mt-0.5 min-h-4 truncate text-xs text-muted"
-        title={@string}
       >
         {@string}
       </div>
-    </div>
+    </.freshness_wrap>
     """
   end
 
   @impl true
   def render(assigns) do
+    assigns =
+      assigns
+      |> assign(:freshness, ValueFreshness.extract(assigns.status_value))
+      |> assign(:has_status, assigns.status_param != nil)
+
     ~H"""
     <div class="contents">
       <%= case @indicator_select do %>
         <% :outer -> %>
           <.rail_row
+            id={@id}
             status_value={@status_value}
             node_state={@node_state}
             module_name={@module_name}
-            has_status={@status_param != nil}
+            has_status={@has_status}
+            freshness={@freshness}
+            now_ms={@now_ms}
           />
         <% :inner -> %>
-          <.status_chip status_value={@status_value} node_state={@node_state} layout={:stacked} />
+          <.status_chip
+            id={@id}
+            status_value={@status_value}
+            node_state={@node_state}
+            layout={:stacked}
+            has_status={@has_status}
+            freshness={@freshness}
+            now_ms={@now_ms}
+          />
         <% :compact -> %>
-          <.status_chip status_value={@status_value} node_state={@node_state} layout={:inline} />
+          <.status_chip
+            id={@id}
+            status_value={@status_value}
+            node_state={@node_state}
+            layout={:inline}
+            has_status={@has_status}
+            freshness={@freshness}
+            now_ms={@now_ms}
+          />
       <% end %>
     </div>
     """

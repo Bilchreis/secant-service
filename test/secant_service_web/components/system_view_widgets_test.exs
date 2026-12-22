@@ -794,7 +794,9 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
         |> Enum.to_list()
 
       assert LazyHTML.attribute(status_span, "style") == ["width: 20ch"]
-      assert LazyHTML.attribute(status_span, "title") == ["ramping"]
+      assert [status_title] = LazyHTML.attribute(status_span, "title")
+      assert String.starts_with?(status_title, "ramping · ")
+      assert status_title =~ "01.01.1970 00:00:01 UTC"
 
       err_values =
         Map.put(stored_values(), {"manifold", "mode"}, %{
@@ -999,5 +1001,181 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     end
 
     assert html(body, %{sys: sys(values: live)}) == html(body, %{sys: sys(values: stored)})
+  end
+
+  describe "freshness in display widgets" do
+    @now_ms 1_700_000_100_000
+
+    defp readonly_sys(overrides \\ []) do
+      ro_manifold = %{
+        manifold()
+        | parameters: [
+            param("value", @value_info, true),
+            param("status", @status_info, true),
+            param("mode", @mode_info, false)
+          ]
+      }
+
+      values = %{
+        {"manifold", "value"} => %{
+          data_report: [
+            %{"valves" => %{"v1" => false, "v3" => true}, "pressure" => 1.2},
+            %{t: 1_700_000_000.0, e: 0.05}
+          ],
+          datainfo: @value_info
+        },
+        {"manifold", "mode"} => %{
+          data_report: [2, %{t: 1_700_000_000.0}],
+          datainfo: @mode_info
+        },
+        {"manifold", "status"} => %{
+          data_report: [[300, "ramping"], %{t: 1_700_000_000.0}],
+          stat_code: "BUSY",
+          stat_string: "ramping",
+          stat_color: :busy,
+          datainfo: @status_info
+        }
+      }
+
+      sys(
+        Keyword.merge(
+          [
+            modules: %{"manifold" => ro_manifold},
+            values: values,
+            poll_intervals: %{"manifold" => 2_000}
+          ],
+          overrides
+        )
+      )
+    end
+
+    test "live sv_value is layout-safe by default, greys out readonly stale values, and supports opt-in freshness" do
+      [span] =
+        doc(&Widgets.sv_value/1, %{
+          sys: readonly_sys(),
+          role: "manifold",
+          param: "value",
+          path: "pressure",
+          width: 10,
+          now_ms: @now_ms
+        })
+        |> LazyHTML.query("span")
+        |> Enum.to_list()
+
+      assert LazyHTML.text(span) |> String.trim() == "1.2 mbar"
+      assert LazyHTML.attribute(span, "data-value-stale") == ["true"]
+      assert LazyHTML.attribute(span, "data-threshold-ms") == ["20000"]
+      assert [tip] = LazyHTML.attribute(span, "title")
+      assert tip =~ "updated 1 min ago"
+      assert tip =~ "14.11.2023 22:13:20 UTC"
+      assert tip =~ "± 0.05 mbar"
+
+      # Opt-in inline freshness renders age span alongside value
+      inline_html =
+        html(&Widgets.sv_value/1, %{
+          sys: readonly_sys(),
+          role: "manifold",
+          param: "value",
+          path: "pressure",
+          freshness: true,
+          now_ms: @now_ms
+        })
+
+      assert inline_html =~ "data-freshness-age"
+      assert inline_html =~ "updated 1 min ago"
+      assert inline_html =~ "tabular-nums"
+
+      # Fresh opt-in sv_value below staleness threshold (10x pollinterval = 20 s) hides inline age
+      fresh_inline_html =
+        html(&Widgets.sv_value/1, %{
+          sys: readonly_sys(),
+          role: "manifold",
+          param: "value",
+          path: "pressure",
+          freshness: true,
+          now_ms: 1_700_000_010_000
+        })
+
+      assert fresh_inline_html =~ ~r/<span[^>]*data-freshness-age[^>]*class="[^"]*hidden[^"]*"/
+
+      # Writable parameter never greys out
+      writable_html =
+        html(&Widgets.sv_value/1, %{
+          sys: readonly_sys(),
+          role: "manifold",
+          param: "mode",
+          now_ms: @now_ms
+        })
+
+      refute writable_html =~ ~s(data-value-stale="true")
+      assert writable_html =~ "14.11.2023 22:13:20 UTC"
+    end
+
+    test "live sv_status never marks stale while exposing tooltips, and sv_svg_text marks stale readonly values" do
+      status_html =
+        html(&Widgets.sv_status/1, %{sys: readonly_sys(), role: "manifold", now_ms: @now_ms})
+
+      refute status_html =~ "data-value-stale"
+      assert status_html =~ ~s(data-readonly="false")
+      assert status_html =~ "ramping · updated 1 min ago"
+      assert status_html =~ "14.11.2023 22:13:20 UTC"
+
+      status_value_html =
+        html(&Widgets.sv_value/1, %{
+          sys: readonly_sys(),
+          role: "manifold",
+          param: "status",
+          now_ms: @now_ms
+        })
+
+      refute status_value_html =~ "data-value-stale"
+      assert status_value_html =~ "14.11.2023 22:13:20 UTC"
+
+      svg_html =
+        html(&Widgets.sv_svg_text/1, %{
+          sys: readonly_sys(),
+          role: "manifold",
+          param: "value",
+          path: "pressure",
+          now_ms: @now_ms
+        })
+
+      assert svg_html =~ ~s(data-value-stale="true")
+      assert svg_html =~ "<title data-freshness-title>"
+      assert svg_html =~ "± 0.05 mbar"
+    end
+
+    test "historical widgets omit live staleness and age while exposing recorded timestamp" do
+      hist_sys = readonly_sys(mode: :historical)
+
+      val_html =
+        html(&Widgets.sv_value/1, %{
+          sys: hist_sys,
+          role: "manifold",
+          param: "value",
+          path: "pressure",
+          freshness: true,
+          now_ms: @now_ms
+        })
+
+      assert val_html =~ ~s(data-mode="historical")
+      refute val_html =~ "data-value-stale"
+      refute val_html =~ "data-freshness-age"
+      assert val_html =~ "14.11.2023 22:13:20 UTC"
+      assert val_html =~ "± 0.05 mbar"
+
+      svg_html =
+        html(&Widgets.sv_svg_text/1, %{
+          sys: hist_sys,
+          role: "manifold",
+          param: "value",
+          path: "pressure",
+          now_ms: @now_ms
+        })
+
+      assert svg_html =~ ~s(data-mode="historical")
+      refute svg_html =~ "data-value-stale"
+      assert svg_html =~ "14.11.2023 22:13:20 UTC"
+    end
   end
 end

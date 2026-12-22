@@ -733,5 +733,67 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     end
   end
 
+  describe "live value freshness" do
+    test "shows freshness metadata, stale read-only values, non-stale target, and updates threshold on pollinterval change",
+         %{conn: conn, node_id: node_id, path: path} do
+      raw =
+        "eq-#{elem(node_id, 1)}"
+        |> raw_description(%{"temp" => ["value", "status", "target", "pollinterval"]})
+        |> put_in([:modules, :temp, :accessibles, :pollinterval], %{
+          datainfo: %{type: "double", unit: "s"},
+          description: "poll interval",
+          readonly: false
+        })
+
+      connect_node(node_id, raw)
+      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+
+      view = open_dashboard(conn, path <> "&module=temp")
+      node_str = topic(node_id)
+
+      old_t = System.system_time(:second) - 120.0
+      fresh_t = System.system_time(:second) - 1.0
+
+      # Seed pollinterval = 2 s (threshold 20 s), old read-only value & status, and old writable target
+      send_value_update(node_id, "temp", "pollinterval", [2.0, %{t: fresh_t}])
+      send_value_update(node_id, "temp", "value", [25.5, %{t: old_t, e: 0.05}])
+      send_value_update(node_id, "temp", "status", [[100, "ok"], %{t: old_t}])
+      send_value_update(node_id, "temp", "target", [30.0, %{t: old_t}])
+
+      hero_id = "#freshness\\:module_dash\\:#{escape(node_str)}\\:temp\\:value"
+      target_id = "#freshness\\:module_dash\\:#{escape(node_str)}\\:temp\\:target"
+      status_id = "#freshness\\:module_indicator_mod\\:#{escape(node_str)}\\:temp"
+
+      eventually(fn ->
+        has_element?(view, "#{hero_id}[data-value-stale='true'][data-threshold-ms='20000']") and
+          has_element?(view, "#{status_id}[data-ts-ms]") and
+          has_element?(view, target_id)
+      end)
+
+      # Hero exposes inline age and hidden dev details (including e)
+      hero_html = view |> element(hero_id) |> render()
+      assert hero_html =~ "data-freshness-age"
+      assert hero_html =~ "sc-dev-detail"
+      assert hero_html =~ "± 0.05"
+
+      # Status indicator is never marked stale, while hover still shows last update time
+      status_html = view |> element(status_id) |> render()
+      refute status_html =~ "data-value-stale"
+      assert status_html =~ "ok · updated"
+
+      # Writable target is never stale and stays layout-safe (no inline age)
+      target_html = view |> element(target_id) |> render()
+      refute target_html =~ ~s(data-value-stale="true")
+      refute target_html =~ "data-freshness-age"
+
+      # Raising pollinterval to 30 s (threshold 300 s) clears staleness on value
+      send_value_update(node_id, "temp", "pollinterval", [30.0, %{t: fresh_t}])
+
+      eventually(fn ->
+        has_element?(view, "#{hero_id}[data-value-stale='false'][data-threshold-ms='300000']")
+      end)
+    end
+  end
+
   defp escape(id), do: String.replace(id, ~r/([.:])/, "\\\\\\1")
 end

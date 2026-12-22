@@ -180,4 +180,234 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
       assert sock.assigns.modal_form.params["value.target"] == "100.0"
     end
   end
+
+  describe "ParameterValueDisplay freshness and qualifier retention" do
+    @now_ms 1_700_000_100_000
+
+    test "retains qualifiers and received_at on value_update and Set reply" do
+      di = %{"type" => "double", "unit" => "K"}
+
+      set_form =
+        Phoenix.Component.to_form(%{
+          "form_type" => "simple",
+          "host" => "127.0.0.1",
+          "port" => "10767",
+          "module" => "temp",
+          "parameter" => "target",
+          "location" => "parameter_value",
+          "value" => "20.0"
+        })
+
+      sock =
+        socket(%{
+          parameter: %{id: 1, name: "target", readonly: false, datainfo: di},
+          parameter_value: 20.0,
+          parameter_error: nil,
+          parameter_qualifiers: %{},
+          parameter_received_at: nil,
+          set_form: set_form,
+          draft_dirty: false,
+          set_feedback: nil
+        })
+
+      {:ok, sock} =
+        ParameterValueDisplay.update(
+          %{
+            value_update: %{
+              data_report: [25.0, %{t: 1_700_000_090.0, e: 0.05}],
+              received_at: 1_700_000_091_000
+            }
+          },
+          sock
+        )
+
+      assert sock.assigns.parameter_value == 25.0
+      assert sock.assigns.parameter_qualifiers == %{t: 1_700_000_090.0, e: 0.05}
+      assert sock.assigns.parameter_received_at == 1_700_000_091_000
+
+      {:ok, sock} =
+        ParameterValueDisplay.update(
+          %{
+            set_result: {:changed, "temp", "target", [30.0, %{t: 1_700_000_098.0, e: 0.01}]},
+            unsigned_params: %{
+              "form_type" => "simple",
+              "host" => "127.0.0.1",
+              "port" => "10767",
+              "module" => "temp",
+              "parameter" => "target",
+              "value" => "30.0"
+            }
+          },
+          sock
+        )
+
+      assert sock.assigns.parameter_value == 30.0
+      assert sock.assigns.parameter_qualifiers == %{t: 1_700_000_098.0, e: 0.01}
+      assert is_integer(sock.assigns.parameter_received_at)
+    end
+
+    test "updates pollinterval_ms on pollinterval_update" do
+      sock = socket(%{pollinterval_ms: nil})
+
+      {:ok, sock} =
+        ParameterValueDisplay.update(%{pollinterval_update: %{data_report: [2.0, %{}]}}, sock)
+
+      assert sock.assigns.pollinterval_ms == 2_000
+    end
+
+    test "renders stale hero/row for read-only values and non-stale compact target" do
+      di = %{"type" => "double", "unit" => "K"}
+      empty_form = Phoenix.Component.to_form(%{"value" => ""})
+
+      base = %{
+        id: "p1",
+        id_str: "p1",
+        class: "",
+        host: "127.0.0.1",
+        port: 10_767,
+        module_name: "temp",
+        location: "module_dash",
+        set_form: empty_form,
+        modal_form: empty_form,
+        modal_dirty: false,
+        show_parameter_value_modal: false,
+        is_composite: false,
+        set_pending: false,
+        draft_dirty: false,
+        set_feedback: nil,
+        myself: nil,
+        parameter_value: 25.0,
+        parameter_error: nil,
+        parameter_qualifiers: %{t: 1_700_000_000.0, e: 0.05},
+        parameter_received_at: nil,
+        pollinterval_ms: 2_000,
+        now_ms: @now_ms
+      }
+
+      # Read-only :hero past 10 * 2 s = 20 s threshold -> stale with inline age & dev detail
+      hero_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :hero,
+            parameter: %{id: 1, name: "value", readonly: true, datainfo: di}
+          })
+        )
+
+      assert hero_html =~ ~s(data-value-stale="true")
+      assert hero_html =~ ~s(data-threshold-ms="20000")
+      assert hero_html =~ "updated 1 min ago"
+      assert hero_html =~ "sc-dev-detail"
+      assert hero_html =~ "± 0.05 K"
+
+      # Writable :target past threshold -> never stale, no inline age line, hover details present
+      target_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :target,
+            parameter: %{id: 2, name: "target", readonly: false, datainfo: di}
+          })
+        )
+
+      refute target_html =~ ~s(data-value-stale="true")
+      refute target_html =~ "data-freshness-age"
+      assert target_html =~ "current target"
+      assert target_html =~ "14.11.2023 22:13:20 UTC"
+
+      # Secondary config param on a custom card (location: module_dash) omits inline age
+      gastype_card_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :row,
+            location: "module_dash",
+            parameter: %{id: 3, name: "gastype", readonly: false, datainfo: di}
+          })
+        )
+
+      refute gastype_card_html =~ "data-freshness-age"
+      assert gastype_card_html =~ "14.11.2023 22:13:20 UTC"
+
+      # Main parameter (`target`) rendered as :row on a custom card keeps freshness metadata
+      target_card_row_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :row,
+            location: "module_dash",
+            parameter: %{id: 4, name: "target", readonly: false, datainfo: di}
+          })
+        )
+
+      assert target_card_row_html =~ "data-freshness-age"
+
+      # Secondary param in the inspector (location: parameter_value) keeps inline age
+      gastype_insp_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :row,
+            location: "parameter_value",
+            parameter: %{id: 3, name: "gastype", readonly: false, datainfo: di}
+          })
+        )
+
+      assert gastype_insp_html =~ "data-freshness-age"
+      # Read-only status parameter in the inspector never greys out or shows inline age,
+      # while still exposing hover/focus timestamp and dev details
+      status_insp_html =
+        render_component(
+          &ParameterValueDisplay.render/1,
+          Map.merge(base, %{
+            variant: :row,
+            location: "parameter_value",
+            parameter: %{id: 5, name: "status", readonly: true, datainfo: di}
+          })
+        )
+
+      refute status_insp_html =~ "data-value-stale"
+      refute status_insp_html =~ "data-freshness-age"
+      assert status_insp_html =~ "updated 1 min ago"
+      assert status_insp_html =~ "14.11.2023 22:13:20 UTC"
+      assert status_insp_html =~ "sc-dev-detail"
+    end
+  end
+
+  describe "ModuleIndicator freshness" do
+    @now_ms 1_700_000_100_000
+
+    test "never marks status stale while still exposing last update time on hover" do
+      alias SecantServiceWeb.Components.ModuleIndicator
+
+      base = %{
+        id: "module_indicator_mod:127.0.0.1:10767:temp",
+        module_name: "temp",
+        highest_if_class: "Drivable",
+        status_param: %{name: "status", readonly: true, datainfo: %{}},
+        status_value: %{
+          data_report: [[100, "idle"], %{t: 1_700_000_000.0}],
+          stat_code: "IDLE",
+          stat_color: :idle,
+          stat_string: "idle"
+        },
+        now_ms: @now_ms,
+        indicator_select: :inner
+      }
+
+      online_html =
+        render_component(&ModuleIndicator.render/1, Map.put(base, :node_state, :initialized))
+
+      refute online_html =~ "data-value-stale"
+      assert online_html =~ ~s(data-readonly="false")
+      assert online_html =~ "idle · updated 1 min ago · 14.11.2023 22:13:20 UTC"
+
+      offline_html =
+        render_component(&ModuleIndicator.render/1, Map.put(base, :node_state, :disconnected))
+
+      refute offline_html =~ "data-value-stale"
+      assert offline_html =~ "offline"
+      assert offline_html =~ "last known: idle · updated 1 min ago · 14.11.2023 22:13:20 UTC"
+    end
+  end
 end
