@@ -101,7 +101,7 @@ A `state_change` that was on its way could put a closed node back into the list.
 
 ### 6. One confirmation dialog, on the server
 
-The existing `<.modal>`, driven by an assign `close_request` that holds the node ids and where they came from. The ids are fixed when the dialog opens. The dialog lists the numbers per equipment id, and how many of them are in hidden groups. The retention days come from `:data_retention_days`, as in the data browser.
+The existing `<.modal>`, driven by an assign `close_request` that holds the node ids and where they came from. The ids are fixed when the dialog opens. The dialog lists the numbers per equipment id, and how many of them are in hidden groups. Each equipment id is a `<details>` listing its nodes' addresses and disconnect times, as they were when the dialog opened, each with a button that closes that node at once. The dialog is the confirmation, so it asks no second time. A node leaves the dialog when it is closed, by anyone, or found to be connected again. The retention days come from `:data_retention_days`, as in the data browser.
 
 A `data-confirm` like the pause button's was the alternative. It cannot list what would be closed, and the user asked for a dialog.
 

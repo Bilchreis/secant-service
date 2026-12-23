@@ -61,6 +61,17 @@ Closing SHALL ask for confirmation and do nothing until it is given. The dialog 
 - **WHEN** the user chooses to close all disconnected nodes, 25 of `sim_reactor_cell` and 31 of `sim_gas_dosing`
 - **THEN** the dialog says that 56 nodes would be closed and lists both equipment ids with their numbers
 
+### Requirement: Nodes listed in the confirmation
+When several nodes would be closed, each equipment id in the dialog SHALL expand to the addresses of its nodes and when each disconnected. Each of those nodes SHALL be closable on its own from there; the dialog then stays open for the others and no longer lists that node.
+
+#### Scenario: Which nodes would be closed
+- **WHEN** the user expands an equipment id in the dialog
+- **THEN** the address of each of its nodes is listed with the time it disconnected, and the list stays expanded while the page updates
+
+#### Scenario: Close one of the listed nodes
+- **WHEN** the dialog lists three nodes and the user closes one of them there
+- **THEN** that node is closed at once, the dialog stays open and asks about the other two, and closes itself once none is left
+
 ### Requirement: Only the confirmed nodes are closed
 Closing SHALL affect only nodes the dialog covered, and each only if it is still closable when its turn comes. The user SHALL be told how many were closed and which kept open.
 

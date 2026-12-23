@@ -24,6 +24,8 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
   defp stale(equipment_id, minutes \\ 0),
     do: disconnect_node(start(equipment_id), DateTime.add(@noon, minutes, :minute))
 
+  defp close_one(state), do: "[id='close-nodes-one-#{state.pubsub_topic}']"
+
   # known to the client, but never connected: no description, no services
   defp never_connected do
     node_id = unique_node_id()
@@ -219,6 +221,34 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert has_element?(view, "#close-nodes-counts", "Not identified yet")
       assert has_element?(view, "#close-nodes-hidden", "3 of these are hidden")
     end
+
+    test "its rows list the addresses and when each node disconnected", %{conn: conn} do
+      online = start("lab")
+      [first, second] = for _ <- 1..2, do: stale("lab")
+      dead = never_connected()
+      view = open(conn, online)
+      click(view, "#close-disconnected-btn")
+
+      lab = "#close-nodes-group-" <> group_id("lab")
+
+      for %{pubsub_topic: address} = state <- [first, second] do
+        row = "#{lab} [data-address='#{address}']"
+        assert has_element?(view, row, address)
+
+        assert has_element?(
+                 view,
+                 "#{row} time[datetime='#{DateTime.to_iso8601(state.disconnected_at)}']"
+               )
+      end
+
+      refute has_element?(view, "#{lab} [data-address='#{online.pubsub_topic}']")
+
+      assert has_element?(
+               view,
+               "#close-nodes-group-unidentified [data-address='#{dead.pubsub_topic}']",
+               "never connected"
+             )
+    end
   end
 
   describe "closing" do
@@ -260,6 +290,62 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert has_element?(view, entry(late))
       assert NodeSupervisor.services_running?(back.node_id)
       assert NodeSupervisor.services_running?(late.node_id)
+    end
+
+    test "single nodes from the dialog, which stays open for the others", %{conn: conn} do
+      online = start("lab")
+      [first, back, last] = for _ <- 1..3, do: stale("lab")
+      view = open(conn, online)
+      click(view, "#close-disconnected-btn")
+      assert has_element?(view, "#close-nodes-cancel", "Cancel")
+
+      click(view, close_one(first))
+      eventually(fn -> not has_element?(view, close_one(first)) end)
+      assert has_element?(view, "#close-nodes-confirm", "Close 2 nodes")
+      assert has_element?(view, "#close-nodes-cancel", "Done")
+      refute has_element?(view, entry(first))
+
+      # one that reconnected is kept, and no longer asked about
+      update_node(%{back | state: :initialized, disconnected_at: nil})
+      click(view, close_one(back))
+      eventually(fn -> not has_element?(view, close_one(back)) end)
+      assert has_element?(view, entry(back))
+      assert NodeSupervisor.services_running?(back.node_id)
+      assert has_element?(view, close_one(last))
+
+      # an address the dialog does not list
+      render_click(view, "close_one", %{"node" => online.pubsub_topic})
+
+      click(view, close_one(last))
+      eventually(fn -> not has_element?(view, "#close-nodes-request") end)
+      assert has_element?(view, "#close-nodes-modal[data-show=false]")
+      assert NodeSupervisor.services_running?(online.node_id)
+    end
+
+    test "the rows of the dialog keep their order while nodes are closed", %{conn: conn} do
+      view = open(conn, start("lab"))
+      [first, _] = for _ <- 1..2, do: stale("xray")
+      stale("gas")
+      eventually(fn -> has_element?(view, "#close-disconnected-btn", "(3)") end)
+      click(view, "#close-disconnected-btn")
+
+      # xray comes first with 2 nodes, and stays there with 1
+      click(view, close_one(first))
+      eventually(fn -> not has_element?(view, close_one(first)) end)
+      assert has_element?(view, "#close-nodes-counts > [data-equipment-id=xray]:first-child", "1")
+    end
+
+    test "a node closed from another page leaves the dialog", %{conn: conn} do
+      online = start("lab")
+      [first, second] = for _ <- 1..2, do: stale("lab")
+      [view, other] = [open(conn, online), open(conn, online)]
+      click(view, "#close-disconnected-btn")
+
+      click(other, close_entry(first))
+      click(other, "#close-nodes-confirm")
+
+      eventually(fn -> not has_element?(view, close_one(first)) end)
+      assert has_element?(view, close_one(second))
     end
 
     test "every page follows; one showing the node switches to its group", %{conn: conn} do

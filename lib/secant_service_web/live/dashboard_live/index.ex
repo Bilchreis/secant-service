@@ -378,7 +378,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   # The client no longer has the node, whoever closed it.
   def handle_info({:node_closed, node_id}, socket) do
     {closed, active_nodes} = Map.pop(socket.assigns.active_nodes, node_id)
-    socket = assign(socket, :active_nodes, active_nodes)
+    socket = socket |> assign(:active_nodes, active_nodes) |> drop_close_request([node_id])
 
     cond do
       closed != nil and node_id == socket.assigns.selected_node_id ->
@@ -398,7 +398,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_info({:nodes_closed, result}, socket) do
     message = result_message(result)
     leaving = socket.assigns.leaving && %{socket.assigns.leaving | message: message}
-    {:noreply, socket |> assign(:leaving, leaving) |> put_timed_flash(:info, message)}
+
+    {:noreply,
+     socket
+     |> assign(:leaving, leaving)
+     |> drop_close_request(result.closed ++ result.kept)
+     |> put_timed_flash(:info, message)}
   end
 
   def handle_info({:conn_state, pubsub_topic, active}, socket) do
@@ -670,8 +675,22 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_event("confirm_close", _params, socket) do
-    if request = socket.assigns.close_request, do: NodeManager.close_nodes(request.node_ids)
+    if request = socket.assigns.close_request,
+      do: NodeManager.close_nodes(Enum.map(request.members, & &1.node_id))
+
     {:noreply, assign(socket, :close_request, nil)}
+  end
+
+  # One of the nodes in the dialog. The dialog stays open and drops the node
+  # once it is closed.
+  @impl true
+  def handle_event("close_one", %{"node" => address}, socket) do
+    with %{members: members} <- socket.assigns.close_request,
+         %{node_id: node_id} <- Enum.find(members, &(&1.address == address)) do
+      NodeManager.close_nodes([node_id])
+    end
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -797,6 +816,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     if socket.assigns.active_nodes == %{}, do: leave_closed(socket), else: socket
   end
+
+  defp drop_close_request(socket, node_ids),
+    do: assign(socket, :close_request, drop_from_request(socket.assigns.close_request, node_ids))
 
   # Switches from the closed node on screen to the primary node of its group,
   # or the default node, or clears the page.

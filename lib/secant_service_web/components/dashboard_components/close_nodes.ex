@@ -11,6 +11,7 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
   alias SecantService.Topics
 
   import SecantServiceWeb.CoreComponents
+  import SecantServiceWeb.NodeGroupComponents, only: [member_label: 1, member_status: 1]
 
   @doc """
   What the dialog asks about, for those of `members` that can be closed; nil
@@ -23,17 +24,44 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
         nil
 
       members ->
-        %{
-          node_ids: Enum.map(members, & &1.node_id),
-          names: members |> Enum.map(&{NodeGroups.display_name(&1), &1.address}) |> Enum.sort(),
-          counts: counts(members),
-          hidden: Enum.count(members, &MapSet.member?(hidden_groups, NodeGroups.key(&1)))
-        }
+        members
+        |> Enum.map(&Map.put(&1, :hidden?, MapSet.member?(hidden_groups, NodeGroups.key(&1))))
+        |> groups()
+        |> request(length(members))
     end
   end
 
-  # number of nodes per equipment id, most first, those without one last
-  defp counts(members) do
+  @doc """
+  The request without the nodes `node_ids`, which were closed or are to be
+  kept; nil if none is left to ask about. The groups keep their order, so no
+  row moves while the user closes one node after the other.
+  """
+  def drop_from_request(nil, _node_ids), do: nil
+
+  def drop_from_request(%{groups: groups, asked: asked}, node_ids) do
+    groups =
+      for group <- groups,
+          members = Enum.reject(group.members, &(&1.node_id in node_ids)),
+          members != [],
+          do: %{group | members: members}
+
+    if groups == [], do: nil, else: request(groups, asked)
+  end
+
+  # `asked` is the number of nodes when the dialog opened
+  defp request(groups, asked) do
+    members = Enum.flat_map(groups, & &1.members)
+
+    %{
+      asked: asked,
+      members: members,
+      groups: groups,
+      hidden: Enum.count(members, & &1.hidden?)
+    }
+  end
+
+  # the nodes per equipment id, most first, those without one together and last
+  defp groups(members) do
     members
     |> Enum.group_by(fn member ->
       case NodeGroups.key(member) do
@@ -43,12 +71,13 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
     end)
     |> Enum.map(fn {id, [member | _] = members} ->
       %{
+        id: if(id, do: NodeGroups.dom_id({:equipment, id}), else: "unidentified"),
         equipment_id: id,
         name: if(id, do: NodeGroups.display_name(member), else: "Not identified yet"),
-        count: length(members)
+        members: NodeGroups.sort_members(members)
       }
     end)
-    |> Enum.sort_by(&{&1.equipment_id == nil, -&1.count, &1.name})
+    |> Enum.sort_by(&{&1.equipment_id == nil, -length(&1.members), &1.name})
   end
 
   @doc "The message once nodes were closed, as `NodeManager.close_nodes/1` reports it."
@@ -96,34 +125,72 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
     assigns =
       assign(assigns,
         retention_days: Application.get_env(:secant_service, :data_retention_days, 30),
-        count: if(assigns.request, do: length(assigns.request.node_ids), else: 0)
+        count: if(assigns.request, do: length(assigns.request.members), else: 0),
+        single?: match?(%{asked: 1}, assigns.request)
       )
 
     ~H"""
     <.modal
       id="close-nodes-modal"
-      title={if(@count == 1, do: "Close this node?", else: "Close #{@count} disconnected nodes?")}
+      title={title(@single?, @count)}
       show={@request != nil}
       on_cancel={JS.push("cancel_close")}
     >
       <div :if={@request} id="close-nodes-request" class="flex flex-col gap-4 text-sm">
-        <p :if={@count == 1} id="close-nodes-name" class="flex flex-wrap items-baseline gap-x-2">
-          <% [{name, address}] = @request.names %>
-          <strong :if={name != address}>{name}</strong>
-          <span class="font-mono">{address}</span>
-        </p>
+        <div :if={@single?} id="close-nodes-name">
+          <% [%{members: [member]} = group] = @request.groups %>
+          <p class="flex flex-wrap items-baseline gap-x-2">
+            <strong :if={group.equipment_id}>{group.name}</strong>
+            <span class="font-mono">{member.address}</span>
+          </p>
+          <p class="text-xs text-muted">
+            <.member_status id={"close-nodes-time-#{member.address}"} member={member} />
+          </p>
+        </div>
         <ul
-          :if={@count > 1}
+          :if={not @single?}
           id="close-nodes-counts"
-          class="max-h-[30vh] divide-y divide-line overflow-y-auto rounded-box border border-line"
+          class="max-h-[45vh] divide-y divide-line overflow-y-auto rounded-box border border-line"
         >
-          <li
-            :for={group <- @request.counts}
-            data-equipment-id={group.equipment_id}
-            class="flex justify-between gap-4 px-3 py-1.5"
-          >
-            <span class="min-w-0 truncate">{group.name}</span>
-            <span class="tabular-nums">{group.count}</span>
+          <li :for={group <- @request.groups} data-equipment-id={group.equipment_id}>
+            <%!-- expanded in the browser; kept when the page is patched --%>
+            <details
+              id={"close-nodes-group-#{group.id}"}
+              class="group/nodes"
+              phx-mounted={JS.ignore_attributes(["open"])}
+            >
+              <summary
+                class="flex cursor-pointer list-none items-center gap-2 px-3 py-1.5 transition-colors hover:bg-base-200 [&::-webkit-details-marker]:hidden"
+                title="Show the addresses and when they disconnected"
+              >
+                <.icon
+                  name="hero-chevron-right-micro"
+                  class="size-4 shrink-0 text-muted transition-transform group-open/nodes:rotate-90"
+                />
+                <span class="min-w-0 flex-1 truncate">{group.name}</span>
+                <span class="tabular-nums">{length(group.members)}</span>
+              </summary>
+              <ul class="flex flex-col gap-2 pt-1 pr-3 pb-3 pl-9">
+                <li
+                  :for={member <- group.members}
+                  data-address={member.address}
+                  class="flex items-center gap-2"
+                >
+                  <.member_label id={"close-nodes-time-#{member.address}"} member={member} />
+                  <button
+                    type="button"
+                    id={"close-nodes-one-" <> member.address}
+                    phx-click="close_one"
+                    phx-value-node={member.address}
+                    class="flex shrink-0 cursor-pointer rounded p-1.5 text-muted transition-colors hover:bg-base-300 hover:text-st-error"
+                    title="Close only this node now"
+                    aria-label={"Close only #{member.address} now"}
+                  >
+                    <.icon name="hero-x-mark-micro" class="size-4" />
+                  </button>
+                </li>
+              </ul>
+            </details>
           </li>
         </ul>
         <p :if={@request.hidden > 0} id="close-nodes-hidden">
@@ -148,7 +215,7 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
             phx-click="cancel_close"
             class="btn btn-sm btn-ghost"
           >
-            Cancel
+            {if(@count < @request.asked, do: "Done", else: "Cancel")}
           </button>
           <button
             type="button"
@@ -163,4 +230,8 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
     </.modal>
     """
   end
+
+  defp title(true, _count), do: "Close this node?"
+  defp title(false, 1), do: "Close 1 disconnected node?"
+  defp title(false, count), do: "Close #{count} disconnected nodes?"
 end
