@@ -1,64 +1,50 @@
 defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
-  @moduledoc "Node tabs of the live dashboard and the connection handshake of a node that is not ready yet."
+  @moduledoc """
+  Node list of the live dashboard and the connection handshake of a node that
+  is not ready yet.
+  """
   use Phoenix.Component
 
+  alias Phoenix.LiveView.JS
+  alias SecantService.NodeGroups
+  alias SecantService.NodeManager
+  alias SecantService.Topics
   alias SecantService.Util
 
   import SecantServiceWeb.CoreComponents
+  import SecantServiceWeb.NodeGroupComponents
   import SecantServiceWeb.SECoPComponents
 
   attr :active_nodes, :map, required: true
-  attr :hidden_node_ids, :any, required: true
+  attr :hidden_groups, :any, required: true, doc: "keys of the hidden groups"
   attr :current_node_id, :any, default: nil, doc: "node_id of the node shown on the page"
 
+  @doc """
+  One button per equipment id (`SecantService.NodeGroups`), opening the
+  group's primary node. A group of several nodes has a dropdown to open or
+  close each of them.
+  """
   def node_tabs(assigns) do
-    visible =
-      assigns.active_nodes
-      |> Enum.reject(fn {id, _} -> MapSet.member?(assigns.hidden_node_ids, id) end)
-      |> Enum.sort_by(fn {_, n} -> n.equipment_id || n.pubsub_topic end)
+    current = assigns.current_node_id && Topics.node_address(assigns.current_node_id)
+    members = NodeGroups.from_nodes(assigns.active_nodes)
 
-    hidden =
-      assigns.active_nodes
-      |> Enum.filter(fn {id, _} -> MapSet.member?(assigns.hidden_node_ids, id) end)
-      |> Enum.map(fn {_, n} -> n end)
+    {hidden, visible} =
+      members
+      |> NodeGroups.group(current)
+      |> Enum.sort_by(&NodeGroups.sort_name(&1.shown))
+      |> Enum.split_with(&MapSet.member?(assigns.hidden_groups, &1.key))
 
-    assigns = assign(assigns, visible: visible, hidden: hidden)
+    assigns =
+      assign(assigns,
+        current: current,
+        visible: visible,
+        hidden: hidden,
+        closable: count_closable(members)
+      )
 
     ~H"""
-    <nav id="node-tabs" class="flex flex-wrap items-center gap-2" aria-label="Nodes">
-      <div :for={{_id, node} <- @visible} class="group relative">
-        <button
-          type="button"
-          id={"node-tab-" <> node.pubsub_topic}
-          phx-click="node-select"
-          phx-value-pstopic={node.pubsub_topic}
-          aria-current={node.node_id == @current_node_id && "true"}
-          title={node_state_label(node.state, node.active)}
-          class={[
-            "flex min-h-11 items-center gap-2.5 rounded-lg border py-1.5 pr-8 pl-3 text-left transition-colors",
-            if(node.node_id == @current_node_id,
-              do: "border-primary bg-base-100",
-              else: "border-line hover:bg-base-100"
-            )
-          ]}
-        >
-          <span class={["size-2.5 shrink-0 rounded-full", node_state_dot(node.state, node.active)]}></span>
-          <span class="flex flex-col leading-tight">
-            <span class="font-semibold">{display_node_name(node)}</span>
-            <span class="font-mono text-[11px] text-muted">{node.pubsub_topic}</span>
-          </span>
-        </button>
-        <button
-          type="button"
-          phx-click="toggle_hidden"
-          phx-value-pstopic={node.pubsub_topic}
-          class="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-1 text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-base-300 focus:opacity-100 [@media(hover:none)]:opacity-100"
-          title="Hide node"
-          aria-label={"Hide #{display_node_name(node)}"}
-        >
-          <.icon name="hero-eye-slash-micro" class="size-4" />
-        </button>
-      </div>
+    <nav id="node-tabs" class="relative flex flex-wrap items-center gap-2" aria-label="Nodes">
+      <.node_group :for={group <- @visible} group={group} current={@current} />
 
       <div :if={@hidden != []} class="dropdown">
         <button
@@ -71,34 +57,168 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
         </button>
         <div
           tabindex="0"
-          class="dropdown-content z-40 mt-2 flex w-64 flex-col gap-1 rounded-box border border-line bg-base-100 p-2 shadow-xl"
+          class="dropdown-content z-40 mt-2 flex max-h-[60vh] w-64 flex-col gap-1 overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
         >
           <div
-            :for={node <- @hidden}
+            :for={group <- @hidden}
+            id={"hidden-group-" <> NodeGroups.dom_id(group.key)}
             class="flex items-center justify-between gap-2 rounded px-2 py-1 hover:bg-base-200"
           >
-            <span class="flex items-center gap-2 truncate">
-              <span class={["size-2 rounded-full", node_state_dot(node.state, node.active)]}></span>
-              {display_node_name(node)}
+            <span class="flex min-w-0 items-center gap-2">
+              <.member_dot member={group.shown} />
+              <span class="truncate">{NodeGroups.display_name(group.shown)}</span>
+              <span :if={length(group.members) > 1} class="text-xs text-muted tabular-nums">
+                {length(group.members)}
+              </span>
             </span>
             <button
               type="button"
               phx-click="toggle_hidden"
-              phx-value-pstopic={node.pubsub_topic}
+              phx-value-group={NodeGroups.dom_id(group.key)}
               class="rounded p-1 text-muted hover:bg-base-300"
-              title="Show node"
-              aria-label={"Show #{display_node_name(node)}"}
+              title="Show"
+              aria-label={"Show #{NodeGroups.display_name(group.shown)}"}
             >
               <.icon name="hero-eye-micro" class="size-4" />
             </button>
           </div>
         </div>
       </div>
+
+      <button
+        :if={@closable > 0}
+        type="button"
+        id="close-disconnected-btn"
+        phx-click="ask_close"
+        phx-value-all="true"
+        class="flex min-h-11 items-center gap-2 rounded-lg border border-dashed border-line px-3 text-muted transition-colors hover:bg-base-100 hover:text-base-content"
+        title="Stop trying to reconnect to the disconnected nodes and remove them from the list"
+      >
+        <.icon name="hero-x-mark-micro" class="size-4" /> Close all disconnected ({@closable})
+      </button>
     </nav>
     """
   end
 
+  attr :group, :map, required: true
+  attr :current, :string, required: true
+
+  defp node_group(assigns) do
+    %{group: group, current: current} = assigns
+
+    assigns =
+      assign(assigns,
+        id: NodeGroups.dom_id(group.key),
+        name: NodeGroups.display_name(group.shown),
+        current?: group.shown.address == current,
+        closable: count_closable(group.members)
+      )
+
+    ~H"""
+    <div
+      id={"node-group-" <> @id}
+      class={[
+        "group flex max-w-full items-stretch rounded-lg border transition-colors sm:relative",
+        length(@group.members) > 1 && "sm:min-w-84",
+        if(@current?, do: "border-primary bg-base-100", else: "border-line hover:bg-base-100")
+      ]}
+    >
+      <button
+        type="button"
+        id={"node-tab-" <> @group.shown.address}
+        phx-click="node-select"
+        phx-value-pstopic={@group.primary.address}
+        aria-current={@current? && "true"}
+        title={tab_title(@group)}
+        class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-l-lg py-1.5 pl-3 text-left"
+      >
+        <span class={[
+          "size-2.5 shrink-0 rounded-full",
+          node_state_dot(@group.shown.state, @group.shown.active)
+        ]}></span>
+        <span class="flex min-w-0 flex-col leading-tight">
+          <span class="truncate font-semibold">{@name}</span>
+          <span class="truncate font-mono text-[11px] text-muted">{@group.shown.address}</span>
+        </span>
+        <.online_hint group={@group} />
+      </button>
+      <button
+        type="button"
+        phx-click="toggle_hidden"
+        phx-value-group={@id}
+        class="mx-1 self-center rounded p-1 text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-base-300 focus:opacity-100 [@media(hover:none)]:opacity-100"
+        title="Hide"
+        aria-label={"Hide #{@name}"}
+      >
+        <.icon name="hero-eye-slash-micro" class="size-4" />
+      </button>
+      <.member_dropdown
+        :if={length(@group.members) > 1}
+        id={"node-dropdown-" <> @id}
+        label={"Choose one of the #{length(@group.members)} nodes of #{@name}"}
+        members={@group.members}
+        current={@current}
+        class="border-l border-line"
+      >
+        <:item :let={member}>
+          <%!-- moving the focus out of the dropdown closes it --%>
+          <button
+            type="button"
+            id={"node-entry-" <> member.address}
+            phx-click={JS.push("node-select") |> JS.focus(to: "#node-group-#{@id} > button")}
+            phx-value-pstopic={member.address}
+            aria-current={member.address == @current && "true"}
+            class={item_class()}
+          >
+            <.member_label
+              id={"node-entry-since-" <> member.address}
+              member={member}
+              current={@current}
+            />
+          </button>
+        </:item>
+        <:action :let={member}>
+          <button
+            :if={NodeManager.closable?(member)}
+            type="button"
+            id={"close-node-" <> member.address}
+            phx-click="ask_close"
+            phx-value-node={member.address}
+            class="mr-1 flex shrink-0 rounded p-1.5 text-muted hover:bg-base-300 hover:text-st-error"
+            title="Close this node"
+            aria-label={"Close #{member.address}"}
+          >
+            <.icon name="hero-x-mark-micro" class="size-4" />
+          </button>
+        </:action>
+        <:footer>
+          <button
+            :if={@closable > 0}
+            type="button"
+            id={"close-group-" <> @id}
+            phx-click="ask_close"
+            phx-value-group={@id}
+            class="flex w-full items-center gap-2 border-t border-line px-4 py-2.5 text-left text-xs text-muted hover:bg-base-200 hover:text-base-content"
+          >
+            <.icon name="hero-x-mark-micro" class="size-4" /> Close {@closable} disconnected
+          </button>
+        </:footer>
+      </.member_dropdown>
+    </div>
+    """
+  end
+
+  # names the node the button opens, when that is not the one it shows
+  defp tab_title(%{shown: shown, primary: primary}) do
+    if shown.address == primary.address,
+      do: node_state_label(shown.state, shown.active),
+      else: "Open #{primary.address} (#{node_state_label(primary.state, primary.active)})"
+  end
+
+  defp count_closable(members), do: Enum.count(members, &NodeManager.closable?/1)
+
   attr :node, :map, default: nil
+  slot :action
 
   @doc """
   Shown instead of the node view while the selected node has no data: how far
@@ -113,14 +233,17 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
       role="status"
       class="flex flex-col gap-5 rounded-box border border-line bg-base-100 px-5 py-5 text-sm"
     >
-      <div class="flex flex-col gap-1">
-        <strong>
-          No data from <span :if={@node} class="font-mono">{@node.pubsub_topic}</span>
-          <span :if={!@node}>this node</span> yet.
-        </strong>
-        <span class="text-muted">
-          The node shows up here once every step below is done.
-        </span>
+      <div class="flex flex-wrap items-start justify-between gap-3">
+        <div class="flex flex-col gap-1">
+          <strong>
+            No data from <span :if={@node} class="font-mono">{@node.pubsub_topic}</span>
+            <span :if={!@node}>this node</span> yet.
+          </strong>
+          <span class="text-muted">
+            The node shows up here once every step below is done.
+          </span>
+        </div>
+        {render_slot(@action)}
       </div>
 
       <ol id="handshake-steps" class="flex flex-col sm:flex-row">
@@ -263,11 +386,4 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   defp step_pending_detail(:identify), do: "Ask the node which SECoP version it speaks."
   defp step_pending_detail(:describe), do: "Read the node's modules and parameters."
   defp step_pending_detail(:record), do: "Store the node and start recording."
-
-  defp display_node_name(%{equipment_id: id}) when is_binary(id), do: Util.display_name(id)
-
-  defp display_node_name(%{uuid: uuid}) when is_binary(uuid),
-    do: "node " <> String.slice(uuid, 0, 8)
-
-  defp display_node_name(node), do: node.pubsub_topic
 end

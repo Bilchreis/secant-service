@@ -168,6 +168,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   end
 
   attr :conn_state, :atom, required: true
+  slot :action
 
   @doc "Warns that the values on screen are not live."
   def stale_banner(assigns) do
@@ -206,6 +207,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           Values below are the last received before the connection was lost and may be stale.
         </span>
       <% end %>
+      <span :if={@action != []} class="ml-auto shrink-0">{render_slot(@action)}</span>
     </div>
     """
   end

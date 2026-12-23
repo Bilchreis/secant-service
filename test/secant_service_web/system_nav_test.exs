@@ -3,6 +3,8 @@ defmodule SecantServiceWeb.SystemNavTest do
 
   alias SecantServiceWeb.SystemNav
 
+  @online %{online?: true, disconnected_at: nil, state: :initialized}
+
   # a node with `systems` (local name => {reference, roles}) and every module
   # named in `modules`
   defp node(systems, modules) do
@@ -21,7 +23,7 @@ defmodule SecantServiceWeb.SystemNavTest do
   defp views(names), do: Map.new(names, &{&1, %{}})
 
   defp entries(node, views, address \\ "a:1"),
-    do: SystemNav.node_entries(address, node, views(views), true)
+    do: SystemNav.node_entries(address, node, views(views), @online)
 
   defp names(entry), do: Enum.map(entry.members, &{&1.local_name, &1.depth, &1.view?})
 
@@ -151,30 +153,132 @@ defmodule SecantServiceWeb.SystemNavTest do
     end
   end
 
-  describe "sort/1" do
-    defp entry(address, local_name, count),
-      do: %{address: address, local_name: local_name, module_count: count}
-
-    test "most modules first, across nodes" do
-      sorted =
-        SystemNav.sort([
-          entry("10.0.0.1:10800", "reactor", 3),
-          entry("10.0.0.2:10800", "mag5t", 7),
-          entry("10.0.0.1:10800", "gas_dosing", 23)
-        ])
-
-      assert Enum.map(sorted, & &1.local_name) == ~w(gas_dosing mag5t reactor)
+  describe "tabs/2" do
+    # an entry of a node: online, or disconnected at the given minute
+    defp entry(address, equipment_id, local_name, count, connection \\ :online) do
+      Map.merge(
+        %{
+          key: SystemNav.key(address, local_name),
+          address: address,
+          equipment_id: equipment_id,
+          local_name: local_name,
+          module_count: count
+        },
+        case connection do
+          :online -> @online
+          at -> %{online?: false, disconnected_at: at, state: :disconnected}
+        end
+      )
     end
 
-    test "ties by node address, then by name in natural order" do
-      sorted =
-        SystemNav.sort([
-          entry("b:1", "cryo_0", 5),
-          entry("a:1", "cryo_10", 5),
-          entry("a:1", "cryo_2", 5)
-        ])
+    defp tab_names(tabs), do: Enum.map(tabs, & &1.shown.local_name)
 
-      assert Enum.map(sorted, & &1.local_name) == ~w(cryo_2 cryo_10 cryo_0)
+    test "the same system on several nodes of one equipment id has one tab" do
+      entries = [
+        entry("a:1", "lab", "reactor", 3, ~U[2026-01-01 11:05:00Z]),
+        entry("a:3", "lab", "reactor", 3),
+        entry("a:2", "lab", "reactor", 3, ~U[2026-01-01 14:32:00Z])
+      ]
+
+      assert [tab] = SystemNav.tabs(entries, "z:1")
+      assert Enum.map(tab.members, & &1.address) == ~w(a:3 a:2 a:1)
+      assert tab.primary.address == "a:3"
+      assert tab.shown.address == "a:3"
+    end
+
+    test "the same name on two equipment ids, or on nodes without one, stays apart" do
+      entries = [
+        entry("a:1", "lab_a", "reactor", 3),
+        entry("a:2", "lab_b", "reactor", 3),
+        entry("a:3", nil, "reactor", 3),
+        entry("a:4", nil, "reactor", 3)
+      ]
+
+      assert length(SystemNav.tabs(entries, nil)) == 4
+    end
+
+    test "two systems of one equipment id have two tabs" do
+      entries = [entry("a:1", "lab", "gas", 3), entry("a:1", "lab", "reactor", 2)]
+      assert tab_names(SystemNav.tabs(entries, nil)) == ~w(gas reactor)
+    end
+
+    test "most modules first, across nodes" do
+      tabs =
+        SystemNav.tabs(
+          [
+            entry("10.0.0.1:10800", "a", "reactor", 3),
+            entry("10.0.0.2:10800", "b", "mag5t", 7),
+            entry("10.0.0.1:10800", "a", "gas_dosing", 23)
+          ],
+          nil
+        )
+
+      assert tab_names(tabs) == ~w(gas_dosing mag5t reactor)
+    end
+
+    test "ties by equipment id, then by name in natural order" do
+      tabs =
+        SystemNav.tabs(
+          [
+            entry("a:1", "lab_b", "cryo_0", 5),
+            entry("b:1", "lab_a", "cryo_10", 5),
+            entry("b:1", "lab_a", "cryo_2", 5)
+          ],
+          nil
+        )
+
+      assert tab_names(tabs) == ~w(cryo_2 cryo_10 cryo_0)
+    end
+
+    test "the order stays when a node moves to another port" do
+      mag = entry("m:5", "lab_b", "mag", 5)
+
+      for port <- [1, 9] do
+        assert tab_names(SystemNav.tabs([mag, entry("m:#{port}", "lab_a", "cryo", 5)], nil)) ==
+                 ~w(cryo mag)
+      end
+    end
+
+    test "shows a disconnected node on screen and opens the connected one" do
+      entries = [
+        entry("a:1", "lab", "reactor", 3),
+        entry("a:2", "lab", "reactor", 3, ~U[2026-01-01 14:32:00Z])
+      ]
+
+      assert [tab] = SystemNav.tabs(entries, "a:2")
+      assert tab.shown.address == "a:2"
+      assert tab.primary.address == "a:1"
+      assert tab.online_count == 1
+    end
+
+    test "the tab of a subsystem on screen is the one of its top-level system" do
+      others = entries(gas(), ~w(gas_dosing mfc_1), "b:1")
+      own = entries(gas(), ~w(gas_dosing mfc_1), "a:1")
+      entries = others ++ own
+
+      current = SystemNav.current(entries, "a:1", "mfc_1")
+      assert [%{shown: %{key: key}}] = SystemNav.tabs(entries, "a:1")
+      assert key == current.key
+    end
+  end
+
+  describe "connection/2" do
+    test "online takes the client to be initialized with the session" do
+      state = %{state: :initialized, uuid: "u", disconnected_at: nil}
+      assert %{online?: true} = SystemNav.connection(state, "u")
+      assert %{online?: false} = SystemNav.connection(state, "other")
+      assert %{online?: false} = SystemNav.connection(%{state | state: :connected}, "u")
+      assert %{online?: false, disconnected_at: nil} = SystemNav.connection(nil, "u")
+    end
+
+    test "put_connection/2 sets and clears the time of the disconnect" do
+      at = ~U[2026-01-01 14:32:00Z]
+      state = %{state: :disconnected, uuid: "u", disconnected_at: at}
+      entries = entries(gas(), ~w(gas_dosing))
+
+      lost = SystemNav.put_connection(entries, SystemNav.connection(state, "u"))
+      assert [%{online?: false, disconnected_at: ^at}] = lost
+      assert SystemNav.put_connection(lost, @online) == entries
     end
   end
 

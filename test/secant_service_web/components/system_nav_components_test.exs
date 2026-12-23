@@ -17,7 +17,9 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
       equipment_id: "sim_gas_dosing",
       local_name: "gas_dosing",
       target: "gas_dosing",
-      connected?: true,
+      online?: true,
+      disconnected_at: nil,
+      state: :initialized,
       module_count: 3,
       members: [
         member("a:1", "gas_dosing", 0, true),
@@ -34,7 +36,9 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
       equipment_id: "magnet",
       local_name: "mag5t",
       target: "mag5t_x",
-      connected?: false,
+      online?: false,
+      disconnected_at: ~U[2026-01-01 14:32:00Z],
+      state: :disconnected,
       module_count: 1,
       members: [member("b:2", "mag5t", 0, false), member("b:2", "mag5t_x", 1, true)]
     }
@@ -42,13 +46,21 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
 
   defp doc(fun, assigns), do: fun |> render_component(assigns) |> LazyHTML.from_fragment()
 
+  defp tabs(entries, address, current) do
+    doc(&Components.system_tabs/1,
+      tabs: SystemNav.tabs(entries, address),
+      address: address,
+      current: current
+    )
+  end
+
   defp attr(doc, selector, name), do: doc |> LazyHTML.query(selector) |> LazyHTML.attribute(name)
 
   defp id(key), do: Components.dom_id(key)
 
   describe "system_tabs/1" do
     test "links each tab to its target and marks the current one" do
-      d = doc(&Components.system_tabs/1, entries: [gas(), mag()], current: "a:1/gas_dosing")
+      d = tabs([gas(), mag()], "a:1", "a:1/gas_dosing")
 
       assert attr(d, "#system-tab-#{id("a:1/gas_dosing")}", "href") == [
                "/systems/a%3A1/gas_dosing"
@@ -62,7 +74,28 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
     end
 
     test "renders nothing without entries" do
-      assert doc(&Components.system_tabs/1, entries: [], current: nil) |> LazyHTML.to_html() == ""
+      assert [] |> tabs(nil, nil) |> LazyHTML.to_html() == ""
+    end
+
+    test "a tab with one node has no dropdown" do
+      d = tabs([gas()], "a:1", "a:1/gas_dosing")
+      assert LazyHTML.query(d, ".dropdown") |> Enum.empty?()
+    end
+
+    test "a tab with several nodes opens the connected one and lists all" do
+      # on screen: the magnet that is gone; the same one is up on another port
+      up = %{mag() | address: "b:3", key: "b:3/mag5t", online?: true, disconnected_at: nil}
+      d = tabs([mag(), up], "b:2", "b:2/mag5t")
+
+      tab = "#system-tab-#{id("b:2/mag5t")}"
+      assert attr(d, tab, "href") == ["/systems/b%3A3/mag5t_x"]
+      assert attr(d, tab, "aria-current") == ["page"]
+      assert d |> LazyHTML.query(tab <> " [data-online-hint]") |> LazyHTML.text() =~ "1 online"
+
+      assert attr(d, "[data-member-list] li", "data-address") == ["b:3", "b:2"]
+      assert attr(d, "#system-node-#{id("b:2/mag5t")}", "href") == ["/systems/b%3A2/mag5t_x"]
+      assert attr(d, "#system-node-#{id("b:2/mag5t")}", "aria-current") == ["true"]
+      assert attr(d, "#system-node-#{id("b:3/mag5t")}", "aria-current") == []
     end
   end
 

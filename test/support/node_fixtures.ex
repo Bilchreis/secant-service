@@ -80,6 +80,7 @@ defmodule SecantService.NodeFixtures do
       uuid: uuid,
       error: false,
       state: :initialized,
+      disconnected_at: nil,
       manual: false,
       last_seen_update_ts: nil,
       idn: nil
@@ -109,6 +110,21 @@ defmodule SecantService.NodeFixtures do
     state = node_state(node_id, raw_description, uuid)
     FakeNodeStatem.put_state(node_id, state)
     broadcast("descriptive_data_change", {:description_change, topic(node_id), state})
+    state
+  end
+
+  @doc """
+  The node (its state as `connect_node/3` returned it) loses its connection at
+  `at`: the state machine says so and broadcasts the `:state_change`. Returns
+  the new state.
+  """
+  def disconnect_node(state, at \\ DateTime.utc_now()),
+    do: update_node(%{state | state: :disconnected, disconnected_at: at})
+
+  @doc "The state machine of a node has a new state and broadcasts it."
+  def update_node(%{node_id: node_id} = state) do
+    FakeNodeStatem.put_state(node_id, state)
+    broadcast("state_change", {:state_change, topic(node_id), state})
     state
   end
 

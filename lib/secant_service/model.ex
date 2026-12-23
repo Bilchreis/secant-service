@@ -8,6 +8,7 @@ defmodule SecantService.Model do
   alias SecantService.Model
   use Phoenix.Component
 
+  alias SecantService.NodeGroups
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
 
@@ -85,6 +86,8 @@ defmodule SecantService.Model do
     :active,
     :uuid,
     :error,
+    # when the connection was lost, nil if it was not
+    :disconnected_at,
     # how far the handshake got and where the node came from, for nodes
     # without data yet
     :idn,
@@ -95,17 +98,16 @@ defmodule SecantService.Model do
   @spec node_summary(map()) :: map()
   def node_summary(node_state), do: Map.take(node_state, @node_summary_keys)
 
+  @doc """
+  The node the dashboard opens on: an online one with running services, else
+  the one with services that disconnected last, so it doesn't open on a node
+  that never answered; else any.
+  """
   @spec get_default_node_id(t()) :: {String.t(), integer()} | nil
   def get_default_node_id(model) do
-    if model.active_nodes == %{} do
-      nil
-    else
-      # Any node with running services, so the dashboard doesn't open on a
-      # node that never answered; otherwise an arbitrary one
-      node_ids = Map.keys(model.active_nodes)
-
-      Enum.find(node_ids, &NodeSupervisor.services_running?/1) || List.first(node_ids)
-    end
+    nodes = model.active_nodes |> NodeGroups.from_nodes() |> NodeGroups.sort_members()
+    node = Enum.find(nodes, List.first(nodes), &NodeSupervisor.services_running?(&1.node_id))
+    node && node.node_id
   end
 
   @spec set_current_node(t(), nil | {String.t(), integer()}) :: t()
