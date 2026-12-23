@@ -35,11 +35,16 @@ defmodule SecantServiceWeb.Components.XYPlot do
     * `scales`: `%{x:, y:}`, `"linear"` or `"log"`;
     * `at`: nil for a live plot; a time (Unix ms) for a historical one,
       which loads again when it changes, one load at a time;
-    * `node`: the uuid of the node's session, whose writer a live load asks
-      for readings not yet stored;
+    * `nodes`: `%{x:, y:, series:, segment:}`, for each quantity the uuid of
+      its node's session, whose writer a live load asks for readings not yet
+      stored; nil for a historical plot;
+    * `offline`: the tooltip of the mark on the plot of a disconnected node,
+      else nil; a change of it loads nothing;
     * `height`: in pixels.
   """
   use Phoenix.LiveComponent
+
+  import SecantServiceWeb.SystemViewComponents.OfflineMark
 
   require Logger
 
@@ -144,6 +149,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
       socket
       |> assign(:id, assigns.id)
       |> assign(:height, assigns[:height] || 260)
+      # the tooltip of the mark while a node is disconnected, else nil or false
+      |> assign(:offline, assigns[:offline])
       |> assign(:names, assigns.names)
       |> assign(:units, assigns.units)
       |> assign(:scales, assigns.scales)
@@ -189,7 +196,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
       segment: q[:segment],
       series_name: assigns[:series_name],
       y_name: assigns.names.y,
-      node: assigns[:node],
+      nodes: assigns[:nodes],
       acquisition: assigns[:acquisition],
       pair: pair(assigns[:pair]),
       # a shorter window would load again with nearly every batch
@@ -211,18 +218,19 @@ defmodule SecantServiceWeb.Components.XYPlot do
   defp register(socket, assigns, nil) do
     wants = assigns.wants
 
-    acq_controller =
+    # the session whose acquisition cycles it shows
+    acq_session =
       case assigns[:acquisition] do
-        %{mode: :incremental, controller: controller} -> controller
+        %{mode: :incremental, sec_node_id: uuid} -> uuid
         _ -> nil
       end
 
-    reg = {wants, acq_controller}
+    reg = {wants, acq_session}
 
     if socket.assigns.registered == reg or not connected?(socket) do
       socket
     else
-      send(self(), {:sv_xy_plot, assigns.id, wants, acq_controller})
+      send(self(), {:sv_xy_plot, assigns.id, wants, acq_session})
       assign(socket, :registered, reg)
     end
   end
@@ -362,12 +370,16 @@ defmodule SecantServiceWeb.Components.XYPlot do
   defp unmatched(_config, _at, _until, _to), do: %{x: [], y: []}
 
   # what the node's writer has received but not stored, as live reports
-  defp pending_reports(%{node: nil}), do: %{}
+  defp pending_reports(%{nodes: nil}), do: %{}
 
   defp pending_reports(config) do
     roles = for role <- [:x, :y, :series, :segment], q = config[role], q != nil, do: {role, q}
-    ids = roles |> Enum.map(fn {_, q} -> q.parameter_id end) |> Enum.uniq()
-    rows = NodeDBWriter.pending(config.node, ids)
+
+    # the quantities can be on several nodes, each with its own writer
+    rows =
+      roles
+      |> Enum.group_by(fn {role, _} -> config.nodes[role] end, fn {_, q} -> q.parameter_id end)
+      |> Enum.flat_map(fn {uuid, ids} -> NodeDBWriter.pending(uuid, Enum.uniq(ids)) end)
 
     Map.new(roles, fn {role, q} ->
       {role,
@@ -607,6 +619,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
       role="img"
       aria-label={"#{@names.y} against #{@names.x}"}
     >
+      <.offline_mark :if={@offline} title={@offline} class="absolute top-1 left-1 z-10" />
       <div
         :if={@acquisition_eligible?}
         id={"data-source-#{@id}"}

@@ -87,6 +87,12 @@ defmodule SecantService.Systems.DistributedTest do
     assert Enum.map(two.contributors, & &1.equipment_id) == ["pot_b", "temp_b"]
   end
 
+  test "a subsystem's name connects no nodes" do
+    a = temperature(1, "a", "hotel1")
+    b = temperature(2, "b", "hotel2")
+    assert [%{contributors: [_]}, %{contributors: [_]}] = Distributed.assemble([a, b])
+  end
+
   test "a subsystem shared by two roots is under both, without mixing other nodes in" do
     gas = %{"gas" => {"Gas", %{"flow" => "mfc"}}}
 
@@ -125,7 +131,40 @@ defmodule SecantService.Systems.DistributedTest do
              Distributed.assemble([potentiostat(5, "pot"), potentiostat(1, "pot")])
   end
 
+  test "of two nodes with one equipment id a connected one takes part" do
+    nodes = [{first, _}, {second, _}] = [potentiostat(1, "pot"), potentiostat(5, "pot")]
+
+    for {disconnected, address} <- [
+          {[first], "10.0.0.1:5"},
+          {[second], "10.0.0.1:1"},
+          {[first, second], "10.0.0.1:1"}
+        ] do
+      assert [%{contributors: [%{address: ^address}], problems: []}] =
+               Distributed.assemble(nodes, disconnected)
+    end
+  end
+
   describe "problems" do
+    test "a root that contains itself" do
+      other = node(2, "b", %{"hotel1" => {"Hotel", %{"self" => "hotel1"}}}, [])
+
+      assert ["hotel1.self: “hotel1” contains itself on b"] =
+               problems([potentiostat(1, "a"), other])
+    end
+
+    @tag timeout: 10_000
+    test "names that give many systems one path are not followed" do
+      systems =
+        Map.new(1..40, fn i ->
+          {"s#{i}", {"S", %{"a" => "s#{i + 1}", "a.a" => "s#{i + 1}"}}}
+        end)
+
+      systems = Map.put(systems, "s41", {"S", %{}})
+      problems = problems([node(1, "a", systems, [])])
+      assert length(problems) == 40
+      assert "s1: role “a.a” is not a SECoP name" in problems
+    end
+
     test "two nodes provide one module role" do
       assert [problem] = problems([potentiostat(1, "a"), potentiostat(2, "b")])
       assert problem == "hotel1.slot1.potentiostat.queue is provided by a (dev1) and b (dev1)"
@@ -159,6 +198,12 @@ defmodule SecantService.Systems.DistributedTest do
       b = node(2, "b", %{"Hotel" => {"H", %{"y" => "m"}}}, ["m"])
       assert [%{problems: [_]}, %{problems: [_]}] = Distributed.assemble([a, b])
 
+      # two names of one node are its own business
+      both = %{"hotel" => {"H", %{"x" => "m"}}, "Hotel" => {"H", %{"x" => "m"}}}
+
+      assert [%{problems: [], similar: []}, %{problems: [], similar: []}] =
+               Distributed.assemble([node(1, "a", both, ["m"])])
+
       b = node(2, "b", %{"hotel" => {"H", %{"X" => "m"}}}, ["m"])
       assert [problem] = problems([a, b])
       assert problem =~ "roles"
@@ -175,6 +220,25 @@ defmodule SecantService.Systems.DistributedTest do
         end)
 
       assert Enum.any?(problems([node(1, "a", systems, [])]), &(&1 =~ "more than"))
+
+      # and leave the systems of other nodes alone
+      assemblies =
+        Distributed.assemble([node(9, "a", systems, []), potentiostat(), temperature()])
+
+      assert %{problems: [], contributors: [_, _]} = Enum.find(assemblies, &(&1.root == "hotel1"))
+    end
+
+    test "a chain of subsystems ends as well" do
+      systems =
+        Map.new(1..6000, fn n -> {"s#{n}", {"S", %{"a" => "s#{n + 1}"}}} end)
+
+      assert Enum.any?(problems([node(1, "a", systems, [])]), &(&1 =~ "more than"))
+    end
+
+    test "two unrelated nodes with a complete system of one name" do
+      cryo = %{"cryo1" => {"Cryostat", %{"sample" => "ts"}}}
+      nodes = [node(1, "lab_a", cryo, ["ts"]), node(2, "lab_b", cryo, ["ts"])]
+      assert problems(nodes) == ["cryo1.sample is provided by lab_a (ts) and lab_b (ts)"]
     end
   end
 

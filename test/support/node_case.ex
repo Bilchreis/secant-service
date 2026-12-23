@@ -10,6 +10,7 @@ defmodule SecantService.NodeCase do
   use ExUnit.CaseTemplate
 
   alias Ecto.Adapters.SQL.Sandbox
+  alias SecantServiceWeb.DistributedSystems
 
   using do
     quote do
@@ -30,8 +31,16 @@ defmodule SecantService.NodeCase do
     # Registered after the sandbox, so it runs before the sandbox is stopped
     on_exit(&stop_all_node_services/0)
 
+    forget_distributed_systems()
     start_supervised!({SecantService.NodeManager, periodic_sync: false})
     :ok
+  end
+
+  # It remembers which nodes were part of a system, also those of other tests
+  # with systems of the same name.
+  defp forget_distributed_systems do
+    :ok = Supervisor.terminate_child(SecantService.Supervisor, DistributedSystems)
+    {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, DistributedSystems)
   end
 
   def stop_all_node_services do

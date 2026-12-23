@@ -854,7 +854,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       assert has_element?(view, "##{id}-clicks", "1")
       refute has_element?(view, "##{id}-invalid")
       assert has_element?(view, "##{id}-run", "")
-      refute_received {:sv_command, _, _, _}
+      refute_received {:sv_command, _, _, _, _}
     end
   end
 end

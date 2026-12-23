@@ -413,6 +413,55 @@ defmodule SecantServiceWeb.SystemsTest do
       end
     end
 
+    test "what a view expects may be absent, and is reported by its level" do
+      configure([SecantServiceWeb.TestSystems.Slot])
+
+      slot = fn modules ->
+        %{
+          "slot1" => %{"system" => "Slot:0", "modules" => modules},
+          "control" => %{"system" => "Control:0", "modules" => %{"sensor" => "temp"}}
+        }
+      end
+
+      queue = full("q", ~w(value status), ["stop"])
+
+      assert %{"slot1" => match} = Systems.views(sys_node(slot.(%{"queue" => "q"}), [queue]))
+      assert Map.keys(match.modules) == ["queue"]
+      # a role named at several levels has the strictest
+      assert match.absent == %{
+               "temperature.sensor" => :expected,
+               "sensor" => :expected,
+               "pressure" => :optional
+             }
+
+      # there: read, of its parameters those the module has
+      systems = slot.(%{"queue" => "q", "temperature" => "control", "sensor" => "s"})
+      modules = [queue, full("temp", ~w(value)), full("s", ~w(value))]
+      assert %{"slot1" => match} = Systems.views(sys_node(systems, modules))
+      assert match.absent == %{"pressure" => :optional}
+      assert match.reads["temperature.sensor"] == ["value"]
+      assert match.reads["sensor"] == ["value"]
+      assert Enum.sort(match.reads["queue"]) == ["status", "value"]
+
+      # only what is required decides about the match
+      assert Systems.views(sys_node(slot.(%{"temperature" => "control"}), modules)) == %{}
+    end
+
+    test "lacking/2 names the required roles, or their parameters, that are absent" do
+      configure([PowerSupply])
+      lacking = fn systems, modules -> Systems.lacking(sys_node(systems, modules), "ps") end
+
+      assert lacking.(ps("PowerSupply:0", %{"voltage" => "volt"}), @ps_modules) ==
+               [{"current", :absent}]
+
+      # the entry names a module the node does not have
+      assert lacking.(ps(), []) == [{"current", :absent}]
+      assert lacking.(ps(), [full("cur", ~w(value))]) == [{"current", ["target", "status"]}]
+      # no view for the version, or no such system
+      assert lacking.(ps("PowerSupply:1"), @ps_modules) == nil
+      assert lacking.(%{}, @ps_modules) == nil
+    end
+
     test "view_body fetches the body from the definition" do
       configure([PowerSupply])
       match = Systems.views(sys_node(ps(), @ps_modules))["ps"]

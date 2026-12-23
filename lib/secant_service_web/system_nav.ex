@@ -15,11 +15,14 @@ defmodule SecantServiceWeb.SystemNav do
   its container, with the local names of the systems containing it
   (`ancestors`, outermost first), its number of subsystems and whether
   `views` (`%{local_name => match}`) has a view for it. A subsystem reached a
-  second time (shared, or a cycle) is listed once, where first reached.
+  second time (shared, or a cycle) is listed once, where first reached. The
+  top-level systems named in `parts`, a node's parts of distributed systems,
+  come last, so what they share with a system of the node's own is listed
+  there.
   """
-  def rows(node, views) do
+  def rows(node, views, parts \\ []) do
     node
-    |> Systems.tree()
+    |> Systems.tree(parts)
     |> flatten([])
     |> Enum.map(&Map.put(&1, :view?, is_map_key(views, &1.local_name)))
   end
@@ -56,10 +59,10 @@ defmodule SecantServiceWeb.SystemNav do
   first subsystem with one. `members` are the system and its subsystems in
   row order, keeping those with a view or with a subsystem that has one.
   `module_count` counts the distinct modules bound by the system and its
-  subsystems at any depth.
+  subsystems at any depth. `parts` as for `rows/3`.
   """
-  def node_entries(address, node, views, connected?) do
-    rows = rows(node, views)
+  def node_entries(address, node, views, connected?, parts \\ []) do
+    rows = rows(node, views, parts)
     needed = needed(rows)
 
     module_names =

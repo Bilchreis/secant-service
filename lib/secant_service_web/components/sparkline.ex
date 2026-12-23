@@ -51,15 +51,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
   end
 
   def update(%{value_param: value_param} = assigns, socket) do
-    target_param =
-      case assigns[:target_param] do
-        %{datainfo: datainfo} = param -> if ValueFormat.numeric?(datainfo), do: param
-        _ -> nil
-      end
-
-    params =
-      Enum.reject([{"value", value_param}, {"target", target_param}], &(elem(&1, 1) == nil))
-
+    params = [{"value", value_param} | target_series(assigns[:target_param])]
     ids = Enum.map(params, fn {_, p} -> p.id end)
     at = assigns[:at]
 
@@ -92,6 +84,11 @@ defmodule SecantServiceWeb.Components.Sparkline do
         {:ok, socket}
     end
   end
+
+  defp target_series(%{datainfo: datainfo} = param),
+    do: if(ValueFormat.numeric?(datainfo), do: [{"target", param}], else: [])
+
+  defp target_series(_none), do: []
 
   # loads the window ending at `at` (now, for nil); `loading` holds the time
   # being loaded as `{at}`, so that nil is a time like any other

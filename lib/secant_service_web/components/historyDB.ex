@@ -10,11 +10,15 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   reports. These step the acquisition activity strip
   (`SecantService.PlotDB.Activity`), pushed as `activity-chart-<id>` with the
   entry a report closed and the one now open, only when the state changes.
+
+  `offline`, the tooltip, marks the plot of a node that is disconnected; it
+  can change at any time and loads nothing.
   """
 
   use Phoenix.LiveComponent
   use SecantServiceWeb, :verified_routes
   import SecantServiceWeb.CoreComponents
+  import SecantServiceWeb.SystemViewComponents.OfflineMark
   require Logger
   alias Phoenix.LiveView.AsyncResult
   alias Phoenix.LiveView.JS
@@ -128,6 +132,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   @impl true
   def update(%{secop_obj: secop_obj} = assigns, socket) do
     initialized = socket.assigns[:initialised] || false
+    socket = assign(socket, :offline, assigns[:offline])
 
     socket =
       if Map.has_key?(assigns, :range_slider),
@@ -945,6 +950,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           class="flex empty:hidden"
         >
         </div>
+        <.offline_mark :if={@offline} title={@offline} class="ml-2" />
         <span class="flex-1"></span>
         <%!-- "min/max per 15 min" or "every reading", filled by the chart hook --%>
         <span

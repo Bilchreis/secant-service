@@ -8,8 +8,11 @@ defmodule SecantServiceWeb.SystemView do
     * `required`: `%{role_path => [parameter]}`, the roles the view needs and
       the parameters each must have. A system matches the view only when
       every required role resolves to a module with all of them.
-    * `optional`: `%{role_path => [parameter]}`, read when the role resolves
-      and the module has the parameter, and shown as missing otherwise.
+    * `expected`: `%{role_path => [parameter]}`, what belongs to a complete
+      system but the view works without. Read when the role resolves and the
+      module has the parameter; an absent role is marked as missing.
+    * `optional`: as `expected`, for what a system may well not have: an absent
+      role is drawn faintly.
     * `commands`: `%{role_path => [command]}`, the commands the body may run.
     * `body`: a 1-arity function component. Its only assign is `sys`, a
       `SecantServiceWeb.SystemView.Context`; build it from the widgets in
@@ -20,6 +23,8 @@ defmodule SecantServiceWeb.SystemView do
   A role path is a role of the system (`"current"`) or a path of roles into
   its subsystems, joined with `.`: `"X.current"` is role `current` of the
   subsystem in role `X`.
+
+  A role path named at several levels has the strictest of them.
 
   ## What the declarations bound
 
@@ -67,12 +72,13 @@ defmodule SecantServiceWeb.SystemView do
   alias SecantServiceWeb.SystemView.Context
 
   @enforce_keys [:body]
-  defstruct required: %{}, optional: %{}, commands: %{}, body: nil
+  defstruct required: %{}, expected: %{}, optional: %{}, commands: %{}, body: nil
 
   @type role_path :: String.t()
 
   @type t :: %__MODULE__{
           required: %{role_path() => [String.t()]},
+          expected: %{role_path() => [String.t()]},
           optional: %{role_path() => [String.t()]},
           commands: %{role_path() => [String.t()]},
           body: (map() -> Phoenix.LiveView.Rendered.t())
@@ -91,14 +97,14 @@ defmodule SecantServiceWeb.SystemView do
   def role_path(at, role) when is_binary(at) and is_binary(role), do: at <> "." <> role
 
   @doc """
-  Declarations (a view, or a map with `required`, `optional` and
+  Declarations (a view, or a map with `required`, `expected`, `optional` and
   `commands`) with every role path moved under the subsystem role path `at`,
   for a system that shows a subsystem with that subsystem's own panel.
   """
   def at(declarations, nil), do: declarations
 
   def at(declarations, at) when is_binary(at) do
-    Enum.reduce([:required, :optional, :commands], declarations, fn kind, acc ->
+    Enum.reduce([:required, :expected, :optional, :commands], declarations, fn kind, acc ->
       Map.update(acc, kind, %{}, fn paths ->
         Map.new(paths, fn {path, names} -> {role_path(at, path), names} end)
       end)
@@ -106,29 +112,58 @@ defmodule SecantServiceWeb.SystemView do
   end
 
   @doc """
-  Declarations for a part that may be missing: everything required becomes
-  optional, so the system matches without it.
+  Declarations for a part that a system may well not have: everything
+  required or expected becomes optional, so the system matches without it
+  and an absent part is drawn faintly.
   """
-  def optional(declarations) do
-    declarations
-    |> Map.put(
-      :optional,
-      merge_names(Map.get(declarations, :optional, %{}), Map.get(declarations, :required, %{}))
-    )
-    |> Map.put(:required, %{})
+  def optional(declarations), do: weaken(declarations, [:required, :expected], :optional)
+
+  @doc """
+  Declarations for a part that belongs to a complete system but that the
+  view works without: everything required becomes expected, so the system
+  matches without it and an absent part is marked as missing. What is
+  optional stays so.
+  """
+  def expected(declarations), do: weaken(declarations, [:required], :expected)
+
+  defp weaken(declarations, from, to) do
+    names =
+      Enum.reduce(from, Map.get(declarations, to, %{}), fn level, acc ->
+        merge_names(acc, Map.get(declarations, level, %{}))
+      end)
+
+    from
+    |> Enum.reduce(declarations, &Map.put(&2, &1, %{}))
+    |> Map.put(to, names)
   end
 
   @doc """
-  Merges declarations into one map with `required`, `optional` and
-  `commands`, joining the names declared for a role path.
+  Merges declarations into one map with `required`, `expected`, `optional`
+  and `commands`, joining the names declared for a role path.
   """
   def merge(list) do
-    Enum.reduce(list, %{required: %{}, optional: %{}, commands: %{}}, fn declarations, acc ->
+    none = %{required: %{}, expected: %{}, optional: %{}, commands: %{}}
+
+    Enum.reduce(list, none, fn declarations, acc ->
       Map.new(acc, fn {kind, paths} ->
         {kind, merge_names(paths, Map.get(declarations, kind, %{}))}
       end)
     end)
   end
+
+  @doc """
+  How strictly the declarations name `role_path`: `:required`, `:expected`
+  or `:optional`, which a role only named for its commands is as well.
+  """
+  def level(declarations, role_path) do
+    Enum.find([:required, :expected], :optional, fn level ->
+      declarations |> Map.get(level, %{}) |> is_map_key(role_path)
+    end)
+  end
+
+  @doc false
+  # every role read without being required, with its parameters
+  def unrequired(view), do: merge_names(view.expected, view.optional)
 
   defp merge_names(a, b), do: Map.merge(a, b, fn _path, x, y -> Enum.uniq(x ++ y) end)
 
@@ -150,9 +185,10 @@ defmodule SecantServiceWeb.SystemView do
   @spec run_command(Context.t(), role_path(), String.t(), String.t() | nil) :: :ok
   def run_command(sys, role, command, arg \\ nil)
 
-  def run_command(%Context{mode: :live}, role, command, arg)
+  def run_command(%Context{mode: :live} = sys, role, command, arg)
       when is_binary(role) and is_binary(command) and (is_nil(arg) or is_binary(arg)) do
-    send(self(), {:sv_command, role, command, arg})
+    # the page may show another session of the node by the time it reads this
+    send(self(), {:sv_command, role, command, arg, Context.session(sys, role)})
     :ok
   end
 

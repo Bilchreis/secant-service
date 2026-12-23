@@ -15,6 +15,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
 
   alias SecantService.Util
   alias SecantServiceWeb.DistributedSystems
+  alias SecantServiceWeb.SystemView.Widgets
 
   attr :entries, :list, required: true, doc: "`SystemNav.node_entries/4` of every node, sorted"
   attr :current, :string, default: nil, doc: "key of the entry on screen"
@@ -135,6 +136,59 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
       >
         <.icon name="hero-exclamation-triangle-micro" class="size-3 text-warning" />
         {equipment_id} missing
+      </li>
+    </ul>
+    """
+  end
+
+  attr :sys, :map, required: true, doc: "the view's `SystemView.Context`"
+
+  @doc "How many parts of the system on screen are marked as missing, and which."
+  def missing_parts(assigns) do
+    assigns = assign(assigns, :roles, Widgets.missing_roles(assigns.sys))
+
+    ~H"""
+    <span
+      :if={@roles != []}
+      id="system-missing-parts"
+      data-count={length(@roles)}
+      title={Enum.join(@roles, ", ")}
+      class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2.5 py-0.5 text-[11px]"
+    >
+      <.icon name="hero-exclamation-triangle-micro" class="size-3 shrink-0 text-warning" />
+      <span class="shrink-0">
+        {length(@roles)} {if(length(@roles) == 1, do: "part", else: "parts")} missing:
+      </span>
+      <span class="max-w-md truncate font-mono text-muted">{Enum.join(@roles, ", ")}</span>
+    </span>
+    """
+  end
+
+  attr :lacking, :list, required: true, doc: "`SecantServiceWeb.Systems.lacking/2`"
+  attr :nobody, :string, required: true, doc: "says of a role that it is absent"
+
+  attr :left, :map,
+    default: %{},
+    doc: "role path → the node that provided it until it left"
+
+  @doc "What a system lacks for its view: the required roles, or their parameters."
+  def lacking(assigns) do
+    ~H"""
+    <p class="mt-1 text-sm text-muted">The view needs:</p>
+    <ul class="mt-2 flex flex-col gap-1 text-left text-sm" data-lacking>
+      <li :for={{role, lacks} <- @lacking} data-role={role} class="flex items-start gap-1.5">
+        <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0 text-warning" />
+        <span class="min-w-0 break-words">
+          <span class="font-mono font-semibold">{role}</span>,
+          <%= cond do %>
+            <% lacks != :absent -> %>
+              whose module has no <span class="font-mono">{Enum.join(lacks, ", ")}</span>
+            <% is_map_key(@left, role) -> %>
+              which went with the node <span class="font-mono">{@left[role]}</span>
+            <% true -> %>
+              {@nobody}
+          <% end %>
+        </span>
       </li>
     </ul>
     """

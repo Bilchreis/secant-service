@@ -677,6 +677,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       assert SystemView.merge([part, %{required: %{"flow" => ["value", "target"]}}]) == %{
                required: %{"flow" => ["value", "target"]},
+               expected: %{},
                optional: %{},
                commands: %{"flow" => ["stop"]}
              }

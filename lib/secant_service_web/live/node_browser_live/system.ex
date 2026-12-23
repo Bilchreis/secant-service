@@ -45,6 +45,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.History
+  alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
 
   import SecantServiceWeb.SessionInterval.Bar
   import SecantServiceWeb.SystemView.Timeline
@@ -70,6 +71,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:reading, nil)
       |> assign(:live_address, nil)
       |> assign(:live, false)
+      |> assign(:lacking, nil)
 
     {:ok, socket |> load() |> load_live()}
   end
@@ -78,7 +80,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     %{uuid: uuid, local_name: local_name} = socket.assigns
 
     with {:ok, node} <- SecNodes.get_sec_node(uuid),
-         {:node, match} when match != nil <- {:node, Systems.view(node, local_name)},
+         views = Systems.views(node),
+         {:view, _node, match} when match != nil <- {:view, node, views[local_name]},
          {:spans, {:ok, spans}} <- {:spans, spans_reader().(uuid)} do
       slots = slots(match)
       ids = Enum.map(slots, fn {_role, parameter} -> parameter.id end) |> Enum.uniq()
@@ -98,7 +101,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
         Context.new(match, node, mode: :historical)
         | values: History.values(last, slots),
           at: if(range != :nothing, do: range.end),
-          span: if(range != :nothing, do: {range.start, range.end})
+          span: if(range != :nothing, do: {range.start, range.end}),
+          subsystems: subsystem_paths(node, local_name, views)
       }
 
       socket
@@ -122,9 +126,10 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
         |> assign(:match, nil)
         |> assign(:body, nil)
 
-      {:node, nil} ->
+      {:view, node, nil} ->
         socket
         |> assign(:status, :no_view)
+        |> assign(:lacking, Systems.lacking(node, local_name))
         |> assign(:node, nil)
         |> assign(:match, nil)
         |> assign(:body, nil)
@@ -136,6 +141,14 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
         |> assign(:match, nil)
         |> assign(:body, nil)
     end
+  end
+
+  # the subsystems' historical views in this recording, by role path
+  defp subsystem_paths(node, local_name, views) do
+    for {role_path, name} <- SecantService.Systems.subsystem_paths(node, local_name),
+        is_map_key(views, name),
+        into: %{},
+        do: {role_path, ~p"/browse/node/#{node.uuid}/systems/#{name}"}
   end
 
   defp slots(match) do
@@ -429,6 +442,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                 {@match.system}:{@match.version}
               </span>
               <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
+              <Nav.missing_parts sys={@sys} />
               <span class="flex-1"></span>
               <span class="font-mono text-xs text-muted">{@node.equipment_id} · recording</span>
               <.link
@@ -520,7 +534,11 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
           class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"
         >
           <p class="font-semibold">{unavailable_title(@status, @local_name)}</p>
-          <p class="mt-1 text-sm text-muted">{unavailable_text(@status)}</p>
+          <%= if @status == :no_view and @lacking do %>
+            <Nav.lacking lacking={@lacking} nobody="which this recording does not have" />
+          <% else %>
+            <p class="mt-1 text-sm text-muted">{unavailable_text(@status)}</p>
+          <% end %>
           <.link navigate={~p"/browse/node/#{@uuid}"} class="btn btn-sm btn-ghost mt-3">
             Back to the recording
           </.link>

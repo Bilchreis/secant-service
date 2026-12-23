@@ -99,7 +99,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
       |> Enum.flat_map(fn {address, node} ->
         rows =
           node
-          |> SystemNav.rows(Systems.views(node))
+          |> SystemNav.rows(Systems.views(node), DistributedSystems.parts(distributed, address))
           |> Enum.reject(fn row ->
             MapSet.member?(hidden, {address, List.first(row.ancestors) || row.local_name})
           end)

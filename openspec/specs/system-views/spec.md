@@ -126,7 +126,7 @@ A live system view SHALL supply each matched role module's current `pollinterval
 - **THEN** the view updates that role's tracked `pollinterval` so widgets use a 50-second staleness threshold
 
 ### Requirement: The live view follows the node
-When the node's description changes, the live view SHALL match the system again against the new description, keeping the page open. When the node disconnects, the view SHALL show it disconnected and keep the last values, each marked as the last value of a disconnected node. When the system no longer matches a view, the page SHALL say so.
+When the node's description changes, the live view SHALL match the system again against the new description, keeping the page open. When the node disconnects, the view SHALL show it disconnected and keep the last values. When the system no longer matches a view, the page SHALL say so.
 
 #### Scenario: Node reconnects with a new description
 - **WHEN** the node restarts with a description in which `mag5t_x` still matches
@@ -134,7 +134,7 @@ When the node's description changes, the live view SHALL match the system again 
 
 #### Scenario: Node disconnects
 - **WHEN** the node disconnects
-- **THEN** the view stays, marked disconnected, with the last values marked as such, and its writes are disabled
+- **THEN** the view stays, marked disconnected, with the last values, and its writes are disabled
 
 ### Requirement: The live view follows a definitions load
 After a successful load of the system definitions, an open live view SHALL match its system again and render with the new definitions, keeping the system open.

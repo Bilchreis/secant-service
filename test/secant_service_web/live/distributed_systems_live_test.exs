@@ -10,6 +10,8 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
 
   alias SecantService.NodeManager
   alias SecantServiceWeb.DistributedSystems
+  alias SecantServiceWeb.SystemNav.Cache
+  alias SecantServiceWeb.SystemsLive.Show
   alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.TestSystems.{PowerSupply, VectorMagnet}
 
@@ -42,9 +44,6 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     Application.put_env(:secant_service, :systems, [PowerSupply, VectorMagnet])
     Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
 
-    # it remembers which nodes were part of a system
-    :ok = Supervisor.terminate_child(SecantService.Supervisor, DistributedSystems)
-    {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, DistributedSystems)
     {:ok, a: unique_node_id(), b: unique_node_id()}
   end
 
@@ -77,6 +76,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
   end
 
   defp uuid(node_id), do: SecantService.NodeSupervisor.running_uuid(node_id)
+  defp assigns(view), do: :sys.get_state(view.pid).socket.assigns
   defp hex(text), do: Base.encode16(text, case: :lower)
   defp row(address, name), do: "#system-" <> hex(address <> "/" <> name)
   defp tab(address, name), do: "#system-tab-" <> hex(address <> "/" <> name)
@@ -171,8 +171,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       Task.Supervisor.start_child(SecantService.TaskSupervisor, job)
     end)
 
-    write = %{"role" => "current", "param" => "target", "path" => "", "value" => "3.5"}
-    render_submit(view, "sv_write", write)
+    render_submit(view, "sv_write", write(a))
     assert_receive :job
     assert_receive {:fake_request, ^a, {:change, "dev", "target", "3.5"}}, 2_000
 
@@ -182,8 +181,193 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     assert has_element?(view, contributor(a) <> "[data-connected=false]")
     assert has_element?(view, "#sv-current [data-offline]", "1.0")
     refute has_element?(view, "#sv-voltage [data-offline]")
-    render_submit(view, "sv_write", write)
+    render_submit(view, "sv_write", write(a))
     refute_receive :job, 100
+  end
+
+  test "what was typed for a node is not sent to the one that took its place", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+    me = self()
+
+    Application.put_env(:secant_service, :system_view_task_starter, fn job ->
+      send(me, :job)
+      Task.Supervisor.start_child(SecantService.TaskSupervisor, job)
+    end)
+
+    type_setpoint(view, ctx.a)
+
+    [form] =
+      view |> render() |> LazyHTML.from_document() |> ids("#sv-body form[phx-submit=sv_write]")
+
+    old = write(ctx.a)
+
+    c = unique_node_id()
+    stop(ctx.a)
+    start(c, @systems_a, %{"dev" => ~w(value status target)})
+    eventually(fn -> has_element?(view, "#sv-body") and has_element?(view, contributor(c)) end)
+
+    # another field, and empty: a browser keeps the text of one it knows
+    refute has_element?(view, "#" <> form)
+    refute has_element?(view, "#sv-body input[name=value][value='3.25']")
+
+    render_submit(view, "sv_write", old)
+    render_submit(view, "sv_write", Map.delete(old, "session"))
+    refute_receive :job, 100
+
+    render_submit(view, "sv_write", write(c))
+    assert_receive :job
+    assert_receive {:fake_request, ^c, {:change, "dev", "target", "3.5"}}, 2_000
+  end
+
+  test "a write still waiting is not sent once its node is no longer part of the system", ctx do
+    [first, second] = Enum.sort_by([ctx.a, unique_node_id()], &topic/1)
+    dev = %{"dev" => ~w(value status target)}
+    shared = &%{description(&1, @systems_a, dev) | equipment_id: "shared"}
+
+    connect_node(second, shared.(second), notify: self())
+    assert_receive {:node_services_ready, ^second, _}, 5_000
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+
+    me = self()
+    Application.put_env(:secant_service, :system_view_task_starter, &send(me, {:job, &1}))
+    render_submit(view, "sv_write", write(second))
+    assert_receive {:job, job}
+
+    # the same node at an address that counts first; the other stays connected
+    connect_node(first, shared.(first), notify: self())
+    eventually(fn -> has_element?(view, contributor_at(first)) end)
+    job.()
+    render(view)
+    refute_received {:fake_request, _, {:change, _, _, _}}
+  end
+
+  test "a write does not go to a session that began while the page took its time", ctx do
+    start_a(ctx)
+    raw = description(ctx.a, @systems_a, %{"dev" => ~w(value status target)})
+    old = uuid(ctx.a)
+    key = {:set, "localhost", "1", "dev", "target"}
+    [page, ref] = [self(), make_ref()]
+    module = %{name: "dev"}
+    target = %{name: "target", datainfo: %{"type" => "double"}}
+
+    for job <- [
+          &Show.write(page, key, ref, ctx.a, &1, module, target, nil, 3.5),
+          &Show.run_command(page, key, ref, ctx.a, &1, module, "go", nil)
+        ] do
+      now = uuid(ctx.a)
+      task = Task.async(fn -> job.(now) end)
+      assert_receive {:sv_may_send, ^key, ^ref, from}
+      # the client is on the new session before the services are
+      state = node_state(ctx.a, raw)
+      SecantService.FakeNodeStatem.put_state(ctx.a, state)
+      send(from, {:sv_may_send, ref, true})
+      assert Task.await(task) == {:error, :not_connected}
+      SecantService.FakeNodeStatem.put_state(ctx.a, %{state | uuid: old})
+    end
+
+    refute_received {:fake_request, _, _}
+  end
+
+  test "a slow node does not hold up the page, and its values come once it answers", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    [{slow, _}] = Registry.lookup(Registry.NodeValues, ctx.b)
+    :sys.suspend(slow)
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+    assert has_element?(view, "#sv-current", "1.0")
+    refute has_element?(view, "#sv-voltage", "1.0")
+
+    :sys.resume(slow)
+    eventually(fn -> has_element?(view, "#sv-voltage", "1.0") end, 5_000)
+  end
+
+  test "the values of a node that is always slow come, but not over newer ones", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    [{slow, _}] = Registry.lookup(Registry.NodeValues, ctx.b)
+    reading = %{data_report: [7.5, %{t: @t}], datainfo: %{"type" => "double"}}
+
+    for {came, shown} <- [{%{}, "1.0"}, {%{{"dev", "value"} => reading}, "7.5"}] do
+      :sys.suspend(slow)
+      {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+      # asked by the first render, by the page, and in the background
+      eventually(fn -> Process.info(slow, :message_queue_len) == {:message_queue_len, 3} end)
+      send(view.pid, {:value_updates, ctx.b, came})
+      _ = :sys.get_state(view.pid)
+
+      # answers these three and nothing after
+      :sys.resume(slow)
+      :sys.suspend(slow)
+      eventually(fn -> assigns(view).slow == %{} end)
+      assert has_element?(view, "#sv-voltage", shown)
+      :sys.resume(slow)
+    end
+  end
+
+  test "a node that left is not asked for its values, and the open system keeps its tab", ctx do
+    # without A's current no view of the magnet is left
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    [{slow, _}] = Registry.lookup(Registry.NodeValues, ctx.a)
+    :sys.suspend(slow)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+    assert map_size(assigns(view).slow) == 1
+    :sys.resume(slow)
+
+    # a plot of A's, and one of B's
+    a = uuid(ctx.a)
+    b = uuid(ctx.b)
+    send(view.pid, {:sv_xy_plot, "of-a", %{x: {{a, "dev"}, "value"}, y: {{b, "dev"}, "value"}}})
+    send(view.pid, {:sv_xy_plot, "of-b", %{x: {{b, "dev"}, "value"}}})
+
+    stop(ctx.a)
+    eventually(fn -> has_element?(view, "#system-unavailable") end)
+    assert assigns(view).slow == %{}
+    assert Map.keys(assigns(view).xy_plots) == ["of-b"]
+    # nor does one that registers only now come back
+    send(view.pid, {:sv_xy_plot, "of-a", %{x: {{a, "dev"}, "value"}}, a})
+    assert Map.keys(assigns(view).xy_plots) == ["of-b"]
+    assert assigns(view).xy_acq_plots == %{}
+
+    current = tab("distributed", "HZB_magnet") <> "[aria-current=page]"
+    assert has_element?(view, current <> ~s([data-connected="false"]))
+
+    start_a(ctx)
+    eventually(fn -> has_element?(view, current <> ~s([data-connected="true"])) end)
+  end
+
+  test "readings of the session before are not shown as the new one's", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+
+    # all this waits for the page: the new session, then a reading of the old
+    :sys.suspend(view.pid)
+    raw = description(ctx.a, @systems_a, %{"dev" => ~w(value status target)})
+    %{uuid: uuid} = change_description(ctx.a, %{raw | description: "another"})
+
+    eventually(fn ->
+      [%{contributors: contributors}] = DistributedSystems.list()
+      uuid in Enum.map(contributors, & &1.uuid)
+    end)
+
+    late = %{data_report: [999.5, %{t: @t}], datainfo: %{"type" => "double"}}
+    send(view.pid, {:value_updates, ctx.a, %{{"dev", "value"} => late}})
+    :sys.resume(view.pid)
+
+    eventually(fn -> has_element?(view, "[id*='#{uuid}']") end)
+    assert has_element?(view, "#sv-current", "1.0")
+    refute has_element?(view, "#sv-current", "999.5")
   end
 
   test "a node that leaves is reported missing, and fits in again when it returns", ctx do
@@ -221,5 +405,316 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     )
 
     eventually(fn -> DistributedSystems.list() == [] end)
+  end
+
+  test "two unrelated complete systems of one name stay two, with the reason", ctx do
+    psu = %{psu: %{system: "PowerSupply:0", modules: %{current: "dev"}}}
+    dev = %{"dev" => ~w(value status target)}
+    for id <- [ctx.a, ctx.b], do: start(id, psu, dev)
+    assembled(2)
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems")
+    reason = view |> element("[data-problems]") |> render()
+
+    for id <- [ctx.a, ctx.b] do
+      assert reason =~ "eq-sv-#{elem(id, 1)}"
+      assert reason =~ "dev"
+      assert has_element?(view, row(topic(id), "psu") <> " [data-view-link]")
+    end
+
+    # each keeps its own view, and has a tab with its node
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/#{topic(ctx.a)}/psu")
+    assert has_element?(view, "#sv-body")
+    refute has_element?(view, "#open-assembled")
+    assert has_element?(view, tab(topic(ctx.a), "psu") <> "[aria-current=page]")
+    eventually(fn -> has_element?(view, tab(topic(ctx.b), "psu")) end)
+    refute has_element?(view, tab("distributed", "psu"))
+  end
+
+  test "the plots of a node are marked while it is disconnected, and load nothing", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+    render_async(view, 2_000)
+    dev = %{"dev" => ~w(value status target)}
+
+    plot = "#history-" <> Widgets.plot_id(uuid(ctx.a), "current")
+    trend = "#" <> Widgets.sparkline_id(uuid(ctx.a), "current")
+    assert has_element?(view, plot)
+    refute has_element?(view, "#sv-body [data-offline]")
+    flush_push_events(view)
+
+    disconnect(ctx.a, @systems_a, dev, :disconnected)
+    eventually(fn -> has_element?(view, plot <> " [data-offline]", "disconnected") end)
+    assert has_element?(view, "[title*=disconnected] " <> trend)
+
+    disconnect(ctx.a, @systems_a, dev, :initialized)
+    eventually(fn -> not has_element?(view, "#sv-body [data-offline]") end)
+    assert has_element?(view, plot)
+    # the end of the recording breaks the line, nothing is loaded or replaced
+    assert Enum.reject(flush_push_events(view), &String.starts_with?(&1, "gap-chart-")) == []
+  end
+
+  test "readings and gaps go to the plots of their node only", ctx do
+    start_a(ctx)
+    # B's module of the same name also has a plot: it plays `voltage`
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+    render_async(view, 2_000)
+    id = Widgets.plot_id(uuid(ctx.a), "current")
+    t = System.os_time(:microsecond) / 1_000_000
+    batch = fn value -> {:plot_data, [{"dev", "value", [[value, %{t: t}]]}]} end
+
+    send(view.pid, {:node_plots, ctx.b, batch.(9.0)})
+    send(view.pid, {:node_plots, ctx.b, {:recording, :stopped, 1_700_000_200_000, nil}})
+    render(view)
+    refute_push_event(view, "extend-chart-" <> id, _, 50)
+    refute_push_event(view, "gap-chart-" <> id, _, 50)
+
+    send(view.pid, {:node_plots, ctx.a, batch.(2.0)})
+    send(view.pid, {:node_plots, ctx.a, {:recording, :stopped, 1_700_000_200_000, nil}})
+    render(view)
+    assert_push_event(view, "extend-chart-" <> ^id, _)
+    assert_push_event(view, "gap-chart-" <> ^id, _)
+  end
+
+  test "a typed setpoint stays while another node joins", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+    typed = "#sv-body input[name=value][value='3.25']"
+    type_setpoint(view, ctx.a)
+    assert has_element?(view, typed)
+    assert has_element?(view, "#sv-power [data-part=absent]")
+
+    c = unique_node_id()
+
+    start(
+      c,
+      %{
+        HZB_magnet: %{system: "VectorMagnet:0", modules: %{X: "ax"}},
+        ax: %{system: "PowerSupply:0", modules: %{power: "dev"}}
+      },
+      %{"dev" => ~w(value)}
+    )
+
+    eventually(fn -> has_element?(view, "#sv-power", "1.0") end)
+    assert has_element?(view, contributor(c))
+    assert has_element?(view, typed)
+  end
+
+  describe "a node's part" do
+    # node A has a second root that binds the same axis
+    @with_rack Map.put(@systems_a, :rack, %{system: "VectorMagnet:0", modules: %{X: "axis"}})
+
+    test "leads to the assembled system, as do the subsystems only it contains", ctx do
+      start_a(ctx)
+      # alone it is a system of its node
+      {:ok, view, _html} = live(ctx.conn, ~p"/systems/#{topic(ctx.a)}/HZB_magnet")
+      assert has_element?(view, "#sv-body")
+
+      start_b(ctx)
+      assembled(2)
+
+      for {id, name, path} <- [
+            {ctx.a, "HZB_magnet", "HZB_magnet"},
+            {ctx.a, "axis", "HZB_magnet.X"},
+            {ctx.b, "axis_x", "HZB_magnet.X"}
+          ] do
+        to = "/systems/distributed/#{path}"
+
+        assert {:error, {:live_redirect, %{to: ^to}}} =
+                 live(ctx.conn, ~p"/systems/#{topic(id)}/#{name}")
+      end
+
+      # one of its own does not
+      assert {:ok, _view, _html} = live(ctx.conn, ~p"/systems/#{topic(ctx.b)}/solo")
+    end
+
+    test "shares a subsystem with a system of the node's own: that opens on the node", ctx do
+      start_a(ctx, @with_rack)
+      start_b(ctx)
+      assembled(2)
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/systems/#{topic(ctx.a)}/axis")
+      assert has_element?(view, "#sv-system", "axis")
+      refute has_element?(view, "#open-assembled")
+      # and counts under that system
+      assert has_element?(view, tab(topic(ctx.a), "rack") <> "[aria-current=page]")
+      assert has_element?(view, tab("distributed", "HZB_magnet"))
+      refute has_element?(view, tab(topic(ctx.a), "HZB_magnet"))
+
+      {:ok, view, _html} = live(ctx.conn, ~p"/systems")
+      assert has_element?(view, row(topic(ctx.a), "axis"))
+    end
+
+    test "that is open when another node joins stays, with a link and its tab", ctx do
+      start_a(ctx)
+      {:ok, view, _html} = live(ctx.conn, ~p"/systems/#{topic(ctx.a)}/axis")
+      type_setpoint(view, ctx.a)
+      own = tab(topic(ctx.a), "HZB_magnet")
+      assert has_element?(view, own <> "[aria-current=page]")
+
+      start_b(ctx)
+      eventually(fn -> has_element?(view, "#open-assembled") end)
+      assert has_element?(view, "#sv-body input[name=value][value='3.25']")
+      assert has_element?(view, own <> "[aria-current=page]")
+      assert has_element?(view, tab("distributed", "HZB_magnet"))
+
+      to = "/systems/distributed/HZB_magnet.X"
+      view |> element("#open-assembled") |> render_click()
+      assert_redirect(view, to)
+
+      # on the assembled page, the part has no tab any more
+      {:ok, view, _html} = live(ctx.conn, to)
+      refute has_element?(view, own)
+
+      # nor on that of any other system
+      {:ok, view, _html} = live(ctx.conn, ~p"/systems/#{topic(ctx.b)}/solo")
+      refute has_element?(view, own)
+    end
+  end
+
+  test "the tabs of own and distributed systems are there from the first render", ctx do
+    start_a(
+      ctx,
+      Map.put(@systems_a, :mine, %{system: "PowerSupply:0", modules: %{current: "dev"}})
+    )
+
+    start_b(ctx)
+    assembled(2)
+
+    tabs = [
+      tab("distributed", "HZB_magnet"),
+      tab(topic(ctx.a), "mine"),
+      tab(topic(ctx.b), "solo")
+    ]
+
+    # the tabs of a node are cached once its services are up
+    eventually(fn ->
+      {cached, _missing} = Cache.snapshot(exclude: nil)
+      is_map_key(cached, ctx.a) and is_map_key(cached, ctx.b)
+    end)
+
+    for path <- [
+          ~p"/systems/distributed/HZB_magnet",
+          ~p"/systems/#{topic(ctx.a)}/mine",
+          ~p"/systems/#{topic(ctx.b)}/solo"
+        ] do
+      page = ctx.conn |> get(path) |> html_response(200) |> LazyHTML.from_document()
+
+      for tab <- tabs,
+          do: assert(Enum.count(LazyHTML.query(page, tab)) == 1, "#{tab} on #{path}")
+
+      assert Enum.count(LazyHTML.query(page, "#system-tabs > a")) == 3
+    end
+  end
+
+  test "the tab counts the nodes, and says when not all are connected", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/#{topic(ctx.b)}/solo")
+    tab = tab("distributed", "HZB_magnet")
+    assert has_element?(view, tab <> "[data-connected=true]", "2 nodes")
+
+    disconnect(ctx.a, @systems_a, %{"dev" => ~w(value status target)}, :disconnected)
+    eventually(fn -> has_element?(view, tab <> "[data-connected=false]", "2 nodes") end)
+  end
+
+  test "the Systems page names a missing node", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems")
+    stop(ctx.b)
+    eventually(fn -> has_element?(view, "[data-missing='eq-sv-#{elem(ctx.b, 1)}']") end)
+    assert has_element?(view, row("distributed", "HZB_magnet"))
+    assert has_element?(view, contributor(ctx.a))
+  end
+
+  test "a page without a view says why, and shows the nodes", ctx do
+    # no definition for the system
+    Application.put_env(:secant_service, :systems, [PowerSupply])
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet")
+    assert has_element?(view, "#system-unavailable", "No view for HZB_magnet")
+    refute has_element?(view, "[data-lacking]")
+    for id <- [ctx.a, ctx.b], do: assert(has_element?(view, contributor(id)))
+
+    stop(ctx.b)
+    eventually(fn -> has_element?(view, "#system-unavailable [data-missing]") end)
+
+    # one that is on no node, or on one only
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/nope")
+    assert has_element?(view, "#system-unavailable")
+  end
+
+  test "a page whose parts stop fitting gives the reasons, and opens once they fit", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+    assert has_element?(view, "#sv-body")
+
+    modules = %{"dev" => ~w(value), "cur" => ~w(value status target)}
+    # what is typed for node A outlasts the time without a view
+    {:ok, axis, _html} = live(ctx.conn, ~p"/systems/distributed/HZB_magnet.X")
+    type_setpoint(axis, ctx.a)
+
+    clash = put_in(@systems_b.axis_x.modules, %{current: "dev"})
+    change_description(ctx.b, description(ctx.b, clash, modules))
+    eventually(fn -> has_element?(view, "#system-unavailable [data-problems]", "current") end)
+    for id <- [ctx.a, ctx.b], do: assert(has_element?(view, contributor(id)))
+    eventually(fn -> has_element?(axis, "#system-unavailable") end)
+
+    change_description(ctx.b, description(ctx.b, @systems_b, modules))
+    eventually(fn -> has_element?(view, "#sv-voltage", "1.0") end)
+    eventually(fn -> has_element?(axis, "#sv-body input[name=value][value='3.25']") end)
+  end
+
+  defp ids(html, selector),
+    do: html |> LazyHTML.query(selector) |> LazyHTML.attribute("id")
+
+  defp contributor_at(node_id), do: "a[data-contributor][title^='#{topic(node_id)}']"
+
+  # what the field of the setpoint sends while `node_id` provides it
+  defp write(node_id) do
+    %{
+      "role" => "current",
+      "session" => uuid(node_id),
+      "param" => "target",
+      "path" => "",
+      "value" => "3.5"
+    }
+  end
+
+  defp type_setpoint(view, node_id) do
+    render_change(view, "sv_validate", %{
+      "role" => "current",
+      "session" => uuid(node_id),
+      "param" => "target",
+      "path" => "",
+      "value" => "3.25"
+    })
+  end
+
+  # the events pushed to the page so far, which a test process gets as messages
+  defp flush_push_events(%{proxy: {ref, _topic, _pid}} = view) do
+    render(view)
+
+    Stream.repeatedly(fn ->
+      receive do
+        {^ref, {:push_event, name, _payload}} -> name
+      after
+        0 -> nil
+      end
+    end)
+    |> Enum.take_while(& &1)
   end
 end

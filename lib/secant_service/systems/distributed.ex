@@ -17,7 +17,8 @@ defmodule SecantService.Systems.Distributed do
   `systems` property lists the merged systems by path, and its modules are
   the contributing nodes' modules, named `host:port/module`. Everything that
   reads one node (`SecantService.Systems`, the view matching) reads it
-  unchanged; `modules` leads from its module names back to the nodes.
+  unchanged; `modules` leads from its module names back to the nodes, and
+  `roles` from the path of every module role to the node providing it.
 
   ## Problems
 
@@ -48,6 +49,8 @@ defmodule SecantService.Systems.Distributed do
         }
 
   @type t :: %{
+          # added by `SecantServiceWeb.DistributedSystems`
+          optional(:sources) => %{acquisition: map(), activity: map()},
           root: String.t(),
           system: String.t(),
           version: non_neg_integer(),
@@ -56,20 +59,28 @@ defmodule SecantService.Systems.Distributed do
           similar: [String.t()],
           problems: [String.t()],
           node: map(),
-          modules: %{String.t() => {Topics.node_id(), struct()}}
+          modules: %{String.t() => {Topics.node_id(), struct()}},
+          roles: %{String.t() => Topics.node_id()}
         }
 
   @doc """
   The assemblies of `nodes` (`[{node_id, description}]`), one per root name,
   ordered by it, including those with a single contributor. Of several nodes
-  with one equipment id only the first by address takes part.
+  with one equipment id only one takes part: the first by address that is not
+  in `disconnected`, or the first if all are. A node whose address changed
+  keeps its services at the old one, where it is never connected again.
   """
-  @spec assemble([{Topics.node_id(), map()}]) :: [t()]
-  def assemble(nodes) do
+  @spec assemble([{Topics.node_id(), map()}], [Topics.node_id()]) :: [t()]
+  def assemble(nodes, disconnected \\ []) do
+    disconnected = MapSet.new(disconnected)
+
     parts =
       nodes
-      |> Enum.sort_by(fn {node_id, _} -> Topics.node_address(node_id) end)
+      |> Enum.sort_by(fn {id, _} ->
+        {MapSet.member?(disconnected, id), Topics.node_address(id)}
+      end)
       |> Enum.uniq_by(fn {node_id, node} -> node.equipment_id || node_id end)
+      |> Enum.sort_by(fn {node_id, _} -> Topics.node_address(node_id) end)
       |> Enum.map(&part/1)
 
     by_root =
@@ -81,9 +92,15 @@ defmodule SecantService.Systems.Distributed do
     by_root
     |> Enum.sort_by(fn {root, _} -> Systems.natural_key(root) end)
     |> Enum.map(fn {root, parts} ->
-      assembly(root, parts, spellings[String.downcase(root)] -- [root])
+      others = spellings[String.downcase(root)] -- [root]
+      assembly(root, parts, Enum.filter(others, &on_other_node?(by_root[&1], parts)))
     end)
   end
+
+  # whether two roots, declared by `parts` and `other_parts`, are on
+  # different nodes: one node may well have two names of its own
+  defp on_other_node?(other_parts, parts),
+    do: (other_parts ++ parts) |> Enum.uniq_by(& &1.node_id) |> length() > 1
 
   @doc "The name of a module in an assembly's virtual node."
   def module_name(node_id, module), do: Topics.node_address(node_id) <> "/" <> module
@@ -96,6 +113,7 @@ defmodule SecantService.Systems.Distributed do
     contained =
       for {_, entry} <- entries,
           {_role, target} <- entry.roles,
+          target != entry.local_name,
           not is_map_key(modules, target),
           into: MapSet.new(),
           do: target
@@ -111,7 +129,7 @@ defmodule SecantService.Systems.Distributed do
   end
 
   defp assembly(root, parts, other_spellings) do
-    acc = %{systems: %{}, modules: %{}, problems: []}
+    acc = %{systems: %{}, modules: %{}, roles: %{}, problems: []}
 
     acc =
       Enum.reduce(other_spellings, acc, fn other, acc ->
@@ -143,7 +161,8 @@ defmodule SecantService.Systems.Distributed do
         modules: for({name, {_id, module}} <- acc.modules, do: %{module | name: name}),
         custom_properties: %{"systems" => acc.systems}
       },
-      modules: acc.modules
+      modules: acc.modules,
+      roles: acc.roles
     }
   end
 
@@ -157,6 +176,8 @@ defmodule SecantService.Systems.Distributed do
     [{_, first} | _] =
       entries = Enum.map(sources, fn {part, name, _} -> {part, part.entries[name]} end)
 
+    # its place is taken before its subsystems, so that depth counts as well
+    acc = %{acc | systems: Map.put(acc.systems, path, %{})}
     acc = check_schema(acc, path, entries)
 
     # role => [{part, target, visited}], in the order of the nodes
@@ -166,10 +187,13 @@ defmodule SecantService.Systems.Distributed do
       end
       |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
 
-    acc = check_role_names(acc, path, Map.keys(roles))
+    acc = check_role_names(acc, path, roles |> Map.keys() |> Enum.sort())
 
     {targets, acc} =
       roles
+      # below a name with a `.` two systems could share a path, and the limit
+      # on their number would count them once
+      |> Enum.filter(fn {role, _} -> usable_name?(role) end)
       |> Enum.sort_by(fn {role, _} -> Systems.natural_key(role) end)
       |> Enum.flat_map_reduce(acc, fn {role, targets}, acc ->
         merge_role(acc, path <> "." <> role, role, targets)
@@ -208,7 +232,8 @@ defmodule SecantService.Systems.Distributed do
       %{module: [{part, target, _}]} ->
         name = module_name(part.node_id, target)
         modules = Map.put(acc.modules, name, {part.node_id, part.modules[target]})
-        {[{role, name}], %{acc | modules: modules}}
+        roles = Map.put(acc.roles, path, part.node_id)
+        {[{role, name}], %{acc | modules: modules, roles: roles}}
 
       %{module: [_, _ | _] = several} ->
         {[],

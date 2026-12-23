@@ -58,7 +58,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert has_element?(view, "#sv-current", "1.0")
       assert has_element?(view, "#sv-voltage", "1.0")
       # optional role `power` is not mapped: missing, and its part left out
-      assert has_element?(view, "#sv-power", "missing")
+      assert has_element?(view, ~s(#sv-power [data-part="absent"]))
       assert has_element?(view, "#sv-voltage-part")
       refute has_element?(view, "#sv-power-part")
       assert has_element?(view, ~s(#system-connection[data-connected="true"]))
@@ -803,10 +803,14 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       view = open_queue(ctx)
 
       # as `SystemView.run_command/4` sends them
-      send(view.pid, {:sv_command, "queue", "stop", nil})
-      send(view.pid, {:sv_command, "other", "_move", ~s({"ids": [], "position": 0})})
-      send(view.pid, {:sv_command, "queue", "_move", %{"ids" => [], "position" => 0}})
-      send(view.pid, {:sv_command, "queue", :_move, nil})
+      uuid = SecantService.NodeSupervisor.running_uuid(ctx.node_id)
+      move = ~s({"ids": [], "position": 0})
+      send(view.pid, {:sv_command, "queue", "stop", nil, uuid})
+      send(view.pid, {:sv_command, "other", "_move", move, uuid})
+      send(view.pid, {:sv_command, "queue", "_move", %{"ids" => [], "position" => 0}, uuid})
+      send(view.pid, {:sv_command, "queue", :_move, nil, uuid})
+      # one meant for the session before
+      send(view.pid, {:sv_command, "queue", "_move", move, Ecto.UUID.generate()})
 
       # a refusal starts no task: once the messages are handled, nothing can follow
       assert render(view) =~ mover(ctx)

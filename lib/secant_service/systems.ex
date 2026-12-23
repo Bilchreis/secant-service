@@ -85,10 +85,17 @@ defmodule SecantService.Systems do
   subsystem shared by two systems, or a cycle) is a leaf with `repeat?:
   true` and no modules or subsystems, so the tree stays as large as the
   property. Entries only reachable through a cycle are roots.
+
+  A subsystem several systems share is expanded under the first of them. The
+  roots named in `last` come after all others, so that what they share with
+  another is expanded there.
   """
-  def tree(node) do
+  def tree(node, last \\ []) do
     module_names = node |> module_names() |> MapSet.new()
-    entries = node |> entries() |> Enum.sort_by(&natural_key(&1.local_name))
+
+    entries =
+      node |> entries() |> Enum.sort_by(&{&1.local_name in last, natural_key(&1.local_name)})
+
     by_name = Map.new(entries, &{&1.local_name, &1})
 
     contained =
@@ -217,6 +224,38 @@ defmodule SecantService.Systems do
     else
       _ -> :error
     end
+  end
+
+  @max_paths 1_000
+
+  @doc """
+  The subsystems of the entry `local_name` of `node` by the role paths leading
+  to them, `%{role_path => local_name}`, as `resolve/3` resolves them; the
+  shortest 1000 at most, since shared subsystems multiply the paths.
+  """
+  def subsystem_paths(node, local_name) do
+    by_name = node |> entries() |> Map.new(&{&1.local_name, &1})
+    module_names = node |> module_names() |> MapSet.new()
+
+    below = fn {path, name, visited} ->
+      for {role, value} <- by_name[name].roles,
+          not String.contains?(role, "."),
+          not MapSet.member?(module_names, value),
+          is_map_key(by_name, value),
+          not MapSet.member?(visited, value),
+          do: {path ++ [role], value, MapSet.put(visited, value)}
+    end
+
+    if is_map_key(by_name, local_name),
+      do: subsystem_paths([{[], local_name, MapSet.new([local_name])}], below, %{}),
+      else: %{}
+  end
+
+  # level by level, `found` being what the levels above gave
+  defp subsystem_paths(level, below, found) do
+    next = level |> Stream.flat_map(below) |> Enum.take(@max_paths - map_size(found))
+    found = Enum.into(next, found, fn {path, name, _} -> {Enum.join(path, "."), name} end)
+    if next == [], do: found, else: subsystem_paths(next, below, found)
   end
 
   @doc "The system references (`Name:version`) of `node`'s `systems` property."
