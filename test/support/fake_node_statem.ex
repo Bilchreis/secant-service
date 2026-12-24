@@ -13,11 +13,13 @@ defmodule SecantService.FakeNodeStatem do
   node_id, request}`. Replies default to a successful one (a `change` echoes
   the decoded value) and can be set per kind (`set_reply/3`, a term or a
   1-arity function of the request), or held until `release/2`.
+
+  `SecantClient.NodeServices.stop/1` stops it like a real node.
   """
   use GenServer
 
   def start_link({node_id, state, opts}) do
-    GenServer.start_link(__MODULE__, {state, opts},
+    GenServer.start_link(__MODULE__, {node_id, state, opts},
       name: {:via, Registry, {SecantClient.Registry.NodeStatem, node_id}}
     )
   end
@@ -51,7 +53,10 @@ defmodule SecantService.FakeNodeStatem do
   defp via(node_id), do: {:via, Registry, {SecantClient.Registry.NodeStatem, node_id}}
 
   @impl true
-  def init({state, opts}) do
+  def init({node_id, state, opts}) do
+    # so `SecantClient.NodeServices.stop/1` stops this process
+    Registry.register(SecantClient.Registry.NodeServices, node_id, nil)
+
     {:ok,
      %{
        node_state: state,

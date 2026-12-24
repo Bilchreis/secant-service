@@ -114,7 +114,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#uuid-#{new.uuid}")
     refute has_element?(view, "#uuid-#{old.uuid}")
     # The tab of the shown node stays highlighted (compared by node, not uuid)
-    assert has_element?(view, "#node-tab-#{escape(topic(node_id))}.border-primary")
+    assert has_element?(view, "#node-tab-#{escape(topic(node_id))}[aria-current=true]")
 
     # A status update on a module that only exists in the new description
     refute has_element?(view, "#status-summary", "busy")
@@ -239,7 +239,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     view = open_dashboard(conn, path)
 
     view
-    |> element("#node-tabs button[aria-label^='Hide'][phx-value-pstopic='#{topic(node_id)}']")
+    |> element("#node-tabs button[aria-label='Hide Eq-#{elem(node_id, 1)}']")
     |> render_click()
 
     refute has_element?(view, "#node-tab-#{escape(topic(node_id))}")
@@ -248,7 +248,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert_patch(view, "/dashboard?node=#{URI.encode_www_form(topic(other_id))}")
     render_async(view)
 
-    assert has_element?(view, "#node-tab-#{escape(topic(other_id))}.border-primary")
+    assert has_element?(view, "#node-tab-#{escape(topic(other_id))}[aria-current=true]")
     assert has_element?(view, "#rail-flow")
     refute has_element?(view, "#node-tab-#{escape(topic(node_id))}")
     assert has_element?(view, "#hidden-nodes-btn")

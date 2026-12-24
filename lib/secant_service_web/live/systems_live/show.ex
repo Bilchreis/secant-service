@@ -26,9 +26,14 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   ## Navigation
 
-  Tabs above the header lead to the top-level systems of every node with
+  Tabs above the header lead to the top-level systems of the nodes with
   running services, most modules first, and a menu in the header to the
-  subsystems of the system on screen (`SecantServiceWeb.SystemNav`). The
+  subsystems of the system on screen (`SecantServiceWeb.SystemNav`). Nodes
+  with the same equipment id share a tab per system. It shows the node on
+  screen if that is one of them, and opens the node on screen while that is
+  connected, else a connected one, else the last to disconnect; a dropdown
+  opens the system on any of them. Nodes coming and going change the tabs,
+  never the system and node on screen. The
   page's own node is built from the description it loads, and the other nodes
   are read synchronously from `SecantServiceWeb.SystemNav.Cache` (ETS), so
   all cached tabs are in the first render and never pop in when navigating
@@ -36,8 +41,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   connect in its own `start_async({:nav_node, node_id}, …)` with a short
   timeout, so a slow node never delays the view or the other tabs.
   Afterwards `SecantService.Topics.system_nav/0` keeps other nodes' tabs
-  current across starts, stops and connection changes. The own node's tabs
-  stay whatever its services do. A definitions load re-mounts the page, which
+  current across starts, stops, connection changes and closed nodes. The own
+  node's tabs stay whatever its services do, also when it is closed. A definitions load re-mounts the page, which
   rebuilds everything.
 
   The task starter, the reader of current values and the write timeout can
@@ -86,6 +91,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:nav_others, %{})
       |> assign(:nav, [])
       |> assign(:nav_current, nil)
+      |> assign(:nav_address, nil)
 
     socket =
       case Topics.parse_node_address(address) do
@@ -130,17 +136,17 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             |> assign(:match, nil)
             |> assign(:sys, nil)
             |> assign(:status, :no_view)
-            |> assign_own_nav(node, views, connected?(node_id, node.uuid, 500))
+            |> assign_own_nav(node, views, connection(node_id, node.uuid, 500))
 
           match ->
-            connected = connected?(node_id, node.uuid)
+            connection = connection(node_id, node.uuid)
 
             sys =
               match
               |> Context.new(node)
               |> Map.put(:values, initial_values(match, values))
               |> Map.put(:poll_intervals, initial_poll_intervals(match, values))
-              |> Map.put(:writable?, connected)
+              |> Map.put(:writable?, connection.online?)
 
             socket
             |> assign(:node, node)
@@ -149,9 +155,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             |> assign(:sys, sys)
             |> assign(:index, index(match))
             |> assign(:poll_index, poll_index(match))
-            |> assign(:connected, connected)
+            |> assign(:connected, connection.online?)
             |> assign(:status, :ok)
-            |> assign_own_nav(node, views, connected)
+            |> assign_own_nav(node, views, connection)
         end
 
       {:error, _} ->
@@ -187,31 +193,32 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     assign(socket, :acq_cycles_uuid, next_uuid)
   end
 
-  defp connected?(node_id, uuid, timeout \\ 2_000),
-    do:
-      match?(
-        {:ok, %{uuid: ^uuid, state: :initialized}},
-        NodeControl.client_state(node_id, timeout)
-      )
+  defp connection(node_id, uuid, timeout \\ 2_000) do
+    case NodeControl.client_state(node_id, timeout) do
+      {:ok, client_state} -> SystemNav.connection(client_state, uuid)
+      :error -> SystemNav.connection(nil, uuid)
+    end
+  end
 
   ## Navigation
 
-  defp assign_own_nav(socket, node, views, connected) do
+  defp assign_own_nav(socket, node, views, connection) do
     address = Topics.node_address(socket.assigns.node_id)
 
     socket
-    |> assign(:nav_own, SystemNav.node_entries(address, node, views, connected))
+    |> assign(:nav_own, SystemNav.node_entries(address, node, views, connection))
     |> assign_nav()
   end
 
   # the tabs in order, and the one of the system on screen
   defp assign_nav(socket) do
     %{nav_own: own, nav_others: others, node_id: node_id} = socket.assigns
-    entries = SystemNav.sort(own ++ Enum.flat_map(others, fn {_id, {_uuid, e}} -> e end))
+    entries = own ++ Enum.flat_map(others, fn {_id, {_uuid, e}} -> e end)
     address = if node_id, do: Topics.node_address(node_id), else: socket.assigns.address
 
     socket
-    |> assign(:nav, entries)
+    |> assign(:nav_address, address)
+    |> assign(:nav, SystemNav.tabs(entries, address))
     |> assign(:nav_current, SystemNav.current(entries, address, socket.assigns.local_name))
   end
 
@@ -581,11 +588,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   def handle_info(_message, socket), do: {:noreply, socket}
 
   defp own_state_change(%{assigns: %{node: node}} = socket, state) when node != nil do
-    connected = Map.get(state, :state) == :initialized and Map.get(state, :uuid) == node.uuid
+    %{online?: connected} = connection = SystemNav.connection(state, node.uuid)
 
     socket =
       socket
-      |> assign(:nav_own, SystemNav.put_connected(socket.assigns.nav_own, connected))
+      |> assign(:nav_own, SystemNav.put_connection(socket.assigns.nav_own, connection))
       |> assign_nav()
 
     case socket.assigns.sys do
@@ -1240,7 +1247,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
       <%= if @status == :ok and @body do %>
         <div class="flex flex-col gap-4" id="system-view">
-          <Nav.system_tabs entries={@nav} current={@nav_current && @nav_current.key} />
+          <Nav.system_tabs
+            tabs={@nav}
+            current={@nav_current && @nav_current.key}
+            address={@nav_address}
+          />
           <%!-- kept in view below the top bar, however far the body scrolls --%>
           <header
             id="system-header"
@@ -1289,7 +1300,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           </section>
         </div>
       <% else %>
-        <Nav.system_tabs entries={@nav} current={@nav_current && @nav_current.key} />
+        <Nav.system_tabs
+          tabs={@nav}
+          current={@nav_current && @nav_current.key}
+          address={@nav_address}
+        />
         <div
           id="system-unavailable"
           class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"

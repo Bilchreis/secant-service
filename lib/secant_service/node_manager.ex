@@ -38,8 +38,20 @@ defmodule SecantService.NodeManager do
 
     * `{:node_services_ready, node_id, uuid}`
     * `{:node_services_stopped, node_id}`
+    * `{:node_closed, node_id}`: the client no longer has the node
 
-  so that LiveViews can reload the node description and values.
+  so that LiveViews can reload the node description and values, and drop a
+  node that is gone. Stopped services alone don't mean that: they may be about
+  to start again.
+
+  ## Closing nodes
+
+  The client keeps trying to reconnect to a node until it is told to stop.
+  `close_nodes/1` does that for nodes that are not connected. Asking a node's
+  state machine and stopping it can take seconds, so a task does it for
+  several nodes at a time; this process then stops the services of each,
+  archives its session and says that it is closed. The client goes first,
+  since services that stop while it still has the node are started again.
   """
   use GenServer
   require Logger
@@ -53,6 +65,9 @@ defmodule SecantService.NodeManager do
   @pubsub_name :secant_client_pubsub
   # Periodic safety-net sync; events (new node, description change) are the primary trigger
   @check_interval :timer.minutes(10)
+  # Asking a node for its state is only waiting, and one that is stuck in a
+  # handshake must not hold up the others
+  @state_concurrency 100
   @max_retry_interval :timer.minutes(1)
   # Services that ran this long after a restart start over at the short delay
   @stable_after :timer.minutes(1)
@@ -70,6 +85,25 @@ defmodule SecantService.NodeManager do
   def sync_nodes!(timeout \\ 60_000) do
     GenServer.call(__MODULE__, :sync_nodes, timeout)
   end
+
+  @doc """
+  Closes those of the nodes that are not connected (see `closable?/1`) when
+  their turn comes: no more attempts to connect, services stopped, session
+  archived. Returns at once; the caller is sent
+
+      {:nodes_closed, %{closed: [node_id], kept: [node_id]}}
+
+  when all are done. A node that is gone already counts as closed.
+  """
+  @spec close_nodes([SecantService.Topics.node_id()]) :: :ok
+  def close_nodes(node_ids), do: GenServer.cast(__MODULE__, {:close_nodes, node_ids, self()})
+
+  @doc """
+  Whether a node with this client state can be closed: it is disconnected, or
+  accepts the connection without answering the handshake.
+  """
+  def closable?(%{state: state}), do: state in [:disconnected, :could_not_initialize]
+  def closable?(_), do: false
 
   @impl true
   def init(opts) do
@@ -92,9 +126,24 @@ defmodule SecantService.NodeManager do
     {:reply, result, maybe_retry(result, state)}
   end
 
+  # From the task closing nodes: the client stopped this one. Discovery may
+  # have started it again since, as a new session.
+  def handle_call({:client_stopped, node_id, uuid}, _from, state) do
+    fun = if client_node?(node_id), do: &replace_session/2, else: &drop_node/2
+    {:reply, :ok, attempt(fn -> fun.(node_id, uuid) end, state)}
+  end
+
   @impl true
   def handle_cast(:sync_nodes, state) do
     {:noreply, attempt(&sync_all/0, state)}
+  end
+
+  def handle_cast({:close_nodes, node_ids, caller}, state) do
+    Task.Supervisor.start_child(SecantService.TaskSupervisor, fn ->
+      send(caller, {:nodes_closed, close_clients(node_ids)})
+    end)
+
+    {:noreply, state}
   end
 
   def handle_cast(_message, state) do
@@ -231,8 +280,10 @@ defmodule SecantService.NodeManager do
     state
   end
 
+  # `Registry.lookup/2` still finds a process that stopped a moment ago (the
+  # Registry unregisters asynchronously); `whereis_name/1` checks it is alive.
   defp client_node?(node_id) do
-    Registry.lookup(SecantClient.Registry.NodeStatem, node_id) != []
+    Registry.whereis_name({SecantClient.Registry.NodeStatem, node_id}) != :undefined
   end
 
   # Doubles while the services keep going down, so a node whose services
@@ -277,7 +328,7 @@ defmodule SecantService.NodeManager do
 
     NodeSupervisor.list_node_id_services()
     |> Enum.reject(&MapSet.member?(known, &1))
-    |> Enum.each(&retire_services/1)
+    |> Enum.each(&drop_node/1)
 
     current = for {_id, s} <- node_states, described?(s), into: MapSet.new(), do: s.uuid
     live = MapSet.union(current, NodeSupervisor.running_uuids())
@@ -396,11 +447,90 @@ defmodule SecantService.NodeManager do
     end
   end
 
-  defp retire_services(node_id) do
-    old_uuid = NodeSupervisor.running_uuid(node_id)
-    NodeSupervisor.stop_node_services(node_id)
-    if old_uuid, do: archive_record(old_uuid)
-    broadcast({:node_services_stopped, node_id})
+  # The client no longer has the node. `uuid` is the session it last reported,
+  # which has no services when they were down just then.
+  defp drop_node(node_id, uuid \\ nil) do
+    running = NodeSupervisor.running_uuid(node_id)
+
+    if running do
+      NodeSupervisor.stop_node_services(node_id)
+      broadcast({:node_services_stopped, node_id})
+    end
+
+    broadcast({:node_closed, node_id})
+    [running, uuid] |> Enum.uniq() |> Enum.reject(&is_nil/1) |> Enum.each(&archive_record/1)
+  end
+
+  # The client stopped the node and has it again. Its old session ends here and
+  # not with the next description: the new one may never get that far.
+  defp replace_session(node_id, uuid) do
+    if uuid != nil and NodeSupervisor.running_uuid(node_id) == uuid do
+      services = NodeSupervisor.get_services_pid(node_id)
+      NodeSupervisor.stop_node_services(node_id)
+      forget_services_down(node_id, services)
+      broadcast({:node_services_stopped, node_id})
+    end
+
+    if uuid, do: archive_record(uuid)
+    sync_node(node_id)
+  end
+
+  # Stopped on purpose while the client has the node: not to be taken for a
+  # crash, after which they are started again.
+  defp forget_services_down(node_id, pid) do
+    receive do
+      {{:services_down, ^node_id}, _ref, :process, ^pid, _reason} -> :ok
+    after
+      100 -> :ok
+    end
+  end
+
+  ## Closing, in a task
+
+  @close_concurrency 10
+
+  defp close_clients(node_ids) do
+    results =
+      node_ids
+      |> Enum.uniq()
+      |> Task.async_stream(&{&1, close_client(&1)},
+        max_concurrency: @close_concurrency,
+        ordered: false,
+        timeout: :infinity
+      )
+      |> Enum.map(fn {:ok, result} -> result end)
+
+    %{
+      closed: for({node_id, :closed} <- results, do: node_id),
+      kept: for({node_id, :kept} <- results, do: node_id)
+    }
+  end
+
+  # The node may have reconnected since the caller chose it. One that does not
+  # answer is in the middle of a handshake.
+  defp close_client(node_id) do
+    case fetch_node_state(node_id) do
+      {:ok, node_state} ->
+        if closable?(node_state), do: stop_client(node_id, node_state.uuid), else: :kept
+
+      :error ->
+        if client_node?(node_id), do: :kept, else: stop_client(node_id, nil)
+    end
+  end
+
+  defp stop_client(node_id, uuid) do
+    try do
+      SecantClient.NodeServices.stop(node_id)
+    catch
+      # it went down by itself at the same time
+      :exit, _reason -> :ok
+    end
+
+    GenServer.call(__MODULE__, {:client_stopped, node_id, uuid}, :infinity)
+    :closed
+  catch
+    # NodeManager went down: its next sync finds the node gone
+    :exit, _reason -> :closed
   end
 
   defp archive_record(uuid) do
@@ -461,6 +591,7 @@ defmodule SecantService.NodeManager do
     ])
     |> Task.async_stream(
       fn {node_id, pid} -> {node_id, get_state(pid)} end,
+      max_concurrency: @state_concurrency,
       timeout: timeout + 200,
       on_timeout: :kill_task,
       ordered: false

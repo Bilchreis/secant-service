@@ -11,7 +11,9 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
       equipment_id: "eq_#{name}",
       local_name: name,
       target: name,
-      connected?: connected?,
+      online?: connected?,
+      disconnected_at: nil,
+      state: if(connected?, do: :initialized, else: :disconnected),
       module_count: 1,
       members: [%{key: "#{address}/#{name}", local_name: name, depth: 0, view?: true}]
     }
@@ -325,6 +327,29 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     send(pid, {:node_services_stopped, a})
     assert_receive {:system_nav_removed, ^a}, 1_000
     assert {%{}, [^a]} = Cache.snapshot(table: table, list_running: fn -> [{a, "uuid-a"}] end)
+  end
+
+  test "keeps when a node disconnected, and forgets it once the node is back" do
+    a = {~c"127.0.0.1", 10_045}
+    topic_a = Topics.node_address(a)
+    at = ~U[2026-01-01 14:32:00Z]
+
+    %{pid: pid} =
+      start_cache(
+        list_running: fn -> [{a, "uuid-a"}] end,
+        reader: fn ^a -> {:ok, {"uuid-a", [entry(topic_a, "sys_a")]}} end
+      )
+
+    assert_receive {:system_nav_updated, ^a, _, _}, 1_000
+
+    lost = %{state: :disconnected, uuid: "uuid-a", disconnected_at: at}
+    send(pid, {:state_change, topic_a, lost})
+    assert_receive {:system_nav_updated, ^a, _, {"uuid-a", [entry]}}, 1_000
+    assert %{online?: false, disconnected_at: ^at} = entry
+
+    send(pid, {:state_change, topic_a, %{lost | state: :initialized, disconnected_at: nil}})
+    assert_receive {:system_nav_updated, ^a, _, {"uuid-a", [entry]}}, 1_000
+    assert %{online?: true, disconnected_at: nil} = entry
   end
 
   test "system_definitions prunes stopped nodes, broadcasts removals, and refreshes running nodes" do
