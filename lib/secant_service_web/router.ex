@@ -45,6 +45,7 @@ defmodule SecantServiceWeb.Router do
     live "/systems", SystemsLive.Index, :index
     live "/systems/:node/:local_name", SystemsLive.Show, :show
     live "/distributed/:path", SystemsLive.Show, :distributed
+    live "/distributed/:path/history", NodeBrowserLive.System, :distributed
     get "/export/parameter/:id", ExportController, :parameter
     get "/export/node/:uuid", ExportController, :node
     auth_routes AuthController, SecantService.Accounts.User, path: "/auth"

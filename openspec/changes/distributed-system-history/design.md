@@ -66,9 +66,10 @@ Then nodes that took each other's place are sorted out, by one order:
 
 1. recorded at `t`, and part of the system by then (`contributed_at`),
 2. recorded at `t`, but part of it only later,
-3. not recorded at `t`, the last recorded first.
+3. not recorded at `t`, but part of the system by then, the last recorded first,
+4. not recorded at `t`, and part of it only later, likewise.
 
-A node of a later class, or further down in class 3, is left out if a node before it has its address or one of its roles. Nodes left out in class 3 still hold their claims, so that a node replaced twice does not come back. Two nodes of class 1 with one role are both kept, and the page shows the problem. Of two at one address only the one that started last counts: assembling goes by address, and an interrupted span stays open for up to 45 s.
+A node of a later class, or further down in class 3 or 4, is left out if a node before it has its address or one of its roles. One of class 3 or 4 is also left out if another node had its address or one of its roles in any session after it ended, so that a node that was replaced does not come back when its replacement returns with less or is replaced itself. One that is left out keeps nobody else out. This needs the roles of those sessions too. There can be hundreds, so they are read together in two queries, without the descriptions, and kept. Two nodes of class 1 with one role are both kept, and the page shows the problem. A span ends when the next one starts at its address: assembling goes by address, and an interrupted span stays open for up to 45 s.
 
 *Not recorded* is said of a node whose last span ended more than 15 s before `t`. The end of a span is only known to a heartbeat (10 s) when the service was killed, and nodes switched off together end some seconds apart. Without this, the end of a run, where the page opens, would show nearly every node as off.
 
@@ -80,7 +81,7 @@ What nobody recorded cannot be told: whether a session that contributed was kept
 
 The page keeps what it needs to show the current sessions: their match, parameters and slots. While the choice of sessions for `t` stays the same, the read task gets only the parameter ids and the time, as today.
 
-When it changes, the task reads the descriptions that are missing with `SecNodes.get_sec_node/1` and assembles. The page keeps the current sessions' trimmed descriptions, and of every session it has seen the address and roles, which are small and are all the order above needs. So nothing large is copied on a scrub step, and there is no cache to limit. Moving back over a restart reads the earlier description again.
+When it changes, the task reads the roles that are missing, then the descriptions of the chosen sessions with `SecNodes.get_sec_node/1` and assembles. The page keeps the current sessions' trimmed descriptions, and of every session it has seen the address and roles, which are small and are all the order above needs. So nothing large is copied on a scrub step, and there is no cache to limit. Moving back over a restart reads the earlier description again.
 
 A session that no longer exists counts as not there. Any other failure ends the read, and the page keeps what it shows, as for readings today.
 

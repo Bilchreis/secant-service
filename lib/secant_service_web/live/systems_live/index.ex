@@ -161,6 +161,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
             <span class="font-semibold">{system.root}</span>
             <span class="text-xs text-muted">distributed</span>
             <span class="flex-1"></span>
+            <.history_link :if={system.known?} root={system.root} />
             <Nav.contributors listed={system} />
           </div>
           <div :if={system.conflict} class="px-4 py-3">
@@ -210,12 +211,23 @@ defmodule SecantServiceWeb.SystemsLive.Index do
                 {system.reference}
               </span>
               <span class="flex-1"></span>
+              <.history_link root={system.root} />
               <Nav.contributors listed={system} />
             </li>
           </ul>
         </section>
       </div>
     </Layouts.app>
+    """
+  end
+
+  attr :root, :string, required: true
+
+  defp history_link(assigns) do
+    ~H"""
+    <.link navigate={SystemNav.history_path(@root)} data-history={@root} class="btn btn-xs btn-ghost">
+      <.icon name="hero-clock-micro" class="size-4" /> History
+    </.link>
     """
   end
 

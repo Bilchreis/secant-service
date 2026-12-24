@@ -24,7 +24,8 @@ defmodule SecantServiceWeb.SystemView.Context do
       `%{node_id:, host:, port:, uuid:, equipment_id:}`; empty when all are
       on `node`. Read it with `node/2`.
     * `offline`: the role paths whose node is not connected while others of
-      the system are; `writable?` says whether any is, so ask
+      the system are, or in a historical view those whose node was not recorded
+      at the time shown; `writable?` says whether any is, so ask
       `SecantServiceWeb.SystemView.Widgets.writable?/2` for a role.
     * `locked?`: whether the system is in conflict
       (`SecantServiceWeb.DistributedSystems.lock/3`): nothing but `stop` is
@@ -123,9 +124,9 @@ defmodule SecantServiceWeb.SystemView.Context do
   nodes (`SecantServiceWeb.DistributedSystems.view/3`); `node` is the page's
   stand-in for the whole (`host`, `port`, `uuid`).
   """
-  def new_distributed(match, node) do
+  def new_distributed(match, node, opts \\ []) do
     %{
-      new(match, node)
+      new(match, node, opts)
       | nodes: match.nodes,
         acquisition_sources: match.sources.acquisition,
         activity_sources: match.sources.activity

@@ -105,7 +105,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       |> Enum.any?()
     end
 
-    test "every widget marks its last value, in a live view only" do
+    test "every widget marks its last value; in a historical view by the time shown" do
       widgets = [
         {&Widgets.sv_value/1, %{param: "value", path: "pressure"}},
         {&Widgets.sv_status/1, %{}},
@@ -124,6 +124,9 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
         assert offline?(fun, sys(offline: MapSet.new(["manifold"])), assigns), inspect(fun)
         refute offline?(fun, sys(offline: MapSet.new(["other"])), assigns), inspect(fun)
         refute offline?(fun, sys(mode: :historical, writable?: false), assigns), inspect(fun)
+        past = sys(mode: :historical, writable?: false, offline: MapSet.new(["manifold"]))
+        assert offline?(fun, past, assigns), inspect(fun)
+        refute offline?(fun, %{past | offline: MapSet.new(["other"])}, assigns), inspect(fun)
       end
     end
 
@@ -134,6 +137,12 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert text_of(d, "[data-offline]") =~ "1.2"
       assert [title] = d |> LazyHTML.query("[data-offline]") |> LazyHTML.attribute("title")
       assert title =~ "Node disconnected"
+
+      past = sys(mode: :historical, writable?: false, offline: MapSet.new(["manifold"]))
+      d = doc(&Widgets.sv_value/1, %{a | sys: past})
+      assert [title] = d |> LazyHTML.query("[data-offline]") |> LazyHTML.attribute("title")
+      assert title =~ "not recorded at this time"
+      refute title =~ "disconnected"
 
       d = doc(&Widgets.sv_status/1, %{sys: s, role: "manifold"})
       assert text_of(d, "[data-offline]") =~ "ramping"

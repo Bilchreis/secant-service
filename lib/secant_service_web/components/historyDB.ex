@@ -11,8 +11,8 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   (`SecantService.PlotDB.Activity`), pushed as `activity-chart-<id>` with the
   entry a report closed and the one now open, only when the state changes.
 
-  `offline`, the tooltip, marks the plot of a node that is disconnected; it
-  can change at any time and loads nothing.
+  `offline`, `{:live | :historical, tooltip}`, marks the plot of a node that
+  is disconnected or was not recorded at the time shown; it can change at any time and loads nothing.
   """
 
   use Phoenix.LiveComponent
@@ -950,7 +950,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           class="flex empty:hidden"
         >
         </div>
-        <.offline_mark :if={@offline} title={@offline} class="ml-2" />
+        <.offline_mark :if={@offline} offline={@offline} class="ml-2" />
         <span class="flex-1"></span>
         <%!-- "min/max per 15 min" or "every reading", filled by the chart hook --%>
         <span

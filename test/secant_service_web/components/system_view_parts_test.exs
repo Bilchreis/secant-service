@@ -225,6 +225,13 @@ defmodule SecantServiceWeb.SystemViewPartsTest do
       end
     end
 
+    test "in a run of several nodes, also before any was recorded" do
+      s = sys(mode: :historical, writable?: false)
+      s = %{s | node: %{host: "distributed", port: nil, uuid: "distributed"}, nodes: %{}}
+      assert [title | _] = tooltip(doc(:sv_value, %{sys: s, role: "sensor", param: "value"}))
+      assert title =~ "no node recorded by this time provides it"
+    end
+
     test "a role that is there, or that the view does not declare, is no such part" do
       for {name, assigns} <- @widgets,
           name not in [:sv_plot, :sv_sparkline],

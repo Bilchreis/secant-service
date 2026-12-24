@@ -162,6 +162,12 @@ defmodule SecantServiceWeb.SystemNav do
       else: ~p"/systems/#{address}/#{local_name}"
   end
 
+  @doc """
+  The page of the history of the distributed system at `path`, with `query`
+  (`at`, `from`, `to`).
+  """
+  def history_path(path, query \\ []), do: ~p"/distributed/#{path}/history?#{query}"
+
   @doc "The key of a system, unique across nodes: `address/local_name`."
   def key(address, local_name), do: address <> "/" <> local_name
 end

@@ -55,6 +55,10 @@ The recorded time of a distributed system SHALL be divided into runs. A run SHAL
 ### Requirement: The run of a time
 The page SHALL show the run that the time in its address belongs to: the last run that began at or before it, or the first run for an earlier time. A time after that run's end SHALL become its end. Without a time, or with one that cannot be read, the page SHALL show the end of the latest run. The end of a run SHALL be the end of its recording, and for one still recording the time the page was opened.
 
+#### Scenario: Address with an interval
+- **WHEN** an address has an interval, and no time or one that cannot be read
+- **THEN** the page shows the run of the interval's end, and for half an interval or a reversed one the latest run
+
 #### Scenario: Shared address
 - **WHEN** the user copies the address with the cursor at 18:10, and a node is recorded again later
 - **THEN** the address still opens the same state
@@ -131,6 +135,10 @@ A node not recorded at the chosen time SHALL give way to any node that took its 
 - **WHEN** A provided `x`, was replaced by B with `x` and `y`, and B was replaced by C with only `y`
 - **THEN** at the time of C, `x` is absent and not shown from A
 
+#### Scenario: Replacement that came back with less
+- **WHEN** A provided `x`, was replaced by B with `x` and `y`, and B came back with only `y`
+- **THEN** from then on `x` is absent and not shown from A
+
 #### Scenario: Copy that was accepted later
 - **WHEN** C was kept out from 18:00 because A provided its role, A was switched off and forgotten at 18:30, and C became part of the system then
 - **THEN** the view at 18:10 shows A
@@ -203,7 +211,7 @@ The live view of a remembered distributed system and its entry on the Systems pa
 - **THEN** there is no such link
 
 ### Requirement: Earlier sessions are found
-When a distributed system is first remembered, the service SHALL add the stored sessions that declare a top-level system of its name to the system's recorded sessions. This SHALL NOT change which nodes belong to the system. It SHALL NOT happen again while the system is remembered.
+When a distributed system is first remembered, the service SHALL add the stored sessions that declare a top-level system of its name to the system's recorded sessions. Sessions that began after the system was accepted SHALL NOT be added, also when the database took its record only later. This SHALL NOT change which nodes belong to the system. It SHALL NOT happen again while the system is remembered.
 
 #### Scenario: Recordings from before
 - **WHEN** `hotel1` was recorded for a week before the service remembered distributed systems, and its nodes connect after the update
@@ -220,3 +228,7 @@ When a distributed system is first remembered, the service SHALL add the stored 
 #### Scenario: Node that was kept out
 - **WHEN** a second potentiostat claims a role of `hotel1` after it was remembered, and the service is restarted later
 - **THEN** its sessions are not added to the history of `hotel1`
+
+#### Scenario: Node that was kept out while the database was off
+- **WHEN** `hotel1` is accepted while the database does not answer, a second potentiostat claims a role of it, and the database answers again
+- **THEN** the sessions of the second potentiostat are not added to the history of `hotel1`

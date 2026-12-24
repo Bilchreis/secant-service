@@ -344,7 +344,10 @@ defmodule SecantServiceWeb.DistributedSystems do
     do: {:noreply, sync(%{state | forgets: state.forgets ++ [{what, from}]})}
 
   @impl true
-  def terminate(_reason, %{db: {_what, task}}), do: Task.shutdown(task, @db_stop_ms)
+  # a task told to shut down ends at once, in the middle of a query
+  def terminate(_reason, %{db: {_what, task}}),
+    do: Task.yield(task, @db_stop_ms) || Task.shutdown(task, :brutal_kill)
+
   def terminate(_reason, _state), do: :ok
 
   @impl true
@@ -444,9 +447,12 @@ defmodule SecantServiceWeb.DistributedSystems do
     }
   end
 
-  # Of all its modules, also those that are in no system. A node that breaks
-  # this has no such plots, and is assembled all the same.
-  defp sources(node) do
+  @doc """
+  The acquisition and activity sources of a node, for `view/3`: of all its
+  modules, also those that are in no system. A node that breaks this has no
+  such plots, and is assembled all the same.
+  """
+  def sources(node) do
     keyed = fn sources -> Map.new(sources, fn {name, s} -> {{node.uuid, name}, s} end) end
 
     %{
@@ -472,8 +478,8 @@ defmodule SecantServiceWeb.DistributedSystems do
     end
   end
 
-  # Drop the large blobs no system needs
-  defp trim(node) do
+  @doc "`node` without the large blobs that no system needs."
+  def trim(node) do
     %{
       node
       | describe_message: nil,
@@ -625,8 +631,8 @@ defmodule SecantServiceWeb.DistributedSystems do
     several? = length(everyone.contributors) > 1
 
     cond do
-      several? and clashes(everyone) != [] ->
-        [{root, everyone, conflict(clashes(everyone), everyone, [], [])}]
+      several? and Distributed.clashes(everyone) != [] ->
+        [{root, everyone, conflict(Distributed.clashes(everyone), everyone, [], [])}]
 
       several? or everyone.similar != [] ->
         [{root, everyone, nil}]
@@ -657,7 +663,7 @@ defmodule SecantServiceWeb.DistributedSystems do
           do: {path, name, other}
 
     reasons =
-      clashes(everyone) ++
+      Distributed.clashes(everyone) ++
         for {path, name, other} <- Enum.sort(taken), name not in present do
           "#{path} belongs to #{name}, which is missing, and is provided by #{other}"
         end
@@ -672,14 +678,8 @@ defmodule SecantServiceWeb.DistributedSystems do
       assembly = assemble.(members)
       forget = for({_path, name, _other} <- taken, do: name) |> Enum.uniq() |> Enum.sort()
       conflict = conflict(reasons, everyone, Map.keys(known.nodes), forget)
-      [{root, assembly && %{assembly | problems: clashes(assembly)}, conflict}]
+      [{root, assembly && %{assembly | problems: Distributed.clashes(assembly)}, conflict}]
     end
-  end
-
-  # the problems that are more than another spelling of the name
-  defp clashes(assembly) do
-    assembly.problems --
-      Enum.map(assembly.similar, &Distributed.spelling_problem(assembly.root, &1))
   end
 
   defp conflict(reasons, everyone, belongs, forget) do

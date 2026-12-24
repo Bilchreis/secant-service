@@ -1871,11 +1871,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             >
               <.icon name="hero-squares-2x2-micro" class="size-4" /> Dashboard
             </.link>
-            <%!-- a recorded session is one node's: a distributed system has none --%>
             <.link
-              :if={!@distributed?}
+              :if={path = history_path(assigns)}
               id="open-history"
-              navigate={~p"/browse/node/#{@node.uuid}/systems/#{@match.local_name}"}
+              navigate={path}
               class="btn btn-xs btn-ghost"
             >
               <.icon name="hero-clock-micro" class="size-4" /> History
@@ -1915,11 +1914,26 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             <Nav.contributors listed={@listed} />
           </div>
           <.link navigate={~p"/systems"} class="btn btn-sm btn-ghost mt-3">All systems</.link>
+          <.link
+            :if={path = @distributed? && history_path(assigns)}
+            id="open-history"
+            navigate={path}
+            class="btn btn-sm btn-ghost mt-3"
+          >
+            <.icon name="hero-clock-micro" class="size-4" /> History
+          </.link>
         </div>
       <% end %>
     </Layouts.app>
     """
   end
+
+  # the recorded sessions are kept for a distributed system that is remembered
+  defp history_path(%{distributed?: true, listed: listed, local_name: path}),
+    do: if(listed && listed.known?, do: SystemNav.history_path(path))
+
+  defp history_path(%{node: node, match: match}),
+    do: ~p"/browse/node/#{node.uuid}/systems/#{match.local_name}"
 
   # the system in conflict: that of the page, or the one the node's is part of
   defp conflict_root(%{distributed?: true, local_name: path}), do: DistributedSystems.root(path)

@@ -38,8 +38,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
     * `nodes`: `%{x:, y:, series:, segment:}`, for each quantity the uuid of
       its node's session, whose writer a live load asks for readings not yet
       stored; nil for a historical plot;
-    * `offline`: the tooltip of the mark on the plot of a disconnected node,
-      else nil; a change of it loads nothing;
+    * `offline`: `{:live | :historical, tooltip}` for the mark on the plot of a
+      node that is disconnected or was not recorded, else nil; a change of it loads nothing;
     * `height`: in pixels.
   """
   use Phoenix.LiveComponent
@@ -619,7 +619,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
       role="img"
       aria-label={"#{@names.y} against #{@names.x}"}
     >
-      <.offline_mark :if={@offline} title={@offline} class="absolute top-1 left-1 z-10" />
+      <.offline_mark :if={@offline} offline={@offline} class="absolute top-1 left-1 z-10" />
       <div
         :if={@acquisition_eligible?}
         id={"data-source-#{@id}"}

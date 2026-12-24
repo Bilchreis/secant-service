@@ -91,6 +91,14 @@ defmodule SecantService.PlotDB.Gaps do
     end
   end
 
+  @doc """
+  When `span` (a map as in `from_spans/2`) was recorded, `{from_ms, to_ms}`,
+  an open one until `now` or, once stale, until it was last alive.
+  """
+  @spec interval(map, integer) :: {integer, integer}
+  def interval(%{started_at: s, alive_until: a, ended_at: e}, now),
+    do: {ms(s), elem(span_end(ms(a), ms(e), now, nil), 0)}
+
   @doc false
   # The gaps between `spans` (`{started_at, alive_until, ended_at,
   # end_reason}`, oldest first) that overlap the window.

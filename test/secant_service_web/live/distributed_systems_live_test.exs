@@ -137,7 +137,10 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     assert has_element?(view, "#sv-current", "1.0")
     assert has_element?(view, "#sv-voltage", "1.0")
     assert has_element?(view, ~s(#system-connection[data-connected="true"]))
-    refute has_element?(view, "#open-history")
+    # once it is remembered
+    eventually(fn ->
+      has_element?(view, ~s(#open-history[href="/distributed/HZB_magnet.X/history"]))
+    end)
 
     send_value_update(ctx.a, "dev", "value", [42.5, %{t: @t}])
     eventually(fn -> has_element?(view, "#sv-current", "42.5") end)
@@ -902,5 +905,33 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       end
     end)
     |> Enum.take_while(& &1)
+  end
+
+  test "its history is linked while it is remembered, and leads back while a node is there",
+       ctx do
+    start_a(ctx)
+    {:ok, index, _html} = live(ctx.conn, ~p"/systems")
+    link = ~s([data-history="HZB_magnet"][href="/distributed/HZB_magnet/history"])
+    # one node alone is no distributed system
+    refute has_element?(index, link)
+
+    start_b(ctx)
+    eventually(fn -> has_element?(index, link) end)
+
+    eventually(fn ->
+      match?({:ok, [_, _ | _]}, SecantService.DistributedSystems.recordings("HZB_magnet"))
+    end)
+
+    {:ok, history, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet.X/history")
+    assert has_element?(history, ~s(#open-live[href="/distributed/HZB_magnet.X"]))
+
+    stop(ctx.a)
+    stop(ctx.b)
+    eventually(fn -> has_element?(index, "#systems-off " <> link) end)
+    eventually(fn -> not has_element?(history, "#open-live") end)
+
+    {:ok, view, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet.X")
+    assert has_element?(view, "#system-unavailable")
+    assert has_element?(view, ~s(#open-history[href="/distributed/HZB_magnet.X/history"]))
   end
 end

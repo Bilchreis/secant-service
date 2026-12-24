@@ -304,6 +304,22 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
       refute_received {:records, :remember, _}
     end
 
+    test "a stop lets the use of the database end that is under way" do
+      me = self()
+
+      records = SecantService.HeldRecords
+      Application.put_env(:secant_service, records, me)
+      SecantService.NodeCase.restart_distributed_systems(records)
+      assert_receive {:loading, task}
+      ref = Process.monitor(task)
+
+      stopping = Task.async(fn -> SecantService.NodeCase.restart_distributed_systems() end)
+      refute_receive {:DOWN, ^ref, _, _, _}, 100
+      send(task, :go)
+      assert_receive {:DOWN, ^ref, _, _, :normal}
+      assert {:ok, _} = Task.await(stopping)
+    end
+
     test "both sessions of a node with a new description are recorded", ctx do
       start(ctx.a, @current)
       start(ctx.b, @voltage)

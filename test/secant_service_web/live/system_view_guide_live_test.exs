@@ -236,7 +236,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
       )
 
     broadcast("state_change", {:state_change, topic(node_id), %{state | state: :disconnected}})
-    eventually(fn -> has_element?(view, "#slot-stop[disabled][title='Node disconnected']") end)
+    eventually(fn -> has_element?(view, "#slot-stop[disabled][title='Last value only']") end)
     # the other node goes on
     assert has_element?(view, "#system-connection", "partly connected")
     assert has_element?(view, "#slot-body form input[name=value]:not([disabled])")

@@ -30,7 +30,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   While the node of a role is disconnected (in a system spread over several
   nodes, others may not be), its widgets keep the last values but mark them:
   they are dimmed and hatched, with an icon and `data-offline`, and the
-  tooltip says so. A status loses its colour.
+  tooltip says so. A status loses its colour. The history of such a system
+  marks the roles of a node that was not recorded at the time shown.
 
   The widgets of an absent role keep their place without a value. They carry
   `data-part`: `absent`, drawn faintly, for an optional role, and `missing`,
@@ -63,6 +64,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   alias SecantServiceWeb.ValueFreshness
 
   @offline_title "Node disconnected, last value"
+  @unrecorded_title "Node not recorded at this time, last value before it"
   @locked_title "Locked: nodes of the system are in conflict"
 
   @typedoc """
@@ -120,7 +122,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
     * `:present`: a role the view declares there resolves;
     * `:offline`: as `:present`, but no such role has a connected node, so all
-      its values are the last ones (only in a live view);
+      its values are the last ones (in a historical view: no such role has a
+      node recorded at the time shown);
     * `:missing`: none resolves, and one of them is expected or was provided
       by a node that has left;
     * `:absent`: none resolves, and nothing says that one should.
@@ -174,6 +177,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       left != [] ->
         "“#{role}” is missing: its node #{left |> Enum.sort() |> Enum.join(", ")} has left"
 
+      sys.mode == :historical and distributed?(sys) ->
+        "“#{role}” is missing: no node recorded by this time provides it"
+
       sys.mode == :historical ->
         "“#{role}” is missing from this recording"
 
@@ -181,6 +187,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         "“#{role}” is missing: no connected node provides it"
     end
   end
+
+  defp distributed?(sys),
+    do: Map.get(sys.node, :uuid) == SecantServiceWeb.DistributedSystems.address()
 
   @doc """
   The address of the view of the subsystem in the role path `role`, or nil
@@ -234,7 +243,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   # why a control does nothing now, for its tooltip
   defp blocked(sys, role, command \\ nil) do
     cond do
-      offline?(sys, role) -> @offline_title
+      offline?(sys, role) -> offline_title(sys)
       command != "stop" and sys.mode == :live and Context.locked?(sys) -> @locked_title
       true -> nil
     end
@@ -248,11 +257,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   @doc """
-  Whether what is shown for `role` is only its last value: the view is live,
-  and the node of its module is not connected.
+  Whether what is shown for `role` is only its last value: the node of its
+  module is not connected or, in the history of a system spread over several
+  nodes, was not recorded at the time shown.
   """
-  def offline?(sys, role),
-    do: sys.mode == :live and present?(sys, role) and not Context.online?(sys, role)
+  def offline?(%{mode: :historical} = sys, role),
+    do: present?(sys, role) and MapSet.member?(Map.get(sys, :offline, MapSet.new()), role)
+
+  def offline?(sys, role), do: present?(sys, role) and not Context.online?(sys, role)
 
   @doc """
   The session of the node of `role`, which every control of a view's own that
@@ -400,7 +412,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           meta = widget_freshness(a.sys, role, a.param, shown)
           offline = offline?(a.sys, role)
           part = part(a.sys, role)
-          base_title = part.part_title || title(shown, offline)
+          base_title = part.part_title || title(shown, offline, a.sys)
 
           prepared =
             ValueFreshnessComponent.prepare(%{
@@ -570,7 +582,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         part = part(a.sys, role)
 
         base_title =
-          part.part_title || if(offline, do: @offline_title <> ": " <> text, else: text)
+          part.part_title || if(offline, do: offline_title(a.sys) <> ": " <> text, else: text)
 
         meta = widget_freshness(a.sys, role, a.param, nil)
 
@@ -1366,7 +1378,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           acquisition_source: acquisition_source,
           activity_source: module && source(a.sys, :activity_sources, role, module),
           plot_mode: a.sys.mode,
-          offline: offline?(a.sys, role),
+          offline: offline?(a.sys, role) && {a.sys.mode, offline_title(a.sys)},
           part: part(a.sys, role),
           cursor: if(a.sys.mode == :historical, do: a.sys.at),
           span: if(a.sys.mode == :historical, do: a.sys.span),
@@ -1390,7 +1402,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         plot_mode={@plot_mode}
         acquisition_source={@acquisition_source}
         activity_source={@activity_source}
-        offline={@offline && offline_title()}
+        offline={@offline}
         height={@height}
         class={@class}
       />
@@ -1467,13 +1479,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             if(a.param == "value", do: module && Module.get_parameter(module, "target")),
           at: if(a.sys.mode == :historical, do: a.sys.at),
           offline: offline?(a.sys, a.role),
+          offline_title: offline_title(a.sys),
           part: part(a.sys, a.role),
           id: sparkline_id(Context.node(a.sys, a.role).uuid, a.role, a.param)
         }
       end)
 
     ~H"""
-    <div :if={@value_param} class="contents" title={@offline && offline_title()}>
+    <div :if={@value_param} class="contents" title={@offline && @offline_title}>
       <.live_component
         module={SecantServiceWeb.Components.Sparkline}
         id={@id}
@@ -1582,7 +1595,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           offline:
             Enum.any?(resolved, fn {kind, quantity} ->
               quantity != nil and offline?(a.sys, xy_role(Map.fetch!(a, kind)))
-            end),
+            end) && {a.sys.mode, offline_title(a.sys)},
           part: xy_part(a.sys, [a.x, a.y]),
           missing:
             [{a.x, x}, {a.y, y}]
@@ -1607,7 +1620,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       window={@window}
       at={@at}
       nodes={@nodes}
-      offline={@offline && offline_title()}
+      offline={@offline}
       height={@height}
     />
     <.no_plot :if={!@plottable} id={@id} part={@part} height={@height} what={@missing} />
@@ -1714,7 +1727,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         meta = widget_freshness(a.sys, role, a.param, shown)
         offline = offline?(a.sys, role)
         part = part(a.sys, role)
-        base_title = part.part_title || title(shown, offline)
+        base_title = part.part_title || title(shown, offline, a.sys)
 
         prepared =
           ValueFreshnessComponent.prepare(%{
@@ -1813,6 +1826,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           state: svg_state(shown, a.sys, role, a.param),
           offline: offline?(a.sys, role),
+          offline_title: offline_title(a.sys),
           blocked: states != nil && blocked(a.sys, role),
           part: part(a.sys, role),
           enabled:
@@ -1854,7 +1868,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     >
       <title :if={match?({:error, _}, @write)} id={@id <> "-feedback"}>{elem(@write, 1)}</title>
       <title :if={(@offline || @blocked) && not match?({:error, _}, @write)}>
-        {@blocked || offline_title()}
+        {@blocked || @offline_title}
       </title>
       <title :if={@part.part}>{@part.part_title}</title>
       {render_slot(@inner_block)}
@@ -1963,18 +1977,19 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp text({:none, _info}), do: "—"
   defp text(:missing), do: "missing"
 
-  defp offline_title, do: @offline_title
+  defp offline_title(%{mode: :historical}), do: @unrecorded_title
+  defp offline_title(_sys), do: @offline_title
 
   # in a control, where no icon fits
   defp part_word("absent"), do: "—"
   defp part_word(_part), do: "missing"
 
-  defp title(:missing, _offline), do: title(:missing)
+  defp title(:missing, _offline, _sys), do: title(:missing)
 
-  defp title(shown, true),
-    do: Enum.join([@offline_title | List.wrap(title(shown))], ": ")
+  defp title(shown, true, sys),
+    do: Enum.join([offline_title(sys) | List.wrap(title(shown))], ": ")
 
-  defp title(shown, false), do: title(shown)
+  defp title(shown, false, _sys), do: title(shown)
 
   defp title({:error, cls, msg}), do: "#{cls}: #{msg}"
   defp title(:missing), do: "Not available on this node"

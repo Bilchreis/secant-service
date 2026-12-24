@@ -104,4 +104,123 @@ defmodule SecantService.DistributedSystemsTest do
     assert {:ok, _, %{"a" => @t1} = last} = DistributedSystems.load()
     refute is_map_key(last, "b")
   end
+
+  describe "recordings/1" do
+    defp record(node, from, until), do: record_span!(node, from, until)
+
+    test "are the spans of its sessions, oldest first, with their node" do
+      [a, b, other] = [session("a"), generate(sec_node(equipment_id: "b", port: 7)), session("c")]
+      for {node, at} <- [{b, @t1}, {a, @t0}, {other, @t0}], do: record(node, at, @t1)
+      :ok = DistributedSystems.remember("hotel", known([{"a", []}]))
+
+      :ok =
+        DistributedSystems.remember(
+          "hotel",
+          known([{"a", []}], %{a.uuid => @t0, b.uuid => @t1})
+        )
+
+      assert {:ok, [first, second]} = DistributedSystems.recordings("hotel")
+      assert %{name: "a", address: "localhost:10800", contributed_at: @t0} = first
+      assert %{started_at: @t0, ended_at: @t1, uuid: uuid} = first
+      assert uuid == a.uuid
+      assert %{name: "b", address: "localhost:7"} = second
+    end
+
+    test "leave out a session while it is in the trash" do
+      a = session("a")
+      record(a, @t0, @t1)
+      :ok = DistributedSystems.remember("hotel", known([{"a", []}], %{a.uuid => @t0}))
+      a = a |> SecNodes.archive_sec_node!() |> SecNodes.trash_sec_node!()
+      assert {:ok, []} = DistributedSystems.recordings("hotel")
+      SecNodes.restore_sec_node!(a)
+      assert {:ok, [_]} = DistributedSystems.recordings("hotel")
+    end
+
+    test "of a system that is not remembered" do
+      assert DistributedSystems.recordings("hotel") == {:error, :unknown}
+    end
+  end
+
+  test "roots_of_session/1 names the systems it contributed to" do
+    [a, b] = [session("a"), session("b")]
+
+    for root <- ["other", "hotel"],
+        do: :ok = DistributedSystems.remember(root, known([{"a", []}], %{a.uuid => @t0}))
+
+    assert DistributedSystems.roots_of_session(a.uuid) == ["hotel", "other"]
+    assert DistributedSystems.roots_of_session(b.uuid) == []
+  end
+
+  test "roles/2 has the role paths of each session, without the other systems" do
+    a = declaring("a", %{"hotel" => %{"x" => "dev", "sub" => "part"}, "part" => %{"y" => "dev"}})
+    b = declaring("b", %{"other" => %{"z" => "dev"}})
+    gone = Ecto.UUID.generate()
+
+    assert DistributedSystems.roles("hotel", [a.uuid, b.uuid, gone]) ==
+             %{a.uuid => ["hotel.sub.y", "hotel.x"], b.uuid => []}
+  end
+
+  describe "earlier sessions" do
+    defp declaring(name, systems) do
+      systems =
+        Map.new(systems, fn {system, roles} ->
+          {system, %{"system" => "BatteryHotel:0", "modules" => roles}}
+        end)
+
+      node = generate(sec_node(equipment_id: name, custom_properties: %{"systems" => systems}))
+      generate(sec_module(sec_node_id: node.uuid, name: "dev"))
+      node
+    end
+
+    defp sessions, do: Session |> Ash.read!() |> Map.new(&{&1.sec_node_id, &1.contributed_at})
+
+    test "that declare the system are added with its first record, from when they began" do
+      a = declaring("a", %{"hotel" => %{"x" => "dev"}})
+      _other_name = declaring("b", %{"Hotel" => %{"x" => "dev"}})
+      # there it is only a part of another system
+      _part = declaring("c", %{"building" => %{"x" => "hotel"}, "hotel" => %{"y" => "dev"}})
+      _none = session("d")
+
+      :ok = DistributedSystems.remember("hotel", known([{"a", []}, {"b", []}]))
+      assert sessions() == %{a.uuid => a.inserted_at}
+      # which nodes belong to it stays as it is
+      assert {:ok, %{"hotel" => %{nodes: nodes}}, _} = DistributedSystems.load()
+      assert Map.keys(nodes) == ["a", "b"]
+    end
+
+    test "are not looked for again: a node that was kept out stays out" do
+      :ok = DistributedSystems.remember("hotel", known([{"a", []}]))
+      rival = declaring("rival", %{"hotel" => %{"x" => "dev"}})
+      :ok = DistributedSystems.remember("hotel", known([{"a", []}, {"b", []}]))
+      assert sessions() == %{}
+
+      # until it is forgotten
+      :ok = DistributedSystems.forget("hotel")
+      :ok = DistributedSystems.remember("hotel", known([{"a", []}]))
+      assert Map.keys(sessions()) == [rival.uuid]
+    end
+
+    test "end with the system's beginning, however late its first record is stored" do
+      a = declaring("a", %{"hotel" => %{"x" => "dev"}})
+      rival = declaring("rival", %{"hotel" => %{"x" => "dev"}})
+      assert DateTime.after?(rival.inserted_at, a.inserted_at)
+
+      # a joined first, and the rival came before the database took it
+      later = DateTime.add(rival.inserted_at, 1, :hour)
+      b = session("b")
+      sessions = %{a.uuid => a.inserted_at, b.uuid => later}
+      :ok = DistributedSystems.remember("hotel", known([{"a", []}, {"b", []}], sessions))
+      assert sessions() == sessions
+    end
+
+    test "that cannot be stored leave no record, so that they are tried again" do
+      declaring("a", %{"hotel" => %{"x" => "dev"}})
+      # fails after the system and the earlier session were inserted
+      broken = %{known([{"b", []}]) | nodes: %{"b" => %{address: nil, roles: []}}}
+      assert {:error, _} = DistributedSystems.remember("hotel", broken)
+      assert {count(System), count(Session)} == {0, 0}
+      :ok = DistributedSystems.remember("hotel", known([{"a", []}]))
+      assert {count(System), count(Session)} == {1, 1}
+    end
+  end
 end

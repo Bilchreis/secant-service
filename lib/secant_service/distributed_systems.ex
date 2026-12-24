@@ -4,7 +4,8 @@ defmodule SecantService.DistributedSystems do
   RFC-110): which nodes belong to each, and which sessions contributed.
 
   This is only the copy in the database. `SecantServiceWeb.DistributedSystems`
-  decides what is remembered, and is the only caller.
+  decides what is remembered, and is the only one to change it. The history of
+  a system reads its `recordings/1`.
   """
   use Ash.Domain, otp_app: :secant_service
 
@@ -12,6 +13,9 @@ defmodule SecantService.DistributedSystems do
   require Ash.Query
 
   alias SecantService.DistributedSystems.{Node, Session, System}
+  alias SecantService.Repo
+  alias SecantService.SecNodes
+  alias SecantService.Systems.Distributed
 
   @typedoc "`nodes` by name, `sessions` with the time they began to contribute."
   @type known :: %{
@@ -60,16 +64,92 @@ defmodule SecantService.DistributedSystems do
       group_by: [n.equipment_id, n.host, n.port],
       select: {n.equipment_id, n.host, n.port, max(r.alive_until)}
     )
-    |> SecantService.Repo.all()
+    |> Repo.all()
     |> Enum.reduce(%{}, fn {equipment_id, host, port, at}, acc ->
       at = DateTime.from_naive!(at, "Etc/UTC")
       Map.update(acc, equipment_id || "#{host}:#{port}", at, &Enum.max([&1, at], DateTime))
     end)
   end
 
+  @typedoc """
+  A stretch in which a session of a system was recorded: `name` and `address`
+  are those of its node, and `contributed_at` when the session became part of
+  the system. The rest as in `SecantService.SecNodes.RecordingSpan`.
+  """
+  @type recording :: %{
+          uuid: Ecto.UUID.t(),
+          name: String.t(),
+          address: String.t(),
+          contributed_at: DateTime.t(),
+          started_at: DateTime.t(),
+          alive_until: DateTime.t(),
+          ended_at: DateTime.t() | nil
+        }
+
+  @doc """
+  When the sessions of `root` were recorded, oldest first, without those in
+  the trash. `:unknown` when the system is not remembered.
+  """
+  @spec recordings(String.t()) :: {:ok, [recording()]} | {:error, :unknown | term()}
+  def recordings(root) do
+    case Repo.one(from s in System, where: s.root == ^root, select: s.id) do
+      nil -> {:error, :unknown}
+      id -> {:ok, recordings_of(id)}
+    end
+  rescue
+    error in [DBConnection.ConnectionError, Postgrex.Error] -> {:error, error}
+  end
+
+  defp recordings_of(system_id) do
+    from(s in Session,
+      join: n in SecNodes.SecNode,
+      on: n.uuid == s.sec_node_id,
+      join: r in SecNodes.RecordingSpan,
+      on: r.sec_node_id == n.uuid,
+      where: s.distributed_system_id == ^system_id and n.state != :trashed,
+      order_by: [r.started_at, r.id],
+      select: %{
+        uuid: n.uuid,
+        equipment_id: n.equipment_id,
+        host: n.host,
+        port: n.port,
+        contributed_at: s.contributed_at,
+        started_at: r.started_at,
+        alive_until: r.alive_until,
+        ended_at: r.ended_at
+      }
+    )
+    |> Repo.all()
+    |> Enum.map(fn %{host: host, port: port} = span ->
+      address = "#{host}:#{port}"
+
+      span
+      |> Map.drop([:host, :port, :equipment_id])
+      |> Map.merge(%{address: address, name: span.equipment_id || address})
+    end)
+  end
+
+  @doc "The names of the systems that the session `uuid` contributed to."
+  @spec roots_of_session(Ecto.UUID.t()) :: [String.t()]
+  def roots_of_session(uuid) do
+    Repo.all(
+      from s in Session,
+        join: d in System,
+        on: d.id == s.distributed_system_id,
+        where: s.sec_node_id == ^uuid,
+        order_by: d.root,
+        select: d.root
+    )
+  end
+
   @doc """
   Makes the record of `root` what is `known` of it: other nodes no longer
   belong to it, and its sessions are added to those recorded.
+
+  A system that had no record also gets the sessions stored earlier that
+  declare it, but none that began after the first of `known.sessions` became
+  part of it: those may be of nodes that were kept out, also when the record
+  could only be stored some time after.
   """
   @spec remember(String.t(), known()) :: :ok | {:error, term()}
   def remember(root, known) do
@@ -77,7 +157,10 @@ defmodule SecantService.DistributedSystems do
     names = Map.keys(known.nodes)
 
     transaction(fn ->
+      new? = not Ash.exists?(Ash.Query.filter(System, root == ^root))
       system = System |> Ash.Changeset.for_create(:remember, attrs) |> Ash.create!()
+      # first, as the first time that a session contributed counts
+      if new?, do: insert_all!(Session, earlier_sessions(root, known.sessions), system.id)
 
       Node
       |> Ash.Query.filter(distributed_system_id == ^system.id and name not in ^names)
@@ -94,7 +177,7 @@ defmodule SecantService.DistributedSystems do
       uuids = Map.keys(known.sessions)
 
       existing =
-        SecantService.SecNodes.SecNode
+        SecNodes.SecNode
         |> Ash.Query.filter(uuid in ^uuids)
         |> Ash.Query.select([:uuid])
         |> Ash.read!()
@@ -110,6 +193,51 @@ defmodule SecantService.DistributedSystems do
 
       :ok
     end)
+  end
+
+  # The stored sessions with a top-level system `root`, from their beginning on
+  defp earlier_sessions(root, sessions) do
+    declaring =
+      from(n in SecNodes.SecNode,
+        where: fragment("jsonb_exists(? -> 'systems', ?)", n.custom_properties, ^root)
+      )
+      |> begun_by(sessions |> Map.values() |> Enum.min(DateTime, fn -> nil end))
+      |> declarations()
+
+    for node <- declaring,
+        root in Distributed.roots(node),
+        do: %{sec_node_id: node.uuid, contributed_at: node.inserted_at}
+  end
+
+  defp begun_by(query, nil), do: query
+  defp begun_by(query, at), do: from(n in query, where: n.inserted_at <= ^at)
+
+  @doc """
+  The role paths of `root` that each of the sessions `uuids` provides, without
+  those that are gone.
+  """
+  @spec roles(String.t(), [Ecto.UUID.t()]) :: %{Ecto.UUID.t() => [String.t()]}
+  def roles(root, uuids) do
+    from(n in SecNodes.SecNode, where: n.uuid in ^uuids)
+    |> declarations()
+    |> Map.new(&{&1.uuid, Distributed.roles(&1, root)})
+  end
+
+  # of a session only what says which systems it declares
+  defp declarations(query) do
+    fields = [:uuid, :equipment_id, :host, :port, :inserted_at, :custom_properties]
+    nodes = Repo.all(from n in query, select: map(n, ^fields))
+    uuids = Enum.map(nodes, & &1.uuid)
+
+    modules =
+      from(m in SecNodes.Module,
+        where: m.sec_node_id in ^uuids,
+        select: {m.sec_node_id, map(m, [:name])}
+      )
+      |> Repo.all()
+      |> Enum.group_by(&elem(&1, 0), &elem(&1, 1))
+
+    Enum.map(nodes, &Map.put(&1, :modules, modules[&1.uuid] || []))
   end
 
   @doc "The node `name` no longer belongs to `root`."
@@ -139,7 +267,7 @@ defmodule SecantService.DistributedSystems do
   end
 
   defp transaction(fun) do
-    case SecantService.Repo.transaction(fun) do
+    case Repo.transaction(fun) do
       {:ok, :ok} -> :ok
       {:error, reason} -> {:error, reason}
     end

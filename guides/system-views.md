@@ -15,6 +15,9 @@ Every view comes in two forms, rendered by the same body:
     any recorded session, including one still recording, read-only, at a
     moment chosen on a timeline.
 
+Systems [spread over several nodes](#systems-spread-over-several-nodes) have
+addresses of their own for both.
+
 The *Systems* page (`/systems`) lists the systems of all connected nodes,
 subsystems collapsed under the systems containing them, and links each one
 that has a view. The node headers on the dashboard and in the data browser
@@ -178,7 +181,8 @@ colour. A value drawn without a widget, and a component's own controls,
 should follow the same rules. Ask per role:
 
   * `offline?(@sys, role)`: what is shown for the role is only the last value
-    of a disconnected node (never in a historical view);
+    of a disconnected node or, in the history of a system spread over several
+    nodes, of one that was not recorded at the time shown;
   * `writable?(@sys, role)`: something can be written to the role now.
     `@sys.writable?` is not enough for that: it says that *some* node of the
     system is connected, and a system can be spread over several.
@@ -392,7 +396,7 @@ defmodule HZB.Systems.BatterySlot do
       phx-value-session={session(@sys, @role)}
       phx-value-command="stop"
       disabled={not writable?(@sys, @role)}
-      title={offline?(@sys, @role) && "Node disconnected"}
+      title={offline?(@sys, @role) && "Last value only"}
     >
       Stop
     </button>
@@ -408,7 +412,8 @@ The widgets do this by themselves.
 
 A body that needs to know can ask `part_state(@sys, role)`: `:present`,
 `:offline` (there, but only with the last values), `:missing` or `:absent`.
-Recorded sessions follow the same rules, except that nothing is `:offline`.
+Recorded sessions follow the same rules, except that nothing is `:offline` in
+the history of a single node.
 
 To leave an absent part out altogether, ask
 `SecantServiceWeb.SystemView.Widgets.present?/2`. That suits a list of
@@ -453,7 +458,7 @@ end
 `subsystem_path(@sys, role)` gives the address of the view of the subsystem
 in a role path, for a card that opens the subsystem it shows. In a live view
 that is the subsystem's live view, in a historical view the one of the same
-recording at the time shown. It is nil for a role that leads to no subsystem
+recording, or of the same distributed system, at the time shown. It is nil for a role that leads to no subsystem
 or to one without a view.
 
 ```elixir
@@ -543,8 +548,8 @@ writes and commands go by the node of each module.
     is remembered again.
   * Whether all roles a schema requires are there is not checked here;
     secop-checker checks several descriptions together.
-  * There is no historical view of the assembled system yet. A recorded
-    session belongs to one node and shows that node's part.
+  * Its past is at `/distributed/<root>/history`, assembled as it was then;
+    see [The history of a distributed system](#the-history-of-a-distributed-system).
 
 **Root names must be unique in a deployment**, like equipment ids: two
 unrelated nodes that both call a root `cryo` are taken for one system. If
@@ -709,6 +714,38 @@ session and marks the stretches that were not recorded.
 The body renders the recorded values exactly as it renders live ones;
 `@sys.mode` is `:historical` there, and `@sys.at` the time shown (Unix ms),
 should a body want to show it.
+
+### The history of a distributed system
+
+A recorded session belongs to one node. The history of a system spread over
+several nodes puts the sessions together: at `/distributed/<root>/history`,
+and for a subsystem at `/distributed/<root>.<role>/history`, the view is
+assembled from the descriptions and readings that its nodes had at the chosen
+time. No node needs to be running for it. The system's live view, its entry on
+the Systems page and the recordings of its nodes link there.
+
+  * **Runs**: the timeline spans a *run*, a time in which its nodes were
+    recorded without a common pause of an hour. A node that restarts, or the
+    service, does not end it. The header lists the runs and leads to the one
+    before and after. The address needs only the time to find its run.
+  * **Lanes** above the timeline show when each node was recorded. A line marks
+    where another session of the node begins, as when its description changed
+    or the service restarted, and each leads to that node's own recording.
+    Pauses too short to be seen are left out until the interval is shorter.
+  * **A node that was off** at the chosen time keeps its last values, marked as
+    not recorded, unless another took its address or one of its roles since.
+    One that was first recorded later in the run is absent until then.
+  * **No view**: where the parts of that time do not fit together, or a
+    required role was not there yet, the page says why. The timeline stays.
+  * **Plots** show one session of a node, on the time axis of the whole run,
+    and end where it does. With the cursor in the next session, they show that.
+  * Playback skips only what no node recorded.
+
+Only sessions that contributed to the system count, not those of a node that
+was kept out of a conflict. When a system is first remembered, the sessions
+stored before that declare it are added, also after it was forgotten. A session
+in the trash is left out until it is restored, and one that was deleted for
+good is missing from its run.
 
 ## Keeping views fast
 

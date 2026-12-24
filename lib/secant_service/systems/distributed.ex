@@ -102,17 +102,34 @@ defmodule SecantService.Systems.Distributed do
   defp on_other_node?(other_parts, parts),
     do: (other_parts ++ parts) |> Enum.uniq_by(& &1.node_id) |> length() > 1
 
+  @doc """
+  The problems that are more than another spelling of the name: those of a
+  system that is remembered under it.
+  """
+  def clashes(assembly),
+    do: assembly.problems -- Enum.map(assembly.similar, &spelling_problem(assembly.root, &1))
+
   @doc "The problem of `root` with an other root in `similar`."
   def spelling_problem(root, other), do: "“#{root}” and “#{other}” differ only in letter case"
 
   @doc "The name of a module in an assembly's virtual node."
   def module_name(node_id, module), do: Topics.node_address(node_id) <> "/" <> module
 
-  defp part({node_id, node}) do
-    entries = node |> Systems.entries() |> Map.new(&{&1.local_name, &1})
-    modules = for %{name: name} = m when is_binary(name) <- node.modules || [], do: {name, m}
-    modules = Map.new(modules)
+  @doc "The names of the systems of `node` that no other system of it contains."
+  def roots(node), do: roots(entries(node), modules(node))
 
+  @doc "The paths of the module roles of the system `root` that `node` provides."
+  def roles(node, root) do
+    case Enum.find(assemble([{node_id(node), node}]), &(&1.root == root)) do
+      nil -> []
+      assembly -> Map.keys(assembly.roles)
+    end
+  end
+
+  @doc "The node id of a stored session."
+  def node_id(%{host: host, port: port}), do: {String.to_charlist(host), port}
+
+  defp roots(entries, modules) do
     contained =
       for {_, entry} <- entries,
           {_role, target} <- entry.roles,
@@ -121,13 +138,26 @@ defmodule SecantService.Systems.Distributed do
           into: MapSet.new(),
           do: target
 
+    entries |> Map.keys() |> Enum.reject(&MapSet.member?(contained, &1))
+  end
+
+  defp entries(node), do: node |> Systems.entries() |> Map.new(&{&1.local_name, &1})
+
+  defp modules(node) do
+    for %{name: name} = m when is_binary(name) <- node.modules || [], into: %{}, do: {name, m}
+  end
+
+  defp part({node_id, node}) do
+    entries = entries(node)
+    modules = modules(node)
+
     %{
       node_id: node_id,
       address: Topics.node_address(node_id),
       node: node,
       entries: entries,
       modules: modules,
-      roots: entries |> Map.keys() |> Enum.reject(&MapSet.member?(contained, &1))
+      roots: roots(entries, modules)
     }
   end
 
