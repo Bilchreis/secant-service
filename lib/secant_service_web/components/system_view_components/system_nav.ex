@@ -11,10 +11,12 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
 
   use SecantServiceWeb, :verified_routes
 
+  import SecantServiceWeb.Components.LocalTime
   import SecantServiceWeb.CoreComponents
 
   alias SecantService.Util
   alias SecantServiceWeb.DistributedSystems
+  alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.SystemView.Widgets
 
   attr :entries, :list, required: true, doc: "`SystemNav.node_entries/4` of every node, sorted"
@@ -26,7 +28,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
       <.link
         :for={entry <- @entries}
         id={"system-tab-" <> dom_id(entry.key)}
-        navigate={~p"/systems/#{entry.address}/#{entry.target}"}
+        navigate={SystemNav.view_path(entry.address, entry.target)}
         aria-current={if(entry.key == @current, do: "page")}
         title={tab_title(entry)}
         data-connected={to_string(entry.connected?)}
@@ -81,7 +83,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
             <.link
               id={"subsystem-" <> dom_id(member.key)}
               role="menuitem"
-              navigate={~p"/systems/#{@entry.address}/#{member.local_name}"}
+              navigate={SystemNav.view_path(@entry.address, member.local_name)}
               aria-current={if(member.local_name == @local_name, do: "page")}
               class={["font-mono", member.local_name == @local_name && "menu-active"]}
               style={indent(member.depth)}
@@ -106,11 +108,16 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
 
   attr :listed, :map, required: true, doc: "one of `DistributedSystems.list/0`"
 
-  @doc "The nodes a distributed system is assembled from, each leading to its dashboard."
+  @doc """
+  The nodes a distributed system is assembled from, each leading to its
+  dashboard, and those that are missing. One that is not connected can be
+  forgotten, and the system when no two are; the page needs
+  `SecantServiceWeb.SystemsLive.Forget` for that.
+  """
   def contributors(assigns) do
     ~H"""
     <ul class="flex flex-wrap items-center gap-1.5 text-[11px]" aria-label="Nodes" data-contributors>
-      <li :for={node <- @listed.contributors}>
+      <li :for={node <- @listed.contributors} class="inline-flex items-center">
         <.link
           navigate={~p"/dashboard?#{%{node: node.address}}"}
           title={"#{node.address}, #{if(node.connected?, do: "connected", else: "disconnected")}"}
@@ -127,6 +134,11 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
           />
           {node.equipment_id || node.address}
         </.link>
+        <.forget_node
+          :if={@listed.known? and not node.connected?}
+          root={@listed.root}
+          name={node.equipment_id || node.address}
+        />
       </li>
       <li
         :for={equipment_id <- @listed.missing}
@@ -135,9 +147,106 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         class="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2 py-0.5 font-mono text-muted"
       >
         <.icon name="hero-exclamation-triangle-micro" class="size-3 text-warning" />
-        {equipment_id} missing
+        <span>
+          {equipment_id} missing<span :if={@listed.last_seen[equipment_id]}>
+            since
+            <.local_time
+              id={"missing-since-" <> dom_id(@listed.root <> "/" <> equipment_id)}
+              at={@listed.last_seen[equipment_id]}
+            />
+          </span>
+        </span>
+        <.forget_node root={@listed.root} name={equipment_id} />
+      </li>
+      <li :if={forgettable?(@listed)}>
+        <button
+          type="button"
+          phx-click="forget_system"
+          phx-value-root={@listed.root}
+          data-forget-system={@listed.root}
+          data-confirm={"Forget #{@listed.root}? All recordings are kept. It comes back by itself once two connected nodes declare it."}
+          class="btn btn-xs btn-ghost font-normal text-muted"
+        >
+          Forget system
+        </button>
       </li>
     </ul>
+    """
+  end
+
+  # with two connected it would be remembered again at once
+  defp forgettable?(listed),
+    do: listed.known? and Enum.count(listed.contributors, & &1.connected?) < 2
+
+  attr :root, :string, required: true
+  attr :name, :string, required: true
+  attr :label, :string, default: nil
+
+  defp forget_node(assigns) do
+    ~H"""
+    <button
+      type="button"
+      phx-click="forget_node"
+      phx-value-root={@root}
+      phx-value-name={@name}
+      data-forget={@name}
+      data-confirm={"Forget #{@name}? It then no longer belongs to #{@root}. Its recordings are kept, and it belongs to it again once it connects with its part."}
+      title={"Forget #{@name}"}
+      aria-label={"Forget #{@name}"}
+      class={[
+        "btn btn-xs",
+        if(@label, do: "btn-outline", else: "btn-ghost btn-circle size-5 min-h-0")
+      ]}
+    >
+      {@label}
+      <.icon :if={!@label} name="hero-x-mark-micro" class="size-3" />
+    </button>
+    """
+  end
+
+  attr :conflict, :map, required: true, doc: "`t:DistributedSystems.conflict/0`"
+  attr :root, :string, required: true
+
+  @doc "Why a distributed system is locked, which nodes are concerned, and what ends it."
+  def conflict(assigns) do
+    %{parties: parties, belongs: belongs} = assigns.conflict
+    names = Enum.map(parties, & &1.name)
+    outsiders = if belongs == [], do: [], else: names -- belongs
+    assigns = assign(assigns, outsiders: outsiders, insiders: names -- outsiders)
+
+    ~H"""
+    <div
+      role="alert"
+      data-conflict={@root}
+      class="w-full rounded-box border border-error bg-error/10 px-4 py-3 text-left text-sm"
+    >
+      <p class="flex items-center gap-2 font-semibold">
+        <.icon name="hero-lock-closed-micro" class="size-4 shrink-0 text-error" />
+        {@root} is locked: its nodes contradict each other
+      </p>
+      <.problems problems={@conflict.reasons} max={3} />
+      <p :if={@outsiders != []} class="mt-2" data-outsiders>
+        <span class="font-mono">{Enum.join(@conflict.belongs, ", ")}</span>
+        {if(match?([_], @conflict.belongs), do: "belongs", else: "belong")} to it,
+        <span class="font-mono">{Enum.join(@outsiders, ", ")}</span>
+        {if(match?([_], @outsiders), do: "does", else: "do")} not.
+        Switch off what does not belong, or give its system another name.
+      </p>
+      <p :if={@outsiders == []} class="mt-2">
+        Correct or switch off one of <span class="font-mono">{Enum.join(@insiders, ", ")}</span>, or give
+        its system another name if it is not the same one.
+      </p>
+      <p
+        :for={name <- @conflict.forget}
+        class="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1"
+      >
+        <span>If <span class="font-mono">{name}</span> was replaced:</span>
+        <.forget_node root={@root} name={name} label={"Forget #{name}"} />
+      </p>
+      <p class="mt-1 text-muted">
+        Until then nothing but stop is sent from here. The nodes' dashboards still work.
+      </p>
+    </div>
     """
   end
 
@@ -195,14 +304,15 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   end
 
   attr :problems, :list, required: true
+  attr :max, :integer, default: 5
 
   @doc "Why the parts of a distributed system cannot be assembled: the first few reasons."
   def problems(assigns) do
-    assigns = assign(assigns, :more, length(assigns.problems) - 5)
+    assigns = assign(assigns, :more, length(assigns.problems) - assigns.max)
 
     ~H"""
     <ul class="mt-2 flex flex-col gap-1 text-left text-sm" data-problems>
-      <li :for={problem <- Enum.take(@problems, 5)} class="flex items-start gap-1.5">
+      <li :for={problem <- Enum.take(@problems, @max)} class="flex items-start gap-1.5">
         <.icon name="hero-exclamation-triangle-micro" class="mt-0.5 size-4 shrink-0 text-warning" />
         <span class="break-words">{problem}</span>
       </li>

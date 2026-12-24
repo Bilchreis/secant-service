@@ -11,13 +11,16 @@ defmodule SecantServiceWeb.SystemsLive.Index do
   Systems spread over several nodes (`SecantServiceWeb.DistributedSystems`)
   come first, assembled, with the nodes they are on; the parts of an
   assembled one are not listed again with their nodes. One whose parts do not
-  fit together shows why, and its parts stay with the nodes.
+  fit together shows why, and its parts stay with the nodes. Remembered ones
+  that no running node declares come last.
 
   Subsystems are collapsed under the systems containing them until those are
   expanded; which ones are expanded is kept per page, by node address and
   local name, so it survives nodes coming and going.
   """
   use SecantServiceWeb, :live_view
+
+  on_mount SecantServiceWeb.SystemsLive.Forget
 
   alias SecantService.NodeValues
   alias SecantService.Topics
@@ -110,7 +113,10 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         end
       end)
 
-    assign(socket, groups: groups, distributed: distributed)
+    {off, distributed} =
+      Enum.split_with(distributed, &(&1.contributors == [] and &1.conflict == nil))
+
+    assign(socket, groups: groups, distributed: distributed, off: off)
   end
 
   defp key(address, local_name), do: SystemNav.key(address, local_name)
@@ -157,9 +163,11 @@ defmodule SecantServiceWeb.SystemsLive.Index do
             <span class="flex-1"></span>
             <Nav.contributors listed={system} />
           </div>
-          <div :if={system.problems != []} class="px-4 py-3">
-            <p class="text-sm font-medium">The nodes' parts of this system do not fit together</p>
-            <Nav.problems problems={system.problems} />
+          <div :if={system.conflict} class="px-4 py-3">
+            <Nav.conflict conflict={system.conflict} root={system.root} />
+          </div>
+          <div :if={!system.conflict and system.problems ++ system.notices != []} class="px-4 py-3">
+            <Nav.problems problems={system.problems ++ system.notices} />
           </div>
           <.system_rows
             :if={system.problems == []}
@@ -179,6 +187,32 @@ defmodule SecantServiceWeb.SystemsLive.Index do
             <span class="font-mono text-xs text-muted">{group.address}</span>
           </div>
           <.system_rows address={group.address} rows={group.rows} expanded={@expanded} />
+        </section>
+
+        <section :if={@off != []} id="systems-off" class="rounded-box border border-line bg-base-100">
+          <div class="flex items-baseline gap-2 border-b border-line px-4 py-2.5">
+            <span class="font-semibold">Off</span>
+            <span class="text-xs text-muted">distributed systems without a running node</span>
+          </div>
+          <ul class="divide-y divide-line">
+            <li
+              :for={system <- @off}
+              id={"system-off-" <> Base.encode16(system.root, case: :lower)}
+              class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5"
+            >
+              <.link
+                navigate={SystemNav.view_path(DistributedSystems.address(), system.root)}
+                class="link link-hover font-mono font-semibold"
+              >
+                {system.root}
+              </.link>
+              <span class="rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
+                {system.reference}
+              </span>
+              <span class="flex-1"></span>
+              <Nav.contributors listed={system} />
+            </li>
+          </ul>
         </section>
       </div>
     </Layouts.app>
@@ -236,7 +270,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         </div>
         <%= if row.view? do %>
           <.link
-            navigate={~p"/systems/#{@address}/#{row.local_name}"}
+            navigate={SystemNav.view_path(@address, row.local_name)}
             class="btn btn-sm btn-primary btn-outline"
             data-view-link
           >

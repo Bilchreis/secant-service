@@ -81,7 +81,11 @@ config :spark,
 config :secant_service,
   ecto_repos: [SecantService.Repo],
   generators: [timestamp_type: :utc_datetime],
-  ash_domains: [SecantService.SecNodes, SecantService.Accounts]
+  ash_domains: [
+    SecantService.SecNodes,
+    SecantService.DistributedSystems,
+    SecantService.Accounts
+  ]
 
 # Configures the endpoint
 config :secant_service, SecantServiceWeb.Endpoint,

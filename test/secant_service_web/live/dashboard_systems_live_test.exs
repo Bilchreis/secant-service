@@ -72,7 +72,7 @@ defmodule SecantServiceWeb.DashboardSystemsLiveTest do
     view = open(ctx)
 
     assert has_element?(view, ~s(#open-system-view[href="#{at_node(ctx, "own1")}"]))
-    assert has_element?(view, ~s(#{shared("hotel1")}[href="/systems/distributed/hotel1"]))
+    assert has_element?(view, ~s(#{shared("hotel1")}[href="/distributed/hotel1"]))
     assert has_element?(view, shared("hotel1"), "hotel1")
 
     # in the list of systems, what is only in the part leads to the whole
@@ -80,7 +80,7 @@ defmodule SecantServiceWeb.DashboardSystemsLiveTest do
 
     assert has_element?(
              view,
-             ~s(#system-view-link-axis_hotel1[href="/systems/distributed/hotel1.X"])
+             ~s(#system-view-link-axis_hotel1[href="/distributed/hotel1.X"])
            )
   end
 
@@ -125,7 +125,7 @@ defmodule SecantServiceWeb.DashboardSystemsLiveTest do
     refute has_element?(open(ctx), "[data-distributed]")
   end
 
-  test "a system moves to a part of its own when another node joins, and back", ctx do
+  test "a system moves to a part of its own when another node joins, until forgotten", ctx do
     start(ctx.a, Map.merge(@own, part(:hotel1, :current)))
     view = open(ctx)
 
@@ -138,8 +138,17 @@ defmodule SecantServiceWeb.DashboardSystemsLiveTest do
     refute has_element?(view, "#system-views-menu")
     assert has_element?(view, "#open-system-view")
 
-    # B returns without its part
+    # B returns without its part: the system is distributed all the same
     change_description(ctx.b, description(ctx.b, @own, @modules))
+
+    eventually(fn ->
+      hotel1 = Enum.find(DistributedSystems.list(), &(&1.root == "hotel1"))
+      {length(hotel1.contributors), hotel1.missing} == {1, []}
+    end)
+
+    assert has_element?(view, shared("hotel1"))
+
+    assert DistributedSystems.forget("hotel1") == :ok
     eventually(fn -> not has_element?(view, "[data-distributed]") end)
     assert has_element?(view, "#system-views-menu a#open-system-view-hotel1")
   end

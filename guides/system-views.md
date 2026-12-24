@@ -521,8 +521,8 @@ this: its role paths lead to modules wherever they are, and values, plots,
 writes and commands go by the node of each module.
 
   * The assembled system is on the Systems page and in the tabs once, at
-    `/systems/distributed/<root>`, and its subsystems at
-    `/systems/distributed/<root>.<role>`. `@sys.node` stands for the whole
+    `/distributed/<root>`, and its subsystems at
+    `/distributed/<root>.<role>`. `@sys.node` stands for the whole
     there; `SecantServiceWeb.SystemView.Context.node/2` gives a role's node.
   * A node's part has no view of its own: its address leads to the assembled
     system. **For a view of one node alone, declare a second root** on that
@@ -530,11 +530,17 @@ writes and commands go by the node of each module.
     modules, which then open as systems of that node.
   * When a node disconnects, its widgets keep their last values, marked; the
     others go on. When its services stop, its roles are absent and marked as
-    missing, and the system names the node as missing until it returns. The
-    service remembers that only until it restarts.
-  * Parts that contradict each other (two nodes provide one role, different
-    schemas, a missing target) are not assembled. The Systems page says why,
-    and lists each part with its node.
+    missing, and the system names the node as missing until it returns.
+  * A system that two nodes have declared once is **remembered**, also when the
+    service restarts: with one node left, or none, it is still a distributed
+    system at the same address. The Systems page lists those without a running
+    node last, under “Off”.
+  * A node that was retired is no longer missed once it is **forgotten**, with
+    the × beside its name on the system's page or the Systems page. “Forget
+    system” there does the same for a whole system while at most one of its
+    nodes is connected; if that one still declares it, it is a system of that
+    node again. Recordings are kept, and what is connected again with its part
+    is remembered again.
   * Whether all roles a schema requires are there is not checked here;
     secop-checker checks several descriptions together.
   * There is no historical view of the assembled system yet. A recorded
@@ -542,8 +548,28 @@ writes and commands go by the node of each module.
 
 **Root names must be unique in a deployment**, like equipment ids: two
 unrelated nodes that both call a root `cryo` are taken for one system. If
-their roles collide, neither is assembled and the Systems page names both
-nodes; if not, they are shown as one.
+their roles do not collide, they are shown as one.
+
+### Conflicts
+
+Nodes of a system are in conflict when two provide one role, also when one of
+them is disconnected or missing, when they declare different schemas or
+versions, or when a role leads to nothing. Then:
+
+  * The system's page, and those of every node's part of it, show a warning
+    with the reasons and the nodes. Every control is locked: nothing but `stop`
+    is sent. The dashboards of the nodes are not locked.
+  * A remembered system stays assembled from the nodes that belong to it, and
+    the parts of the others stay with their nodes. A system that is not
+    remembered yet, or whose own nodes contradict each other, is not assembled.
+
+It ends by itself, with what was typed still there, once the nodes agree:
+switch off the node that does not belong, or give its root another name. If it
+replaces a node that is off, forget that one; the warning has a button for it.
+
+A control of a view's own asks `Widgets.writable?/2`, and for a command
+`Widgets.runnable?/3`, whether it can be used: `sys.writable?` does not know of
+a conflict, though the page refuses what such a control sends.
 
 ## Views with state
 

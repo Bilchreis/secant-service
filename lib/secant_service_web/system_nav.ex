@@ -8,7 +8,10 @@ defmodule SecantServiceWeb.SystemNav do
   the tabs of the live view, each with the members of its subsystem menu.
   Everything here is pure.
   """
+  use SecantServiceWeb, :verified_routes
+
   alias SecantService.Systems
+  alias SecantServiceWeb.DistributedSystems
 
   @doc """
   The systems of `node` in the order of the Systems page: each subsystem after
@@ -147,6 +150,17 @@ defmodule SecantServiceWeb.SystemNav do
   @doc "Sets the node's connection state on its entries."
   def put_connected(entries, connected?),
     do: Enum.map(entries, &%{&1 | connected?: connected?})
+
+  @doc """
+  The page of the live view of the system `local_name` of the node at
+  `address`, or of the distributed system at that path for
+  `SecantServiceWeb.DistributedSystems.address/0`. The one place that knows.
+  """
+  def view_path(address, local_name) do
+    if address == DistributedSystems.address(),
+      do: ~p"/distributed/#{local_name}",
+      else: ~p"/systems/#{address}/#{local_name}"
+  end
 
   @doc "The key of a system, unique across nodes: `address/local_name`."
   def key(address, local_name), do: address <> "/" <> local_name

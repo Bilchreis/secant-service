@@ -31,14 +31,17 @@ defmodule SecantService.NodeCase do
     # Registered after the sandbox, so it runs before the sandbox is stopped
     on_exit(&stop_all_node_services/0)
 
-    forget_distributed_systems()
+    # what it remembers is read from the database of this test, and what it is
+    # storing ends before the sandbox does
+    on_exit(fn -> restart_distributed_systems(nil) end)
+    restart_distributed_systems(SecantService.DistributedSystems)
     start_supervised!({SecantService.NodeManager, periodic_sync: false})
     :ok
   end
 
-  # It remembers which nodes were part of a system, also those of other tests
-  # with systems of the same name.
-  defp forget_distributed_systems do
+  @doc "Restarts the process that assembles systems, with `records` as its database."
+  def restart_distributed_systems(records \\ SecantService.DistributedSystems) do
+    Application.put_env(:secant_service, :distributed_system_records, records)
     :ok = Supervisor.terminate_child(SecantService.Supervisor, DistributedSystems)
     {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, DistributedSystems)
   end

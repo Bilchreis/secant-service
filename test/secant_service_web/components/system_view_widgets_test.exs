@@ -146,6 +146,31 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     end
   end
 
+  test "while the system is locked every control is disabled and says so, but for stop" do
+    s = sys(locked?: true)
+
+    for {fun, assigns} <- [
+          {&Widgets.sv_input/1, %{param: "label"}},
+          {&Widgets.sv_toggle/1, %{param: "valve"}},
+          {&Widgets.sv_choice/1, %{param: "mode"}},
+          {&Widgets.sv_form/1, %{param: "value", inner_block: []}},
+          {&Widgets.sv_field/1, %{param: "value", path: "pressure"}}
+        ] do
+      d = doc(fun, Map.merge(%{sys: s, role: "manifold"}, assigns))
+      assert Enum.any?(LazyHTML.query(d, "[disabled][title^=Locked]")), inspect(fun)
+      assert Enum.empty?(LazyHTML.query(d, "[data-offline]")), inspect(fun)
+    end
+
+    d = doc(&Widgets.sv_svg_state/1, %{sys: s, role: "manifold", param: "valve", inner_block: []})
+    assert text_of(d, "title") =~ "Locked"
+    assert Enum.empty?(LazyHTML.query(d, "[phx-click]"))
+
+    assert Widgets.runnable?(s, "manifold", "stop")
+    refute Widgets.runnable?(s, "manifold", "go")
+    refute Widgets.writable?(s, "manifold")
+    refute Widgets.runnable?(sys(writable?: false), "manifold", "stop")
+  end
+
   describe "form fields" do
     defp field(sys, path),
       do: doc(&Widgets.sv_field/1, %{sys: sys, role: "manifold", param: "value", path: path})

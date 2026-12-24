@@ -55,10 +55,6 @@ Work starts from the prototype branch `rfc-110-distributed-systems`. Tasks marke
 - [x] 8.2 *(review)* Tabs: one per distributed system and per system of a node's own, none for parts, and shared subsystems under the node's own system. The prototype adds a tab for a part on screen: keep that only for a page that was open before the system was assembled; verify with tests for the new scenarios of `system-view-navigation`, including that the tabs are in the first render.
 - [x] 8.3 The button in the dashboard's node header in parts, updated when the distributed systems change, and the links in its list of systems leading to the assembled system; verify with dashboard tests for each scenario of "The dashboard leads to a node's own and its distributed systems".
 
-## 9. secop-checker
-
-- [ ] 9.1 Once the checker's branch is merged, pin the merged revision in `config/config.exs`; verify that a description with only a part of a system gives a warning and no error. If it is not merged by then, stop and ask instead of shipping a pin to a branch.
-
 ## 10. Final checks
 
 - [x] 10.1 With the dev server restarted by or in agreement with the user, open the hotel and a slot of the three SOTEX simulation nodes, stop one node and start it again; verify the button's parts on the dashboard, that no tab disappears when switching, the marks, the missing node and the return without a reload.
@@ -66,6 +62,7 @@ Work starts from the prototype branch `rfc-110-distributed-systems`. Tasks marke
 
 ## Workflow follow-up
 
+- The secop-checker pin stays on the branch `rfc-110-distributed-systems` for as long as this is an experiment (decided by the user). Merge the checker and pin the merged revision only once distributed systems are part of the SECoP specification, and before this goes into a release.
 - In sotex-potentiostats: declare a system of its own on each device node next to the hotel. Bring back `BatteryHotelTemperatureControl` and `BatteryHotelPressureControl`, which the prototype branch removed, and add one for the potentiostats. Their local names must be unique in the deployment.
 - In secant-systems: give these systems views. There are none yet.
 - In secant-systems: declare the parts a complete setup has as expected (in `BatteryHotelSlot` pressure and temperature, in `BatteryHotel` all parts of the slots), and tie the parts of the synoptic drawings to their roles with `sv_part` instead of leaving them out (`BatteryHotel`, `BatteryHotelSlot`, the ROCK-IT drawings). Test each view with every expected role left out in turn.

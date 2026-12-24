@@ -107,7 +107,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
     end)
   end
 
-  @slot "/systems/distributed/hotel1.slot1"
+  @slot "/distributed/hotel1.slot1"
 
   test "the tab stays current when only the open slot loses its view, then the hotel", ctx do
     for kind <- [:potentiostat, :temperature], do: start(ctx, kind)
@@ -121,7 +121,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
     assert has_element?(view, current, "hotel1")
 
     stop(ctx, :temperature)
-    eventually(fn -> DistributedSystems.list() == [] end)
+    assembled(0)
     eventually(fn -> has_element?(view, current <> "[data-connected=false]", "hotel1") end)
   end
 
@@ -291,7 +291,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
 
     start(ctx, :temperature)
     assembled(2)
-    {:ok, view, _html} = live(ctx.conn, "/systems/distributed/hotel1")
+    {:ok, view, _html} = live(ctx.conn, "/distributed/hotel1")
 
     {:ok, slot, _html} =
       view |> element("#open-slot1") |> render_click() |> follow_redirect(ctx.conn, @slot)

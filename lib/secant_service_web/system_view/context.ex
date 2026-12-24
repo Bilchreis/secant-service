@@ -26,6 +26,9 @@ defmodule SecantServiceWeb.SystemView.Context do
     * `offline`: the role paths whose node is not connected while others of
       the system are; `writable?` says whether any is, so ask
       `SecantServiceWeb.SystemView.Widgets.writable?/2` for a role.
+    * `locked?`: whether the system is in conflict
+      (`SecantServiceWeb.DistributedSystems.lock/3`): nothing but `stop` is
+      sent then.
     * `absent`: the declared role paths that lead to no module, each with why
       it is shown as it is: `:expected`, `:optional`, or `{:left, node}` for
       one that the node of this equipment id provided until it left. Read it
@@ -59,6 +62,7 @@ defmodule SecantServiceWeb.SystemView.Context do
             location: "sv",
             nodes: %{},
             offline: MapSet.new(),
+            locked?: false,
             absent: %{},
             subsystems: %{}
 
@@ -88,6 +92,7 @@ defmodule SecantServiceWeb.SystemView.Context do
           location: String.t(),
           nodes: %{String.t() => map()},
           offline: MapSet.t(String.t()),
+          locked?: boolean(),
           absent: %{String.t() => :expected | :optional | {:left, String.t()}},
           subsystems: %{String.t() => String.t()}
         }
@@ -141,7 +146,10 @@ defmodule SecantServiceWeb.SystemView.Context do
     end
   end
 
-  @doc "Whether the node of `role` can be written to now."
+  @doc "Whether the system is in conflict, and nothing but `stop` is sent."
+  def locked?(sys), do: Map.get(sys, :locked?, false)
+
+  @doc "Whether the node of `role` is connected, in a live view."
   def online?(sys, role),
     do: sys.writable? and not MapSet.member?(Map.get(sys, :offline, MapSet.new()), role)
 

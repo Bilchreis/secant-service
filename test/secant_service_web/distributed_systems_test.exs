@@ -1,8 +1,9 @@
 defmodule SecantServiceWeb.DistributedSystemsTest do
   @moduledoc """
   The process that assembles systems from the running nodes: which nodes it
-  knows, what it remembers of those that left, and that neither a slow node
-  nor a restart of the node runtime stops it.
+  knows, what it remembers of those that left, when it finds a conflict, and
+  that neither a slow node, the database nor a restart of the node runtime
+  stops it.
   """
   use SecantService.NodeCase, async: false
 
@@ -10,6 +11,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
 
   alias SecantService.NodeManager
   alias SecantService.NodeValues
+  alias SecantService.WatchedRecords
   alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.TestSystems.{PowerSupply, VectorMagnet}
 
@@ -36,10 +38,27 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     {:ok, a: unique_node_id(), b: unique_node_id(), c: unique_node_id()}
   end
 
-  # it starts anew and reads every node
-  defp restart do
-    :ok = Supervisor.terminate_child(SecantService.Supervisor, DistributedSystems)
-    {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, DistributedSystems)
+  # it starts anew, and reads every node and the records
+  defp restart, do: SecantService.NodeCase.restart_distributed_systems()
+
+  # with a database in which the functions `failing` fail
+  defp restart_watched(failing \\ []) do
+    WatchedRecords.watch(self(), failing)
+    SecantService.NodeCase.restart_distributed_systems(WatchedRecords)
+  end
+
+  # what is remembered is in the database
+  defp stored do
+    eventually(fn ->
+      state = :sys.get_state(DistributedSystems)
+      state.db == nil and state.stored == state.known
+    end)
+  end
+
+  defp heard(node_id, systems, client_state) do
+    raw = description(node_id, systems, @modules)
+    state = node_state(node_id, raw, NodeSupervisor.running_uuid(node_id))
+    broadcast("state_change", {:state_change, topic(node_id), %{state | state: client_state}})
   end
 
   defp start(node_id, systems) do
@@ -77,8 +96,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     [{slow, _}] = Registry.lookup(Registry.NodeValues, ctx.c)
     :sys.suspend(slow)
     restart()
-    magnet = contributed_by([ctx.a, ctx.b])
-    assert magnet.missing == []
+    contributed_by([ctx.a, ctx.b])
 
     :sys.resume(slow)
     contributed_by([ctx.a, ctx.b, ctx.c])
@@ -104,19 +122,11 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     stop(ctx.b)
     assert contributed_by([ctx.a]).left == %{"magnet.X.power" => name(ctx.b)}
 
-    # back without the system: it is one of node A alone
+    # back without the system: it no longer belongs, and nobody misses it
     start(ctx.b, %{})
-    eventually(fn -> magnet() == nil end)
-  end
-
-  test "a role that moved to another node is not gone", ctx do
-    start(ctx.a, @current)
-    start(ctx.b, @voltage)
-    contributed_by([ctx.a, ctx.b])
-    stop(ctx.b)
-    start(ctx.c, @voltage)
-    magnet = contributed_by([ctx.a, ctx.c])
-    assert {magnet.missing, magnet.left} == {[name(ctx.b)], %{}}
+    eventually(fn -> magnet().missing == [] end)
+    assert %{contributors: [_], left: left} = magnet()
+    assert left == %{}
   end
 
   test "a connected node takes the place of a disconnected one with its equipment id", ctx do
@@ -215,18 +225,19 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
 
     Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.distributed_systems())
     restart()
-    # what is left is a system of node A alone: the list stays empty
     assert_receive :distributed_systems, 1_000
   end
 
-  test "with its last node gone a system is not listed, but still known", ctx do
+  test "with its last node gone a system is still listed", ctx do
     start(ctx.a, @current)
     start(ctx.b, @voltage)
     contributed_by([ctx.a, ctx.b])
     stop(ctx.a)
     stop(ctx.b)
-    eventually(fn -> DistributedSystems.list() == [] end)
-    assert DistributedSystems.fetch("magnet") == :error
+    magnet = contributed_by([])
+    assert magnet.missing == Enum.sort([name(ctx.a), name(ctx.b)])
+    assert %{entry: nil, rows: [], conflict: nil, reference: "VectorMagnet:0"} = magnet
+    assert {:ok, ^magnet, nil} = DistributedSystems.fetch("magnet")
 
     start(ctx.b, @voltage)
     assert contributed_by([ctx.b]).missing == [name(ctx.a)]
@@ -245,7 +256,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     :ok = Supervisor.terminate_child(SecantService.Supervisor, SecantService.NodeRuntime)
     {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, SecantService.NodeRuntime)
     start_supervised!({NodeManager, periodic_sync: false})
-    eventually(fn -> DistributedSystems.list() == [] end)
+    contributed_by([])
     assert Process.whereis(DistributedSystems) == server
 
     for id <- [ctx.a, ctx.b], do: stop_supervised({SecantService.FakeNodeStatem, id})
@@ -263,5 +274,304 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     end)
 
     assert {:ok, _} = NodeValues.get_node_db(ctx.b)
+  end
+
+  describe "remembering" do
+    test "a node that is off is still missed after a restart of the service", ctx do
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      stop(ctx.b)
+      stored()
+      restart()
+
+      eventually(fn -> match?(%{missing: [_]}, magnet()) end)
+      magnet = contributed_by([ctx.a])
+      assert magnet.missing == [name(ctx.b)]
+      assert magnet.left == %{"magnet.X.voltage" => name(ctx.b)}
+
+      stop(ctx.a)
+      restart()
+      eventually(fn -> match?(%{contributors: [], missing: [_, _]}, magnet()) end)
+    end
+
+    test "a system of one node is not remembered", ctx do
+      restart_watched()
+      start(ctx.a, @current)
+      server = Process.whereis(DistributedSystems)
+      eventually(fn -> is_map_key(:sys.get_state(server).nodes, ctx.a) end)
+      assert {DistributedSystems.list(), :sys.get_state(server).known} == {[], %{}}
+      refute_received {:records, :remember, _}
+    end
+
+    test "both sessions of a node with a new description are recorded", ctx do
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      raw = %{description(ctx.a, @current, @modules) | description: "another"}
+      %{uuid: uuid} = change_description(ctx.a, raw)
+      assert_receive {:node_services_ready, _, ^uuid}, 5_000
+      eventually(fn -> uuid in Enum.map(magnet().contributors, & &1.uuid) end)
+      stored()
+      assert length(Ash.read!(SecantService.DistributedSystems.Session)) == 3
+    end
+
+    test "a node that disconnects and connects again causes no write", ctx do
+      restart_watched()
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      stored()
+      assert_received {:records, :remember, ["magnet", _]}
+
+      for {state, connected?} <- [disconnected: false, initialized: true] do
+        heard(ctx.b, @voltage, state)
+        eventually(fn -> DistributedSystems.complete?(magnet()) == connected? end)
+      end
+
+      stored()
+      refute_received {:records, :remember, _}
+    end
+
+    @tag :capture_log
+    test "a node that joins while the database is off is stored later", ctx do
+      restart_watched([:remember])
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      for _ <- 1..2, do: assert_receive({:records, :remember, _}, 1_000)
+      assert {:ok, known, _} = SecantService.DistributedSystems.load()
+      assert known == %{}
+
+      WatchedRecords.watch(self())
+      stored()
+      assert {:ok, %{"magnet" => %{nodes: nodes}}, _} = SecantService.DistributedSystems.load()
+      assert map_size(nodes) == 2
+    end
+
+    @tag :capture_log
+    test "a service that starts without the database assembles, and learns of the rest", ctx do
+      for {id, systems} <- [{ctx.a, @current}, {ctx.b, @voltage}, {ctx.c, @power}],
+          do: start(id, systems)
+
+      contributed_by([ctx.a, ctx.b, ctx.c])
+      stop(ctx.c)
+      stored()
+
+      restart_watched([:load])
+      assert contributed_by([ctx.a, ctx.b]).missing == []
+      assert DistributedSystems.forget_node("magnet", name(ctx.c)) == {:error, :unavailable}
+
+      WatchedRecords.watch(self())
+      eventually(fn -> magnet().missing == [name(ctx.c)] end)
+    end
+  end
+
+  describe "forgetting" do
+    setup ctx do
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      :ok
+    end
+
+    test "is refused for what is connected or not known", ctx do
+      assert DistributedSystems.forget_node("magnet", name(ctx.b)) == {:error, :connected}
+      assert DistributedSystems.forget("magnet") == {:error, :connected}
+      assert DistributedSystems.forget_node("magnet", "other") == {:error, :unknown}
+      assert DistributedSystems.forget("other") == {:error, :unknown}
+      assert contributed_by([ctx.a, ctx.b]).missing == []
+    end
+
+    test "a missing node is no longer named, until it is back", ctx do
+      stop(ctx.b)
+      contributed_by([ctx.a])
+      assert DistributedSystems.forget_node("magnet", name(ctx.b)) == :ok
+      assert %{missing: [], left: left} = magnet()
+      assert left == %{}
+      restart()
+      eventually(fn -> match?(%{missing: []}, magnet()) end)
+
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+    end
+
+    test "a disconnected node is left out until it is connected again", ctx do
+      heard(ctx.b, @voltage, :disconnected)
+      eventually(fn -> not DistributedSystems.complete?(magnet()) end)
+      assert DistributedSystems.forget_node("magnet", name(ctx.b)) == :ok
+      assert %{contributors: [%{node_id: id}], missing: []} = magnet()
+      assert id == ctx.a
+
+      heard(ctx.b, @voltage, :initialized)
+      assert DistributedSystems.complete?(contributed_by([ctx.a, ctx.b]))
+    end
+
+    test "a system with one node left is that node's own again", ctx do
+      stop(ctx.b)
+      contributed_by([ctx.a])
+      assert DistributedSystems.forget("magnet") == :ok
+      assert DistributedSystems.list() == []
+      assert DistributedSystems.fetch("magnet") == :error
+      assert {:ok, known, _} = SecantService.DistributedSystems.load()
+      assert known == %{}
+    end
+
+    test "a system whose nodes are all disconnected is gone, though they still run", ctx do
+      heard(ctx.a, @current, :disconnected)
+      heard(ctx.b, @voltage, :disconnected)
+      eventually(fn -> not Enum.any?(magnet().contributors, & &1.connected?) end)
+      assert DistributedSystems.forget("magnet") == :ok
+      assert DistributedSystems.list() == []
+    end
+
+    @tag :capture_log
+    test "fails when it cannot be stored, and then forgets nothing", ctx do
+      stop(ctx.b)
+      contributed_by([ctx.a])
+      stored()
+      restart_watched([:forget, :forget_node])
+      eventually(fn -> match?(%{missing: [_]}, magnet()) end)
+      assert DistributedSystems.forget_node("magnet", name(ctx.b)) == {:error, :unavailable}
+      assert DistributedSystems.forget("magnet") == {:error, :unavailable}
+      assert magnet().missing == [name(ctx.b)]
+    end
+  end
+
+  describe "a conflict" do
+    defp node_lock({host, port} = id, name) do
+      {:ok, node} = NodeValues.get_node_db(id)
+      DistributedSystems.lock("#{host}:#{port}", node, name)
+    end
+
+    test "leaves a remembered system to the nodes that belong to it", ctx do
+      start(ctx.a, @current)
+      own = %{system: "PowerSupply:0", modules: %{current: "dev"}}
+      start(ctx.b, Map.put(@voltage, :own, own))
+      before = contributed_by([ctx.a, ctx.b])
+      assert before.conflict == nil
+
+      start(ctx.c, @voltage)
+      eventually(fn -> magnet().conflict end)
+      magnet = contributed_by([ctx.a, ctx.b])
+      assert %{conflict: conflict, problems: [], entry: %{}} = magnet
+      assert [reason] = conflict.reasons
+      assert reason =~ "magnet.X.voltage"
+      assert conflict.belongs == Enum.sort([name(ctx.a), name(ctx.b)])
+      assert name(ctx.c) in Enum.map(conflict.parties, & &1.name)
+      assert conflict.forget == []
+
+      assert DistributedSystems.lock("distributed", nil, "magnet.X") == conflict
+      for id <- [ctx.a, ctx.b, ctx.c], do: assert(node_lock(id, "magnet") == conflict)
+      # a subsystem only the part has is locked with it, others are not
+      assert node_lock(ctx.b, "axis") == conflict
+      assert node_lock(ctx.b, "own") == nil
+      assert DistributedSystems.lock("distributed", nil, "other") == nil
+
+      stop(ctx.c)
+      eventually(fn -> magnet() == before end)
+      assert node_lock(ctx.a, "magnet") == nil
+    end
+
+    test "ends when the node that does not belong is switched off", ctx do
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      start(ctx.c, @voltage)
+      eventually(fn -> magnet().conflict end)
+
+      # its services go on
+      heard(ctx.c, @voltage, :disconnected)
+      eventually(fn -> magnet().conflict == nil end)
+      assert contributed_by([ctx.a, ctx.b]).problems == []
+      assert node_lock(ctx.c, "magnet") == nil
+
+      heard(ctx.c, @voltage, :initialized)
+      eventually(fn -> magnet().conflict end)
+    end
+
+    test "of two unrelated systems ends when one is switched off", ctx do
+      start(ctx.a, @voltage)
+      start(ctx.b, @voltage)
+      eventually(fn -> magnet() end)
+      heard(ctx.b, @voltage, :disconnected)
+      # what is left is a system of node A alone
+      eventually(fn -> magnet() == nil end)
+    end
+
+    test "of a system nobody remembers leaves no view", ctx do
+      start(ctx.a, @voltage)
+      start(ctx.b, @voltage)
+      eventually(fn -> magnet() end)
+      assert %{problems: [_], entry: nil, known?: false} = magnet()
+      assert %{belongs: [], forget: []} = magnet().conflict
+      assert node_lock(ctx.a, "magnet")
+    end
+
+    test "is what a node causes that provides a role of a missing one", ctx do
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      stop(ctx.b)
+      stored()
+      restart()
+      start(ctx.c, @voltage)
+
+      eventually(fn -> match?(%{conflict: %{}}, magnet()) end)
+      magnet = contributed_by([ctx.a])
+      assert magnet.conflict.forget == [name(ctx.b)]
+      assert [reason] = magnet.conflict.reasons
+      assert reason =~ name(ctx.b) and reason =~ name(ctx.c)
+
+      # it was replaced
+      assert DistributedSystems.forget_node("magnet", name(ctx.b)) == :ok
+      assert %{conflict: nil, missing: []} = contributed_by([ctx.a, ctx.c])
+    end
+
+    test "is what a node causes that provides a role of a disconnected one", ctx do
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      heard(ctx.b, @voltage, :disconnected)
+      start(ctx.c, @voltage)
+      eventually(fn -> magnet().conflict end)
+      assert magnet().conflict.forget == [name(ctx.b)]
+      contributed_by([ctx.a, ctx.b])
+
+      assert DistributedSystems.forget_node("magnet", name(ctx.b)) == :ok
+      assert contributed_by([ctx.a, ctx.c]).conflict == nil
+
+      # nor does it matter that a node outside is disconnected
+      heard(ctx.b, @voltage, :disconnected)
+
+      # the old one is back: now it is the one that does not belong
+      heard(ctx.b, @voltage, :initialized)
+      eventually(fn -> magnet().conflict end)
+      assert contributed_by([ctx.a, ctx.c]).conflict.forget == []
+    end
+
+    test "between the nodes that belong to a system leaves no view", ctx do
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      stop(ctx.b)
+      start(ctx.b, put_in(@voltage.magnet.system, "VectorMagnet:1"))
+      eventually(fn -> magnet().conflict end)
+      assert %{problems: [reason], entry: nil, known?: true, missing: []} = magnet()
+      assert reason =~ "VectorMagnet:1"
+
+      stop(ctx.b)
+      start(ctx.b, @voltage)
+      assert %{conflict: nil, problems: []} = contributed_by([ctx.a, ctx.b])
+    end
+
+    test "is not what another spelling of the name is", ctx do
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      start(ctx.c, %{Magnet: @power.magnet, axis: @power.axis})
+      eventually(fn -> magnet().notices != [] end)
+      assert %{conflict: nil, problems: [], entry: %{}} = contributed_by([ctx.a, ctx.b])
+    end
   end
 end

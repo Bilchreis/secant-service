@@ -378,7 +378,7 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       # A is slow while the page opens: its plots are those of an acquisition all the same
       [{slow, _}] = Registry.lookup(Registry.NodeValues, a)
       :sys.suspend(slow)
-      {:ok, view, _html} = live(conn, ~p"/systems/distributed/acq_shared")
+      {:ok, view, _html} = live(conn, ~p"/distributed/acq_shared")
       :sys.resume(slow)
       render_async(view, 6_000)
       plot_id = Widgets.plot_id(uuid_a, "u")

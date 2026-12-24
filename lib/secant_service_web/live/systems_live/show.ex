@@ -42,7 +42,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   ## Distributed systems
 
-  At `/systems/distributed/<path>` the page shows a system spread over
+  At `/distributed/<path>` the page shows a system spread over
   several nodes (`SecantServiceWeb.DistributedSystems`), `path` being its
   root name and the roles down to a subsystem (`hotel.slot1`). It follows
   every contributing node: their modules are told apart by
@@ -57,11 +57,18 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   was assembled stays, for the sake of what the user is doing on it, and links
   there.
 
+  While the nodes of a distributed system are in conflict, its page and those
+  of its nodes' parts are locked (`SecantServiceWeb.DistributedSystems.lock/3`):
+  they say why, and send nothing but `stop`. That is asked when a write is
+  entered and again right before it is sent.
+
   The task starter, the reader of current values and the write timeout can
   be replaced for tests (`:system_view_task_starter`, `:system_view_reader`,
   `:system_view_write_timeout_ms`).
   """
   use SecantServiceWeb, :live_view
+
+  on_mount SecantServiceWeb.SystemsLive.Forget
 
   require Logger
 
@@ -82,7 +89,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantServiceWeb.ValueFreshness
 
   @impl true
-  def mount(%{"node" => address, "local_name" => local_name}, _session, socket) do
+  def mount(%{"path" => path}, _session, socket),
+    do: mount_system(DistributedSystems.address(), path, socket)
+
+  def mount(%{"node" => address, "local_name" => local_name}, _session, socket),
+    do: mount_system(address, local_name, socket)
+
+  defp mount_system(address, local_name, socket) do
     socket =
       socket
       |> assign(:page_title, local_name)
@@ -105,8 +118,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:nav_others, %{})
       |> assign(:nav, [])
       |> assign(:nav_current, nil)
-      |> assign(:distributed?, address == DistributedSystems.address())
+      |> assign(:distributed?, socket.assigns.live_action == :distributed)
       |> assign(:listed, nil)
+      |> assign(:conflict, nil)
       |> assign(:sessions, %{})
       # the last context while the view cannot open, and the sessions whose
       # values are still awaited, with the readings that came meanwhile
@@ -152,10 +166,25 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
   end
 
-  defp load(%{assigns: %{distributed?: true}} = socket), do: load_distributed(socket)
+  defp load(%{assigns: %{distributed?: true}} = socket),
+    do: socket |> load_distributed() |> assign_conflict()
+
+  defp load(socket), do: socket |> load_node() |> assign_conflict()
+
+  # what locks the page now, if anything
+  defp assign_conflict(socket) do
+    conflict = conflict(socket)
+    sys = socket.assigns.sys
+    assign(socket, conflict: conflict, sys: sys && %{sys | locked?: conflict != nil})
+  end
+
+  defp conflict(socket) do
+    %{address: address, node: node, local_name: local_name} = socket.assigns
+    DistributedSystems.lock(address, node, local_name)
+  end
 
   # The node's description and current values, matched to the view
-  defp load(socket) do
+  defp load_node(socket) do
     node_id = socket.assigns.node_id
 
     case NodeValues.get_snapshot(node_id) do
@@ -214,7 +243,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     for {role_path, name} <- SecantService.Systems.subsystem_paths(node, local_name),
         is_map_key(views, name),
         into: %{},
-        do: {role_path, ~p"/systems/#{address}/#{name}"}
+        do: {role_path, SystemNav.view_path(address, name)}
   end
 
   # where the system on screen is in an assembled one, if it is only there as
@@ -228,7 +257,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp assign_assembled_path(socket), do: socket
 
   defp to_assembled(socket, path),
-    do: push_navigate(socket, to: ~p"/systems/#{DistributedSystems.address()}/#{path}")
+    do: push_navigate(socket, to: SystemNav.view_path(DistributedSystems.address(), path))
 
   # a page without a view on it has nothing to lose either
   defp leave_part(%{assigns: %{sys: nil, assembled: path}} = socket) when path != nil,
@@ -258,6 +287,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         |> follow([])
         |> assign(listed: nil, match: nil, body: nil, sys: nil, status: :unknown_node)
     end
+  end
+
+  # none of its nodes is running
+  defp assign_assembled(socket, _listed, nil, nil) do
+    socket
+    |> keep_context()
+    |> assign(match: nil, body: nil, sys: nil, lacking: nil, status: :off)
   end
 
   defp assign_assembled(socket, listed, assembly, nil) do
@@ -492,12 +528,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         socket |> assign_assembled_path() |> update_own_parts() |> leave_part()
       end
 
-    assign_nav(socket)
+    socket |> assign_conflict() |> assign_nav()
   end
 
   # and which of its subsystems have a view, for the links to them
   defp made_up_of(listed) do
     {
+      listed.root,
       Enum.map(listed.contributors, &{&1.node_id, &1.uuid}),
       listed.problems,
       listed.left,
@@ -963,13 +1000,14 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
     {:noreply,
      push_navigate(socket,
-       to: ~p"/systems/#{socket.assigns.address}/#{socket.assigns.local_name}",
+       to: SystemNav.view_path(socket.assigns.address, socket.assigns.local_name),
        replace: true
      )}
   end
 
   def handle_info({:sv_may_send, key, ref, from}, socket) do
-    send(from, {:sv_may_send, ref, may_send?(socket, key, ref)})
+    may_send = if conflict(socket), do: :locked, else: may_send?(socket, key, ref)
+    send(from, {:sv_may_send, ref, may_send})
     {:noreply, socket}
   end
 
@@ -1535,40 +1573,56 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   ## Sending
 
-  defp start_write(socket, target, key, job) do
-    sys = socket.assigns.sys
-    stop? = match?({:cmd, _, _, _, "stop"}, key)
+  @locked "Not sent: locked while the system's nodes are in conflict"
 
+  # refused before sending, by the page or by a client not yet initialised
+  @not_sent %{
+    unknown_current: "Not sent: the current value is unknown",
+    not_connected: "Not sent: node not connected",
+    uninitialized: "Not sent: node not connected",
+    locked: @locked,
+    expired: "Not sent: timed out"
+  }
+
+  defp start_write(socket, target, {:cmd, _, _, _, "stop"} = key, job) do
+    {socket, _ref} = send_write(socket, target, key, job)
+    socket
+  end
+
+  defp start_write(socket, target, key, job) do
     cond do
-      match?({:pending, _}, Map.get(sys.writes, target)) and not stop? ->
+      match?({:pending, _}, Map.get(socket.assigns.sys.writes, target)) ->
         socket
 
-      not stop? and not InFlight.claim(key) ->
+      conflict(socket) != nil ->
+        put_write(socket, target, {:error, @locked})
+
+      not InFlight.claim(key) ->
         put_write(socket, target, {:error, "Another change of this is still being sent"})
 
       true ->
-        ref = make_ref()
-        page = self()
-        Process.send_after(page, {:sv_write_timeout, target, key, ref}, write_timeout())
-
-        starter().(fn ->
-          result =
-            try do
-              job.(page, ref)
-            catch
-              kind, reason -> {:exception, Exception.format_banner(kind, reason)}
-            end
-
-          send(page, {:sv_write_result, target, key, ref, result})
-        end)
-
-        socket
-        |> put_write(target, {:pending, ref})
-        |> assign(
-          :locks,
-          if(stop?, do: socket.assigns.locks, else: Map.put(socket.assigns.locks, key, ref))
-        )
+        {socket, ref} = send_write(socket, target, key, job)
+        assign(socket, :locks, Map.put(socket.assigns.locks, key, ref))
     end
+  end
+
+  defp send_write(socket, target, key, job) do
+    ref = make_ref()
+    page = self()
+    Process.send_after(page, {:sv_write_timeout, target, key, ref}, write_timeout())
+
+    starter().(fn ->
+      result =
+        try do
+          job.(page, ref)
+        catch
+          kind, reason -> {:exception, Exception.format_banner(kind, reason)}
+        end
+
+      send(page, {:sv_write_result, target, key, ref, result})
+    end)
+
+    {put_write(socket, target, {:pending, ref}), ref}
   end
 
   # the result of a write is applied, and its lock released, only while it
@@ -1664,6 +1718,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     receive do
       {:sv_may_send, ^ref, true} -> :ok
       {:sv_may_send, ^ref, false} -> {:error, :expired}
+      {:sv_may_send, ^ref, :locked} -> {:error, :locked}
     after
       1_000 -> {:error, :expired}
     end
@@ -1682,27 +1737,19 @@ defmodule SecantServiceWeb.SystemsLive.Show do
          "Rejected by node: " <>
            Widgets.node_text(error_class) <> " " <> Widgets.node_text(error_message)}
 
-      {:error, :unknown_current} ->
-        {:error, "Not sent: the current value is unknown"}
-
       {:error, {:invalid_current, message}} ->
         {:error, "Not sent: the current value is invalid (#{message})"}
 
       {:error, {:invalid, message}} ->
         {:error, message}
 
-      # refused before sending: this page's session check, or a node not yet
-      # initialised
-      {:error, reason} when reason in [:not_connected, :uninitialized] ->
-        {:error, "Not sent: node not connected"}
-
       # the connection dropped or the node process ended while the request
       # waited: it may have been sent
       {:error, reason} when reason in [:disconnected, :not_found] ->
         {:error, "Connection lost — the value may or may not have been applied"}
 
-      {:error, :expired} ->
-        {:error, "Not sent: timed out"}
+      {:error, reason} when is_map_key(@not_sent, reason) ->
+        {:error, @not_sent[reason]}
 
       # raised while preparing the value, before anything was sent
       {:exception, banner} ->
@@ -1791,7 +1838,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             <.link
               :if={@assembled}
               id="open-assembled"
-              navigate={~p"/systems/#{DistributedSystems.address()}/#{@assembled}"}
+              navigate={SystemNav.view_path(DistributedSystems.address(), @assembled)}
               class="btn btn-xs btn-primary btn-outline"
               title="Other nodes provide parts of this system: open it with all of them"
             >
@@ -1834,6 +1881,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
               <.icon name="hero-clock-micro" class="size-4" /> History
             </.link>
             <Nav.contributors :if={@listed} listed={@listed} />
+            <Nav.conflict :if={@conflict} conflict={@conflict} root={conflict_root(assigns)} />
           </header>
           <section class="rounded-box border border-line bg-base-100 p-4">
             <.view_body body={@body} sys={@sys} />
@@ -1845,6 +1893,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           id="system-unavailable"
           class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"
         >
+          <Nav.conflict :if={@conflict} conflict={@conflict} root={conflict_root(assigns)} />
           <p class="font-semibold">{unavailable_title(@status, @local_name, @distributed?)}</p>
           <%= if @status == :no_view and @lacking do %>
             <Nav.lacking
@@ -1861,7 +1910,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           <% else %>
             <p class="mt-1 text-sm text-muted">{unavailable_text(@status, @distributed?)}</p>
           <% end %>
-          <Nav.problems :if={@status == :invalid} problems={@listed.problems} />
+          <Nav.problems :if={@status == :invalid and !@conflict} problems={@listed.problems} />
           <div :if={@listed} class="mt-3 flex justify-center">
             <Nav.contributors listed={@listed} />
           </div>
@@ -1871,6 +1920,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     </Layouts.app>
     """
   end
+
+  # the system in conflict: that of the page, or the one the node's is part of
+  defp conflict_root(%{distributed?: true, local_name: path}), do: DistributedSystems.root(path)
+
+  defp conflict_root(%{distributed: distributed, conflict: conflict}),
+    do: Enum.find_value(distributed, &(&1.conflict == conflict && &1.root))
 
   defp connection_text(true, _sys), do: "live"
   defp connection_text(false, %{writable?: true}), do: "partly connected"
@@ -1887,7 +1942,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   defp unavailable_title(:starting, _name, _distributed?), do: "The node is starting"
-  defp unavailable_title(:unknown_node, name, true), do: "#{name} is not on several nodes now"
+  defp unavailable_title(:unknown_node, name, true), do: "There is no distributed system #{name}"
+
+  defp unavailable_title(:off, name, _distributed?),
+    do: "No node of #{DistributedSystems.root(name)} is running"
+
   defp unavailable_title(:unknown_node, _name, _distributed?), do: "Node not connected"
 
   defp unavailable_title(:invalid, name, _distributed?),
@@ -1899,8 +1958,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp unavailable_text(:unknown_node, true),
     do:
-      "Fewer than two connected nodes have declared parts of it. If one still does, " <>
-        "it is listed with that node."
+      "Two connected nodes have to declare parts of it. If one does, it is listed with that node."
+
+  defp unavailable_text(:off, _), do: "The view opens by itself once enough of them are back."
 
   defp unavailable_text(:unknown_node, _), do: "No connected node has this address."
   defp unavailable_text(:invalid, _), do: "Each node's own part is listed with the node."

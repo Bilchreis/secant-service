@@ -12,6 +12,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   alias SecantServiceWeb.DashboardComponents
   alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.SECoPComponents
+  alias SecantServiceWeb.SystemNav
   require Logger
 
   alias SecantClient.NodeStatem
@@ -198,7 +199,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       for {local_name, _match} <- SecantServiceWeb.Systems.views(node),
           not is_map_key(assembled, local_name),
           into: %{},
-          do: {local_name, ~p"/systems/#{address}/#{local_name}"}
+          do: {local_name, SystemNav.view_path(address, local_name)}
 
     listed = Enum.filter(list, &({address, &1.root} in DistributedSystems.hidden([&1])))
 
@@ -211,7 +212,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       for {local_name, path} <- assembled,
           path in viewable,
           into: %{},
-          do: {local_name, distributed_path(path)}
+          do: {local_name, SystemNav.view_path(DistributedSystems.address(), path)}
 
     systems
     |> Map.put(:view_paths, Map.merge(own, moved))
@@ -219,12 +220,10 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       :distributed,
       for(
         %{root: root, entry: entry} <- listed,
-        do: %{root: root, path: entry && distributed_path(entry.target)}
+        do: %{root: root, path: entry && SystemNav.view_path(entry.address, entry.target)}
       )
     )
   end
-
-  defp distributed_path(path), do: ~p"/systems/#{DistributedSystems.address()}/#{path}"
 
   # The plotted parameter may be gone after a description change.
   defp drop_stale_plot_param(%{assigns: %{plot_param: nil}} = socket), do: socket

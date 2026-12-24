@@ -24,7 +24,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   Writing widgets send `sv_write` (and `sv_validate` while typing) and
   `sv_command` to the page, which checks and sends them (see
   `SecantServiceWeb.SystemsLive.Show`). They are disabled in a historical
-  view, while the node is disconnected and for read-only parameters.
+  view, while the node is disconnected, for read-only parameters and, but for
+  `stop`, while a system spread over several nodes is in conflict.
 
   While the node of a role is disconnected (in a system spread over several
   nodes, others may not be), its widgets keep the last values but mark them:
@@ -62,6 +63,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   alias SecantServiceWeb.ValueFreshness
 
   @offline_title "Node disconnected, last value"
+  @locked_title "Locked: nodes of the system are in conflict"
 
   @typedoc """
   The state of a part of the system (`part_state/2`): there, there with the
@@ -216,12 +218,27 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   @doc """
   Whether anything can be written to `role` now: the view is live, and the
-  role is there and its node connected. For a body's or component's own
-  controls: `sys.writable?` says no more than that some node of the system is
-  connected.
+  role is there, its node connected and the system not locked by a conflict.
+  For a body's or component's own controls: `sys.writable?` says no more than
+  that some node of the system is connected. For a command use `runnable?/3`.
   """
-  def writable?(sys, role),
+  def writable?(sys, role), do: reachable?(sys, role) and not Context.locked?(sys)
+
+  @doc "Whether `command` of `role` can be run now: `stop` also during a conflict."
+  def runnable?(sys, role, "stop"), do: reachable?(sys, role)
+  def runnable?(sys, role, _command), do: writable?(sys, role)
+
+  defp reachable?(sys, role),
     do: sys.mode == :live and present?(sys, role) and Context.online?(sys, role)
+
+  # why a control does nothing now, for its tooltip
+  defp blocked(sys, role, command \\ nil) do
+    cond do
+      offline?(sys, role) -> @offline_title
+      command != "stop" and sys.mode == :live and Context.locked?(sys) -> @locked_title
+      true -> nil
+    end
+  end
 
   @doc "Whether a write of `role`/`param` can be sent from this page now."
   def writable?(sys, role, param) do
@@ -738,6 +755,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           shown: lookup(a.sys, role, a.param, a.path),
           offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
           part: part(a.sys, role),
           enabled: writable?(a.sys, role, a.param),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
@@ -769,7 +787,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           aria-label={name(@field_label, @role_path, @path, @param)}
           value={@draft.text}
           placeholder={if @part.part, do: part_word(@part.part), else: placeholder(@shown)}
-          title={@offline && offline_title()}
+          title={@blocked}
           data-offline={@offline}
           disabled={not @enabled}
           autocomplete="off"
@@ -781,6 +799,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         <button
           type="submit"
           id={@id <> "-set"}
+          title={@blocked}
           disabled={not @enabled or match?({:pending, _}, @write)}
           class="btn btn-sm btn-primary join-item"
         >
@@ -816,6 +835,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           shown: shown,
           states: states,
           offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
           part: part(a.sys, role),
           on: on?(shown, states),
           write: Map.get(a.sys.writes, target(role, a.param, a.path)),
@@ -845,7 +865,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           aria-label={name(@label, @role_path, @path, @param)}
           aria-describedby={@label in [nil, ""] && @id <> "-state"}
           class="toggle toggle-sm toggle-primary"
-          title={@offline && offline_title()}
+          title={@blocked}
           data-offline={@offline}
           disabled={not @enabled or match?({:pending, _}, @write)}
           phx-click={@enabled && "sv_write"}
@@ -911,6 +931,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           missing: members == [],
           offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
           part: part(a.sys, role),
           options: options,
           current: current,
@@ -951,7 +972,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         id={@id <> "-select"}
         aria-label={name(@label, @role_path, @path, @param)}
         class="select select-sm"
-        title={@offline && offline_title()}
+        title={@blocked}
         data-offline={@offline}
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
@@ -992,8 +1013,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           found: command != nil,
           has_arg: command != nil and is_map(command.argument),
           offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role, a.command),
           part: part(a.sys, role),
-          enabled: command != nil and writable?(a.sys, role),
+          enabled: command != nil and runnable?(a.sys, role, a.command),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
           write: Map.get(a.sys.writes, target),
           session: Context.session(a.sys, role),
@@ -1022,7 +1044,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id <> "-arg"}
           value={@draft.text}
           placeholder="argument"
-          title={@offline && offline_title()}
+          title={@blocked}
           data-offline={@offline}
           disabled={not @enabled}
           class={["input input-sm join-item min-w-0 font-mono", @draft.error && "input-error"]}
@@ -1030,7 +1052,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         <button
           type="submit"
           id={@id <> "-run"}
-          title={@offline && offline_title()}
+          title={@blocked}
           data-offline={@offline}
           disabled={not @enabled or (@command != "stop" and match?({:pending, _}, @write))}
           class={["btn btn-sm btn-outline join-item", command_tone(@command)]}
@@ -1080,6 +1102,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           role_path: role,
           offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
           part: part(a.sys, role),
           enabled: writable?(a.sys, role, a.param),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
@@ -1111,7 +1134,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         <button
           type="submit"
           id={@id <> "-set"}
-          title={@offline && offline_title()}
+          title={@blocked}
           data-offline={@offline}
           disabled={not @enabled or match?({:pending, _}, @write)}
           class="btn btn-sm btn-primary"
@@ -1166,6 +1189,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           shown: shown,
           options: options,
           offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
           part: part(a.sys, role),
           chosen: chosen,
           # no option to show as chosen: a select must not fall back to its first
@@ -1187,7 +1211,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         name={"members[#{@path}]"}
         aria-label={name(@label, @role_path, @path, @param)}
         id={@id}
-        title={@offline && offline_title()}
+        title={@blocked}
         data-offline={@offline}
         disabled={not @enabled}
         class={["select select-sm", @draft.error && "select-error"]}
@@ -1210,8 +1234,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           cond do
             @part.part != nil -> nil
             not @resolves -> "Not available on this node"
-            @offline -> offline_title()
-            true -> nil
+            true -> @blocked
           end
         }
         data-offline={@offline}
@@ -1790,6 +1813,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           state: svg_state(shown, a.sys, role, a.param),
           offline: offline?(a.sys, role),
+          blocked: states != nil && blocked(a.sys, role),
           part: part(a.sys, role),
           enabled:
             states != nil and match?({:ok, _, _}, shown) and writable?(a.sys, role, a.param),
@@ -1829,7 +1853,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       {@rest}
     >
       <title :if={match?({:error, _}, @write)} id={@id <> "-feedback"}>{elem(@write, 1)}</title>
-      <title :if={@offline and not match?({:error, _}, @write)}>{offline_title()}</title>
+      <title :if={(@offline || @blocked) && not match?({:error, _}, @write)}>
+        {@blocked || offline_title()}
+      </title>
       <title :if={@part.part}>{@part.part_title}</title>
       {render_slot(@inner_block)}
       <.svg_part_corner id={@id <> "-mark"} part={@part.part} />

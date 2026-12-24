@@ -10,14 +10,28 @@ defmodule SecantServiceWeb.DistributedSystems do
   view of one system. A change is broadcast as `:distributed_systems` on
   `SecantService.Topics.distributed_systems/0`.
 
-  A system is *distributed* once two nodes have contributed to it. It stays
-  so when nodes leave, and lists them as `missing`, until this process
-  restarts or the node comes back without the system: a node that is away
-  cannot be told from one that was never there in any other way. With all
-  its nodes gone it is no longer listed.
+  ## What is remembered
+
+  A system is *distributed* once two nodes have contributed to it, and stays
+  so until it is forgotten (`forget/1`), however many of its nodes are there.
+  Those that are not are `missing`. What belongs to each system is kept here;
+  `SecantService.DistributedSystems` has the copy in the database, read at the
+  start and written in tasks, so that a slow database holds up no page. A
+  running node whose description no longer has the system leaves it, and a
+  system without any node is gone.
+
+  ## Conflicts
+
+  When two nodes provide one role, or disagree on the type or version of a
+  system, or a node provides a role of one that is not there, the system is in
+  `conflict`. One that does not belong to the system counts only while it is
+  connected, since a node that is switched off keeps its services. A remembered one is then assembled from the nodes that belong to
+  it alone. Nothing but `stop` may be sent from the pages of the system and of
+  its nodes' parts (`lock/3`).
 
   Roots whose names differ only in case are listed too, as invalid: most
-  likely they were meant to be one system.
+  likely they were meant to be one system. For a remembered system this is
+  only said in `notices`.
 
   An invalid assembly (`problems`) gets no view, and its nodes' own parts
   stay listed as systems of those nodes. The parts of a valid one are
@@ -28,6 +42,7 @@ defmodule SecantServiceWeb.DistributedSystems do
   require Logger
 
   alias SecantService.Acquisition
+  alias SecantService.DistributedSystems, as: Records
   alias SecantService.NodeControl
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
@@ -40,12 +55,16 @@ defmodule SecantServiceWeb.DistributedSystems do
   @table __MODULE__
   @address "distributed"
   @client_state_timeout_ms 500
+  @db_retry_ms 5_000
+  # for what is being stored when the service stops
+  @db_stop_ms 2_000
   @retry_ms 1_000
 
   @typedoc """
   A distributed system as listed: `rows` as `SystemNav.rows/2`, and `entry`
   its tab (`SystemNav.node_entries/4`), nil without a view. `left` leads from
   the paths of the module roles that went with a missing node to that node.
+  `last_seen` has when a missing node was last there, if known.
   """
   @type listed :: %{
           root: String.t(),
@@ -54,9 +73,25 @@ defmodule SecantServiceWeb.DistributedSystems do
           contributors: [map()],
           missing: [String.t()],
           left: %{String.t() => String.t()},
+          last_seen: %{String.t() => DateTime.t()},
           problems: [String.t()],
+          notices: [String.t()],
+          conflict: conflict() | nil,
+          known?: boolean(),
           rows: [map()],
           entry: map() | nil
+        }
+
+  @typedoc """
+  Why a system is locked: `parties` are all nodes declaring it, `belongs` the
+  names of those it is remembered with, and `forget` those of them that are not
+  connected and whose role another node provides.
+  """
+  @type conflict :: %{
+          reasons: [String.t()],
+          parties: [%{name: String.t(), address: String.t()}],
+          belongs: [String.t()],
+          forget: [String.t()]
         }
 
   def start_link(opts \\ []), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
@@ -76,8 +111,11 @@ defmodule SecantServiceWeb.DistributedSystems do
     end
   end
 
-  @doc "The assembly of the distributed system `root`, with its `list/0` entry."
-  @spec fetch(String.t()) :: {:ok, listed(), Distributed.t()} | :error
+  @doc """
+  The assembly of the distributed system `root`, with its `list/0` entry. It
+  is nil when none of its nodes is running.
+  """
+  @spec fetch(String.t()) :: {:ok, listed(), Distributed.t() | nil} | :error
   def fetch(root) do
     case lookup({:assembly, root}) do
       {:ok, {listed, assembly}} -> {:ok, listed, assembly}
@@ -124,16 +162,71 @@ defmodule SecantServiceWeb.DistributedSystems do
         %{}
 
       parts ->
-        rows = SystemNav.rows(node, %{}, parts)
-
-        rows
-        |> Enum.filter(&(&1.ancestors == [] and &1.local_name in parts))
-        |> Enum.flat_map(&part_paths(node, &1.local_name))
-        # the first path of a name counts
-        |> Enum.reverse()
-        |> Map.new()
-        |> Map.drop(own(rows, parts))
+        only_in(node, parts)
     end
+  end
+
+  # the systems of `node` that are only in its top-level systems `parts`
+  defp only_in(node, parts) do
+    rows = SystemNav.rows(node, %{}, parts)
+
+    rows
+    |> Enum.filter(&(&1.ancestors == [] and &1.local_name in parts))
+    |> Enum.flat_map(&part_paths(node, &1.local_name))
+    # the first path of a name counts
+    |> Enum.reverse()
+    |> Map.new()
+    |> Map.drop(own(rows, parts))
+  end
+
+  @doc """
+  The conflict that locks the page of the system `local_name` of `node` at
+  `address`, or of the distributed system at the path `local_name`, or nil. A
+  system that the node also has outside of its part is not locked.
+  """
+  @spec lock(String.t(), map() | nil, String.t()) :: conflict() | nil
+  def lock(@address, _node, path) do
+    root = root(path)
+    Enum.find_value(list(), &(&1.root == root && &1.conflict))
+  end
+
+  def lock(address, node, local_name) do
+    contested =
+      for %{conflict: %{parties: parties} = conflict, root: root} <- list(),
+          Enum.any?(parties, &(&1.address == address)),
+          into: %{},
+          do: {root, conflict}
+
+    if contested != %{} and node != nil do
+      case only_in(node, Map.keys(contested)) do
+        %{^local_name => path} -> contested[root(path)]
+        _ -> nil
+      end
+    end
+  end
+
+  @doc """
+  The node `name` no longer belongs to the system `root`: it was retired.
+  Refused with `:connected` while it is there. It belongs to it again once it
+  connects with its part.
+  """
+  @spec forget_node(String.t(), String.t()) :: :ok | {:error, forget_error()}
+  def forget_node(root, name), do: call_forget({root, name})
+
+  @doc """
+  Forgets the system `root`. Refused with `:connected` while two of its nodes
+  are, since it would be remembered again at once.
+  """
+  @spec forget(String.t()) :: :ok | {:error, forget_error()}
+  def forget(root), do: call_forget({root, :all})
+
+  @type forget_error :: :connected | :unknown | :unavailable
+
+  # waits for the database
+  defp call_forget(what) do
+    GenServer.call(__MODULE__, {:forget, what}, 20_000)
+  catch
+    :exit, _reason -> {:error, :unavailable}
   end
 
   # `{local_name, path}` of a part and its subsystems, the shortest paths first
@@ -215,10 +308,27 @@ defmodule SecantServiceWeb.DistributedSystems do
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
 
-    # nodes: %{node_id => {description, connected?}}; seen: %{root =>
-    # %{equipment_id => paths of the module roles it provided}}; client: the newest state heard
-    # of each node that is being read; sources: %{uuid => what its plots need}
-    state = %{sources: %{}, nodes: %{}, seen: %{}, reads: %{}, client: %{}, pubsub_ref: nil}
+    state = %{
+      # %{node_id => {description, connected?}}
+      nodes: %{},
+      # %{uuid => what its plots need}
+      sources: %{},
+      reads: %{},
+      # the newest state heard of each node that is being read
+      client: %{},
+      pubsub_ref: nil,
+      # what is remembered, by root: `t:SecantService.DistributedSystems.known/0`
+      known: %{},
+      # when nodes that are gone were last there, by name
+      last_seen: %{},
+      # the database: what is in it, nil until it was read; the one task that
+      # uses it; who waits for something to be forgotten; whether it failed last
+      stored: nil,
+      db: nil,
+      forgets: [],
+      failed?: false
+    }
+
     {:ok, state, {:continue, :start}}
   end
 
@@ -228,6 +338,14 @@ defmodule SecantServiceWeb.DistributedSystems do
     broadcast()
     {:noreply, state |> subscribe() |> read_all()}
   end
+
+  @impl true
+  def handle_call({:forget, what}, from, state),
+    do: {:noreply, sync(%{state | forgets: state.forgets ++ [{what, from}]})}
+
+  @impl true
+  def terminate(_reason, %{db: {_what, task}}), do: Task.shutdown(task, @db_stop_ms)
+  def terminate(_reason, _state), do: :ok
 
   @impl true
   def handle_info({:node_services_ready, node_id, _uuid}, state),
@@ -268,6 +386,16 @@ defmodule SecantServiceWeb.DistributedSystems do
     Process.demonitor(ref, [:flush])
     {:noreply, finish_read(state, ref, result)}
   end
+
+  def handle_info({ref, result}, %{db: {what, %{ref: ref}}} = state) do
+    Process.demonitor(ref, [:flush])
+    {:noreply, stored(%{state | db: nil}, what, result)}
+  end
+
+  def handle_info({:DOWN, ref, :process, _pid, reason}, %{db: {what, %{ref: ref}}} = state),
+    do: {:noreply, stored(%{state | db: nil}, what, {:error, reason})}
+
+  def handle_info(:retry_db, state), do: {:noreply, sync(%{state | failed?: false})}
 
   def handle_info(_message, state), do: {:noreply, state}
 
@@ -395,7 +523,14 @@ defmodule SecantServiceWeb.DistributedSystems do
     end
   end
 
-  defp drop(state, node_id), do: %{state | nodes: Map.delete(state.nodes, node_id)}
+  defp drop(state, node_id), do: drop_nodes(state, &(&1 == node_id))
+
+  defp drop_nodes(state, gone?) do
+    {gone, nodes} = Map.split_with(state.nodes, fn {id, _} -> gone?.(id) end)
+    now = DateTime.utc_now()
+    left = Map.new(gone, fn {id, {node, _}} -> {node_name(id, node), now} end)
+    %{state | nodes: nodes, last_seen: Map.merge(state.last_seen, left)}
+  end
 
   defp initialized?(%{state: :initialized, uuid: uuid}, uuid), do: true
   defp initialized?(_client_state, _uuid), do: false
@@ -406,33 +541,312 @@ defmodule SecantServiceWeb.DistributedSystems do
     state = drop_dead(state)
     nodes = for {id, {node, _}} <- state.nodes, do: {id, node}
     disconnected = for {id, {_, false}} <- state.nodes, do: id
-    assemblies = Distributed.assemble(nodes, disconnected)
-    seen = seen(state, assemblies)
 
-    distributed =
-      Enum.filter(assemblies, fn assembly ->
-        length(assembly.contributors) > 1 or is_map_key(seen, assembly.root) or
-          assembly.similar != []
+    everyone =
+      for assembly <- Distributed.assemble(nodes, disconnected),
+          counted = counted(assembly, nodes, state, disconnected),
+          into: %{},
+          do: {assembly.root, counted}
+
+    state = %{state | known: still_declared(state.known, everyone, nodes)}
+
+    found =
+      (Map.keys(everyone) ++ Map.keys(state.known))
+      |> Enum.uniq()
+      |> Enum.sort_by(&SecantService.Systems.natural_key/1)
+      |> Enum.flat_map(fn root ->
+        only = &assemble(&1, disconnected, root)
+        judge(root, everyone[root], state.known[root], nodes, state, only)
       end)
-      |> Enum.map(&Map.put(&1, :sources, sources_of(&1, state)))
 
-    list = Enum.map(distributed, &listed(&1, state, seen))
+    state = Enum.reduce(found, state, &remember/2)
+
+    entries =
+      for {root, assembly, conflict} <- found do
+        assembly = assembly && Map.put(assembly, :sources, sources_of(assembly, state))
+        {{:assembly, root}, {listed(root, assembly, conflict, state), assembly}}
+      end
+
+    list = for {_key, {listed, _assembly}} <- entries, do: listed
     before = list()
 
     # the assemblies before the list that leads to them, each with its entry:
     # a page must not see one of them older than the other
-    :ets.insert(
-      @table,
-      Enum.zip_with(distributed, list, &{{:assembly, &1.root}, {&2, &1}})
-    )
-
+    :ets.insert(@table, entries)
     :ets.insert(@table, {:list, list})
     roots = Enum.map(list, & &1.root)
     for %{root: root} <- before, root not in roots, do: :ets.delete(@table, {:assembly, root})
 
     if list != before, do: broadcast()
 
-    %{state | seen: seen}
+    sync(state)
+  end
+
+  # A node that is not connected and does not belong to the system does not
+  # count: it was switched off, or forgotten. Before the database was read
+  # nobody knows who belongs.
+  defp counted(assembly, nodes, state, disconnected) do
+    members = if known = state.known[assembly.root], do: known.nodes, else: %{}
+
+    outside =
+      for contributor <- assembly.contributors,
+          contributor.node_id in disconnected,
+          state.stored != nil and not is_map_key(members, name(contributor)),
+          do: contributor.node_id
+
+    if outside == [] do
+      assembly
+    else
+      nodes
+      |> Enum.reject(fn {id, _node} -> id in outside end)
+      |> assemble(disconnected, assembly.root)
+    end
+  end
+
+  defp assemble(nodes, disconnected, root),
+    do: nodes |> Distributed.assemble(disconnected) |> Enum.find(&(&1.root == root))
+
+  # without the nodes that are running and no longer declare the system
+  defp still_declared(known, everyone, nodes) do
+    running = Enum.uniq(for {id, node} <- nodes, do: node_name(id, node))
+
+    known
+    |> Map.new(fn {root, system} ->
+      {root, %{system | nodes: Map.drop(system.nodes, running -- names(everyone[root]))}}
+    end)
+    |> Map.reject(fn {_root, system} -> system.nodes == %{} end)
+  end
+
+  # `[{root, assembly, conflict}]` of a distributed system, or `[]` of one that
+  # is just its node's. `everyone` is the assembly of all nodes declaring it.
+  defp judge(root, nil, _known, _nodes, _state, _assemble), do: [{root, nil, nil}]
+
+  defp judge(root, everyone, nil, _nodes, _state, _assemble) do
+    several? = length(everyone.contributors) > 1
+
+    cond do
+      several? and clashes(everyone) != [] ->
+        [{root, everyone, conflict(clashes(everyone), everyone, [], [])}]
+
+      several? or everyone.similar != [] ->
+        [{root, everyone, nil}]
+
+      true ->
+        []
+    end
+  end
+
+  defp judge(root, everyone, known, nodes, state, assemble) do
+    present = names(everyone)
+
+    provided =
+      for {id, node} <- nodes,
+          name = node_name(id, node),
+          name in present,
+          %{roles: roles} <- [assemble.([{id, node}])],
+          path <- Map.keys(roles),
+          do: {path, name}
+
+    # `{path, who it belongs to, who provides it}` of the nodes not there
+    taken =
+      for {name, %{roles: roles}} <- known.nodes,
+          not connected?(state, name),
+          {path, other} <- provided,
+          other != name,
+          path in roles,
+          do: {path, name, other}
+
+    reasons =
+      clashes(everyone) ++
+        for {path, name, other} <- Enum.sort(taken), name not in present do
+          "#{path} belongs to #{name}, which is missing, and is provided by #{other}"
+        end
+
+    if reasons == [] do
+      # a name that differs in case is only worth a word here
+      [{root, %{everyone | problems: []}, nil}]
+    else
+      members =
+        Enum.filter(nodes, fn {id, node} -> is_map_key(known.nodes, node_name(id, node)) end)
+
+      assembly = assemble.(members)
+      forget = for({_path, name, _other} <- taken, do: name) |> Enum.uniq() |> Enum.sort()
+      conflict = conflict(reasons, everyone, Map.keys(known.nodes), forget)
+      [{root, assembly && %{assembly | problems: clashes(assembly)}, conflict}]
+    end
+  end
+
+  # the problems that are more than another spelling of the name
+  defp clashes(assembly) do
+    assembly.problems --
+      Enum.map(assembly.similar, &Distributed.spelling_problem(assembly.root, &1))
+  end
+
+  defp conflict(reasons, everyone, belongs, forget) do
+    parties = for c <- everyone.contributors, do: %{name: name(c), address: c.address}
+    %{reasons: reasons, parties: parties, belongs: Enum.sort(belongs), forget: forget}
+  end
+
+  defp connected?(state, name) do
+    Enum.any?(state.nodes, fn {id, {node, connected?}} ->
+      connected? and node_name(id, node) == name
+    end)
+  end
+
+  # A system whose parts fit together is remembered from two nodes on, with
+  # everything its nodes provide now. Before the database was read nobody
+  # knows who belongs to it.
+  defp remember({root, %{problems: []} = assembly, nil}, %{stored: %{}} = state) do
+    before = Map.get(state.known, root, %{nodes: %{}, sessions: %{}})
+    now = DateTime.utc_now()
+
+    known =
+      assembly
+      |> Map.take([:system, :version, :description])
+      |> Map.merge(%{
+        nodes: Map.merge(before.nodes, provided(assembly)),
+        sessions:
+          Enum.reduce(assembly.contributors, before.sessions, &Map.put_new(&2, &1.uuid, now))
+      })
+
+    put_in(state.known[root], known)
+  end
+
+  defp remember(_found, state), do: state
+
+  ## The database, used by one task at a time
+
+  defp sync(%{db: nil, stored: nil, failed?: false} = state),
+    do: use_db(state, :load, & &1.load())
+
+  defp sync(%{db: nil, stored: nil, forgets: [_ | _]} = state),
+    do: answer_all(state, {:error, :unavailable})
+
+  defp sync(%{db: nil, forgets: [{{root, name}, from} | rest]} = state)
+       when state.stored != nil do
+    case may_forget(state, root, name) do
+      :ok ->
+        use_db(%{state | forgets: rest}, {:forget, root, name, from}, fn
+          records when name == :all -> records.forget(root)
+          records -> records.forget_node(root, name)
+        end)
+
+      error ->
+        GenServer.reply(from, error)
+        sync(%{state | forgets: rest})
+    end
+  end
+
+  defp sync(%{db: nil, failed?: false, stored: %{} = stored} = state) do
+    changed = Map.reject(state.known, fn {root, known} -> stored[root] == known end)
+    gone = Map.keys(stored) -- Map.keys(state.known)
+
+    if changed == %{} and gone == [] do
+      state
+    else
+      # one that cannot be stored holds up no other
+      changes = Map.merge(changed, Map.new(gone, &{&1, nil}))
+      use_db(state, :store, fn records -> Enum.map(changes, &store(records, &1)) end)
+    end
+  end
+
+  defp sync(state), do: state
+
+  defp store(records, {root, nil}), do: {root, nil, records.forget(root)}
+  defp store(records, {root, known}), do: {root, known, records.remember(root, known)}
+
+  defp use_db(state, what, fun) do
+    case Application.get_env(:secant_service, :distributed_system_records, Records) do
+      # tests without nodes have no database for it
+      nil ->
+        answer_all(state, {:error, :unavailable})
+
+      records ->
+        task = Task.Supervisor.async_nolink(SecantService.TaskSupervisor, fn -> fun.(records) end)
+        %{state | db: {what, task}}
+    end
+  end
+
+  defp answer_all(state, answer) do
+    for {_what, from} <- state.forgets, do: GenServer.reply(from, answer)
+    %{state | forgets: []}
+  end
+
+  # what was made up before is judged again, now that it is known who belongs
+  defp stored(state, :load, {:ok, known, last_recorded}) do
+    publish(%{
+      state
+      | known: known,
+        stored: known,
+        last_seen: Map.merge(last_recorded, state.last_seen)
+    })
+  end
+
+  defp stored(state, :store, results) when is_list(results) do
+    stored =
+      Enum.reduce(results, state.stored, fn
+        {root, nil, :ok}, acc -> Map.delete(acc, root)
+        {root, known, :ok}, acc -> Map.put(acc, root, known)
+        _failed, acc -> acc
+      end)
+
+    state = %{state | stored: stored}
+
+    case for({_, _, {:error, reason}} <- results, do: reason) do
+      [] -> sync(state)
+      [reason | _] -> db_failed(state, reason)
+    end
+  end
+
+  defp stored(state, {:forget, root, :all, from}, :ok) do
+    known = Map.delete(state.known, root)
+    forgotten(%{state | known: known, stored: Map.delete(state.stored, root)}, from)
+  end
+
+  defp stored(state, {:forget, root, name, from}, :ok) do
+    # it can be gone by now
+    forget = fn
+      %{^root => system} = systems ->
+        %{systems | root => %{system | nodes: Map.delete(system.nodes, name)}}
+
+      systems ->
+        systems
+    end
+
+    forgotten(%{state | known: forget.(state.known), stored: forget.(state.stored)}, from)
+  end
+
+  defp stored(state, {:forget, _root, _name, from}, {:error, reason}) do
+    GenServer.reply(from, {:error, :unavailable})
+    db_failed(state, reason)
+  end
+
+  defp stored(state, _what, {:error, reason}), do: db_failed(state, reason)
+
+  defp forgotten(state, from) do
+    state = publish(state)
+    # the pages have it by now
+    GenServer.reply(from, :ok)
+    state
+  end
+
+  defp db_failed(state, reason) do
+    Logger.warning("distributed systems: the database failed, trying again: #{inspect(reason)}")
+    retry = Application.get_env(:secant_service, :distributed_system_records_retry, @db_retry_ms)
+    Process.send_after(self(), :retry_db, retry)
+    sync(%{state | failed?: true})
+  end
+
+  defp may_forget(state, root, name) do
+    nodes = if known = state.known[root], do: Map.keys(known.nodes), else: []
+    connected = Enum.filter(nodes, &connected?(state, &1))
+
+    cond do
+      nodes == [] or (name != :all and name not in nodes) -> {:error, :unknown}
+      name == :all and length(connected) > 1 -> {:error, :connected}
+      name in connected -> {:error, :connected}
+      true -> :ok
+    end
   end
 
   defp broadcast do
@@ -452,79 +866,87 @@ defmodule SecantServiceWeb.DistributedSystems do
   # Services can end without a `:node_services_stopped`, when the NodeManager
   # is down as well
   defp drop_dead(state) do
-    nodes = Map.filter(state.nodes, fn {id, {node, _}} -> running_uuid(id) == node.uuid end)
-    uuids = for {_id, {node, _}} <- nodes, do: node.uuid
-    %{state | nodes: nodes, sources: Map.take(state.sources, uuids)}
+    state = drop_nodes(state, fn id -> running_uuid(id) != elem(state.nodes[id], 0).uuid end)
+    uuids = for {_id, {node, _}} <- state.nodes, do: node.uuid
+
+    %{state | sources: Map.take(state.sources, uuids)}
   end
 
-  # What each node contributed to each distributed system so far, without the
-  # nodes that are running and no longer do.
-  defp seen(state, assemblies) do
-    # a node can run at two addresses
-    running =
-      for {id, {node, _}} <- state.nodes,
-          uniq: true,
-          do: node.equipment_id || Topics.node_address(id)
-
-    now = Map.new(assemblies, &{&1.root, provided(&1)})
-    valid = for %{problems: [], root: root} <- assemblies, into: %{}, do: {root, now[root]}
-
-    state.seen
-    |> Map.new(fn {root, nodes} -> {root, Map.drop(nodes, running -- now_ids(now, root))} end)
-    |> Map.merge(valid, fn _root, before, now -> Map.merge(before, now) end)
-    |> Map.filter(fn {_root, nodes} -> map_size(nodes) > 1 end)
-  end
-
-  defp now_ids(now, root), do: now |> Map.get(root, %{}) |> Map.keys()
-
-  # the paths of the module roles each contributor provides
+  # what each contributor provides, by name, as it is remembered
   defp provided(assembly) do
     paths = Enum.group_by(assembly.roles, &elem(&1, 1), &elem(&1, 0))
-    Map.new(assembly.contributors, &{name(&1), Map.get(paths, &1.node_id, [])})
+
+    Map.new(assembly.contributors, fn contributor ->
+      roles = paths |> Map.get(contributor.node_id, []) |> Enum.sort()
+      {name(contributor), %{address: contributor.address, roles: roles}}
+    end)
   end
 
   # what a node is remembered by
   defp name(contributor), do: contributor.equipment_id || contributor.address
+  defp node_name(node_id, node), do: node.equipment_id || Topics.node_address(node_id)
+
+  defp names(nil), do: []
+  defp names(assembly), do: Enum.map(assembly.contributors, &name/1)
 
   defp node_count([_]), do: "1 node"
   defp node_count(contributors), do: "#{length(contributors)} nodes"
 
-  defp listed(assembly, state, seen) do
+  defp listed(root, nil, conflict, state) do
+    # none of its nodes is running: what is remembered
+    nothing = %{contributors: [], roles: %{}, problems: [], similar: [], root: root}
+    listed(root, Map.merge(state.known[root], nothing), conflict, state)
+  end
+
+  defp listed(root, assembly, conflict, state) do
+    known = Map.get(state.known, root, %{nodes: %{}})
+
     contributors =
       for contributor <- assembly.contributors do
         {_node, connected?} = state.nodes[contributor.node_id]
         Map.put(contributor, :connected?, connected?)
       end
 
-    gone = Map.drop(Map.get(seen, assembly.root, %{}), Enum.map(contributors, &name/1))
+    gone = Map.drop(known.nodes, Enum.map(contributors, &name/1))
 
     left =
-      for {node, paths} <- gone,
+      for {node, %{roles: paths}} <- gone,
           path <- paths,
           not is_map_key(assembly.roles, path),
           into: %{},
           do: {path, node}
 
-    listed = %{
-      root: assembly.root,
-      reference: "#{assembly.system}:#{assembly.version}",
-      description: assembly.description,
-      contributors: contributors,
-      missing: gone |> Map.keys() |> Enum.sort(),
-      left: left,
-      problems: assembly.problems,
-      rows: [],
-      entry: nil
-    }
-
-    if assembly.problems == [] do
-      views = Systems.views(assembly.node)
-      connected? = complete?(listed)
-      node = %{assembly.node | equipment_id: node_count(contributors)}
-      entries = SystemNav.node_entries(@address, node, views, connected?)
-      %{listed | rows: SystemNav.rows(assembly.node, views), entry: List.first(entries)}
-    else
-      listed
-    end
+    put_view(
+      %{
+        root: root,
+        reference: "#{assembly.system}:#{assembly.version}",
+        description: assembly.description,
+        contributors: contributors,
+        missing: gone |> Map.keys() |> Enum.sort(),
+        last_seen: Map.take(state.last_seen, Map.keys(gone)),
+        left: left,
+        problems: assembly.problems,
+        notices: notices(assembly),
+        conflict: conflict,
+        known?: is_map_key(state.known, root),
+        rows: [],
+        entry: nil
+      },
+      assembly
+    )
   end
+
+  defp put_view(%{problems: [], contributors: [_ | _]} = listed, assembly) do
+    views = Systems.views(assembly.node)
+    node = %{assembly.node | equipment_id: node_count(listed.contributors)}
+    entries = SystemNav.node_entries(@address, node, views, complete?(listed))
+    %{listed | rows: SystemNav.rows(assembly.node, views), entry: List.first(entries)}
+  end
+
+  defp put_view(listed, _assembly), do: listed
+
+  defp notices(%{problems: [], similar: similar, root: root}),
+    do: Enum.map(similar, &Distributed.spelling_problem(root, &1))
+
+  defp notices(_assembly), do: []
 end

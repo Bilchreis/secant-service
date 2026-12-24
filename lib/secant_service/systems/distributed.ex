@@ -102,6 +102,9 @@ defmodule SecantService.Systems.Distributed do
   defp on_other_node?(other_parts, parts),
     do: (other_parts ++ parts) |> Enum.uniq_by(& &1.node_id) |> length() > 1
 
+  @doc "The problem of `root` with an other root in `similar`."
+  def spelling_problem(root, other), do: "“#{root}” and “#{other}” differ only in letter case"
+
   @doc "The name of a module in an assembly's virtual node."
   def module_name(node_id, module), do: Topics.node_address(node_id) <> "/" <> module
 
@@ -133,7 +136,7 @@ defmodule SecantService.Systems.Distributed do
 
     acc =
       Enum.reduce(other_spellings, acc, fn other, acc ->
-        problem(acc, "“#{root}” and “#{other}” differ only in letter case")
+        problem(acc, spelling_problem(root, other))
       end)
 
     acc = if usable_name?(root), do: acc, else: problem(acc, "“#{root}” is not a SECoP name")
