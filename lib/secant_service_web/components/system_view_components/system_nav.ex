@@ -96,11 +96,14 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   # names the node the tab opens, when that is not the one it shows
   defp tab_title(%{shown: shown, primary: primary}) do
     cond do
-      shown.address != primary.address -> "Open on #{primary.address}, which is connected"
+      shown.address != primary.address -> "Open on #{primary.address}, #{connection(primary)}"
       shown.online? -> "Node connected"
       true -> "Node disconnected"
     end
   end
+
+  defp connection(%{online?: true}), do: "which is connected"
+  defp connection(_primary), do: "which is disconnected too"
 
   attr :entry, :map, default: nil, doc: "the entry of the system on screen"
   attr :local_name, :string, required: true, doc: "the system on screen"

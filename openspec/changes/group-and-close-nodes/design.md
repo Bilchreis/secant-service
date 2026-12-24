@@ -80,7 +80,7 @@ Dashboard        NodeManager            Task                    secant_client
 
 - **Check:** a node is closable in state `:disconnected` or `:could_not_initialize`. The task asks the state machine just before stopping it, with the existing `:node_state_timeout`. No answer means a handshake is under way, so the node is kept.
 - **Client first, then services.** The other order would let `NodeManager` restart the services, because the client still had the node.
-- **On `client_stopped`,** `NodeManager` looks the node up in the client's registry once more. If discovery has already started it again, it syncs that node, which archives the old session as for any new uuid, and sends no `node_closed`. Otherwise it retires the services as the full sync does.
+- **On `client_stopped`,** `NodeManager` looks the node up in the client's registry once more. If discovery has already started it again, it ends the old session at once (the new one may never send a description), syncs the node, and sends no `node_closed`. Otherwise it retires the services as the full sync does.
 - **Two users closing the same node:** the second task finds no state machine and counts the node as closed. Retiring services that do not run is a no-op.
 - **`NodeServices.stop/1` can exit** if the supervisor ends at the same time. The task catches that and treats the node as closed when its registry entry is gone.
 

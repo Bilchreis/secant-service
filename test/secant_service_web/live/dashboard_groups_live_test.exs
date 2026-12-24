@@ -222,6 +222,25 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert has_element?(view, "#close-nodes-hidden", "3 of these are hidden")
     end
 
+    test "a single node that is hidden, also when it is the last one left", %{conn: conn} do
+      online = start("lab")
+      stale("gas")
+      view = open(conn, online)
+
+      click(view, group("gas") <> " > button[aria-label='Hide Gas']")
+      click(view, "#close-disconnected-btn")
+      assert has_element?(view, "#close-nodes-hidden", "It is hidden in the node list.")
+      click(view, "#close-nodes-cancel")
+
+      shown = stale("lab")
+      eventually(fn -> has_element?(view, close_entry(shown)) end)
+      click(view, "#close-disconnected-btn")
+      assert has_element?(view, "#close-nodes-hidden", "1 of these is hidden")
+      click(view, close_one(shown))
+      eventually(fn -> not has_element?(view, close_one(shown)) end)
+      assert has_element?(view, "#close-nodes-hidden", "It is hidden in the node list.")
+    end
+
     test "its rows list the addresses and when each node disconnected", %{conn: conn} do
       online = start("lab")
       [first, second] = for _ <- 1..2, do: stale("lab")
@@ -364,6 +383,19 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
 
       assert on_screen?(closing, other)
       refute has_element?(closing, entry(old))
+    end
+
+    test "what became of the closed node is still said when another goes too", %{conn: conn} do
+      [old, another, online] = [stale("lab"), stale("gas"), start("lab")]
+      view = open(conn, old)
+
+      send(view.pid, {:node_closed, old.node_id})
+      send(view.pid, {:nodes_closed, %{closed: [old.node_id], kept: []}})
+      send(view.pid, {:node_closed, another.node_id})
+
+      eventually(fn -> on_screen?(view, online) end)
+      render_async(view)
+      assert has_element?(view, "#flash-info", "Closed #{old.pubsub_topic}.")
     end
 
     test "the node on screen, with none left of its group, opens the default", %{conn: conn} do

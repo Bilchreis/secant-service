@@ -805,12 +805,15 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   @leave_after_ms 200
 
   defp leave_later(socket, closed) do
-    if leaving = socket.assigns.leaving, do: Process.cancel_timer(leaving.timer)
+    leaving = socket.assigns.leaving
+    if leaving, do: Process.cancel_timer(leaving.timer)
 
     socket =
       assign(socket, :leaving, %{
         node: closed,
-        message: "Node #{closed.pubsub_topic} was closed.",
+        # already waiting: the result of closing may have arrived meanwhile
+        message:
+          if(leaving, do: leaving.message, else: "Node #{closed.pubsub_topic} was closed."),
         timer: Process.send_after(self(), :leave_closed, @leave_after_ms)
       })
 

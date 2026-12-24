@@ -99,6 +99,20 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
     end
   end
 
+  describe "system_tabs/1 title" do
+    test "names the node the tab opens, and says whether that one is connected" do
+      later = ~U[2026-01-01 15:00:00Z]
+      down = %{mag() | address: "b:3", key: "b:3/mag5t", disconnected_at: later}
+      up = %{down | online?: true, disconnected_at: nil}
+
+      title =
+        &attr(tabs([mag(), &1], "b:2", "b:2/mag5t"), "#system-tab-#{id("b:2/mag5t")}", "title")
+
+      assert title.(up) == ["Open on b:3, which is connected"]
+      assert title.(down) == ["Open on b:3, which is disconnected too"]
+    end
+  end
+
   describe "subsystem_menu/1" do
     test "links members with a view, labels the others, marks the system on screen" do
       d = doc(&Components.subsystem_menu/1, entry: gas(), local_name: "mfc_1")

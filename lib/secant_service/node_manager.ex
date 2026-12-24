@@ -65,6 +65,9 @@ defmodule SecantService.NodeManager do
   @pubsub_name :secant_client_pubsub
   # Periodic safety-net sync; events (new node, description change) are the primary trigger
   @check_interval :timer.minutes(10)
+  # Asking a node for its state is only waiting, and one that is stuck in a
+  # handshake must not hold up the others
+  @state_concurrency 100
   @max_retry_interval :timer.minutes(1)
   # Services that ran this long after a restart start over at the short delay
   @stable_after :timer.minutes(1)
@@ -126,8 +129,8 @@ defmodule SecantService.NodeManager do
   # From the task closing nodes: the client stopped this one. Discovery may
   # have started it again since, as a new session.
   def handle_call({:client_stopped, node_id, uuid}, _from, state) do
-    fun = if client_node?(node_id), do: &sync_node/1, else: &drop_node(&1, uuid)
-    {:reply, :ok, attempt(fn -> fun.(node_id) end, state)}
+    fun = if client_node?(node_id), do: &replace_session/2, else: &drop_node/2
+    {:reply, :ok, attempt(fn -> fun.(node_id, uuid) end, state)}
   end
 
   @impl true
@@ -458,6 +461,30 @@ defmodule SecantService.NodeManager do
     [running, uuid] |> Enum.uniq() |> Enum.reject(&is_nil/1) |> Enum.each(&archive_record/1)
   end
 
+  # The client stopped the node and has it again. Its old session ends here and
+  # not with the next description: the new one may never get that far.
+  defp replace_session(node_id, uuid) do
+    if uuid != nil and NodeSupervisor.running_uuid(node_id) == uuid do
+      services = NodeSupervisor.get_services_pid(node_id)
+      NodeSupervisor.stop_node_services(node_id)
+      forget_services_down(node_id, services)
+      broadcast({:node_services_stopped, node_id})
+    end
+
+    if uuid, do: archive_record(uuid)
+    sync_node(node_id)
+  end
+
+  # Stopped on purpose while the client has the node: not to be taken for a
+  # crash, after which they are started again.
+  defp forget_services_down(node_id, pid) do
+    receive do
+      {{:services_down, ^node_id}, _ref, :process, ^pid, _reason} -> :ok
+    after
+      100 -> :ok
+    end
+  end
+
   ## Closing, in a task
 
   @close_concurrency 10
@@ -564,6 +591,7 @@ defmodule SecantService.NodeManager do
     ])
     |> Task.async_stream(
       fn {node_id, pid} -> {node_id, get_state(pid)} end,
+      max_concurrency: @state_concurrency,
       timeout: timeout + 200,
       on_timeout: :kill_task,
       ordered: false

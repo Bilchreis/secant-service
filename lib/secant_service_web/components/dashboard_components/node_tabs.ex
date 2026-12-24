@@ -101,7 +101,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   end
 
   attr :group, :map, required: true
-  attr :current, :string, required: true
+  attr :current, :string, default: nil
 
   defp node_group(assigns) do
     %{group: group, current: current} = assigns

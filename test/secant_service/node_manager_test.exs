@@ -351,6 +351,35 @@ defmodule SecantService.NodeManagerTest do
       writer_idle(new.uuid)
     end
 
+    test "a node started again that sends no description still ends the old session",
+         %{node_id: node_id} do
+      old = connect(node_id, @desc_a)
+      disconnect_node(old)
+      [{client, _}] = Registry.lookup(SecantClient.Registry.NodeStatem, node_id)
+      ref = Process.monitor(client)
+
+      set_state_timeout(3_000)
+      FakeNodeStatem.set_delay(node_id, 100)
+      :ok = NodeManager.close_nodes([node_id])
+      flush_node_manager()
+      :sys.suspend(NodeManager)
+      assert_receive {:DOWN, ^ref, :process, ^client, _}, 2_000
+      new = node_state(node_id, raw_description("eq", @desc_a))
+      new = %{new | state: :could_not_initialize, description: nil}
+      start_supervised!({FakeNodeStatem, {node_id, new, []}}, id: :started_again)
+      :sys.resume(NodeManager)
+
+      assert_receive {:nodes_closed, %{closed: [^node_id]}}, 5_000
+      flush_node_manager()
+      assert_received {:node_services_stopped, ^node_id}
+      # not taken for a crash, which would say so a second time
+      refute_received {:node_services_stopped, ^node_id}
+      refute_received {:node_closed, ^node_id}
+      refute NodeSupervisor.services_running?(node_id)
+      assert record_state(old.uuid) != :active
+      assert in_client?(node_id)
+    end
+
     test "stores the readings already received and ends the recording span",
          %{node_id: node_id} do
       state = connect(node_id, @desc_a)

@@ -119,6 +119,10 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
     """
   end
 
+  defp hidden_text(true, _hidden), do: "It is hidden in the node list."
+  defp hidden_text(false, 1), do: "1 of these is hidden in the node list."
+  defp hidden_text(false, hidden), do: "#{hidden} of these are hidden in the node list."
+
   attr :request, :map, default: nil, doc: "`close_request/2`, nil while nothing is asked"
 
   def close_dialog(assigns) do
@@ -194,7 +198,7 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
           </li>
         </ul>
         <p :if={@request.hidden > 0} id="close-nodes-hidden">
-          {@request.hidden} of these {if(@request.hidden == 1, do: "is", else: "are")} hidden in the node list.
+          {hidden_text(@count == 1, @request.hidden)}
         </p>
         <ul class="flex list-disc flex-col gap-1 pl-5 text-muted">
           <li>

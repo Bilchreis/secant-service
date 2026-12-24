@@ -39,6 +39,8 @@ defmodule SecantService.Model do
   end
 
   @initial_state_timeout 500
+  # Only waiting: nodes stuck in a handshake time out together, not in turns
+  @state_concurrency 100
 
   @spec get_initial_model() :: t()
   def get_initial_model do
@@ -57,6 +59,7 @@ defmodule SecantService.Model do
             :exit, _ -> :error
           end
         end,
+        max_concurrency: @state_concurrency,
         timeout: @initial_state_timeout + 200,
         on_timeout: :kill_task,
         ordered: false
