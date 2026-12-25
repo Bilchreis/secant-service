@@ -244,7 +244,8 @@ defmodule SecantService.PlotDB.XY do
     {sql, params} = segment_start_query(q, to, to - @recent_us)
 
     case SQL.query!(Repo, sql, params).rows do
-      [[start, value, true]] -> segment(q, start, value)
+      # no start: two values share the time stamp of the newest reading
+      [[start, value, true]] when is_integer(start) -> segment(q, start, value)
       _ -> segment_start_anywhere(q, to)
     end
   end
@@ -370,6 +371,27 @@ defmodule SecantService.PlotDB.XY do
   """
   def recent(%Quantity{} = q, from, to, limit),
     do: q |> readings(from, to, limit) |> Enum.reverse()
+
+  @doc """
+  Whether `quantity` has more than `count` readings in `(from, to]`, so that
+  `aligned/2` with it as the lead may thin to `count` rows. Stops counting there.
+  """
+  # A fixed statement; every value is a parameter.
+  # sobelow_skip ["SQL.Query"]
+  def more_than?(%Quantity{} = q, from, to, count) do
+    sql = """
+    SELECT count(*) FROM (
+      SELECT 1 FROM readings r
+      WHERE r.parameter_id = $1 AND r.timestamp > $2 AND r.timestamp <= $3
+      LIMIT $4
+    ) s
+    """
+
+    %{rows: [[n]]} =
+      SQL.query!(Repo, sql, [q.parameter_id, naive(from), naive(to), count + 1])
+
+    n > count
+  end
 
   # newest first
   # Fixed fragments and placeholders only (see aligned/2).

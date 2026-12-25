@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { countUntil, followCursor, moveCursor, windowOf } from "./follow.mjs";
+import { countUntil, cutAt, followCursor, moveCursor, windowOf } from "./follow.mjs";
 
 const points = [[10, 1], [20, 2], [30, 3], [40, 4]];
 
@@ -22,6 +22,19 @@ test("a held line starts with the value in force", () => {
   // a point at the start, or nothing before it
   assert.deepEqual(windowOf(points, 20, 25, true), [[20, 2]]);
   assert.deepEqual(windowOf(points, 0, 12, true), [[10, 1]]);
+});
+
+test("a thinned run is cut at the time, but for the time whose points were loaded", () => {
+  const data = (...ts) => ({ data: ts.map((t) => [t, t, t]) });
+  const cut = (recorded, at) =>
+    cutAt(recorded, at).map(([k, s, first, end]) => [k, s.data.slice(first, end).map((p) => p[0])]);
+  const run = { origin: 1000, window: null, all: new Map([[0, data(0, 40, 80)], [1, data(90)]]) };
+  assert.deepEqual(cut(run, 1070), [[0, [0, 40]]]);
+  const exact = { at: 1070, series: new Map([[0, data(0, 35, 70)]]) };
+  assert.deepEqual(cut({ ...run, exact }, 1070), [[0, [0, 35, 70]]]);
+  assert.deepEqual(cut({ ...run, exact }, 1071), [[0, [0, 40]]]);
+  // the window leaves out its start
+  assert.deepEqual(cut({ ...run, window: 40 }, 1080), [[0, [80]]]);
 });
 
 test("the pointer leads while the timeline is dragged", () => {

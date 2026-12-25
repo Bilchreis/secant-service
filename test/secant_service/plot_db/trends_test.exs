@@ -28,12 +28,12 @@ defmodule SecantService.PlotDB.TrendsTest do
     |> Map.new(fn {id, points} -> {id, Enum.map(points, fn [t, v] -> [t - @t0, v] end)} end)
   end
 
-  test "each bucket keeps its lowest and highest reading, in time order" do
+  test "each bucket keeps its lowest, highest and last reading, in time order" do
     p = number()
     record(p, for(i <- 0..99, do: {i * 100, if(i == 42, do: 99.0, else: i / 100)}))
 
     assert load([p], [], 0, 10_000)[p.id] ==
-             [[0, 0.0], [4_200, 99.0], [5_000, 0.5], [9_900, 0.99]]
+             [[0, 0.0], [4_200, 99.0], [4_900, 0.49], [5_000, 0.5], [9_900, 0.99]]
   end
 
   test "both ends belong to the stretch, and each parameter has its own line" do
@@ -54,6 +54,27 @@ defmodule SecantService.PlotDB.TrendsTest do
 
     assert load([held, other, none], [held, none], 60_000, 80_000) ==
              %{held.id => [[60_000, 2.0], [70_000, 3.0]]}
+  end
+
+  test "a line goes on from the last reading of a bucket, held or not" do
+    p = number()
+    record(p, [{0, 0.0}, {1_000, 10.0}, {2_000, 5.0}])
+
+    assert load([p], [p], 0, 60_000)[p.id] == [[0, 0.0], [1_000, 10.0], [2_000, 5.0]]
+    assert load([p], [], 0, 60_000)[p.id] == [[0, 0.0], [1_000, 10.0], [2_000, 5.0]]
+  end
+
+  test "a reading at the start follows the one in force until then" do
+    p = number()
+    record(p, [{0, 1.0}, {60_000, 2.0}])
+    assert load([p], [p], 60_000, 80_000)[p.id] == [[60_000, 1.0], [60_000, 2.0]]
+  end
+
+  test "readings within one millisecond stay in order" do
+    p = number()
+    at = &DateTime.from_unix!(@t0 * 1000 + &1, :microsecond)
+    insert_readings!(p, [{9.0, at.(100)}, {1.0, at.(200)}])
+    assert load([p], [p], 0, 1_000)[p.id] == [[0, 9.0], [0, 1.0]]
   end
 
   test "nothing asked for" do

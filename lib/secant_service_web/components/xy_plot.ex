@@ -31,6 +31,10 @@ defmodule SecantServiceWeb.Components.XYPlot do
   the plot keeps up with a time that moves fast. Loads that follow each other
   closely give few points; all of them come once the time stays.
 
+  A run with more than 20 000 points is thinned as a whole, so the last points
+  before the time may be missing. Once the time stays, the points up to it are
+  loaded for it alone, thinned from there, which keeps the last one.
+
   ## Assigns
 
     * `quantities`: `%{x:, y:, series:, segment:}` as
@@ -67,7 +71,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
   @passing_ms 250
   @passing_points 1_500
   # how long after such a load the rest of its points are loaded, if the time
-  # is still within them
+  # is still within them; also how long the time must stay in a thinned run
+  # until the points up to it are loaded
   @settled_ms 400
   # a live load that failed loads again with a batch at least this much later
   @retry_ms 10_000
@@ -94,6 +99,12 @@ defmodule SecantServiceWeb.Components.XYPlot do
        # points for, and the run they are of
        holds: nil,
        run: nil,
+       # what loads for one time in it need, if its points may be thinned
+       # (`put_recorded/3`); such a load while it runs (`{ref, at}`), and the
+       # time of the last one
+       thinned: nil,
+       exact: nil,
+       exact_at: nil,
        # when its last load ended (ms), and the load whose points are few
        loaded_at: nil,
        passing: nil,
@@ -128,7 +139,14 @@ defmodule SecantServiceWeb.Components.XYPlot do
     %{at: at, loading: loading, passing: current} = socket.assigns
 
     if current == passing and loading == nil and holds?(socket),
-      do: {:ok, load_recorded(socket, at, @max_points)},
+      do: {:ok, load_recorded(socket, at, max_points())},
+      else: {:ok, socket}
+  end
+
+  # the time has stayed in a thinned run: the points up to it
+  def update(%{rested: at}, socket) do
+    if socket.assigns.at == at and socket.assigns.exact == nil and may_rest?(socket),
+      do: {:ok, load_exact(socket, at)},
       else: {:ok, socket}
   end
 
@@ -195,6 +213,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
           failed_at: nil,
           holds: nil,
           run: nil,
+          thinned: nil,
           data_source: initial_source,
           user_chose_source: nil,
           acq_reload_pending?: false
@@ -208,7 +227,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
         {:ok,
          if(socket.assigns.loading == nil and not holds?(socket),
            do: follow(socket, at),
-           else: socket
+           else: rest(socket)
          )}
 
       true ->
@@ -223,8 +242,28 @@ defmodule SecantServiceWeb.Components.XYPlot do
     passing? =
       loaded_at != nil and System.monotonic_time(:millisecond) - loaded_at < passing_ms()
 
-    load_recorded(socket, at, if(passing?, do: @passing_points, else: @max_points))
+    load_recorded(socket, at, if(passing?, do: @passing_points, else: max_points()))
   end
+
+  # loads the points up to the time, if it stays
+  defp rest(socket) do
+    if may_rest?(socket) do
+      %{id: id, at: at} = socket.assigns
+      send_update_after(__MODULE__, [id: id, rested: at], @settled_ms)
+    end
+
+    socket
+  end
+
+  # Not before the points of the run are all there and the browser has them,
+  # and once for a time.
+  defp may_rest?(%{assigns: %{thinned: %{}, loading: nil, passing: nil} = assigns} = socket),
+    do: assigns.client_ready and assigns.exact_at != assigns.at and holds?(socket)
+
+  defp may_rest?(_socket), do: false
+
+  # tests set fewer
+  defp max_points, do: Application.get_env(:secant_service, :xy_plot_max_points, @max_points)
 
   # tests set how close loads must be
   defp passing_ms, do: Application.get_env(:secant_service, :xy_plot_passing_ms, @passing_ms)
@@ -297,7 +336,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
     |> assign(:loading, {at, keep, choice})
     |> assign(:acq_reload_pending?, false)
     |> assign(:passing, nil)
-    |> start_async(:load, fn -> load_points(config, at, choice) end)
+    |> start_async(:load, fn -> load_points(config, at, choice, max_points()) end)
   end
 
   defp load_recorded(socket, at, max) do
@@ -306,8 +345,22 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
     socket
     |> assign(:loading, {at, false, choice})
-    |> assign(:passing, if(max < @max_points, do: make_ref()))
+    |> assign(:passing, if(max < max_points(), do: make_ref()))
     |> start_async(:load, fn -> load_points(config, at, choice, max) end)
+  end
+
+  # Beside the loads of runs, which it does not hold up; one at a time.
+  defp load_exact(socket, at) do
+    %{config: config, thinned: %{ref: ref, info: info}} = socket.assigns
+    to = at * 1000 + 999
+    from = if info.segment, do: info.from, else: to - config.window_us
+    max = max_points()
+
+    socket
+    |> assign(:exact, {ref, at})
+    |> start_async(:exact, fn ->
+      XY.snapshot(fn -> read_points(config, info.resolved_source, from, to, max) end)
+    end)
   end
 
   defp source_choice(%{assigns: %{acquisition_eligible?: false}}), do: :value
@@ -353,19 +406,29 @@ defmodule SecantServiceWeb.Components.XYPlot do
     XY.snapshot(fn ->
       {from, to, holds, segment} = recorded_span(config, at)
 
-      config
-      |> read_points(effective_source, from, to, max)
-      |> Map.merge(%{segment: segment, holds: holds, origin: div(from, 1000)})
+      loaded = read_points(config, effective_source, from, to, max)
+
+      Map.merge(loaded, %{
+        segment: segment,
+        holds: holds,
+        origin: div(from, 1000),
+        thinned?: thinned?(config, loaded, to, max)
+      })
     end)
   end
+
+  # Whether points may be missing. Cycles are thinned one by one and as they are
+  # stored, which their number does not tell.
+  defp thinned?(_config, %{resolved_source: :acquisition, rows: rows}, _to, _max), do: rows != []
+  defp thinned?(config, %{from: from}, to, max), do: XY.more_than?(config.y, from, to, max)
 
   defp read_points(config, source, from, to, max) do
     rows =
       if source == :acquisition do
-        AcquisitionData.xy_window(config.acquisition, from, to,
-          max: max,
-          positive: positive(config)
-        )
+        # samples come in the order they were taken in, with any time stamps
+        config.acquisition
+        |> AcquisitionData.xy_window(from, to, max: max, positive: positive(config))
+        |> Enum.sort_by(&hd/1)
       else
         XY.aligned([config.y, config.x],
           from: from,
@@ -413,7 +476,9 @@ defmodule SecantServiceWeb.Components.XYPlot do
       nil ->
         margin = div(config.window_us, 4000)
         until = if next, do: min(at + margin, last_ms(next - 1)), else: at + margin
-        since = at - margin
+        # with a segment, a run may lie before `at`: one that ends in two values
+        # at the same time is not found from there on
+        since = if config.segment, do: at, else: at - margin
         {since * 1000 + 999 - config.window_us, until * 1000 + 999, {since, until}, nil}
     end
   end
@@ -525,13 +590,43 @@ defmodule SecantServiceWeb.Components.XYPlot do
     end
   end
 
+  def handle_async(:exact, result, socket) do
+    %{exact: {ref, at}, thinned: thinned} = socket.assigns
+    socket = assign(socket, :exact, nil)
+
+    # another run was loaded meanwhile, or the points of a time that has passed
+    socket =
+      if thinned != nil and thinned.ref == ref,
+        do: socket |> assign(:exact_at, at) |> push_exact(at, result),
+        else: socket
+
+    {:noreply, rest(socket)}
+  end
+
+  # the series keep the keys and colours they have in the run
+  defp push_exact(socket, at, {:ok, result}) do
+    %{id: id, config: config, thinned: %{state: state, info: info}} = socket.assigns
+    result = Map.merge(result, info)
+    {_state, series} = Points.loaded(config, result.rows, result, state)
+    push_event(socket, "xy-exact-#{id}", %{at: at, series: series})
+  end
+
+  # the thinned points stay
+  defp push_exact(socket, _at, {:exit, reason}) do
+    Logger.warning("x–y plot load for one time failed: #{inspect(reason)}")
+    socket
+  end
+
   # a historical plot: shown also when the time has moved on meanwhile, which
   # loads again where these points do not hold it
   defp loaded(%{assigns: %{loading: {at, _keep, _choice}}} = socket, result) when at != nil do
     socket =
       case result do
-        nil -> assign(socket, data: %{series: [], failed: true}, holds: nil, run: nil)
-        result -> put_recorded(socket, at, result)
+        nil ->
+          assign(socket, data: %{series: [], failed: true}, holds: nil, run: nil, thinned: nil)
+
+        result ->
+          put_recorded(socket, at, result)
       end
 
     socket =
@@ -550,7 +645,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
         socket
 
       true ->
-        socket
+        rest(socket)
     end
   end
 
@@ -599,7 +694,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
   defp put_recorded(socket, at, result) do
     %{config: config, run: before} = socket.assigns
-    {_state, series} = Points.loaded(config, result.rows, result)
+    {state, series} = Points.loaded(config, result.rows, result)
     {from, to} = result.holds
     # the view stays as the user zoomed it while it is about the same thing
     run = {result.segment, result.resolved_source}
@@ -618,6 +713,15 @@ defmodule SecantServiceWeb.Components.XYPlot do
       data_source: result.resolved_source,
       holds: result.holds,
       run: run,
+      thinned:
+        if(result.thinned?,
+          do: %{
+            ref: make_ref(),
+            state: state,
+            info: Map.take(result, [:segment, :resolved_source, :origin, :from])
+          }
+        ),
+      exact_at: nil,
       failed_at: nil
     )
   end
@@ -693,7 +797,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
     case socket.assigns do
       %{loading: nil, data: nil, config: %{}, at: at} -> {:noreply, load(socket, at)}
-      _ -> {:noreply, flush(socket)}
+      _ -> {:noreply, socket |> flush() |> rest()}
     end
   end
 
@@ -718,6 +822,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
             failed_at: nil,
             holds: nil,
             run: nil,
+            thinned: nil,
             acq_reload_pending?: false
           )
           |> load(socket.assigns.at, false)
@@ -735,10 +840,20 @@ defmodule SecantServiceWeb.Components.XYPlot do
   defp source_btn_class(false), do: "text-muted hover:text-base-content hover:bg-base-200"
 
   # the points go out once; they are not kept after
-  defp push_data(%{assigns: %{data: %{} = data}} = socket),
-    do: socket |> push_event("xy-data-#{socket.assigns.id}", data) |> assign(:data, nil)
+  # The chosen time may have moved on within the points since they were loaded,
+  # before the browser listened: they are shown for the time it is by now.
+  defp push_data(%{assigns: %{data: %{recorded: %{at: loaded}} = data, at: at}} = socket)
+       when at != loaded do
+    data = if holds?(socket), do: put_in(data.recorded.at, at), else: data
+    push_loaded(socket, data)
+  end
+
+  defp push_data(%{assigns: %{data: %{} = data}} = socket), do: push_loaded(socket, data)
 
   defp push_data(socket), do: socket
+
+  defp push_loaded(socket, data),
+    do: socket |> push_event("xy-data-#{socket.assigns.id}", data) |> assign(:data, nil)
 
   @impl true
   def render(assigns) do

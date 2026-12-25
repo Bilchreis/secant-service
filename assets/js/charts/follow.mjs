@@ -55,6 +55,21 @@ export function countUntil(items, t, timeOf) {
   return lo;
 }
 
+// The points of a recorded x–y plot at the time `at`: `[key, series, first,
+// end]` of each series that has any, its points being `[x, y, ms since the
+// origin]`. The run may be thinned, and `exact` holds the points loaded for one
+// time in it.
+export function cutAt({ all, exact, origin, window }, at) {
+  const time = (p) => p[2];
+  const shown = [];
+  for (const [k, s] of exact?.at === at ? exact.series : all) {
+    const first = window ? countUntil(s.data, at - window - origin, time) : 0;
+    const end = countUntil(s.data, at - origin, time);
+    if (end > first) shown.push([k, s, first, end]);
+  }
+  return shown;
+}
+
 const pointTime = (p) => p[0];
 
 // The part of `points` ([[t, value]]) in from..to. With `held`, it starts with

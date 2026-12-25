@@ -48,8 +48,10 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
     cond do
       socket.assigns.at == nil -> {:ok, socket}
-      stretch == nil -> {:ok, socket}
-      true -> {:ok, socket |> take(stretch) |> follow()}
+      stretch == nil -> {:ok, clear(socket)}
+      holds?({stretch.from, stretch.to}, socket.assigns.at) -> {:ok, take(socket, stretch)}
+      # the time has moved out of it meanwhile
+      true -> {:ok, follow(socket)}
     end
   end
 
@@ -118,15 +120,17 @@ defmodule SecantServiceWeb.Components.Sparkline do
   # asks the page for a stretch when the one the browser has does not hold the
   # window that ends at the chosen time
   defp follow(%{assigns: %{at: at, stretch: stretch, asked: asked}} = socket) do
-    held? = match?({from, to} when from <= at - @window_ms and at <= to, stretch)
-
-    if held? or asked or not connected?(socket) do
+    if holds?(stretch, at) or asked or not connected?(socket) do
       socket
     else
       send(self(), {:sv_trend, socket.assigns.id, wanted(socket.assigns.params)})
-      assign(socket, :asked, true)
+      # what waits for the browser is for an earlier time
+      assign(socket, asked: true, history: nil)
     end
   end
+
+  defp holds?({from, to}, at), do: from <= at - @window_ms and at <= to
+  defp holds?(nil, _at), do: false
 
   defp wanted(params),
     do: for({series, param} <- params, do: %{id: param.id, held: held?(series, param)})
@@ -146,6 +150,18 @@ defmodule SecantServiceWeb.Components.Sparkline do
     |> assign(:history, Map.merge(lines, %{from: from, to: to, end: at, held: held}))
     |> maybe_push_history()
   end
+
+  # a failed load: no trend rather than the one of an earlier time. A browser
+  # that is not ready yet asks again once it is.
+  defp clear(%{assigns: %{client_ready: true, at: at, params: params}} = socket) do
+    lines = Map.new(params, fn {series, _param} -> {series, []} end)
+
+    socket
+    |> assign(:history, Map.merge(lines, %{from: at - @window_ms, to: at, end: at, held: []}))
+    |> maybe_push_history()
+  end
+
+  defp clear(socket), do: assign(socket, :history, nil)
 
   @doc """
   The value's datainfo `min`/`max` as `{min, max}` (either may be nil), in the
@@ -248,6 +264,10 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
   defp maybe_push_history(%{assigns: %{client_ready: true, history: history}} = socket)
        when is_map(history) do
+    # the time may have moved on in the stretch before the browser was ready
+    %{stretch: stretch, at: at} = socket.assigns
+    history = if holds?(stretch, at), do: %{history | end: at}, else: history
+
     socket
     |> assign(:history, nil)
     |> push_event("spark-init-#{socket.assigns.id}", history)

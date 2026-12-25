@@ -212,7 +212,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   end
 
   def handle_async(:state, {:exit, _reason}, socket) do
-    failed = socket.assigns.reading
+    %{reading: failed, wanted: wanted, shown: shown} = socket.assigns
+
+    # charts that moved ahead by themselves return to the state that is shown
+    socket =
+      if wanted == failed, do: push_event(socket, "sv-cursor", %{at: shown}), else: socket
+
     {:noreply, socket |> assign(:reading, nil) |> continue_reading(failed)}
   end
 

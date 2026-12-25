@@ -171,6 +171,13 @@ defmodule SecantService.PlotDB.XYTest do
     end
   end
 
+  test "more_than? counts the readings of the span" do
+    x = double()
+    insert(x, for(i <- 1..5, do: {i, 1.0}))
+    assert XY.more_than?(q(x), t(1), t(5), 3)
+    refute XY.more_than?(q(x), t(1), t(5), 4)
+  end
+
   describe "as-of pairing" do
     test "each y with the latest x at or before it, within the tolerance" do
       temperature = double()
@@ -248,6 +255,11 @@ defmodule SecantService.PlotDB.XYTest do
       insert(s, [{7 * day, 3}])
       assert XY.segment_start(q(s, nil, :state), t(8 * day)) == {t(7 * day), 3}
       assert XY.segment_start(q(s, nil, :state), t(30 * day)) == {t(7 * day), 3}
+    end
+
+    test "two values at the time of the newest reading give no run", %{sequence: s} do
+      insert(s, [{1, 1}, {2, 2}, {2, 3}])
+      assert XY.segment_start(q(s, nil, :state), t(5)) == nil
     end
 
     test "nothing read up to then", %{sequence: s} do

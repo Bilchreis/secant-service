@@ -103,11 +103,13 @@ export const Sparkline = {
     // now), and the longer stretch it moves along
     this.end = null;
     this.stretch = null;
+    // from the start: the time may move before the first stretch is here
+    this._unfollow = followCursor(this, (at) => this._moveTo(at));
     this.handleEvent(`spark-init-${this.el.id}`, (history) => {
       if (typeof history.end === "number") {
         this.stretch = history;
-        if (this.end === null) this._unfollow = followCursor(this, (at) => this._moveTo(at));
-        this._moveTo(this._wanted !== undefined && this._holds(this._wanted) ? this._wanted : history.end);
+        // `_wanted` stays: a stretch on its way may hold it when this does not
+        this._showUntil(this._holds(this._wanted) ? this._wanted : history.end);
         return;
       }
       ["value", "target"].forEach((s) => {
@@ -143,11 +145,14 @@ export const Sparkline = {
   },
 
   reconnected() {
+    // the page may start over at another time than the one last followed
+    this._wanted = undefined;
     // the server side starts over after a reconnect and waits for this
     this.pushEventTo(this.el, "spark-ready", {});
   },
 
   _holds(at) {
+    if (!this.stretch) return false;
     const { from, to } = this.stretch;
     return at - SPARK_WINDOW_MS >= from && at <= to;
   },
@@ -156,7 +161,10 @@ export const Sparkline = {
   // the server has sent another, which it does by itself.
   _moveTo(at) {
     this._wanted = at;
-    if (!this._holds(at)) return;
+    if (this._holds(at)) this._showUntil(at);
+  },
+
+  _showUntil(at) {
     this.end = at;
     if (this._visible) this.draw();
   },
