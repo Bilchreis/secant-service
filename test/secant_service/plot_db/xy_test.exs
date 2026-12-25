@@ -231,8 +231,23 @@ defmodule SecantService.PlotDB.XYTest do
     test "the start of the latest run, ignoring repeats", %{sequence: s} do
       insert(s, [{1, 1}, {2, 1}, {5, 2}, {6, 2}, {9, 2}])
       assert XY.segment_start(q(s, nil, :state), t(10)) == {t(5), 2}
+      assert XY.segment_end(q(s, nil, :state), 2, t(10)) == nil
+      assert XY.segment_end(q(s, nil, :state), 1, t(4)) == t(5)
+      # no reading yet
+      assert XY.segment_end(q(s, nil, :state), nil, t(0)) == t(1)
       # in force at an earlier time
       assert XY.segment_start(q(s, nil, :state), t(4)) == {t(1), 1}
+    end
+
+    test "a run that began days ago", %{sequence: s} do
+      day = 86_400
+      insert(s, [{0, 1}, {day, 2}, {5 * day, 2}, {6 * day, 2}])
+      assert XY.segment_start(q(s, nil, :state), t(6 * day)) == {t(day), 2}
+      # nothing at all in the last days, and no run before
+      assert XY.segment_start(q(s, nil, :state), t(day - 1)) == {t(0), 1}
+      insert(s, [{7 * day, 3}])
+      assert XY.segment_start(q(s, nil, :state), t(8 * day)) == {t(7 * day), 3}
+      assert XY.segment_start(q(s, nil, :state), t(30 * day)) == {t(7 * day), 3}
     end
 
     test "nothing read up to then", %{sequence: s} do

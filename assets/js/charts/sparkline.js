@@ -8,12 +8,13 @@ import {
   formatAxisNumber,
   isDarkTheme,
 } from "./common";
+import { followCursor, windowOf } from "./follow.mjs";
 
 const SPARK_WINDOW_MS = 10 * 60 * 1000;
 const SPARK_MAX_POINTS = 2000;
 
 const SparkDriver = createTickDriver(3000, (h) => {
-  if (!document.hidden && h._visible) h.draw();
+  if (!document.hidden && h._visible && !h.stretch) h.draw();
 });
 
 const SparkVisibility = createVisibilityObserver((hook, visible) => {
@@ -98,15 +99,19 @@ export const Sparkline = {
     this.box = this.el.querySelector("[data-role=chart]");
     this.empty = this.el.querySelector("[data-role=empty]");
 
-    this.end = null; // the time a historical trend ends at; null: now
+    // of a historical trend: the time it ends at (null: a live one, which ends
+    // now), and the longer stretch it moves along
+    this.end = null;
+    this.stretch = null;
     this.handleEvent(`spark-init-${this.el.id}`, (history) => {
-      this.end = typeof history.end === "number" ? history.end : null;
+      if (typeof history.end === "number") {
+        this.stretch = history;
+        if (this.end === null) this._unfollow = followCursor(this, (at) => this._moveTo(at));
+        this._moveTo(this._wanted !== undefined && this._holds(this._wanted) ? this._wanted : history.end);
+        return;
+      }
       ["value", "target"].forEach((s) => {
         const hist = history[s] || [];
-        if (this.end !== null) {
-          this.series[s] = hist;
-          return;
-        }
         const lastT = hist.length ? hist[hist.length - 1][0] : -Infinity;
         // keep live readings that arrived while the history was loading
         this.series[s] = hist.concat(this.series[s].filter((p) => p[0] > lastT));
@@ -142,7 +147,22 @@ export const Sparkline = {
     this.pushEventTo(this.el, "spark-ready", {});
   },
 
+  _holds(at) {
+    const { from, to } = this.stretch;
+    return at - SPARK_WINDOW_MS >= from && at <= to;
+  },
+
+  // Shows the minutes before `at`. Outside the stretch the last ones stay until
+  // the server has sent another, which it does by itself.
+  _moveTo(at) {
+    this._wanted = at;
+    if (!this._holds(at)) return;
+    this.end = at;
+    if (this._visible) this.draw();
+  },
+
   destroyed() {
+    this._unfollow && this._unfollow();
     SparkDriver.unregister(this);
     SparkVisibility.unobserve(this.el);
     ThemeWatch.remove(this._onThemeChange);
@@ -229,8 +249,11 @@ export const Sparkline = {
   draw() {
     const now = this.end !== null ? this.end : Date.now() + this.skew;
     const cutoff = now - SPARK_WINDOW_MS;
-    this.series.value = this._trim(this.series.value, cutoff);
-    this.series.target = this._trim(this.series.target, cutoff);
+    ["value", "target"].forEach((s) => {
+      this.series[s] = this.stretch
+        ? windowOf(this.stretch[s] || [], cutoff, now, (this.stretch.held || []).includes(s))
+        : this._trim(this.series[s], cutoff);
+    });
     const { value, target } = this.series;
 
     this.empty.style.display = value.length ? "none" : "";

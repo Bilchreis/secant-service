@@ -1,5 +1,6 @@
 import * as echarts from "echarts";
 import { CHART_PALETTE, ThemeWatch, formatAxisNumber, isDarkTheme } from "./common";
+import { countUntil, followCursor } from "./follow.mjs";
 
 // ECharts hook for sv_xy_plot (one quantity vs another, throttled to rAF).
 const XY_PALETTE = [
@@ -31,9 +32,13 @@ export const XYChart = {
     const id = this.el.id;
     this.emptyText = this.empty.textContent;
     // `keep`: a reload of the same live plot, whose view stays as it is
-    this.handleEvent(`xy-data-${id}`, ({ series, keep, failed }) => {
+    // a historical plot: the points of more times than the one shown, each
+    // point [x, y, ms since the origin]
+    this.recorded = null;
+    this.handleEvent(`xy-data-${id}`, ({ series, keep, failed, recorded }) => {
       this.series = new Map();
       this._add(series || []);
+      this._record(recorded);
       this.empty.textContent = failed ? "Could not load the readings" : this.emptyText;
       if (!keep) this._fresh = true;
       this._schedule();
@@ -72,7 +77,44 @@ export const XYChart = {
     this.pushEventTo(this.el, "xy-ready", {});
   },
 
+  _record(recorded) {
+    this.recorded = recorded ? { ...recorded, all: this.series } : null;
+    if (!recorded) return;
+    this._unfollow ??= followCursor(this, (at) => this._moveTo(at));
+    this._moveTo(this._wanted !== undefined && this._holds(this._wanted) ? this._wanted : recorded.at);
+  },
+
+  _holds(at) {
+    return !!this.recorded && at >= this.recorded.from && at <= this.recorded.to;
+  },
+
+  // Shows the points up to `at`. A time that these do not hold leaves the plot
+  // as it is until the server has sent others, which it does by itself.
+  _moveTo(at) {
+    this._wanted = at;
+    if (!this._holds(at)) return;
+    const { all, origin, window, colours } = this.recorded;
+    const time = (p) => p[2];
+    const shown = [];
+    for (const [k, s] of all) {
+      const first = window ? countUntil(s.data, at - window - origin, time) : 0;
+      const end = countUntil(s.data, at - origin, time);
+      if (end > first) shown.push([k, s, first, end]);
+    }
+    const key = shown.map(([k, , first, end]) => `${k}:${first}-${end}`).join();
+    if (key === this.recorded.key) return;
+    this.recorded.key = key;
+    // only the latest of those shown by then have their own colours
+    const ranked = shown.map(([k]) => k).sort((a, b) => a - b);
+    const muted = new Set(ranked.slice(0, Math.max(ranked.length - colours, 0)));
+    this.series = new Map(
+      shown.map(([k, s, first, end]) => [k, { ...s, muted: muted.has(k), data: s.data.slice(first, end) }]),
+    );
+    this._schedule();
+  },
+
   destroyed() {
+    this._unfollow && this._unfollow();
     if (this._frame) cancelAnimationFrame(this._frame);
     ThemeWatch.remove(this._onThemeChange);
     this._resize && this._resize.disconnect();

@@ -17,9 +17,9 @@ defmodule SecantService.PlotDB.XY do
   rows to at most `max` (keeping every n-th, the first and the last), so a
   load costs what is drawn, not what is stored.
 
-  `segment_start/2`, `changes/3` and `latest/2` read a state quantity's
-  runs of equal values: where the latest one began, and where it changed in
-  a span.
+  `segment_start/2`, `segment_end/3`, `changes/3` and `latest/2` read a state
+  quantity's runs of equal values: where the latest one began and ends, and
+  where it changed in a span.
 
   Queries are SQL with positional parameters; only column names come from
   code, never from the node or the view.
@@ -30,6 +30,8 @@ defmodule SecantService.PlotDB.XY do
   alias SecantService.Repo
 
   @default_max 20_000
+  # how far back the start of a run is looked for first (µs): two chunks
+  @recent_us 2 * 86_400_000_000
   # a load of a long run may take seconds (the pool's default is 15 s)
   @timeout 60_000
 
@@ -237,20 +239,38 @@ defmodule SecantService.PlotDB.XY do
   # Fixed fragments and placeholders only (see aligned/2).
   # sobelow_skip ["SQL.Query"]
   def segment_start(%Quantity{} = q, to) do
+    # a statement without a lower bound is planned over every chunk, which
+    # takes longer than running it; a run that began in the last days needs none
+    {sql, params} = segment_start_query(q, to, to - @recent_us)
+
+    case SQL.query!(Repo, sql, params).rows do
+      [[start, value, true]] -> segment(q, start, value)
+      _ -> segment_start_anywhere(q, to)
+    end
+  end
+
+  # Fixed fragments and placeholders only (see aligned/2).
+  # sobelow_skip ["SQL.Query"]
+  defp segment_start_anywhere(q, to) do
     {sql, params} = segment_start_query(q, to)
 
     case SQL.query!(Repo, sql, params).rows do
-      [[start, value]] when is_integer(start) -> {start, Quantity.state(q, Jason.decode!(value))}
+      [[start, value, _whole?]] when is_integer(start) -> segment(q, start, value)
       _ -> nil
     end
   end
 
+  defp segment(q, start, value), do: {start, Quantity.state(q, Jason.decode!(value))}
+
   @doc false
-  # the statement of `segment_start/2` and its parameters, for EXPLAIN in the bench
-  def segment_start_query(q, to) do
+  # The statements of `segment_start/2` and their parameters, for EXPLAIN in the
+  # bench. With `since` they read only what is after it; the last column says
+  # whether the run before was found, so that the start is not cut off.
+  def segment_start_query(q, to, since \\ nil) do
     {v, params} = state_expr(q, "r", [q.parameter_id])
     {v_cur, params} = state_expr(q, "c", params)
     n = length(params)
+    after_since = &if(since, do: "AND #{&1}.timestamp > $#{n + 2}")
 
     # Scalar subqueries bound the scan so only the current run's compressed
     # batches (ordered newest-first) are decompressed.
@@ -258,22 +278,50 @@ defmodule SecantService.PlotDB.XY do
     WITH cur AS MATERIALIZED (
       SELECT r.timestamp AS ts, #{v} AS v FROM readings r
       WHERE r.parameter_id = $1 AND r.timestamp <= $#{n + 1} AND #{present(v)}
+        #{after_since.("r")}
       ORDER BY r.timestamp DESC LIMIT 1
     ), prev AS MATERIALIZED (
       SELECT (
         SELECT c.timestamp FROM readings c
         WHERE c.parameter_id = $1 AND c.timestamp <= cur.ts AND #{present(v_cur)}
-          AND #{v_cur} IS DISTINCT FROM cur.v
+          AND #{v_cur} IS DISTINCT FROM cur.v #{after_since.("c")}
         ORDER BY c.timestamp DESC LIMIT 1
       ) AS ts FROM cur
     )
-    SELECT #{epoch_us("min(r.timestamp)")}, (SELECT v::text FROM cur) FROM readings r
-    WHERE r.parameter_id = $1 AND #{present(v)}
+    SELECT #{epoch_us("min(r.timestamp)")}, (SELECT v::text FROM cur),
+           (SELECT ts FROM prev) IS NOT NULL
+    FROM readings r
+    WHERE r.parameter_id = $1 AND #{present(v)} #{after_since.("r")}
       AND r.timestamp <= (SELECT ts FROM cur)
       AND r.timestamp > (SELECT coalesce(ts, '-infinity'::timestamp) FROM prev)
     """
 
-    {sql, params ++ [naive(to)]}
+    {sql, params ++ [naive(to) | if(since, do: [naive(since)], else: [])]}
+  end
+
+  @doc """
+  When the run of `value` that is in force at `to` ends (Unix microseconds):
+  the first reading after `to` with another value, or nil when there is none.
+  A `value` of nil stands for no reading yet. Empty values do not end a run, as
+  they do not start one (`segment_start/2`).
+  """
+  # Fixed fragments and placeholders only (see aligned/2).
+  # sobelow_skip ["SQL.Query"]
+  def segment_end(%Quantity{} = q, value, to) do
+    {v, params} = state_expr(q, "r", [q.parameter_id])
+    n = length(params)
+
+    sql = """
+    SELECT #{epoch_us("r.timestamp")} FROM readings r
+    WHERE r.parameter_id = $1 AND r.timestamp > $#{n + 1} AND #{present(v)}
+      AND #{v} IS DISTINCT FROM $#{n + 2}::jsonb
+    ORDER BY r.timestamp LIMIT 1
+    """
+
+    case SQL.query!(Repo, sql, params ++ [naive(to), value]).rows do
+      [[changed]] -> changed
+      [] -> nil
+    end
   end
 
   @doc """

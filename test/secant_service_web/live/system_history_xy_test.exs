@@ -1,9 +1,9 @@
 defmodule SecantServiceWeb.SystemHistoryXYTest do
   @moduledoc """
   The x–y plot widget in the historical view of a recorded session: the
-  segment in force at the chosen time, up to that time, following the time
-  as it moves (two quick moves end with the second), the window ending at
-  the chosen time without a segment, and no live reports.
+  run of the segment in force at the chosen time, loaded as a whole for the
+  browser to move along (two quick moves end with the second), the window
+  ending at the chosen time without a segment, and no live reports.
   """
   use SecantServiceWeb.ConnCase, async: false
 
@@ -14,6 +14,8 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
 
   setup do
     put_env(:systems, [XYPlots])
+    # no load counts as made in passing
+    put_env(:xy_plot_passing_ms, 0)
     :ok
   end
 
@@ -95,7 +97,17 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     assert_push_event(view, "sv-cursor", %{at: ^t}, 2_000)
   end
 
-  defp points(%{series: series}), do: Enum.flat_map(series, & &1.points)
+  # what the browser draws for the time `iso` of the points it was given
+  defp shown(%{series: series, recorded: recorded}, iso) do
+    at = ms(iso)
+    assert recorded.from <= at and at <= recorded.to
+    since = if recorded.window, do: at - recorded.window - recorded.origin, else: -1
+
+    for %{points: points} <- series,
+        [x, y, t] <- points,
+        t > since and t <= at - recorded.origin,
+        do: [x, y]
+  end
 
   test "shows the run in force at the chosen time up to then, and follows the time" do
     view = open(session(), at: "2026-03-02T10:25:00Z")
@@ -105,7 +117,12 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
 
     # run 1 up to 10:25
     assert_push_event(view, "xy-data-" <> ^id, data, 2_000)
-    assert points(data) == [[0.0, 0.0], [0.1, 10.0], [0.2, 20.0]]
+    assert shown(data, "2026-03-02T10:25:00Z") == [[0.0, 0.0], [0.1, 10.0], [0.2, 20.0]]
+
+    # the whole run came along: until the next one begins, not into it
+    assert %{from: from, to: to, window: nil} = data.recorded
+    assert {from, to} == {ms("2026-03-02T10:00:00Z"), ms("2026-03-02T11:00:00Z") - 1}
+    assert [[0.5, 50.0] | _] = Enum.reverse(shown(data, "2026-03-02T10:59:59Z"))
 
     # two quick moves: the plot ends with the second, run 2 up to 11:35
     scrub(view, "2026-03-02T10:45:00Z")
@@ -115,11 +132,15 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     assert_push_event(
       view,
       "xy-data-" <> ^id,
-      %{series: [%{points: [[0.6, 60.0] | _]}]} = data,
+      %{series: [%{points: [[0.6, 60.0, _] | _]}]} = data,
       2_000
     )
 
-    assert points(data) == [[0.6, 60.0], [0.7, 70.0], [0.8, 80.0], [0.9, 90.0]]
+    assert shown(data, "2026-03-02T11:35:00Z") ==
+             [[0.6, 60.0], [0.7, 70.0], [0.8, 80.0], [0.9, 90.0]]
+
+    # a time in the same run needs nothing from the server
+    scrub(view, "2026-03-02T11:05:00Z")
     render_async(view, 2_000)
     data_event = "xy-data-" <> id
     %{proxy: {ref, _topic, _}} = view
@@ -132,6 +153,27 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     refute_receive {^ref, {:push_event, ^add, _}}
   end
 
+  test "a run passed quickly gives few points, and all of them once the time stays" do
+    # every load after the first counts as made in passing
+    put_env(:xy_plot_passing_ms, 60_000)
+    view = open(session(), at: "2026-03-02T10:25:00Z")
+    id = Widgets.xy_plot_id(sys(view), "x", "y")
+    view |> with_target("#" <> id) |> render_hook("xy-ready", %{})
+    render_async(view, 2_000)
+    assert_push_event(view, "xy-data-" <> ^id, %{keep: false}, 2_000)
+
+    scrub(view, "2026-03-02T11:35:00Z")
+    assert_push_event(view, "xy-data-" <> ^id, %{keep: false}, 2_000)
+    # the same run again, in the view the browser has by now
+    assert_push_event(view, "xy-data-" <> ^id, %{keep: true} = data, 2_000)
+    assert [[0.6, 60.0] | _] = shown(data, "2026-03-02T11:35:00Z")
+
+    # once
+    data_event = "xy-data-" <> id
+    %{proxy: {ref, _topic, _}} = view
+    refute_receive {^ref, {:push_event, ^data_event, _}}, 600
+  end
+
   test "without a segment, the window ends at the chosen time" do
     view = open(session(), at: "2026-03-02T10:25:00Z")
 
@@ -140,13 +182,13 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     view |> with_target("#" <> log) |> render_hook("xy-ready", %{})
     render_async(view, 2_000)
     assert_push_event(view, "xy-data-" <> ^log, data, 2_000)
-    assert points(data) == [[2.0, 20.0]]
+    assert shown(data, "2026-03-02T10:25:00Z") == [[2.0, 20.0]]
 
     # an hour before 10:25, as-of within 5 s: the target of 10:00 pairs
     # with y of 10:00 only
     asof = Widgets.xy_plot_id(sys(view), {"setpoint", "target"}, "y")
     view |> with_target("#" <> asof) |> render_hook("xy-ready", %{})
     assert_push_event(view, "xy-data-" <> ^asof, data, 2_000)
-    assert points(data) == [[7.0, 0.0]]
+    assert shown(data, "2026-03-02T10:25:00Z") == [[7.0, 0.0]]
   end
 end

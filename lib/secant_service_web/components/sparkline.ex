@@ -19,9 +19,10 @@ defmodule SecantServiceWeb.Components.Sparkline do
     * `height`: the height of the trend in pixels, 32 unless given;
     * `at`: nil for the live trend. A time (Unix ms) shows the 10 minutes
       before it instead, as recorded, and takes no live readings: the trend
-      of a historical system view. Each new time loads its window; only one
-      load runs at a time and the next is for the newest time, so a time
-      that moves fast (playback) costs no more than the database can serve.
+      of a historical system view. The browser gets a longer stretch and
+      follows the time in it by itself. The page loads that stretch, for all
+      its trends together, when a trend asks for one that holds the time
+      (`SecantServiceWeb.SystemView.History.Trends`).
   """
   use Phoenix.LiveComponent
 
@@ -36,7 +37,22 @@ defmodule SecantServiceWeb.Components.Sparkline do
   # history is reduced to the min and max of this many time buckets
   @buckets 120
 
+  @doc "The length of time that a trend shows, in ms."
+  def window_ms, do: @window_ms
+
   @impl true
+  # what the page loaded for a trend of a recorded time (nil: it failed; the
+  # next time asks again)
+  def update(%{stretch: stretch}, socket) do
+    socket = assign(socket, asked: false, stretch: nil)
+
+    cond do
+      socket.assigns.at == nil -> {:ok, socket}
+      stretch == nil -> {:ok, socket}
+      true -> {:ok, socket |> take(stretch) |> follow()}
+    end
+  end
+
   def update(%{append: reports, series: series}, socket) do
     points = to_points(reports)
 
@@ -78,27 +94,57 @@ defmodule SecantServiceWeb.Components.Sparkline do
           |> assign(:at, at)
           |> assign(:history, nil)
           |> assign(:client_ready, false)
-          |> load(at)
+          |> assign(loading: false, asked: false, stretch: nil)
 
-        {:ok, socket}
+        {:ok, if(at, do: follow(socket), else: load(socket))}
 
       socket.assigns.at != at ->
-        socket = assign(socket, :at, at)
-        {:ok, if(socket.assigns.loading == nil, do: load(socket, at), else: socket)}
+        {:ok, socket |> assign(:at, at) |> follow()}
 
       true ->
         {:ok, socket}
     end
   end
 
-  # loads the window ending at `at` (now, for nil); `loading` holds the time
-  # being loaded as `{at}`, so that nil is a time like any other
-  defp load(socket, at) do
+  # loads the last minutes of a live trend
+  defp load(socket) do
     params = socket.assigns.params
 
     socket
-    |> assign(:loading, {at})
-    |> start_async(:history, fn -> load_history(params, at) end)
+    |> assign(:loading, true)
+    |> start_async(:history, fn -> load_history(params) end)
+  end
+
+  # asks the page for a stretch when the one the browser has does not hold the
+  # window that ends at the chosen time
+  defp follow(%{assigns: %{at: at, stretch: stretch, asked: asked}} = socket) do
+    held? = match?({from, to} when from <= at - @window_ms and at <= to, stretch)
+
+    if held? or asked or not connected?(socket) do
+      socket
+    else
+      send(self(), {:sv_trend, socket.assigns.id, wanted(socket.assigns.params)})
+      assign(socket, :asked, true)
+    end
+  end
+
+  defp wanted(params),
+    do: for({series, param} <- params, do: %{id: param.id, held: held?(series, param)})
+
+  # a setpoint or setting is only recorded when it changes: its line starts
+  # with the one in force
+  defp held?(series, param), do: series == "target" or param.name != "value"
+
+  # the browser draws `end` until it hears of a newer time
+  defp take(socket, %{from: from, to: to, points: points}) do
+    %{params: params, at: at} = socket.assigns
+    lines = Map.new(params, fn {series, param} -> {series, points[param.id] || []} end)
+    held = for {series, param} <- params, held?(series, param), do: series
+
+    socket
+    |> assign(:stretch, {from, to})
+    |> assign(:history, Map.merge(lines, %{from: from, to: to, end: at, held: held}))
+    |> maybe_push_history()
   end
 
   @doc """
@@ -131,8 +177,8 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp number(v) when is_number(v), do: v
   defp number(_), do: nil
 
-  defp load_history(params, at) do
-    now = at || System.os_time(:millisecond)
+  defp load_history(params) do
+    now = System.os_time(:millisecond)
 
     Map.new(params, fn {series, param} ->
       from = now - @window_ms
@@ -147,10 +193,8 @@ defmodule SecantServiceWeb.Components.Sparkline do
           Builders.fetch_param_data_in_range(param, from, now)
         end
 
-      # a setpoint or setting is only recorded when it changes: start with
-      # the one in force
       {values, timestamps} =
-        if series == "target" or param.name != "value",
+        if held?(series, param),
           do: Builders.hold_from(param, from, values, timestamps),
           else: {values, timestamps}
 
@@ -185,32 +229,21 @@ defmodule SecantServiceWeb.Components.Sparkline do
     {:noreply, loaded(socket, %{})}
   end
 
-  # shows what was loaded, then loads the window of a time chosen meanwhile
-  defp loaded(socket, history) do
-    {at} = socket.assigns.loading
-
-    socket =
-      socket
-      |> assign(:history, if(at, do: Map.put(history, :end, at), else: history))
-      |> assign(:loading, nil)
-      |> maybe_push_history()
-
-    if socket.assigns.at == at, do: socket, else: load(socket, socket.assigns.at)
-  end
+  defp loaded(socket, history),
+    do: socket |> assign(history: history, loading: false) |> maybe_push_history()
 
   # the hook announces itself; history goes out once both sides are ready
   @impl true
   def handle_event("spark-ready", _params, socket) do
     socket = assign(socket, :client_ready, true)
 
-    socket =
-      if socket.assigns.history == nil and socket.assigns.loading == nil do
-        load(socket, socket.assigns.at)
-      else
-        maybe_push_history(socket)
-      end
-
-    {:noreply, socket}
+    case socket.assigns do
+      %{history: %{}} -> {:noreply, maybe_push_history(socket)}
+      # what was sent is no longer kept
+      %{at: nil, loading: false} -> {:noreply, load(socket)}
+      %{at: nil} -> {:noreply, socket}
+      _ -> {:noreply, socket |> assign(:stretch, nil) |> follow()}
+    end
   end
 
   defp maybe_push_history(%{assigns: %{client_ready: true, history: history}} = socket)

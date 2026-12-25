@@ -226,53 +226,74 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       stop = ms("2026-03-02T17:00:00Z")
       assert_push_event(view, "spark-init-" <> ^id, %{end: ^stop}, 2_000)
 
-      # 10:06: the reading of 10:00 and both targets lie in the window
-      t = ms("2026-03-02T10:06:00Z")
-      render_hook(view, "scrub", %{"at" => t})
-      assert_push_event(view, "sv-cursor", %{at: ^t}, 2_000)
-      render_async(view, 2_000)
+      # 10:06: the reading of 10:00 and both targets lie in the ten minutes
+      move = fn iso ->
+        t = ms(iso)
+        render_hook(view, "scrub", %{"at" => t})
+        assert_push_event(view, "sv-cursor", %{at: ^t}, 2_000)
+        render_async(view, 2_000)
+        t
+      end
 
+      t = move.("2026-03-02T10:06:00Z")
       assert_push_event(view, "spark-init-" <> ^id, %{end: ^t} = history, 2_000)
-      assert [[at_10, _]] = history["value"]
-      assert at_10 == ms("2026-03-02T10:00:00Z")
+      assert history["value"] == [[ms("2026-03-02T10:00:00Z"), 10.0]]
 
       assert history["target"] == [
                [ms("2026-03-02T10:00:00Z"), 2.0],
                [ms("2026-03-02T10:05:00Z"), 3.0]
              ]
 
-      # 10:12: the first target is before the window and still in force at its start
-      t = ms("2026-03-02T10:12:00Z")
-      render_hook(view, "scrub", %{"at" => t})
-      assert_push_event(view, "sv-cursor", %{at: ^t}, 2_000)
-      render_async(view, 2_000)
-      assert_push_event(view, "spark-init-" <> ^id, %{end: ^t} = history, 2_000)
-      assert history["value"] == []
+      # only the target is drawn from before the ten minutes on
+      assert history.held == ["target"]
 
-      assert history["target"] == [
-               [ms("2026-03-02T10:02:00Z"), 2.0],
-               [ms("2026-03-02T10:05:00Z"), 3.0]
-             ]
+      # it came with more than the ten minutes, for the browser to move along
+      assert history.from < ms("2026-03-02T09:56:00Z")
+      assert history.to > ms("2026-03-02T10:10:00Z")
+      move.("2026-03-02T10:10:00Z")
+      init = "spark-init-" <> id
+      %{proxy: {ref, _topic, _}} = view
+      refute_receive {^ref, {:push_event, ^init, _}}
+
+      # beyond that: the target of 10:05 is still in force where it starts
+      t = move.("2026-03-02T10:30:00Z")
+      assert_push_event(view, "spark-init-" <> ^id, %{end: ^t, from: from} = history, 2_000)
+      assert history["value"] == []
+      assert history["target"] == [[from, 3.0]]
 
       # the trend of a parameter other than the value starts with the
       # reading in force, as a setting is recorded only when it changes
       id_target = Widgets.sparkline_id(node.uuid, "current", "target")
       view |> with_target("#" <> id_target) |> render_hook("spark-ready", %{})
+      render_async(view, 2_000)
       assert_push_event(view, "spark-init-" <> ^id_target, %{end: ^t} = of_target, 2_000)
-
-      assert of_target["value"] == [
-               [ms("2026-03-02T10:02:00Z"), 2.0],
-               [ms("2026-03-02T10:05:00Z"), 3.0]
-             ]
-
+      assert of_target["value"] == [[from, 3.0]]
+      assert of_target.held == ["value"]
       refute Map.has_key?(of_target, "target")
 
       # a recorded trend takes no live readings
       send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: 1.0}]]}]})
       render(view)
       add = "spark-add-" <> id
-      %{proxy: {ref, _topic, _}} = view
       refute_receive {^ref, {:push_event, ^add, _}}
+    end
+  end
+
+  describe "trends that cannot be loaded" do
+    @tag :capture_log
+    test "the page stays, and the next time asks again" do
+      node = session()
+      view = open(node)
+      id = Widgets.sparkline_id(node.uuid, "current")
+
+      # a parameter that cannot be read fails the load of all
+      send(view.pid, {:sv_trend, id, [%{id: "none", held: false}]})
+      render_async(view, 2_000)
+      assert has_element?(view, "##{id}")
+
+      view |> with_target("#" <> id) |> render_hook("spark-ready", %{})
+      render_async(view, 2_000)
+      assert_push_event(view, "spark-init-" <> ^id, %{end: _}, 2_000)
     end
   end
 

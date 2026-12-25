@@ -26,6 +26,7 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
   }
 
   setup do
+    put_env(:xy_plot_passing_ms, 0)
     put_env(:systems, [AcqPlots])
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
     :ok
@@ -43,6 +44,17 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
   end
 
   defp points(%{series: series}), do: Enum.flat_map(series, & &1.points)
+
+  # what the browser draws for the time `at` of the points it was given
+  defp shown(%{series: series, recorded: recorded}, at) do
+    assert recorded.from <= at and at <= recorded.to
+    since = if recorded.window, do: at - recorded.window - recorded.origin, else: -1
+
+    for %{points: points} <- series,
+        [x, y, t] <- points,
+        t > since and t <= at - recorded.origin,
+        do: [x, y]
+  end
 
   defp store_chunk(cycle_id, role, start_idx, values, acq_id) do
     {:ok, stored} =
@@ -416,16 +428,18 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
 
       # At 10:00:25, only samples at t=0, 10, 20 are shown
       data = xy_ready(view, xy_id)
-      assert points(data) == [[0.1, 1.0], [0.2, 2.0], [0.3, 3.0]]
+      assert shown(data, ms("2026-03-02T10:00:25Z")) == [[0.1, 1.0], [0.2, 2.0], [0.3, 3.0]]
 
-      # Scrubbing to 10:00:45 includes all 5 samples
+      # Scrubbing to 10:00:45 includes all 5 samples, which the browser has
       t45 = ms("2026-03-02T10:00:45Z")
       render_hook(view, "scrub", %{"at" => t45})
       assert_push_event(view, "sv-cursor", %{at: ^t45}, 2_000)
       render_async(view, 2_000)
 
-      assert_push_event(view, "xy-data-" <> ^xy_id, data2, 2_000)
-      assert points(data2) == [[0.1, 1.0], [0.2, 2.0], [0.3, 3.0], [0.4, 4.0], [0.5, 5.0]]
+      assert shown(data, t45) == [[0.1, 1.0], [0.2, 2.0], [0.3, 3.0], [0.4, 4.0], [0.5, 5.0]]
+      event = "xy-data-" <> xy_id
+      %{proxy: {ref, _topic, _}} = view
+      refute_receive {^ref, {:push_event, ^event, _}}
 
       # Toggling sv_xy_plot to Value shows the reduced parameter reading (9.9, 8.8)
       view |> element(~s([id="#{xy_id}-source-value"])) |> render_click()
@@ -433,7 +447,7 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
 
       assert has_element?(view, ~s([id="#{xy_id}-source-value"][aria-pressed="true"]))
       assert_push_event(view, "xy-data-" <> ^xy_id, val_data, 2_000)
-      assert points(val_data) == [[9.9, 8.8]]
+      assert shown(val_data, t45) == [[9.9, 8.8]]
     end
   end
 end
