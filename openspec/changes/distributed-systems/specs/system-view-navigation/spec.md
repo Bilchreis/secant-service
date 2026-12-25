@@ -26,15 +26,23 @@ A top-level system SHALL be a `systems` entry of a node with running services th
 - **THEN** each part gets a tab with its node
 
 ### Requirement: System tabs
-The live view SHALL show a row of tabs above its header, one per openable top-level system of every node with running services. Each tab SHALL show the system's local name, its node's equipment id and address, and whether the node is connected. The tab of a distributed system SHALL show the number of its nodes instead, and whether all of them are there and connected.
+The live view SHALL show a row of tabs above its header, one per equipment id and local name among the openable top-level systems of all nodes with running services. A tab SHALL stand for the node on screen if that is one of its nodes, otherwise for its primary node. It SHALL show the system's local name, that node's equipment id and address, and whether it is connected. A distributed system SHALL have a tab of its own, which shows the number of its nodes instead, and whether all of them are there and connected.
 
 #### Scenario: Systems on two nodes
-- **WHEN** node A declares `gas_dosing` and node B declares `mag5t`, both openable, and the live view of `gas_dosing` is open
+- **WHEN** node A declares `gas_dosing` and node B, with another equipment id, declares `mag5t`, both openable, and the live view of `gas_dosing` is open
 - **THEN** the view shows tabs for `gas_dosing` and `mag5t`, each with its node
 
 #### Scenario: Several top-level systems on one node
-- **WHEN** node A declares the openable top-level systems `gas_dosing` and `reactor`, and node B declares `mag5t`
+- **WHEN** node A declares the openable top-level systems `gas_dosing` and `reactor`, and node B, with another equipment id, declares `mag5t`
 - **THEN** the view shows one tab each for `gas_dosing` and `reactor`, both with node A, and one for `mag5t` with node B
+
+#### Scenario: Same system on several nodes
+- **WHEN** 27 nodes with equipment id `sim_reactor_cell` declare the openable system `reactor`, one of them connected
+- **THEN** the view shows one `reactor` tab, with the address of the connected node
+
+#### Scenario: Same name on another equipment id
+- **WHEN** nodes with the equipment ids `lab_a` and `lab_b` both declare the openable system `reactor`
+- **THEN** the view shows two `reactor` tabs
 
 #### Scenario: Tab of a distributed system
 - **WHEN** three nodes contribute to `hotel1` and one of them disconnects
@@ -45,7 +53,7 @@ The live view SHALL show a row of tabs above its header, one per openable top-le
 - **THEN** the tabs show both, whichever of them is on screen
 
 ### Requirement: Navigation follows the nodes
-The tabs and the menu SHALL update without a reload when a node's services start or stop, when a node's description changes, when a node connects or disconnects, and when a distributed system gains or loses a node. The system on screen SHALL keep its tab while its page is open, whatever its node does.
+The tabs and the menu SHALL update without a reload when a node's services start or stop, when a node's description changes, when a node connects or disconnects, when a node is closed, and when a distributed system gains or loses a node. None of these SHALL change which system and node are on screen. The system on screen SHALL keep its tab while its page is open, whatever its node does.
 
 #### Scenario: Node connects
 - **WHEN** the live view of `gas_dosing` is open and a node declaring the openable system `mag5t` gets its services started
@@ -53,11 +61,15 @@ The tabs and the menu SHALL update without a reload when a node's services start
 
 #### Scenario: Node's services stop
 - **WHEN** the services of node B stop
-- **THEN** the `mag5t` tab goes away, and the view on screen is unaffected
+- **THEN** the `mag5t` tab goes away unless another node of the same equipment id declares `mag5t`, and the view on screen is unaffected
 
 #### Scenario: Own node's services stop
 - **WHEN** the live view of `gas_dosing` is open and the services of node A stop
 - **THEN** the `gas_dosing` tab stays and is marked current
+
+#### Scenario: Another node of the group connects
+- **WHEN** the live view of `reactor` on a disconnected node is open and a node with the same equipment id and system connects
+- **THEN** the view on screen stays, and its tab says that 1 node is online
 
 #### Scenario: System on screen becomes part of an assembled one
 - **WHEN** the page of node A's `hotel1` is open and node B starts contributing to `hotel1`

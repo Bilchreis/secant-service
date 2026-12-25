@@ -94,7 +94,10 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
   end
 
-  defp stop(ctx, kind) do
+  # the plots of the open page that still load would be cancelled in the middle
+  # of a query, which takes the connection all share in a test
+  defp stop(ctx, kind, view) do
+    render_async(view, 2_000)
     node_id = ctx[kind]
     remove_node(node_id)
     assert :ok = NodeManager.sync_nodes!()
@@ -116,11 +119,11 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
     current = "#system-tabs [aria-current=page]"
     assert has_element?(view, current, "hotel1")
 
-    stop(ctx, :potentiostat)
+    stop(ctx, :potentiostat, view)
     eventually(fn -> has_element?(view, "#system-unavailable") end)
     assert has_element?(view, current, "hotel1")
 
-    stop(ctx, :temperature)
+    stop(ctx, :temperature, view)
     assembled(0)
     eventually(fn -> has_element?(view, current <> "[data-connected=false]", "hotel1") end)
   end
@@ -157,7 +160,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
     start(ctx, :pressure)
     eventually(fn -> not has_element?(view, "#slot-body [data-part]") end)
 
-    stop(ctx, :pressure)
+    stop(ctx, :pressure, view)
     eventually(fn -> has_element?(view, "#system-missing-parts[data-count='1']", "pressure") end)
     name = "SOTEX_pressure_#{elem(ctx.pressure, 1)}"
     assert has_element?(view, "#slot-body g.sv-part[data-part=missing] title", name)
@@ -183,7 +186,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
     {:ok, view, _html} = live(ctx.conn, @slot)
     assert has_element?(view, "#slot-body")
 
-    stop(ctx, :potentiostat)
+    stop(ctx, :potentiostat, view)
     name = "SOTEX_potentiostat_#{elem(ctx.potentiostat, 1)}"
 
     eventually(fn ->

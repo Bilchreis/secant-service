@@ -4,12 +4,15 @@ defmodule SecantServiceWeb.SystemNav do
   descriptions and their view matches (`SecantServiceWeb.Systems.views/1`).
 
   `rows/2` is the Systems page's list of a node's systems; `node_entries/4`
-  turns it into one entry per top-level system that can be opened in a view:
-  the tabs of the live view, each with the members of its subsystem menu.
-  Everything here is pure.
+  turns it into one entry per top-level system that can be opened in a view,
+  each with the members of its subsystem menu. `tabs/2` groups the entries of
+  all nodes into the tabs of the live view: one per equipment id and local
+  name (`SecantService.NodeGroups`), so the same system on several nodes of
+  one equipment id shares a tab. Everything here is pure.
   """
   use SecantServiceWeb, :verified_routes
 
+  alias SecantService.NodeGroups
   alias SecantService.Systems
   alias SecantServiceWeb.DistributedSystems
 
@@ -55,16 +58,18 @@ defmodule SecantServiceWeb.SystemNav do
   The entries of the node at `address`: one per top-level system that has a
   view or a subsystem with one, as
 
-      %{key:, address:, equipment_id:, local_name:, target:, connected?:,
-        module_count:, members: [%{key:, local_name:, depth:, view?:}]}
+      %{key:, address:, equipment_id:, local_name:, target:, online?:,
+        disconnected_at:, state:, module_count:,
+        members: [%{key:, local_name:, depth:, view?:}]}
 
   `target` is the system the tab opens: itself when it has a view, else its
   first subsystem with one. `members` are the system and its subsystems in
   row order, keeping those with a view or with a subsystem that has one.
   `module_count` counts the distinct modules bound by the system and its
-  subsystems at any depth. `parts` as for `rows/3`.
+  subsystems at any depth. `connection` is the node's `connection/2`, and
+  `parts` as for `rows/3`.
   """
-  def node_entries(address, node, views, connected?, parts \\ []) do
+  def node_entries(address, node, views, connection, parts \\ []) do
     rows = rows(node, views, parts)
     needed = needed(rows)
 
@@ -87,16 +92,15 @@ defmodule SecantServiceWeb.SystemNav do
             }
           ),
         target = Enum.find_value(members, &(&1.view? && &1.local_name)) do
-      %{
+      Map.merge(connection, %{
         key: key(address, root.local_name),
         address: address,
         equipment_id: node.equipment_id,
         local_name: root.local_name,
         target: target,
-        connected?: connected?,
         module_count: module_count(root.local_name, by_name, module_names),
         members: members
-      }
+      })
     end
   end
 
@@ -134,11 +138,29 @@ defmodule SecantServiceWeb.SystemNav do
   end
 
   @doc """
-  The entries in tab order: most modules first, then by node address, then
-  by local name in natural order.
+  The tabs for the entries of all nodes, with the node at `address` on screen:
+  groups as from `SecantService.NodeGroups.group/3`, keyed by equipment id (or
+  node) and local name. A tab stands for its `shown` entry and opens its
+  `primary` one. Distributed systems are no node's, and are not grouped.
+
+  The shown entry with most modules comes first, then by equipment id (or
+  address without one), then by local name in natural order. None of these
+  changes when a node moves to another port.
   """
-  def sort(entries),
-    do: Enum.sort_by(entries, &{-&1.module_count, &1.address, Systems.natural_key(&1.local_name)})
+  def tabs(entries, address) do
+    entries
+    |> NodeGroups.group(address, &{group_key(&1), &1.local_name})
+    |> Enum.sort_by(fn %{key: {{_kind, name}, local_name}, shown: entry} ->
+      {-entry.module_count, name, Systems.natural_key(local_name)}
+    end)
+  end
+
+  # the equipment id of a distributed system's entry is the number of its nodes
+  defp group_key(entry) do
+    if entry.address == DistributedSystems.address(),
+      do: {:node, entry.address},
+      else: NodeGroups.key(entry)
+  end
 
   @doc "The entry whose members include the system `local_name` of the node at `address`, or nil."
   def current(entries, address, local_name) do
@@ -147,9 +169,26 @@ defmodule SecantServiceWeb.SystemNav do
     end)
   end
 
-  @doc "Sets the node's connection state on its entries."
-  def put_connected(entries, connected?),
-    do: Enum.map(entries, &%{&1 | connected?: connected?})
+  @doc """
+  The connection of a node with running services of session `uuid`, from its
+  client state (nil when the client did not answer): whether it is online,
+  which takes the client to be initialized with that session, when the
+  connection was lost, and the client's state.
+  """
+  def connection(nil, _uuid), do: %{online?: false, disconnected_at: nil, state: nil}
+
+  def connection(client_state, uuid) do
+    state = Map.get(client_state, :state)
+
+    %{
+      online?: state == :initialized and Map.get(client_state, :uuid) == uuid,
+      disconnected_at: Map.get(client_state, :disconnected_at),
+      state: state
+    }
+  end
+
+  @doc "Sets the node's `connection/2` on its entries."
+  def put_connection(entries, connection), do: Enum.map(entries, &Map.merge(&1, connection))
 
   @doc """
   The page of the live view of the system `local_name` of the node at

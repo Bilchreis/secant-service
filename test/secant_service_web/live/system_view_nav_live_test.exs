@@ -68,7 +68,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     view
     |> render()
     |> LazyHTML.from_fragment()
-    |> LazyHTML.query("#system-tabs > a")
+    |> LazyHTML.query("#system-tabs a[id^=system-tab-]")
     |> LazyHTML.attribute("id")
   end
 
@@ -163,6 +163,87 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     eventually(fn -> List.first(tab_order(view)) == String.trim_leading(tab(b, "huge"), "#") end)
   end
 
+  describe "several nodes of one equipment id" do
+    # another node of the lab: the same description and equipment id
+    defp start_lab(node_id) do
+      raw = %{description(node_id, @systems_a, @modules_a) | equipment_id: "lab"}
+      state = connect_node(node_id, raw)
+      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+      state
+    end
+
+    defp node_entry(node_id, name),
+      do: "#system-node-" <> dom(SystemNav.key(topic(node_id), name))
+
+    defp close(node_id) do
+      NodeManager.close_nodes([node_id])
+      assert_receive {:nodes_closed, %{closed: [^node_id]}}, 5_000
+    end
+
+    test "share a tab, which opens the connected one from a stale one", %{conn: conn} do
+      {old, new} = two_nodes()
+      disconnect_node(start_lab(old))
+      start_lab(new)
+
+      {:ok, view, _html} = live(conn, view_path(old, "ps_y"))
+      render_async(view, 2_000)
+      assert length(tab_order(view)) == 2
+
+      # shows the node on screen, marked also from a subsystem
+      stale = tab(old, "magnet")
+      assert has_element?(view, stale <> "[aria-current=page][data-connected=false]")
+      assert has_element?(view, stale <> " [data-online-hint]", "1 online")
+      assert has_element?(view, node_entry(old, "magnet") <> "[aria-current=true]")
+
+      assert {:error, {:live_redirect, %{to: to}}} = view |> element(stale) |> render_click()
+      assert to == view_path(new, "ps_x")
+    end
+
+    test "are listed in the dropdown, which opens the tab's system on them", %{conn: conn} do
+      {old, new} = two_nodes()
+      disconnect_node(start_lab(old), ~U[2026-01-01 14:32:00Z])
+      start_lab(new)
+
+      {:ok, view, _html} = live(conn, view_path(new, "ps_y"))
+      render_async(view, 2_000)
+
+      entry = node_entry(old, "magnet")
+      eventually(fn -> has_element?(view, entry, "disconnected since 01.01.2026 14:32") end)
+      assert {:error, {:live_redirect, %{to: to}}} = view |> element(entry) |> render_click()
+      # magnet has no view of its own
+      assert to == view_path(old, "ps_x")
+    end
+
+    test "one connecting leaves the view on screen", %{conn: conn} do
+      {old, new} = two_nodes()
+      disconnect_node(start_lab(old))
+      {:ok, view, _html} = live(conn, view_path(old, "solo"))
+      refute has_element?(view, "#system-tabs .dropdown")
+
+      start_lab(new)
+      eventually(fn -> has_element?(view, tab(old, "solo") <> " [data-online-hint]") end)
+      assert has_element?(view, tab(old, "solo") <> "[aria-current=page]")
+      refute has_element?(view, tab(new, "solo"))
+    end
+
+    test "one closed leaves the dropdown, the one on screen stays", %{conn: conn} do
+      {old, new} = two_nodes()
+      disconnect_node(start_lab(old))
+      state = start_lab(new)
+      {:ok, view, _html} = live(conn, view_path(new, "solo"))
+      eventually(fn -> has_element?(view, node_entry(old, "solo")) end)
+
+      close(old)
+      eventually(fn -> not has_element?(view, node_entry(old, "solo")) end)
+      refute has_element?(view, "#system-tabs .dropdown")
+
+      disconnect_node(state)
+      close(new)
+      render(view)
+      assert has_element?(view, tab(new, "solo") <> "[aria-current=page][data-connected=false]")
+    end
+  end
+
   test "the own node's tabs stay when its services stop", %{conn: conn} do
     a = unique_node_id()
     start(a, @systems_a, @modules_a)
@@ -210,7 +291,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
 
     assert html
            |> LazyHTML.from_fragment()
-           |> LazyHTML.query("#system-tabs > a")
+           |> LazyHTML.query("#system-tabs a[id^=system-tab-]")
            |> LazyHTML.attribute("id") == expected
 
     # Click to the other node's system view: initial HTML already has every tab in sorted order
@@ -221,7 +302,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
 
     assert html_b
            |> LazyHTML.from_fragment()
-           |> LazyHTML.query("#system-tabs > a")
+           |> LazyHTML.query("#system-tabs a[id^=system-tab-]")
            |> LazyHTML.attribute("id") == expected
 
     assert has_element?(view_b, tab(b, "huge") <> "[aria-current=page]")
@@ -234,7 +315,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
 
     assert html_a
            |> LazyHTML.from_fragment()
-           |> LazyHTML.query("#system-tabs > a")
+           |> LazyHTML.query("#system-tabs a[id^=system-tab-]")
            |> LazyHTML.attribute("id") == expected
 
     assert has_element?(view_a, tab(a, "solo") <> "[aria-current=page]")

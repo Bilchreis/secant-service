@@ -59,7 +59,10 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
   defp start_b(ctx, systems \\ @systems_b),
     do: start(ctx.b, systems, %{"dev" => ~w(value), "cur" => ~w(value status target)})
 
-  defp stop(node_id) do
+  # `view` is an open page with plots. Those still loading would be cancelled in
+  # the middle of a query, which takes the connection all share in a test.
+  defp stop(node_id, view \\ nil) do
+    if view, do: render_async(view, 2_000)
     remove_node(node_id)
     assert :ok = NodeManager.sync_nodes!()
     assert_receive {:node_services_stopped, ^node_id}, 5_000
@@ -210,7 +213,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     old = write(ctx.a)
 
     c = unique_node_id()
-    stop(ctx.a)
+    stop(ctx.a, view)
     # it was replaced
     assert :ok = DistributedSystems.forget_node("HZB_magnet", name(ctx.a))
     start(c, @systems_a, %{"dev" => ~w(value status target)})
@@ -336,7 +339,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     send(view.pid, {:sv_xy_plot, "of-a", %{x: {{a, "dev"}, "value"}, y: {{b, "dev"}, "value"}}})
     send(view.pid, {:sv_xy_plot, "of-b", %{x: {{b, "dev"}, "value"}}})
 
-    stop(ctx.a)
+    stop(ctx.a, view)
     eventually(fn -> has_element?(view, "#system-unavailable") end)
     assert assigns(view).slow == %{}
     assert Map.keys(assigns(view).xy_plots) == ["of-b"]
@@ -384,7 +387,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     {:ok, view, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet")
     assert has_element?(view, "#sv-body")
 
-    stop(ctx.b)
+    stop(ctx.b, view)
     eventually(fn -> has_element?(view, "[data-missing]") end)
     # still the assembled system, with what is left
     assert has_element?(view, "#sv-body")
@@ -395,7 +398,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     assert has_element?(view, ~s(#system-connection[data-connected="true"]))
 
     # a required role's node leaves: no view until it is back
-    stop(ctx.a)
+    stop(ctx.a, view)
     eventually(fn -> has_element?(view, "#system-unavailable") end)
     start_a(ctx)
     eventually(fn -> has_element?(view, "#sv-body") end)
@@ -617,8 +620,38 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       for tab <- tabs,
           do: assert(Enum.count(LazyHTML.query(page, tab)) == 1, "#{tab} on #{path}")
 
-      assert Enum.count(LazyHTML.query(page, "#system-tabs > a")) == 3
+      assert Enum.count(LazyHTML.query(page, "#system-tabs [id^=system-tab-]")) == 3
     end
+  end
+
+  # a node that restarts on another port keeps its services at the old one
+  test "a part is not listed at an address its node has left", ctx do
+    {_host, port} = ctx.a
+    old = unique_node_id()
+    systems = Map.put(@systems_a, :mine, %{system: "PowerSupply:0", modules: %{current: "dev"}})
+    modules = %{"dev" => ~w(value status target)}
+    raw = %{description(old, systems, modules) | equipment_id: "eq-sv-#{port}"}
+
+    start_a(ctx, systems)
+    start_b(ctx)
+    connect_node(old, raw, notify: self())
+    assert_receive {:node_services_ready, ^old, _}, 5_000
+
+    client = node_state(old, raw, uuid(old))
+    broadcast("state_change", {:state_change, topic(old), %{client | state: :disconnected}})
+    eventually(fn -> match?([%{stale: [_], contributors: [_, _]}], DistributedSystems.list()) end)
+
+    {:ok, page, _html} = live(ctx.conn, ~p"/systems")
+    assert has_element?(page, row("distributed", "HZB_magnet"))
+    # what is its own is in the section of its equipment id, with both nodes
+    assert has_element?(page, row(topic(ctx.a), "mine"))
+    page |> element("[id='systems-node-#{topic(old)}']") |> render_click()
+    assert has_element?(page, row(topic(old), "mine"))
+    refute has_element?(page, row(topic(old), "HZB_magnet"))
+
+    # and its address leads to the assembled system
+    assert {:error, {:live_redirect, %{to: "/distributed/HZB_magnet"}}} =
+             live(ctx.conn, ~p"/systems/#{topic(old)}/HZB_magnet")
   end
 
   test "the tab counts the nodes, and says when not all are connected", ctx do
@@ -655,7 +688,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     refute has_element?(view, "[data-lacking]")
     for id <- [ctx.a, ctx.b], do: assert(has_element?(view, contributor(id)))
 
-    stop(ctx.b)
+    stop(ctx.b, view)
     eventually(fn -> has_element?(view, "#system-unavailable [data-missing]") end)
 
     # one that is on no node, or on one only
@@ -728,7 +761,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       refute_received {:job, _}
       assert has_element?(view, "#sv-body .sv-feedback", "conflict")
 
-      stop(c)
+      stop(c, view)
       eventually(fn -> not locked?(view) end)
       assert has_element?(view, "#sv-body input[name=value]:not([disabled])")
       render_submit(view, "sv_write", write(ctx.a))
@@ -760,7 +793,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       type_setpoint(view, ctx.a)
       c = start_rival()
       eventually(fn -> locked?(view) end)
-      stop(c)
+      stop(c, view)
       eventually(fn -> not locked?(view) end)
       assert has_element?(view, "#sv-body input[name=value][value='3.25']:not([disabled])")
     end
@@ -819,7 +852,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       {:ok, list, _html} = live(ctx.conn, ~p"/systems")
       refute has_element?(view, "[data-forget], [data-forget-system]")
 
-      stop(ctx.b)
+      stop(ctx.b, view)
       eventually(fn -> has_element?(view, "[data-missing] time") end)
       eventually(fn -> has_element?(view, "#sv-voltage [data-part=missing]") end)
       list |> element("[data-forget='#{name(ctx.b)}']") |> render_click()
@@ -841,8 +874,8 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     test "a system that is off takes it off the list", ctx do
       {:ok, view, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet")
       {:ok, list, _html} = live(ctx.conn, ~p"/systems")
-      stop(ctx.a)
-      stop(ctx.b)
+      stop(ctx.a, view)
+      stop(ctx.b, view)
       eventually(fn -> has_element?(view, "#system-unavailable", "No node of HZB_magnet") end)
       for id <- [ctx.a, ctx.b], do: assert(has_element?(view, "[data-missing='#{name(id)}']"))
       eventually(fn -> has_element?(list, "#systems-off a[href='/distributed/HZB_magnet']") end)
@@ -850,7 +883,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       # it opens by itself
       start_a(ctx)
       eventually(fn -> has_element?(view, "#sv-body") end)
-      stop(ctx.a)
+      stop(ctx.a, view)
       eventually(fn -> has_element?(list, "#systems-off") end)
 
       list |> element("[data-forget-system]") |> render_click()

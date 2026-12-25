@@ -16,7 +16,8 @@ defmodule SecantService.Topics do
       from `SecantService.PlotCache`
     * `node_plot_data/1`: the same messages as `{:node_plots, node_id, message}`,
       for a page that follows several nodes
-    * `node_services/0`: services started and stopped, from `SecantService.NodeManager`
+    * `node_services/0`: services started and stopped, and nodes that are gone,
+      from `SecantService.NodeManager`
     * `secop_checks/0`: `{:secop_check, uuid, check_result}` when the SECoP
       check of a stored node is done, from `SecantService.SecNodes.Changes.RunSecopCheck`
     * `schemata/0`: `{:schemata, uuid, schemata}` when where the systems of a

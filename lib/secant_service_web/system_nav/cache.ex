@@ -11,7 +11,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     * on startup (for nodes already running);
     * on `{:node_services_ready, node_id, uuid}` (refreshes that node);
     * on `{:node_services_stopped, node_id}` (drops that node);
-    * on `{:state_change, pubsub_topic, state}` (updates `connected?` in place);
+    * on `{:state_change, pubsub_topic, state}` (updates the connection in place);
     * on `{:system_definitions, _generation}` (rebuilds all running nodes);
     * on `:distributed_systems` (refreshes the nodes whose parts of
       distributed systems changed, see `SystemNav.rows/3`).
@@ -140,17 +140,19 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   def read_node(node_id) do
     case NodeValues.get_node_db(node_id) do
       {:ok, node} ->
-        connected =
-          match?(
-            {:ok, %{uuid: uuid, state: :initialized}} when uuid == node.uuid,
-            NodeControl.client_state(node_id, @client_state_timeout_ms)
-          )
+        client_state =
+          case NodeControl.client_state(node_id, @client_state_timeout_ms) do
+            {:ok, state} -> state
+            :error -> nil
+          end
 
         address = Topics.node_address(node_id)
+        connection = SystemNav.connection(client_state, node.uuid)
         parts = DistributedSystems.parts(DistributedSystems.list(), address)
 
         {:ok,
-         {node.uuid, SystemNav.node_entries(address, node, Systems.views(node), connected, parts)}}
+         {node.uuid,
+          SystemNav.node_entries(address, node, Systems.views(node), connection, parts)}}
 
       _ ->
         :error
@@ -510,7 +512,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   defp apply_pending_state(entries, _uuid, nil), do: entries
 
   defp apply_pending_state(entries, uuid, client_state),
-    do: SystemNav.put_connected(entries, connected?(client_state, uuid))
+    do: SystemNav.put_connection(entries, SystemNav.connection(client_state, uuid))
 
   defp apply_state_change(state, node_id, client_state) do
     state =
@@ -527,7 +529,8 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
     case lookup(state.table, node_id) do
       {:ok, {uuid, key, entries}} ->
-        updated = SystemNav.put_connected(entries, connected?(client_state, uuid))
+        connection = SystemNav.connection(client_state, uuid)
+        updated = SystemNav.put_connection(entries, connection)
 
         if updated != entries do
           :ets.insert(state.table, {node_id, uuid, key, updated})
@@ -540,9 +543,6 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
     state
   end
-
-  defp connected?(client_state, uuid),
-    do: Map.get(client_state, :state) == :initialized and Map.get(client_state, :uuid) == uuid
 
   defp broadcast_updated(state, node_id, key, nav) do
     Phoenix.PubSub.broadcast(

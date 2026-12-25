@@ -30,10 +30,12 @@
     <div class="flex flex-col gap-3">
       <.node_tabs
         active_nodes={@active_nodes}
-        hidden_node_ids={@hidden_node_ids}
+        hidden_groups={@hidden_groups}
         current_node_id={@selected_node_id}
       />
-      <.node_unavailable node={@active_nodes[@selected_node_id]} />
+      <.node_unavailable node={@active_nodes[@selected_node_id]}>
+        <:action><.close_button node={@active_nodes[@selected_node_id]} /></:action>
+      </.node_unavailable>
     </div>
   <% end %>
 
@@ -41,7 +43,7 @@
     <div class="flex flex-col gap-3">
       <.node_tabs
         active_nodes={@active_nodes}
-        hidden_node_ids={@hidden_node_ids}
+        hidden_groups={@hidden_groups}
         current_node_id={@current_node.node_id}
       />
 
@@ -49,7 +51,9 @@
            right from lg, level with the header. Between lg and xl the rail is
            hidden (the cards show the same names and statuses); below lg the
            panel follows the cards. --%>
-      <.stale_banner conn_state={conn_state(@active_nodes[@current_node.node_id])} />
+      <.stale_banner conn_state={conn_state(@active_nodes[@current_node.node_id])}>
+        <:action><.close_button node={@active_nodes[@current_node.node_id]} /></:action>
+      </.stale_banner>
 
       <div class="flex flex-col gap-3 lg:flex-row lg:items-start">
         <div class="flex min-w-0 flex-1 flex-col gap-3">
@@ -127,6 +131,8 @@
       />
     </div>
   <% end %>
+
+  <.close_dialog request={@close_request} />
 
   <.modal
     id="connect_modal"

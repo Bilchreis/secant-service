@@ -64,7 +64,9 @@ defmodule SecantServiceWeb.DistributedSystems do
   A distributed system as listed: `rows` as `SystemNav.rows/2`, and `entry`
   its tab (`SystemNav.node_entries/4`), nil without a view. `left` leads from
   the paths of the module roles that went with a missing node to that node.
-  `last_seen` has when a missing node was last there, if known.
+  `last_seen` has when a missing node was last there, if known. `stale` are
+  the addresses at which a contributor was before: disconnected nodes with its
+  equipment id that still have services.
   """
   @type listed :: %{
           root: String.t(),
@@ -72,6 +74,7 @@ defmodule SecantServiceWeb.DistributedSystems do
           description: String.t() | nil,
           contributors: [map()],
           missing: [String.t()],
+          stale: [String.t()],
           left: %{String.t() => String.t()},
           last_seen: %{String.t() => DateTime.t()},
           problems: [String.t()],
@@ -137,13 +140,14 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   @doc """
   The top-level systems of nodes that are parts of a valid distributed
-  system in `list`, as a set of `{address, local_name}`.
+  system in `list`, as a set of `{address, local_name}`, also at the
+  addresses a node was at before.
   """
   def hidden(list) do
     for %{problems: []} = listed <- list,
-        contributor <- listed.contributors,
+        address <- Enum.map(listed.contributors, & &1.address) ++ listed.stale,
         into: MapSet.new(),
-        do: {contributor.address, listed.root}
+        do: {address, listed.root}
   end
 
   @doc "The names of the top-level systems of the node at `address` in `hidden/1`."
@@ -923,6 +927,7 @@ defmodule SecantServiceWeb.DistributedSystems do
         description: assembly.description,
         contributors: contributors,
         missing: gone |> Map.keys() |> Enum.sort(),
+        stale: stale(root, contributors, state),
         last_seen: Map.take(state.last_seen, Map.keys(gone)),
         left: left,
         problems: assembly.problems,
@@ -936,10 +941,24 @@ defmodule SecantServiceWeb.DistributedSystems do
     )
   end
 
+  # `Distributed.assemble/2` takes one node of each equipment id
+  defp stale(root, contributors, state) do
+    ids = for %{equipment_id: id} when id not in [nil, ""] <- contributors, do: id
+    taken = Enum.map(contributors, & &1.node_id)
+
+    Enum.sort(
+      for {node_id, {node, false}} <- state.nodes,
+          node.equipment_id in ids and node_id not in taken,
+          root in Distributed.roots(node),
+          do: Topics.node_address(node_id)
+    )
+  end
+
   defp put_view(%{problems: [], contributors: [_ | _]} = listed, assembly) do
     views = Systems.views(assembly.node)
     node = %{assembly.node | equipment_id: node_count(listed.contributors)}
-    entries = SystemNav.node_entries(@address, node, views, complete?(listed))
+    connection = %{SystemNav.connection(nil, nil) | online?: complete?(listed)}
+    entries = SystemNav.node_entries(@address, node, views, connection)
     %{listed | rows: SystemNav.rows(assembly.node, views), entry: List.first(entries)}
   end
 

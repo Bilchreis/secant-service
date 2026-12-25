@@ -81,6 +81,98 @@ defmodule SecantServiceWeb.SystemsIndexLiveTest do
     assert has_element?(view, axis <> "[hidden]")
   end
 
+  describe "several nodes of one equipment id" do
+    defp start_lab(node_id, systems \\ systems()) do
+      state = connect_node(node_id, %{description(node_id, systems) | equipment_id: "lab"})
+      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+      state
+    end
+
+    defp section(node_id), do: "section[data-address='#{topic(node_id)}']"
+
+    defp choose(view, node_id) do
+      view |> element("[id='systems-node-#{topic(node_id)}']") |> render_click()
+    end
+
+    test "have one section, showing the online node", %{conn: conn} do
+      [old, online, older] = for _ <- 1..3, do: unique_node_id()
+      disconnect_node(start_lab(old), ~U[2026-01-01 14:32:00Z])
+      state = start_lab(online)
+      disconnect_node(start_lab(older), ~U[2026-01-01 11:05:00Z])
+
+      {:ok, view, _html} = live(conn, ~p"/systems")
+      assert has_element?(view, section(online) <> " [data-node-status]", "connected")
+      assert has_element?(view, section(online), "3")
+      refute has_element?(view, section(old))
+      assert has_element?(view, row(topic(online), "mag5t"))
+      refute has_element?(view, row(topic(old), "mag5t"))
+
+      # another one comes online, then the shown one goes
+      new = unique_node_id()
+      start_lab(new)
+      assert has_element?(view, section(online))
+      disconnect_node(state)
+      assert has_element?(view, section(new))
+    end
+
+    test "with none online, shows the last to disconnect", %{conn: conn} do
+      [first, last] = for _ <- 1..2, do: unique_node_id()
+      disconnect_node(start_lab(first), ~U[2026-01-01 11:05:00Z])
+      disconnect_node(start_lab(last), ~U[2026-01-01 14:32:00Z])
+
+      {:ok, view, _html} = live(conn, ~p"/systems")
+      assert has_element?(view, section(last) <> " [data-node-status]", "01.01.2026 14:32")
+    end
+
+    test "a chosen node stays until it is closed", %{conn: conn} do
+      [old, online] = for _ <- 1..2, do: unique_node_id()
+      # the old one has a system less
+      disconnect_node(start_lab(old, Map.delete(systems(), :old_ps)))
+      start_lab(online)
+      {:ok, view, _html} = live(conn, ~p"/systems")
+
+      # what is expanded stays expanded on the other node
+      view |> element(row(topic(online), "mag5t") <> " [data-toggle]") |> render_click()
+      choose(view, old)
+      assert has_element?(view, section(old))
+      refute has_element?(view, row(topic(old), "old_ps"))
+      assert has_element?(view, row(topic(old), "mag5t_x") <> ":not([hidden])")
+
+      assert view |> element(row(topic(old), "mag5t_x") <> " [data-view-link]") |> render() =~
+               "/systems/#{URI.encode_www_form(topic(old))}/mag5t_x"
+
+      new = unique_node_id()
+      start_lab(new)
+      assert has_element?(view, "[id='systems-node-#{topic(new)}']")
+      assert has_element?(view, section(old))
+
+      SecantService.NodeManager.close_nodes([old])
+      assert_receive {:nodes_closed, %{closed: [^old]}}, 5_000
+      assert has_element?(view, section(online))
+    end
+
+    test "an unknown node cannot be chosen", %{conn: conn} do
+      node_id = unique_node_id()
+      start_lab(node_id)
+      {:ok, view, _html} = live(conn, ~p"/systems")
+      render_hook(view, "choose_node", %{"address" => "h:1"})
+      assert has_element?(view, section(node_id))
+    end
+  end
+
+  test "the section goes when its only node is closed", %{conn: conn} do
+    [a, b] = for _ <- 1..2, do: unique_node_id()
+    for id <- [a, b], do: connect_ready(id, description(id))
+    {:ok, view, _html} = live(conn, ~p"/systems")
+    assert has_element?(view, row(topic(a), "mag5t"))
+
+    a |> node_state(description(a)) |> disconnect_node()
+    SecantService.NodeManager.close_nodes([a])
+    assert_receive {:nodes_closed, %{closed: [^a]}}, 5_000
+    refute has_element?(view, "section[data-address='#{topic(a)}']")
+    assert has_element?(view, row(topic(b), "mag5t"))
+  end
+
   test "says so when no node declares systems", %{conn: conn} do
     node_id = unique_node_id()
     connect_ready(node_id, description(node_id, nil))

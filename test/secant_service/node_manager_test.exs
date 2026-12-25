@@ -220,6 +220,228 @@ defmodule SecantService.NodeManagerTest do
     end
   end
 
+  describe "close_nodes/1" do
+    defp close(node_ids) do
+      :ok = NodeManager.close_nodes(node_ids)
+      assert_receive {:nodes_closed, result}, 5_000
+      %{closed: Enum.sort(result.closed), kept: Enum.sort(result.kept)}
+    end
+
+    defp set_state_timeout(ms) do
+      previous = Application.fetch_env!(:secant_service, :node_state_timeout)
+      Application.put_env(:secant_service, :node_state_timeout, ms)
+      on_exit(fn -> Application.put_env(:secant_service, :node_state_timeout, previous) end)
+    end
+
+    defp in_client?(node_id),
+      do: Registry.whereis_name({SecantClient.Registry.NodeStatem, node_id}) != :undefined
+
+    test "stops a disconnected node, archives its session and says it is gone",
+         %{node_id: node_id} do
+      state = connect(node_id, @desc_a)
+      disconnect_node(state)
+
+      assert close([node_id]) == %{closed: [node_id], kept: []}
+
+      assert_received {:node_services_stopped, ^node_id}
+      assert_received {:node_closed, ^node_id}
+      refute in_client?(node_id)
+      refute NodeSupervisor.services_running?(node_id)
+      assert record_state(state.uuid) != :active
+    end
+
+    test "closes a node that does not answer the handshake", %{node_id: node_id} do
+      update_node(%{connect(node_id, @desc_a) | state: :could_not_initialize})
+      assert close([node_id]) == %{closed: [node_id], kept: []}
+    end
+
+    # logs the expected timeout
+    @tag :capture_log
+    test "keeps nodes that are online, paused, connecting or do not answer",
+         %{node_id: online} do
+      connect(online, @desc_a)
+      [paused, connecting, silent, gone] = for _ <- 1..4, do: unique_node_id()
+      update_node(%{connect(paused, @desc_a) | active: false})
+      update_node(%{connect(connecting, @desc_a) | state: :connected})
+      disconnect_node(connect(silent, @desc_a))
+      FakeNodeStatem.set_delay(silent, 1_000)
+      disconnect_node(connect(gone, @desc_a))
+
+      kept = [online, paused, connecting, silent]
+      assert close([gone | kept]) == %{closed: [gone], kept: Enum.sort(kept)}
+
+      for node_id <- kept do
+        assert in_client?(node_id)
+        assert NodeSupervisor.services_running?(node_id)
+        refute_received {:node_closed, ^node_id}
+      end
+    end
+
+    test "a node that never had services is only reported gone", %{node_id: node_id} do
+      state = node_state(node_id, raw_description("eq", @desc_a))
+      state = %{state | state: :disconnected, description: nil, uuid: nil}
+      start_supervised!({FakeNodeStatem, {node_id, state, []}})
+
+      assert close([node_id]) == %{closed: [node_id], kept: []}
+      assert_received {:node_closed, ^node_id}
+      refute_received {:node_services_stopped, ^node_id}
+      assert active_records(node_id) == []
+    end
+
+    test "closing twice counts as closed both times", %{node_id: node_id} do
+      disconnect_node(connect(node_id, @desc_a))
+      assert close([node_id]) == %{closed: [node_id], kept: []}
+      assert close([node_id]) == %{closed: [node_id], kept: []}
+    end
+
+    # logs the services going down
+    @tag :capture_log
+    test "archives the session when the services were down just then", %{node_id: node_id} do
+      state = connect(node_id, @desc_a)
+      disconnect_node(state)
+      Supervisor.stop(NodeSupervisor.get_services_pid(node_id), :shutdown)
+
+      close([node_id])
+
+      eventually(fn -> record_state(state.uuid) != :active end)
+      refute_receive {:node_services_ready, ^node_id, _}, 300
+    end
+
+    test "a full sync that finds a node gone says so", %{node_id: node_id} do
+      connect(node_id, @desc_a)
+      remove_node(node_id)
+      NodeManager.sync_nodes!()
+      assert_received {:node_closed, ^node_id}
+    end
+
+    @tag :capture_log
+    test "services that crash do not", %{node_id: node_id} do
+      connect(node_id, @desc_a)
+      Supervisor.stop(NodeSupervisor.get_services_pid(node_id), :shutdown)
+
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+      refute_received {:node_closed, ^node_id}
+      writer_idle(uuid)
+    end
+
+    test "a node started again meanwhile keeps its new session", %{node_id: node_id} do
+      old = connect(node_id, @desc_a)
+      disconnect_node(old)
+      [{client, _}] = Registry.lookup(SecantClient.Registry.NodeStatem, node_id)
+      ref = Process.monitor(client)
+
+      # the task is still asking for the state when the NodeManager stops
+      # listening, so the node is back before it hears that it was stopped
+      # (others may be asking too, so the timeout is far above the delay)
+      set_state_timeout(3_000)
+      FakeNodeStatem.set_delay(node_id, 100)
+      :ok = NodeManager.close_nodes([node_id])
+      flush_node_manager()
+      :sys.suspend(NodeManager)
+      assert_receive {:DOWN, ^ref, :process, ^client, _}, 2_000
+      new = connect_node(node_id, raw_description("eq-#{elem(node_id, 1)}", @desc_a))
+      :sys.resume(NodeManager)
+
+      assert_receive {:nodes_closed, %{closed: [^node_id]}}, 5_000
+      flush_node_manager()
+      assert NodeSupervisor.running_uuid(node_id) == new.uuid
+      assert record_state(new.uuid) == :active
+      assert record_state(old.uuid) != :active
+      refute_received {:node_closed, ^node_id}
+      writer_idle(new.uuid)
+    end
+
+    test "a node started again that sends no description still ends the old session",
+         %{node_id: node_id} do
+      old = connect(node_id, @desc_a)
+      disconnect_node(old)
+      [{client, _}] = Registry.lookup(SecantClient.Registry.NodeStatem, node_id)
+      ref = Process.monitor(client)
+
+      set_state_timeout(3_000)
+      FakeNodeStatem.set_delay(node_id, 100)
+      :ok = NodeManager.close_nodes([node_id])
+      flush_node_manager()
+      :sys.suspend(NodeManager)
+      assert_receive {:DOWN, ^ref, :process, ^client, _}, 2_000
+      new = node_state(node_id, raw_description("eq", @desc_a))
+      new = %{new | state: :could_not_initialize, description: nil}
+      start_supervised!({FakeNodeStatem, {node_id, new, []}}, id: :started_again)
+      :sys.resume(NodeManager)
+
+      assert_receive {:nodes_closed, %{closed: [^node_id]}}, 5_000
+      flush_node_manager()
+      assert_received {:node_services_stopped, ^node_id}
+      # not taken for a crash, which would say so a second time
+      refute_received {:node_services_stopped, ^node_id}
+      refute_received {:node_closed, ^node_id}
+      refute NodeSupervisor.services_running?(node_id)
+      assert record_state(old.uuid) != :active
+      assert in_client?(node_id)
+    end
+
+    test "stores the readings already received and ends the recording span",
+         %{node_id: node_id} do
+      state = connect(node_id, @desc_a)
+      [record] = active_records(node_id)
+      temp = Enum.find(record.modules, &(&1.name == "temp"))
+      value = Enum.find(temp.parameters, &(&1.name == "value"))
+      eventually(fn -> SecNodes.spans_of_session!(state.uuid) != [] end)
+
+      send_value_update(node_id, "temp", "value", [42.5, %{t: 1_700_000_200.0}])
+      writer_idle(state.uuid)
+      disconnect_node(state)
+      close([node_id])
+
+      assert SecantService.SecNodes.Reading
+             |> Ash.Query.filter(parameter_id == ^value.id and value_float == 42.5)
+             |> Ash.exists?()
+
+      assert state.uuid |> SecNodes.spans_of_session!() |> Enum.all?(& &1.ended_at)
+    end
+
+    test "leaves the services of other nodes alone while many are closed",
+         %{node_id: node_id} do
+      connect(node_id, @desc_a)
+      services = NodeSupervisor.get_services_pid(node_id)
+      children = Supervisor.which_children(services)
+
+      stale =
+        for _ <- 1..20 do
+          id = unique_node_id()
+          disconnect_node(connect(id, %{"temp" => ["value"]}))
+          id
+        end
+
+      assert close(stale) == %{closed: Enum.sort(stale), kept: []}
+      assert NodeSupervisor.get_services_pid(node_id) == services
+      assert Supervisor.which_children(services) == children
+    end
+
+    # logs the expected timeout
+    @tag :capture_log
+    test "a node that does not answer delays neither the others nor a new node",
+         %{node_id: silent} do
+      disconnect_node(connect(silent, @desc_a))
+      gone = unique_node_id()
+      disconnect_node(connect(gone, @desc_a))
+      # answers long after this test is done
+      set_state_timeout(3_000)
+      FakeNodeStatem.set_delay(silent, 2_500)
+
+      :ok = NodeManager.close_nodes([silent, gone])
+      assert_receive {:node_closed, ^gone}, 2_000
+
+      new = unique_node_id()
+      connect_node(new, raw_description("eq", @desc_b))
+      assert_receive {:node_services_ready, ^new, uuid}, 2_000
+      refute_received {:nodes_closed, _}
+
+      assert_receive {:nodes_closed, _}, 5_000
+      writer_idle(uuid)
+    end
+  end
+
   describe "sessions" do
     # Sessions end only when their services stop. The hourly job that used to
     # end "sessions without services" asked each node's NodeValues; when one
