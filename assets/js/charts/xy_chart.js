@@ -1,5 +1,6 @@
 import * as echarts from "echarts";
 import { CHART_PALETTE, ThemeWatch, formatAxisNumber, isDarkTheme } from "./common";
+import { cutAt, followCursor } from "./follow.mjs";
 
 // ECharts hook for sv_xy_plot (one quantity vs another, throttled to rAF).
 const XY_PALETTE = [
@@ -31,12 +32,27 @@ export const XYChart = {
     const id = this.el.id;
     this.emptyText = this.empty.textContent;
     // `keep`: a reload of the same live plot, whose view stays as it is
-    this.handleEvent(`xy-data-${id}`, ({ series, keep, failed }) => {
+    // a historical plot: the points of more times than the one shown, each
+    // point [x, y, ms since the origin]
+    this.recorded = null;
+    // from the start: the time may move before the first points are here
+    this._unfollow = followCursor(this, (at) => this._moveTo(at));
+    this.handleEvent(`xy-data-${id}`, ({ series, keep, failed, recorded }) => {
       this.series = new Map();
       this._add(series || []);
+      this._record(recorded);
       this.empty.textContent = failed ? "Could not load the readings" : this.emptyText;
       if (!keep) this._fresh = true;
       this._schedule();
+    });
+    // the points of a thinned run for one time, once the time stays there
+    this.handleEvent(`xy-exact-${id}`, ({ at, series }) => {
+      if (!this.recorded) return;
+      this.recorded.exact = {
+        at,
+        series: new Map(series.map(({ k, name, c, points }) => [k, { name, c, data: points }])),
+      };
+      if (this.recorded.shown === at) this._showUntil(at);
     });
     this.handleEvent(`xy-add-${id}`, ({ series, mute }) => {
       (mute || []).forEach((k) => {
@@ -68,11 +84,49 @@ export const XYChart = {
   },
 
   reconnected() {
+    // the page may start over at another time than the one last followed
+    this._wanted = undefined;
     // the server side starts over after a reconnect and waits for this
     this.pushEventTo(this.el, "xy-ready", {});
   },
 
+  _record(recorded) {
+    this.recorded = recorded ? { ...recorded, all: this.series } : null;
+    if (!recorded) return;
+    // `_wanted` stays: points on their way may hold it when these do not
+    this._showUntil(this._holds(this._wanted) ? this._wanted : recorded.at);
+  },
+
+  _holds(at) {
+    return !!this.recorded && at >= this.recorded.from && at <= this.recorded.to;
+  },
+
+  // Shows the points up to `at`. A time that these do not hold leaves the plot
+  // as it is until the server has sent others, which it does by itself.
+  _moveTo(at) {
+    this._wanted = at;
+    if (this._holds(at)) this._showUntil(at);
+  },
+
+  _showUntil(at) {
+    const { exact, colours } = this.recorded;
+    this.recorded.shown = at;
+    const shown = cutAt(this.recorded, at);
+    const from = exact?.at === at ? `${at} ` : "";
+    const key = from + shown.map(([k, , first, end]) => `${k}:${first}-${end}`).join();
+    if (key === this.recorded.key) return;
+    this.recorded.key = key;
+    // only the latest of those shown by then have their own colours
+    const ranked = shown.map(([k]) => k).sort((a, b) => a - b);
+    const muted = new Set(ranked.slice(0, Math.max(ranked.length - colours, 0)));
+    this.series = new Map(
+      shown.map(([k, s, first, end]) => [k, { ...s, muted: muted.has(k), data: s.data.slice(first, end) }]),
+    );
+    this._schedule();
+  },
+
   destroyed() {
+    this._unfollow && this._unfollow();
     if (this._frame) cancelAnimationFrame(this._frame);
     ThemeWatch.remove(this._onThemeChange);
     this._resize && this._resize.disconnect();
@@ -159,6 +213,7 @@ export const XYChart = {
       grid: { left: 64, right: 24, top: showLegend ? 40 : 16, bottom: 48 },
       legend: showLegend
         ? {
+            show: true, // merged into a legend hidden before
             type: "scroll",
             top: 0,
             data: legendNames,

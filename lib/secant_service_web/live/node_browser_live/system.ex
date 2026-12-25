@@ -45,6 +45,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.History
+  alias SecantServiceWeb.SystemView.History.Trends
 
   import SecantServiceWeb.SessionInterval.Bar
   import SecantServiceWeb.SystemView.Timeline
@@ -70,6 +71,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:reading, nil)
       |> assign(:live_address, nil)
       |> assign(:live, false)
+      |> assign(:trends, %Trends{})
+      |> assign(:known, nil)
 
     {:ok, socket |> load() |> load_live()}
   end
@@ -112,6 +115,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:sys, sys)
       |> assign(:wanted, if(range != :nothing, do: range.end))
       |> assign(:shown, if(range != :nothing, do: range.end))
+      |> assign(:known, if(range != :nothing, do: {range.end, last}))
     else
       {:spans, error} ->
         Logger.warning("system history: could not read the recording spans: #{inspect(error)}")
@@ -184,7 +188,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   defp start_read(socket, t) do
     ids = socket.assigns.ids
-    reader = reader()
+    reader = reader(socket.assigns.known)
 
     socket
     |> assign(:reading, t)
@@ -200,6 +204,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       socket
       |> assign(:sys, %{sys | values: History.values(readings, slots), at: t})
       |> assign(:shown, t)
+      |> assign(:known, {t, readings})
       |> assign(:reading, nil)
       |> push_event("sv-cursor", %{at: t})
 
@@ -207,8 +212,27 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   end
 
   def handle_async(:state, {:exit, _reason}, socket) do
-    failed = socket.assigns.reading
+    %{reading: failed, wanted: wanted, shown: shown} = socket.assigns
+
+    # charts that moved ahead by themselves return to the state that is shown
+    socket =
+      if wanted == failed, do: push_event(socket, "sv-cursor", %{at: shown}), else: socket
+
     {:noreply, socket |> assign(:reading, nil) |> continue_reading(failed)}
+  end
+
+  def handle_async(:trends, result, socket) do
+    stretch =
+      case result do
+        {:ok, stretch} ->
+          stretch
+
+        {:exit, reason} ->
+          Logger.warning("system history: could not load the trends: #{inspect(reason)}")
+          nil
+      end
+
+    {:noreply, update(socket, :trends, &Trends.loaded(&1, stretch))}
   end
 
   defp continue_reading(socket, done) do
@@ -301,6 +325,15 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     end
   end
 
+  def handle_info({:sv_trend, id, params}, socket),
+    do: {:noreply, update(socket, :trends, &Trends.want(&1, id, params))}
+
+  def handle_info(:load_trends, %{assigns: %{status: :ok}} = socket) do
+    {trends, load} = Trends.start(socket.assigns.trends, socket.assigns.shown)
+    socket = assign(socket, :trends, trends)
+    {:noreply, if(load, do: start_async(socket, :trends, load), else: socket)}
+  end
+
   # a tick of a play that was paused or replaced
   def handle_info({:tick, _token}, socket), do: {:noreply, socket}
 
@@ -376,9 +409,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   defp schedule_tick(token), do: Process.send_after(self(), {:tick, token}, tick_ms())
 
-  defp reader do
+  # `known`: `{ms, readings}`, the state last read, which the next starts from
+  defp reader(known) do
+    known = with {t, readings} <- known, do: {History.end_of_ms(t), readings}
+
     Application.get_env(:secant_service, :system_view_history_reader, fn ids, at ->
-      SecNodes.latest_readings(ids, at: at)
+      SecNodes.latest_readings(ids, at: at, known: known)
     end)
   end
 

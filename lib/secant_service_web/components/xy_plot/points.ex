@@ -60,7 +60,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   took them, `[{t_us, value}]` oldest first), `recent_x` (the stored x
   readings as-of pairing starts from, oldest first), `unmatched` (`%{x:,
   y:}`, the stored readings after `until`, which exact pairing keeps for a
-  partner). `previous`: the state of the points this load replaces in the
+  partner), and of a recorded plot `origin` (Unix ms): each point then carries
+  its time as well, in ms since that. `previous`: the state of the points this load replaces in the
   same plot, whose series keep their keys and colours.
   """
   def loaded(config, rows, %{until: until} = info, previous \\ nil) do
@@ -91,7 +92,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
         rows
       )
 
-    {state, groups} = group(state, rows)
+    {state, groups} = group(state, rows, info[:origin])
 
     {%{state | muted: max(state.count - @colours, 0), sent: length(rows)},
      entries(config, state, groups)}
@@ -382,9 +383,11 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
   # points grouped by series in order of first appearance; new series get
   # the next ordinals
-  defp group(state, points) do
+  defp group(state, points, origin \\ nil) do
     {state, by_key, order} =
-      Enum.reduce(points, {state, %{}, []}, fn {_t, x, y, key}, {state, by_key, order} ->
+      Enum.reduce(points, {state, %{}, []}, fn {t, x, y, key}, {state, by_key, order} ->
+        point = if origin, do: [x, y, div(t, 1000) - origin], else: [x, y]
+
         state =
           if Map.has_key?(state.ordinals, key),
             do: state,
@@ -396,8 +399,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
         {by_key, order} =
           case Map.fetch(by_key, key) do
-            {:ok, ps} -> {Map.put(by_key, key, [[x, y] | ps]), order}
-            :error -> {Map.put(by_key, key, [[x, y]]), [key | order]}
+            {:ok, ps} -> {Map.put(by_key, key, [point | ps]), order}
+            :error -> {Map.put(by_key, key, [point]), [key | order]}
           end
 
         {state, by_key, order}

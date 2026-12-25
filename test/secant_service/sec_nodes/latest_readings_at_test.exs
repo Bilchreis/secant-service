@@ -55,6 +55,60 @@ defmodule SecantService.SecNodes.LatestReadingsAtTest do
     assert SecNodes.latest_readings([target.id], at: at("2026-03-02T11:00:00Z")) == %{}
   end
 
+  describe "with the readings known at another time" do
+    # read once without them, and once with those of `known_at`
+    defp both(ids, time, known_at) do
+      known = {at(known_at), SecNodes.latest_readings(ids, at: at(known_at))}
+      with_known = SecNodes.latest_readings(ids, at: at(time), known: known)
+      values = &Map.new(&1, fn {id, reading} -> {id, Storage.raw_value(reading)} end)
+      assert values.(with_known) == values.(SecNodes.latest_readings(ids, at: at(time)))
+      values.(with_known)
+    end
+
+    test "the same as without them, forwards, backwards and far apart", context do
+      %{target: target, limit: limit} = context
+      record(target, [{2.0, "2026-03-01T10:00:00Z"}, {3.0, "2026-03-05T10:00:00Z"}])
+      record(limit, [{50.0, "2026-03-04T10:00:00Z"}])
+      ids = [target.id, limit.id]
+
+      times =
+        for day <- ~w(01 02 03 04 05 06 08),
+            hour <- ~w(09 11),
+            do: "2026-03-#{day}T#{hour}:00:00Z"
+
+      for time <- times, known_at <- times, do: both(ids, time, known_at)
+
+      assert both(ids, "2026-03-08T11:00:00Z", "2026-03-01T09:00:00Z") ==
+               %{target.id => 3.0, limit.id => 50.0}
+
+      assert both(ids, "2026-03-03T11:00:00Z", "2026-03-08T11:00:00Z") == %{target.id => 2.0}
+    end
+
+    test "an old reading is not looked for again", %{target: target} do
+      record(target, [{2.0, "2026-03-01T10:00:00Z"}])
+      known_at = at("2026-03-05T10:00:00Z")
+      known = {known_at, SecNodes.latest_readings([target.id], at: known_at)}
+
+      {ref, test_pid} = {make_ref(), self()}
+      handler = "latest-readings-#{inspect(ref)}"
+
+      :telemetry.attach(
+        handler,
+        [:secant_service, :repo, :query],
+        fn _event, _measurements, _meta, _ -> send(test_pid, {ref, :query}) end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(handler) end)
+
+      time = at("2026-03-05T10:00:01Z")
+      readings = SecNodes.latest_readings([target.id], at: time, known: known)
+      assert Storage.raw_value(readings[target.id]) == 2.0
+      assert_received {^ref, :query}
+      refute_received {^ref, :query}
+    end
+  end
+
   test "first readings, and the spans of a session oldest first", %{node: node, target: target} do
     record(target, [{2.0, "2026-03-02T10:00:00Z"}, {3.0, "2026-03-02T09:00:00Z"}])
     assert Storage.raw_value(SecNodes.first_readings([target.id])[target.id]) == 3.0

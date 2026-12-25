@@ -208,6 +208,21 @@ defmodule SecantService.PlotDB.History do
     {to_naive(from_ms), to_naive_end(to_ms)}
   end
 
+  # from a given start only the last one is looked for, and only after it: the
+  # first would be searched for in every chunk
+  defp bounds(col, id, from_ms, nil) when is_number(from_ms) do
+    from = to_naive(from_ms)
+
+    last =
+      Repo.one(
+        from v in "readings",
+          where: v.parameter_id == ^id and v.timestamp >= ^from and not is_nil(field(v, ^col)),
+          select: max(v.timestamp)
+      )
+
+    if last, do: {from, last}
+  end
+
   defp bounds(col, id, from_ms, to_ms) do
     {first, last} =
       Repo.one(
