@@ -67,9 +67,18 @@ defmodule SecantService.DistributedSystems do
     |> Repo.all()
     |> Enum.reduce(%{}, fn {equipment_id, host, port, at}, acc ->
       at = DateTime.from_naive!(at, "Etc/UTC")
-      Map.update(acc, equipment_id || "#{host}:#{port}", at, &Enum.max([&1, at], DateTime))
+
+      Map.update(
+        acc,
+        node_name(equipment_id, "#{host}:#{port}"),
+        at,
+        &Enum.max([&1, at], DateTime)
+      )
     end)
   end
+
+  defp node_name(equipment_id, address) when equipment_id in [nil, ""], do: address
+  defp node_name(equipment_id, _address), do: equipment_id
 
   @typedoc """
   A stretch in which a session of a system was recorded: `name` and `address`
@@ -134,7 +143,7 @@ defmodule SecantService.DistributedSystems do
 
       span
       |> Map.drop([:host, :port, :equipment_id])
-      |> Map.merge(%{address: address, name: span.equipment_id || address})
+      |> Map.merge(%{address: address, name: node_name(span.equipment_id, address)})
     end)
   end
 

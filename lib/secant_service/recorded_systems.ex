@@ -62,7 +62,7 @@ defmodule SecantService.RecordedSystems do
     last_spans =
       from r in RecordingSpan,
         distinct: r.sec_node_id,
-        order_by: [asc: r.sec_node_id, desc: r.started_at],
+        order_by: [asc: r.sec_node_id, desc: r.started_at, desc: r.id],
         select: %{
           sec_node_id: r.sec_node_id,
           began_at: over(min(r.started_at), partition_by: r.sec_node_id),

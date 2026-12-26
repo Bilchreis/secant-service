@@ -140,7 +140,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         tabindex="0"
         role="button"
         aria-haspopup="menu"
-        aria-label={"Switch subsystem of " <> @entry.local_name}
+        aria-label={"Switch subsystem of #{@entry.local_name}#{@nodes && ", spread over " <> nodes(@nodes)}"}
         class="btn btn-xs border-line bg-transparent font-mono font-normal"
       >
         <.system_icon nodes={@nodes} class="size-3.5 text-muted" />

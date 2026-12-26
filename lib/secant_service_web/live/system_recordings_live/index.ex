@@ -44,6 +44,13 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
 
   @impl true
   def mount(_params, _session, socket) do
+    # before anything is read, so a change in between is not missed
+    if connected?(socket) do
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
+    end
+
     socket =
       socket
       |> assign(:page_title, "Recordings by system")
@@ -52,7 +59,8 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
       |> assign(:contributed, %{})
       # the distributed systems that a definition gives a view, by root
       |> assign(:viewable, MapSet.new())
-      |> assign(:failed?, false)
+      |> assign(:list_failed?, false)
+      |> assign(:views_failed?, false)
       |> assign(:read, :none)
       # by session, nil for one that is gone
       |> assign(:views, %{})
@@ -67,9 +75,6 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
       |> assign_distributed()
 
     if connected?(socket) do
-      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
-      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
-      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
       :timer.send_interval(read_ms(), :read)
       {:ok, read(socket)}
     else
@@ -121,19 +126,23 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
       case result do
         {:ok, {:ok, %{systems: systems, contributed: contributed}}} ->
           socket
-          |> assign(systems: systems, contributed: contributed, failed?: false)
+          |> assign(systems: systems, contributed: contributed, list_failed?: false)
           |> assign_viewable()
           |> reach_open()
           |> reveal()
           |> match_views()
 
         failed ->
-          failed(socket, failed)
+          failed(socket, :list_failed?, failed)
       end
 
     socket = assign(socket, :read, :none)
     {:noreply, if(read == :again, do: read(socket), else: socket)}
   end
+
+  # given up when definitions were loaded meanwhile
+  def handle_async(:views, _result, %{assigns: %{matching: nil}} = socket),
+    do: {:noreply, socket}
 
   def handle_async(:views, {:ok, {:ok, found}}, socket) do
     %{matching: asked, rematch?: rematch?, views: views} = socket.assigns
@@ -143,16 +152,19 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
     views =
       if rematch?, do: found, else: views |> Map.take(shown_sessions(socket)) |> Map.merge(found)
 
-    {:noreply, socket |> assign(views: views, matching: nil, rematch?: false) |> match_views()}
+    {:noreply,
+     socket
+     |> assign(views: views, matching: nil, rematch?: false, views_failed?: false)
+     |> match_views()}
   end
 
   # tried again with the next read of the list
   def handle_async(:views, failed, socket),
-    do: {:noreply, socket |> assign(:matching, nil) |> failed(failed)}
+    do: {:noreply, socket |> assign(:matching, nil) |> failed(:views_failed?, failed)}
 
-  defp failed(socket, reason) do
+  defp failed(socket, which, reason) do
     Logger.warning("recorded systems: could not be read: #{inspect(reason)}")
-    assign(socket, :failed?, true)
+    assign(socket, which, true)
   end
 
   # the list begins long enough to have the row of the address
@@ -182,9 +194,11 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
     shown = shown_sessions(socket)
     wanted = if rematch?, do: shown, else: Enum.reject(shown, &is_map_key(views, &1))
 
-    if wanted == [] or (matching != nil and wanted -- matching == []),
-      do: socket,
-      else: start_matching(socket, wanted)
+    cond do
+      wanted == [] -> assign(socket, :views_failed?, false)
+      matching != nil and wanted -- matching == [] -> socket
+      true -> start_matching(socket, wanted)
+    end
   end
 
   # one that still runs is dropped: this one asks for all of its sessions that
@@ -306,7 +320,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
         <.recordings_header by={:systems} />
 
         <div
-          :if={@failed?}
+          :if={@list_failed? or @views_failed?}
           id="recorded-systems-failed"
           role="alert"
           class="flex flex-wrap items-center gap-3 rounded-box border border-error bg-error/10 px-4 py-3 text-sm"
@@ -327,7 +341,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
         </div>
 
         <div
-          :if={@systems == nil and not @failed?}
+          :if={@systems == nil and not @list_failed?}
           id="recorded-systems-loading"
           role="status"
           class="flex items-center gap-3 rounded-box border border-line bg-base-100 px-4 py-6 text-sm text-muted"
@@ -399,10 +413,10 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
   attr :id, :string, required: true
   attr :system, :map, required: true, doc: "`t:RecordedSystems.system/0`"
   attr :open?, :boolean, required: true
-  attr :view?, :boolean, required: true
-  attr :listed, :map, required: true, doc: "its entry of `DistributedSystems.list/0`, or nil"
+  attr :view?, :any, required: true, doc: "nil while that is not known"
+  attr :listed, :any, required: true, doc: "its entry of `DistributedSystems.list/0`, or nil"
   attr :limit, :integer, required: true
-  attr :targets, :list, required: true, doc: "`{recording, target}` when it is open"
+  attr :targets, :any, required: true, doc: "`{recording, target}` when it is open, or nil"
 
   defp system(assigns) do
     %{key: key, recordings: recordings} = assigns.system
@@ -511,37 +525,49 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
 
   attr :id, :string, required: true
   attr :recording, :map, required: true
-  attr :path, :string, required: true, doc: "nil while it is not known what it opens"
+  attr :path, :any, required: true, doc: "nil while it is not known what it opens"
   attr :view?, :boolean, required: true
 
   defp recording(assigns) do
     ~H"""
     <.link
+      :if={@path}
       id={@id}
       navigate={@path}
       data-recording
-      aria-disabled={@path == nil && "true"}
-      class={[
-        "flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded px-2 py-1.5 text-sm transition-colors",
-        @path && "hover:bg-base-300",
-        !@view? && "text-muted"
-      ]}
+      class={[recording_class(), "transition-colors hover:bg-base-300", !@view? && "text-muted"]}
     >
-      <.local_time id={@id <> "-start"} at={@recording.start} class="whitespace-nowrap tabular-nums" />
-      <span class="text-xs text-muted" data-length>
-        <%= cond do %>
-          <% @recording.recording? -> %>
-            <.recording_now />
-          <% @recording.stop -> %>
-            {duration(@recording.stop - @recording.start)}
-          <% true -> %>
-        <% end %>
-      </span>
-      <span :if={@recording[:nodes]} class="min-w-0 break-words font-mono text-[11px] text-muted">
-        {Enum.join(@recording.nodes, ", ")}
-      </span>
-      <span :if={!@view?} class="text-xs" data-mark>no view</span>
+      <.recording_text id={@id} recording={@recording} view?={@view?} />
     </.link>
+    <span :if={!@path} id={@id} data-recording class={recording_class()}>
+      <.recording_text id={@id} recording={@recording} view?={@view?} />
+    </span>
+    """
+  end
+
+  defp recording_class,
+    do: "flex flex-wrap items-center gap-x-3 gap-y-0.5 rounded px-2 py-1.5 text-sm"
+
+  attr :id, :string, required: true
+  attr :recording, :map, required: true
+  attr :view?, :boolean, required: true
+
+  defp recording_text(assigns) do
+    ~H"""
+    <.local_time id={@id <> "-start"} at={@recording.start} class="whitespace-nowrap tabular-nums" />
+    <span class="text-xs text-muted" data-length>
+      <%= cond do %>
+        <% @recording.recording? -> %>
+          <.recording_now />
+        <% @recording.stop -> %>
+          {duration(@recording.stop - @recording.start)}
+        <% true -> %>
+      <% end %>
+    </span>
+    <span :if={@recording[:nodes]} class="min-w-0 break-words font-mono text-[11px] text-muted">
+      {Enum.join(@recording.nodes, ", ")}
+    </span>
+    <span :if={!@view?} class="text-xs" data-mark>no view</span>
     """
   end
 

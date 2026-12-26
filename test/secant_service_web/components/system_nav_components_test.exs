@@ -159,6 +159,8 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
 
       assert attr(d, "a#subsystem-#{id("a:1/mfc_1")}", "href") == ["/there/mfc_1"]
       assert attr(d, "[data-nodes]", "data-nodes") == ["2"]
+      assert [label] = attr(d, "[role=button]", "aria-label")
+      assert label =~ "spread over 2 nodes"
     end
 
     test "no menu with fewer than two members with a view" do

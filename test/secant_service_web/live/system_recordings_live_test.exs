@@ -169,6 +169,95 @@ defmodule SecantServiceWeb.SystemRecordingsLiveTest do
     end
   end
 
+  describe "matching views" do
+    setup do
+      put_env(HeldRecordedSystems, self())
+      put_env(:recorded_systems_reader, HeldRecordedSystems)
+      put_env(:held_descriptions, true)
+      node = session("lab", gas(), [{9, 8}])
+      key = own("lab", "gas1")
+      {:ok, view, _html} = live(build_conn(), RecordedSystems.path(key))
+      answer(:reading)
+      assert_receive {:describing, matching}
+      # the list is there, and leads nowhere yet
+      eventually(fn ->
+        has_element?(view, "span" <> String.trim_leading(recording(key, node.uuid), "a"))
+      end)
+
+      %{view: view, node: node, key: key, matching: matching}
+    end
+
+    defp answer(what, with \\ :go) do
+      assert_receive {^what, reader}
+      send(reader, with)
+    end
+
+    defp load_definitions(view), do: send(view.pid, {:system_definitions, 1})
+
+    test "that was given up for a definitions load is not used", ctx do
+      %{view: view, key: key, matching: old} = ctx
+      # nothing of a single node is left to match
+      remember("gas1", [ctx.node])
+      send(view.pid, :read)
+      answer(:reading)
+      eventually(fn -> not has_element?(view, row(key)) end)
+
+      load_definitions(view)
+      _ = render(view)
+      send(old, :go)
+      render_async(view, 2_000)
+      assert has_element?(view, row({:distributed, "gas1"}))
+      refute has_element?(view, "#recorded-systems-failed")
+    end
+
+    test "starts over when definitions are loaded meanwhile", ctx do
+      %{view: view, key: key, matching: old} = ctx
+      put_env(:systems, [])
+      load_definitions(view)
+      assert_receive {:describing, new}
+      send(old, :go)
+      _ = render(view)
+      refute has_element?(view, row(key) <> "[data-no-view]")
+      send(new, :go)
+      render_async(view, 2_000)
+      assert has_element?(view, row(key) <> "[data-no-view]")
+    end
+
+    test "that failed is said until it works, however that comes about", ctx do
+      %{view: view, key: key, matching: matching} = ctx
+      send(matching, :fail)
+      render_async(view, 2_000)
+      assert has_element?(view, "#recorded-systems-failed")
+      refute has_element?(view, row(key) <> " [data-mark]")
+
+      # a list that can be read does not take it back
+      view |> element("#recorded-systems-retry") |> render_click()
+      answer(:reading)
+      assert_receive {:describing, matching}
+      assert has_element?(view, "#recorded-systems-failed")
+      send(matching, :fail)
+      render_async(view, 2_000)
+
+      load_definitions(view)
+      answer(:describing)
+      render_async(view, 2_000)
+      refute has_element?(view, "#recorded-systems-failed")
+      assert has_element?(view, recording(key, ctx.node.uuid) <> "[href$='/systems/gas1']")
+    end
+  end
+
+  test "opening a row takes the same number of queries for 2 and for 20 sessions" do
+    for {name, count} <- [{"few", 2}, {"many", 20}],
+        i <- 1..count,
+        do: session("lab", gas(name), [{i * 10, i * 10 - 1}])
+
+    view = open()
+    queries = &(fn -> toggle(view, own("lab", &1)) end |> count_queries() |> elem(1))
+    assert queries.("few") == 4
+    assert queries.("many") == 4
+    assert has_element?(view, "[data-recording][href*='/systems/many']")
+  end
+
   describe "a row" do
     test "of one node opens to its sessions, each with its time, one row at a time" do
       long = session("lab", gas(), [{200, 100}])

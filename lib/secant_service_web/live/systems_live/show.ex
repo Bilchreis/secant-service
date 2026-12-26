@@ -1849,7 +1849,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             <Nav.subsystem_menu
               entry={@nav_current}
               local_name={@local_name}
-              nodes={@distributed? && nodes(@distributed, DistributedSystems.root(@local_name))}
+              nodes={if(@distributed?, do: nodes(@distributed, DistributedSystems.root(@local_name)))}
             />
             <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
             <Nav.missing_parts sys={@sys} />
