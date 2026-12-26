@@ -570,7 +570,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       assert has_element?(view, own <> "[aria-current=page]")
 
       start_b(ctx)
-      eventually(fn -> has_element?(view, "#open-assembled") end)
+      eventually(fn -> has_element?(view, "#open-assembled [data-nodes='2']") end)
       assert has_element?(view, "#sv-body input[name=value][value='3.25']")
       assert has_element?(view, own <> "[aria-current=page]")
       assert has_element?(view, tab("distributed", "HZB_magnet"))
@@ -839,6 +839,25 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     end
   end
 
+  test "a system whose own nodes are gone is listed while another node claims a role", ctx do
+    start_a(ctx)
+    start_b(ctx)
+    assembled(2)
+    {:ok, view, _html} = live(ctx.conn, ~p"/systems")
+    section = "#systems-distributed-" <> hex("HZB_magnet")
+    eventually(fn -> has_element?(view, section) end)
+
+    disconnect(ctx.a, @systems_a, %{"dev" => ~w(value status target)}, :disconnected)
+    eventually(fn -> has_element?(view, section <> " [data-connected=false]") end)
+
+    stop(ctx.a)
+    stop(ctx.b)
+    eventually(fn -> not has_element?(view, section) end)
+
+    start(unique_node_id(), @systems_a, %{"dev" => ~w(value status target)})
+    eventually(fn -> has_element?(view, section <> " [data-conflict]") end)
+  end
+
   describe "forgetting" do
     setup ctx do
       start_a(ctx)
@@ -854,6 +873,8 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
 
       stop(ctx.b, view)
       eventually(fn -> has_element?(view, "[data-missing] time") end)
+      # it still belongs to the system
+      assert has_element?(view, "#subsystem-menu [data-nodes='2']")
       eventually(fn -> has_element?(view, "#sv-voltage [data-part=missing]") end)
       list |> element("[data-forget='#{name(ctx.b)}']") |> render_click()
 
@@ -871,23 +892,38 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       assert length(hd(DistributedSystems.list()).contributors) == 2
     end
 
-    test "a system that is off takes it off the list", ctx do
+    test "a system that is off takes it off the list of recorded ones", ctx do
       {:ok, view, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet")
-      {:ok, list, _html} = live(ctx.conn, ~p"/systems")
+      {:ok, index, _html} = live(ctx.conn, ~p"/systems")
+      {:ok, list, _html} = live(ctx.conn, ~p"/browse/systems")
+      recorded = "#recorded-systems [data-system=HZB_magnet]"
+      eventually(fn -> has_element?(list, recorded <> " [data-connected=true]") end)
+      # not while both of its nodes are there
+      refute has_element?(list, "[data-forget-system]")
       stop(ctx.a, view)
       stop(ctx.b, view)
       eventually(fn -> has_element?(view, "#system-unavailable", "No node of HZB_magnet") end)
       for id <- [ctx.a, ctx.b], do: assert(has_element?(view, "[data-missing='#{name(id)}']"))
-      eventually(fn -> has_element?(list, "#systems-off a[href='/distributed/HZB_magnet']") end)
+      # only listed with the recordings then
+      eventually(fn -> not has_element?(index, "[id^=systems-distributed-]") end)
+      assert has_element?(index, "#systems-to-recordings[href='/browse/systems']")
+      eventually(fn -> has_element?(list, recorded <> " [data-missing='#{name(ctx.a)}']") end)
 
       # it opens by itself
       start_a(ctx)
       eventually(fn -> has_element?(view, "#sv-body") end)
       stop(ctx.a, view)
-      eventually(fn -> has_element?(list, "#systems-off") end)
+      eventually(fn -> has_element?(list, "[data-forget-system]") end)
 
+      # its sessions are then listed with their nodes
       list |> element("[data-forget-system]") |> render_click()
-      eventually(fn -> not has_element?(list, "#systems-off") end)
+      eventually(fn -> not has_element?(list, "[data-forget-system]") end)
+
+      for id <- [ctx.a, ctx.b] do
+        open = "/browse/systems?system=HZB_magnet&node=#{name(id)}"
+        eventually(fn -> has_element?(list, recorded <> ~s( a[href="#{open}"])) end)
+      end
+
       eventually(fn -> has_element?(view, "#system-unavailable", "There is no") end)
     end
   end
@@ -952,7 +988,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     eventually(fn -> has_element?(index, link) end)
 
     eventually(fn ->
-      match?({:ok, [_, _ | _]}, SecantService.DistributedSystems.recordings("HZB_magnet"))
+      match?({:ok, [_, _ | _], _nodes}, SecantService.DistributedSystems.recordings("HZB_magnet"))
     end)
 
     {:ok, history, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet.X/history")
@@ -960,7 +996,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
 
     stop(ctx.a)
     stop(ctx.b)
-    eventually(fn -> has_element?(index, "#systems-off " <> link) end)
+    eventually(fn -> not has_element?(index, link) end)
     eventually(fn -> not has_element?(history, "#open-live") end)
 
     {:ok, view, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet.X")

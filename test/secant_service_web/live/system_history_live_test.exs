@@ -6,6 +6,9 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
   """
   use SecantServiceWeb.ConnCase, async: false
 
+  import Ecto.Query, only: [from: 2]
+
+  alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
   alias SecantServiceWeb.SystemView.History
@@ -894,6 +897,132 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       |> LazyHTML.query(selector)
       |> LazyHTML.attribute("href")
       |> List.first()
+    end
+  end
+
+  describe "the other systems of the session" do
+    # `gas` contains the supply `mag5t_x`, which `rack` has too
+    defp tree(opts \\ []) do
+      node = session()
+
+      systems =
+        Map.merge(node.custom_properties["systems"], %{
+          "gas" => %{"system" => "Group:0", "modules" => %{"a" => "mag5t_x", "b" => "other"}},
+          "other" => %{"system" => "PowerSupply:0", "modules" => %{"current" => "magcur_x"}},
+          "rack" => %{"system" => "Group:0", "modules" => %{"a" => "mag5t_x"}}
+        })
+
+      fields = Keyword.merge([custom_properties: %{"systems" => systems}], opts)
+      query = from n in SecNodes.SecNode, where: n.uuid == ^node.uuid
+      Repo.update_all(query, set: fields)
+      %{node | equipment_id: Keyword.get(opts, :equipment_id, node.equipment_id)}
+    end
+
+    defp contribute(node, root) do
+      :ok =
+        SecantService.DistributedSystems.remember(root, %{
+          system: "Group",
+          version: 0,
+          description: nil,
+          nodes: %{node.equipment_id => %{address: "h:1", roles: []}},
+          sessions: %{node.uuid => at("2026-03-02T08:00:00Z")}
+        })
+    end
+
+    defp menu(view, node, name),
+      do: view |> element("#subsystem-" <> hex("#{node.host}:#{node.port}/#{name}")) |> render()
+
+    defp hex(text), do: Base.encode16(text, case: :lower)
+
+    defp back(view) do
+      [href] =
+        view
+        |> element("#back-to-systems")
+        |> render()
+        |> LazyHTML.from_fragment()
+        |> LazyHTML.attribute("href")
+
+      URI.decode_query(URI.parse(href).query || "")
+    end
+
+    test "are in the menu, at the time and with the interval on screen" do
+      node = tree()
+
+      query = [
+        at: "2026-03-02T10:02:00Z",
+        from: "2026-03-02T09:00:00Z",
+        to: "2026-03-02T11:00:00Z"
+      ]
+
+      view = open(node, query)
+      assert menu(view, node, "mag5t_x") =~ "aria-current"
+      assert menu(view, node, "gas") =~ "data-label"
+
+      link = menu(view, node, "other")
+      assert link =~ "/browse/node/#{node.uuid}/systems/other?"
+      for time <- ~w(10%3A02 09%3A00 11%3A00), do: assert(link =~ time)
+    end
+
+    test "are not, when there is no other with a view" do
+      refute has_element?(open(session()), "#subsystem-menu")
+    end
+
+    test "open at the time on screen when playback has moved the interval past it" do
+      node = tree()
+      me = self()
+      clock = start_supervised!({Agent, fn -> 0 end})
+      put_env(:system_view_clock, fn -> Agent.get(clock, & &1) end)
+
+      view =
+        open(node,
+          at: "2026-03-02T10:00:00Z",
+          from: "2026-03-02T09:50:00Z",
+          to: "2026-03-02T10:05:00Z"
+        )
+
+      put_env(:system_view_history_reader, fn ids, at ->
+        send(me, {:reading, self()})
+        receive do: (:go -> SecNodes.latest_readings(ids, at: at))
+      end)
+
+      render_click(view, "play")
+      Agent.update(clock, fn _ -> 20_000 end)
+      tick(view)
+      render(view)
+      link = menu(view, node, "other")
+      assert link =~ "at=2026-03-02T10%3A00"
+      refute link =~ "from="
+
+      Application.delete_env(:secant_service, :system_view_history_reader)
+      assert_receive {:reading, reader}
+      send(reader, :go)
+      render_async(view, 2_000)
+    end
+
+    test "decide which row the way back opens" do
+      node = tree()
+      id = node.equipment_id
+      # of the first that contains it
+      assert back(open(node)) == %{"system" => "gas", "node" => id}
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}/systems/old_ps")
+      assert has_element?(view, "#system-unavailable")
+      assert back(view) == %{"system" => "old_ps", "node" => id}
+
+      # shared with a part of a distributed system: the node's own
+      contribute(node, "gas")
+      assert back(open(node)) == %{"system" => "rack", "node" => id}
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}/systems/other")
+      assert back(view) == %{"system" => "gas"}
+    end
+
+    test "decide it without an equipment id too, and nothing for one that is gone" do
+      node = tree(equipment_id: "")
+      assert back(open(node)) == %{"system" => "gas", "node" => "#{node.host}:#{node.port}"}
+
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{Ecto.UUID.generate()}/systems/gas")
+      assert back(view) == %{}
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}/systems/undeclared")
+      assert back(view) == %{}
     end
   end
 

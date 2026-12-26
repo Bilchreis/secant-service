@@ -99,6 +99,14 @@ window.addEventListener("phx:reveal-panel", (e) => {
   if (r.top < 0 || r.top > window.innerHeight * 0.5) el.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
+// the row that an address opens, further down a list than fits the window
+window.addEventListener("phx:reveal-row", (e) => {
+  const el = document.getElementById(e.detail.id);
+  if (!el) return;
+  const { top, bottom } = el.getBoundingClientRect();
+  if (top < 0 || bottom > window.innerHeight) el.scrollIntoView({ block: "start" });
+});
+
 Hooks.CopyToClipboard = {
   mounted() {
     this.originalTooltip = this.el.dataset.tip;

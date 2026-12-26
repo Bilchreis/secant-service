@@ -251,6 +251,9 @@ defmodule SecantServiceWeb.DistributedSystems do
         do: row.local_name
   end
 
+  @doc "How many nodes belong to a listed system, there or missing."
+  def size(listed), do: length(listed.contributors) + length(listed.missing)
+
   @doc "Whether every node of a listed system is there and connected."
   def complete?(listed),
     do: listed.missing == [] and Enum.all?(listed.contributors, & &1.connected?)

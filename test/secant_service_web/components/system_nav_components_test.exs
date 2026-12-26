@@ -126,6 +126,15 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
     end
   end
 
+  test "system_icon/1 has the number of nodes, also for screen readers" do
+    icon = &doc(fn assigns -> SecantServiceWeb.CoreComponents.system_icon(assigns) end, &1)
+    assert attr(icon.(nodes: 3), "[data-nodes]", "title") == ["Spread over 3 nodes"]
+    assert [nodes: 3] |> icon.() |> LazyHTML.text() =~ ~r/3\s+nodes/
+    assert [nodes: 1] |> icon.() |> LazyHTML.query(".sr-only") |> LazyHTML.text() =~ ~r/node$/
+    assert [] |> icon.() |> LazyHTML.query("[data-nodes]") |> Enum.empty?()
+    assert [] |> icon.() |> LazyHTML.query(".hero-squares-2x2-micro") |> Enum.count() == 1
+  end
+
   describe "subsystem_menu/1" do
     test "links members with a view, labels the others, marks the system on screen" do
       d = doc(&Components.subsystem_menu/1, entry: gas(), local_name: "mfc_1")
@@ -137,6 +146,19 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
       assert attr(d, "a#subsystem-#{id("a:1/mfc_1")}", "aria-current") == ["page"]
       assert attr(d, "a#subsystem-#{id("a:1/gas_dosing")}", "aria-current") == []
       assert attr(d, "span#subsystem-#{id("a:1/mfcs")}[data-label]", "id") != []
+    end
+
+    test "leads where the page says, with the number of nodes" do
+      d =
+        doc(&Components.subsystem_menu/1,
+          entry: gas(),
+          local_name: "gone",
+          path: &"/there/#{&1}",
+          nodes: 2
+        )
+
+      assert attr(d, "a#subsystem-#{id("a:1/mfc_1")}", "href") == ["/there/mfc_1"]
+      assert attr(d, "[data-nodes]", "data-nodes") == ["2"]
     end
 
     test "no menu with fewer than two members with a view" do

@@ -607,6 +607,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     |> assign_nav()
   end
 
+  # how many nodes the distributed system `root` has, nil when it is gone
+  defp nodes(distributed, root),
+    do: Enum.find_value(distributed, &(&1.root == root && DistributedSystems.size(&1)))
+
   # the tabs in order, and the one of the system on screen
   defp assign_nav(socket) do
     %{nav_own: own, nav_others: others, node_id: node_id} = socket.assigns
@@ -1842,7 +1846,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]">
               {@match.system}:{@match.version}
             </span>
-            <Nav.subsystem_menu entry={@nav_current} local_name={@local_name} />
+            <Nav.subsystem_menu
+              entry={@nav_current}
+              local_name={@local_name}
+              nodes={@distributed? && nodes(@distributed, DistributedSystems.root(@local_name))}
+            />
             <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
             <Nav.missing_parts sys={@sys} />
             <span class="flex-1"></span>
@@ -1853,7 +1861,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
               class="btn btn-xs btn-primary btn-outline"
               title="Other nodes provide parts of this system: open it with all of them"
             >
-              <.icon name="hero-share-micro" class="size-4" />
+              <.system_icon nodes={nodes(@distributed, DistributedSystems.root(@assembled))} />
               All nodes of {DistributedSystems.root(@assembled)}
             </.link>
             <span :if={!@distributed?} class="font-mono text-xs text-muted">
@@ -1880,7 +1888,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
               navigate={~p"/dashboard?#{%{node: @address}}"}
               class="btn btn-xs btn-ghost"
             >
-              <.icon name="hero-squares-2x2-micro" class="size-4" /> Dashboard
+              <.icon name="hero-chart-bar-square-micro" class="size-4" /> Dashboard
             </.link>
             <.link
               :if={path = history_path(assigns)}

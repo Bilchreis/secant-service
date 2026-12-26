@@ -40,6 +40,7 @@ defmodule SecantServiceWeb.Router do
     get "/", PageController, :home
     live "/dashboard", DashboardLive.Index, :index
     live "/browse", DataBrowserLive.Index, :index
+    live "/browse/systems", SystemRecordingsLive.Index, :index
     live "/browse/node/:uuid", NodeBrowserLive.Index, :index
     live "/browse/node/:uuid/systems/:local_name", NodeBrowserLive.System, :show
     live "/systems", SystemsLive.Index, :index

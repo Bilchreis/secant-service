@@ -119,7 +119,7 @@ defmodule SecantService.DistributedSystemsTest do
           known([{"a", []}], %{a.uuid => @t0, b.uuid => @t1})
         )
 
-      assert {:ok, [first, second]} = DistributedSystems.recordings("hotel")
+      assert {:ok, [first, second], 1} = DistributedSystems.recordings("hotel")
       assert %{name: "a", address: "localhost:10800", contributed_at: @t0} = first
       assert %{started_at: @t0, ended_at: @t1, uuid: uuid} = first
       assert uuid == a.uuid
@@ -131,9 +131,9 @@ defmodule SecantService.DistributedSystemsTest do
       record(a, @t0, @t1)
       :ok = DistributedSystems.remember("hotel", known([{"a", []}], %{a.uuid => @t0}))
       a = a |> SecNodes.archive_sec_node!() |> SecNodes.trash_sec_node!()
-      assert {:ok, []} = DistributedSystems.recordings("hotel")
+      assert {:ok, [], 1} = DistributedSystems.recordings("hotel")
       SecNodes.restore_sec_node!(a)
-      assert {:ok, [_]} = DistributedSystems.recordings("hotel")
+      assert {:ok, [_], 1} = DistributedSystems.recordings("hotel")
     end
 
     test "of a system that is not remembered" do
@@ -141,13 +141,13 @@ defmodule SecantService.DistributedSystemsTest do
     end
   end
 
-  test "roots_of_session/1 names the systems it contributed to" do
+  test "roots_of_session/1 names the systems it contributed to, with their number of nodes" do
     [a, b] = [session("a"), session("b")]
 
     for root <- ["other", "hotel"],
         do: :ok = DistributedSystems.remember(root, known([{"a", []}], %{a.uuid => @t0}))
 
-    assert DistributedSystems.roots_of_session(a.uuid) == ["hotel", "other"]
+    assert DistributedSystems.roots_of_session(a.uuid) == [{"hotel", 1}, {"other", 1}]
     assert DistributedSystems.roots_of_session(b.uuid) == []
   end
 

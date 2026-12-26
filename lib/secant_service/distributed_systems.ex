@@ -88,13 +88,22 @@ defmodule SecantService.DistributedSystems do
 
   @doc """
   When the sessions of `root` were recorded, oldest first, without those in
-  the trash. `:unknown` when the system is not remembered.
+  the trash, and the number of nodes that belong to it. `:unknown` when the
+  system is not remembered.
   """
-  @spec recordings(String.t()) :: {:ok, [recording()]} | {:error, :unknown | term()}
+  @spec recordings(String.t()) ::
+          {:ok, [recording()], nodes :: non_neg_integer()} | {:error, :unknown | term()}
   def recordings(root) do
-    case Repo.one(from s in System, where: s.root == ^root, select: s.id) do
+    query =
+      from s in System,
+        left_join: n in assoc(s, :nodes),
+        where: s.root == ^root,
+        group_by: s.id,
+        select: {s.id, count(n.name)}
+
+    case Repo.one(query) do
       nil -> {:error, :unknown}
-      id -> {:ok, recordings_of(id)}
+      {id, nodes} -> {:ok, recordings_of(id), nodes}
     end
   rescue
     error in [DBConnection.ConnectionError, Postgrex.Error] -> {:error, error}
@@ -129,16 +138,21 @@ defmodule SecantService.DistributedSystems do
     end)
   end
 
-  @doc "The names of the systems that the session `uuid` contributed to."
-  @spec roots_of_session(Ecto.UUID.t()) :: [String.t()]
+  @doc """
+  The names of the systems that the session `uuid` contributed to, each with
+  the number of nodes that belong to it.
+  """
+  @spec roots_of_session(Ecto.UUID.t()) :: [{String.t(), non_neg_integer()}]
   def roots_of_session(uuid) do
     Repo.all(
       from s in Session,
         join: d in System,
         on: d.id == s.distributed_system_id,
+        left_join: n in assoc(d, :nodes),
         where: s.sec_node_id == ^uuid,
+        group_by: d.root,
         order_by: d.root,
-        select: d.root
+        select: {d.root, count(n.name)}
     )
   end
 
