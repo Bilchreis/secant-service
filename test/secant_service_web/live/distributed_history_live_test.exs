@@ -478,6 +478,25 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
       assert {:error, {:live_redirect, %{to: ^other}}} = live_patch_away(view, other)
     end
 
+    test "the page stays over times without a view, and with the lanes" do
+      session("a", 1, ["voltage"], 10.0, [{"18:00", "19:00"}])
+      session("b", 2, ["current"], 20.0, [{"18:30", "19:00"}])
+      put_env(:systems, [SecantServiceWeb.TestSystems.PowerSupplyPages, VectorMagnet])
+      {:ok, view, _html} = live(build_conn(), history_path(at: "18:40") <> "&page=voltage")
+      render_async(view, 2_000)
+      toggle_lanes(view)
+      assert_patched(view, history_path(at: "18:40") <> "&nodes=open&page=voltage")
+
+      scrub(view, "18:10")
+      refute has_element?(view, "#view-tabs")
+      scrub(view, "18:50")
+      assert has_element?(view, "#view-page-voltage:not([hidden])")
+
+      view |> element("#view-tab-current") |> render_click()
+      assert_patched(view, history_path(at: "18:50") <> "&nodes=open&page=current")
+      assert has_element?(view, "#history-lanes")
+    end
+
     test "a page of a part that joined later comes back with it" do
       session("a", 1, ["current"], 10.0, [{"18:00", "19:00"}])
       session("b", 2, ["voltage"], 20.0, [{"18:30", "19:00"}])

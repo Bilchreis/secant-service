@@ -412,7 +412,8 @@ defmodule SecantServiceWeb.Systems.Build do
                 "view(#{version}) must return nil or a %SecantServiceWeb.SystemView{} " <>
                   "with role paths mapped to lists of strings and either a 1-arity " <>
                   "function body or pages, each with a key of its own (a-z, 0-9, - and _), " <>
-                  "a title, a 1-arity function body and, if any, a list of role paths as roles"
+                  "a title, a 1-arity function body and, if any, a list of role paths as roles, " <>
+                  "and nothing else"
               )
             ]
 
@@ -444,7 +445,8 @@ defmodule SecantServiceWeb.Systems.Build do
        when is_binary(key) and is_binary(title) do
     roles = Map.get(page, :roles, [])
 
-    key =~ ~r/\A[a-z0-9_-]+\z/ and String.trim(title) != "" and is_function(body, 1) and
+    Map.keys(page) -- [:key, :title, :roles, :body] == [] and key =~ ~r/\A[a-z0-9_-]+\z/ and
+      String.trim(title) != "" and is_function(body, 1) and
       is_list(roles) and Enum.all?(roles, &role_path?/1)
   end
 

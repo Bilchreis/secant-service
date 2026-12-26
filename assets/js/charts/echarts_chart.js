@@ -172,8 +172,7 @@ export const EChartsChart = {
         if (!this._chart || !this.el.clientWidth) return;
         this._chart.resize();
         if (!this._sized) {
-          // it was made out of sight, and laid out for no width
-          this._sized = true;
+          // it was drawn out of sight, and laid out for no width
           this._rebuild();
         }
         // the strip's marks are sized in pixels (./activity.mjs)
@@ -283,6 +282,8 @@ export const EChartsChart = {
   // stays: zoom, the legend's hidden series and an open time range slider.
   _rebuild({ reinit = false, fresh = false } = {}) {
     if (!this._chart || !this._lastOption) return;
+    // out of sight it is laid out for no width: again once it has one
+    this._sized = this.el.clientWidth > 0;
     const current = fresh ? {} : this._chart.getOption() || {};
     const shown = !fresh && this._windowFetch ? this._visibleWindow() : null;
     // a system view's plot spans its session, not only its readings
@@ -294,8 +295,6 @@ export const EChartsChart = {
 
     if (reinit) {
       this._chart.dispose();
-      // out of sight, the new one is laid out for no width either
-      this._sized = this.el.clientWidth > 0;
       this._chart = this._initChart();
       this._heatTipBound = false;
     }

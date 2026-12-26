@@ -373,6 +373,7 @@ defmodule SecantServiceWeb.Systems.BuildTest do
         {"view(0) must return", pages_definition("[#{page(title: " ")}]"), nil},
         {"view(0) must return", pages_definition("[#{page(roles: "current")}]"), nil},
         {"view(0) must return", pages_definition("[#{page(roles: ["a..b"])}]"), nil},
+        {"view(0) must return", pages_definition("[#{page(role: ["current"])}]"), nil},
         {"view(0) must return", pages_definition(~s([%{key: "a", title: "A"}])), nil},
         {"view(0) failed", fn d, r -> view_definition(d, r, "raise(\"boom\")") end, nil}
       ]

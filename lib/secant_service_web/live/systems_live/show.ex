@@ -97,13 +97,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantServiceWeb.ValueFreshness
 
   @impl true
-  def mount(%{"path" => path}, _session, socket),
-    do: mount_system(DistributedSystems.address(), path, socket)
+  def mount(%{"path" => path} = params, _session, socket),
+    do: mount_system(DistributedSystems.address(), path, params, socket)
 
-  def mount(%{"node" => address, "local_name" => local_name}, _session, socket),
-    do: mount_system(address, local_name, socket)
+  def mount(%{"node" => address, "local_name" => local_name} = params, _session, socket),
+    do: mount_system(address, local_name, params, socket)
 
-  defp mount_system(address, local_name, socket) do
+  defp mount_system(address, local_name, params, socket) do
     socket =
       socket
       |> assign(:page_title, local_name)
@@ -112,8 +112,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:node, nil)
       |> assign(:match, nil)
       |> assign(:pages, nil)
-      # what the address asks for (`handle_params/3`)
-      |> assign(:wanted_page, nil)
+      # what the address asks for, here for a redirect to the assembled system
+      |> assign(:wanted_page, Pages.wanted(params))
       |> assign(:sys, nil)
       |> assign(:index, %{})
       |> assign(:poll_index, %{})
@@ -289,7 +289,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp assign_assembled_path(socket), do: socket
 
   defp to_assembled(socket, path),
-    do: push_navigate(socket, to: SystemNav.view_path(DistributedSystems.address(), path))
+    do: push_navigate(socket, to: assembled_path(path, socket.assigns.wanted_page))
+
+  defp assembled_path(path, page),
+    do: SystemNav.view_path(DistributedSystems.address(), path, Pages.query(page))
 
   # a page without a view on it has nothing to lose either
   defp leave_part(%{assigns: %{sys: nil, assembled: path}} = socket) when path != nil,
@@ -1885,7 +1888,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
               <.link
                 :if={@assembled}
                 id="open-assembled"
-                navigate={SystemNav.view_path(DistributedSystems.address(), @assembled)}
+                navigate={assembled_path(@assembled, @wanted_page)}
                 class="btn btn-xs btn-primary btn-outline shrink-0"
                 title="Other nodes provide parts of this system: open it with all of them"
               >

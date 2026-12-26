@@ -28,11 +28,13 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
       derive(assigns, [:pages, :wanted], fn a ->
         visible = Pages.visible(a.pages, a.sys)
 
+        tabbed = if match?([_, _ | _], visible), do: visible, else: []
+
         %{
-          tabs: for([_, _ | _] = pages <- [visible], page <- pages, do: {page.key, page.title}),
+          tabs: Enum.map(tabbed, &{&1.key, &1.title}),
           first: hd(visible).key,
           current: Pages.current(visible, a.wanted),
-          faults: Pages.faults(visible, a.sys)
+          faults: Pages.faults(tabbed, a.sys)
         }
       end)
 
@@ -70,7 +72,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
         }
         class="size-4"
       />
-      <span class="sr-only">({@state})</span>
+      <span class="sr-only"> ({@state})</span>
     </span>
     """
   end

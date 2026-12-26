@@ -157,7 +157,7 @@ defmodule SecantServiceWeb.SystemView.PagesTest do
       }
     end
 
-    defp reading("status", color) when is_atom(color), do: status(color)
+    defp reading("status", {color, text}), do: %{status(color) | stat_string: text}
     defp reading("status", _), do: status(:idle)
     defp reading(name, v), do: %{data_report: [v, %{t: 1.0}], datainfo: info(name)}
 
@@ -192,7 +192,9 @@ defmodule SecantServiceWeb.SystemView.PagesTest do
 
     setup do
       pages = Pages.of(PowerSupplyPages.view(0))
-      {:ok, page: %{pages: pages, sys: supply(), wanted: nil}}
+      # values that nothing else in what is sent looks like
+      sys = supply() |> put("current", "value", 1234.5) |> put("voltage", "value", 987.5)
+      {:ok, page: %{pages: pages, sys: sys, wanted: nil}}
     end
 
     test "a value: its widget, and no tab or other page", %{page: page} do
@@ -201,13 +203,21 @@ defmodule SecantServiceWeb.SystemView.PagesTest do
       assert update =~ "42.5"
       refute update =~ "view-tab"
       refute update =~ "page-counter"
+      # what the others show, which a needless update would send again
+      assert first =~ "1234.5"
+      refute update =~ "1234.5"
       refute update =~ "current"
     end
 
     test "a fault: its tab and the widget that shows it", %{page: page} do
-      {update, _first} = sent(page, %{page | sys: put(page.sys, "current", "status", :error)})
+      {update, _first} =
+        sent(page, %{page | sys: put(page.sys, "current", "status", {:error, "broken"})})
+
       assert update =~ "Error: current"
-      assert update =~ ~s("error")
+      # the text of the status, which only its widget has
+      assert update =~ "broken"
+      refute update =~ "1234.5"
+      refute update =~ "987.5"
       refute update =~ "Error: voltage"
       refute update =~ "page-voltage"
       refute update =~ "page-counter"
@@ -217,6 +227,8 @@ defmodule SecantServiceWeb.SystemView.PagesTest do
       {update, _first} = sent(page, %{page | wanted: "voltage"})
       assert update =~ "hidden"
       assert byte_size(update) < 1_000, update
+      refute update =~ "1234.5"
+      refute update =~ "987.5"
       for id <- ~w(sv-body page-current page-voltage page-counter), do: refute(update =~ id)
     end
   end

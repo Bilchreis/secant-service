@@ -154,6 +154,28 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       assert_patch(view, history_path(node, at: "2026-03-02T10:00:00.000Z", page: "current"))
     end
 
+    test "back after a pause leads to the time at which the tab was chosen" do
+      node = session()
+      view = open(node, at: "2026-03-02T10:00:00.000Z")
+      render_click(view, "play")
+      view |> element("#view-tab-current") |> render_click()
+      # the entry that back returns to
+      assert_patch(view, history_path(node, at: "2026-03-02T10:00:00.000Z", page: "current"))
+    end
+
+    test "back to an address without a time shows the end again, as opening it does" do
+      node = session()
+      view = open(node)
+      stop = shown(view)
+      view |> element("#view-tab-current") |> render_click()
+      render_hook(view, "scrub_end", %{"at" => ms("2026-03-02T10:00:00Z")})
+      wait_shown(view, "2026-03-02T10:00:00.000Z")
+
+      render_patch(view, history_path(node, []))
+      wait_shown(view, stop)
+      assert page?(view, "overview")
+    end
+
     test "the marks are those of the time shown" do
       node = session(extra: [{:status, [400, "quench"], "2026-03-02T15:00:00Z"}])
       view = open(node)
@@ -228,6 +250,10 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
                view,
                ~s(#open-live[href="/systems/#{URI.encode_www_form(address)}/mag5t_x"])
              )
+
+      # it opens on the page of the view that is on screen
+      render_patch(view, history_path(node, page: "x"))
+      assert has_element?(view, ~s(#open-live[href$="/mag5t_x?page=x"]))
 
       # another node's state changes nothing
       send(view.pid, {:state_change, "elsewhere:1", %{state: :disconnected}})

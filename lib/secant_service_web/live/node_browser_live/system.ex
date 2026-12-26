@@ -173,8 +173,10 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp choose(%{assigns: %{status: :ok}} = socket, params) do
     %{range: range, wanted: wanted} = socket.assigns
     {interval, t} = History.choice(params, range)
+    # an address without a time is one of the end, as when it is opened
+    t = t || range.end
     socket = socket |> put_interval(interval) |> show_lanes(params["nodes"] == "open")
-    if t == nil or t == wanted, do: socket, else: request(socket, t)
+    if t == wanted, do: socket, else: request(socket, t)
   end
 
   defp choose(socket, _params), do: socket
@@ -399,16 +401,13 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     do: push_patch(socket, to: current_path(socket.assigns), replace: true)
 
   defp current_path(%{params: page, wanted: wanted, interval: interval, lanes: lanes} = assigns) do
-    query = [at: History.iso(wanted)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
-    page_path(page, query ++ Pages.query(assigns.wanted_page))
+    query = state_query(wanted, interval, lanes) ++ Pages.query(assigns.wanted_page)
+    page_path(page, query)
   end
 
-  # What the address of another page of the view has besides that page. While
-  # it plays, a time that only says which run it is (`choose/2`).
-  defp tabs_query(playing, wanted, range, interval, lanes) do
-    at = if playing, do: range.end, else: wanted
-    [at: History.iso(at)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
-  end
+  # what the address of the view has besides its page
+  defp state_query(wanted, interval, lanes),
+    do: [at: History.iso(wanted)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
 
   defp live_path(live, nil), do: live
   defp live_path(live, page), do: live <> "?" <> URI.encode_query(page: page)
@@ -420,7 +419,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   # ahead of that, while a read is on its way: it would move the time.
   defp subsystem_path(page, shown, interval, lanes) do
     interval = if SessionInterval.member?(interval, shown), do: interval
-    query = [at: History.iso(shown)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
+    query = state_query(shown, interval, lanes)
     key = if page["path"], do: "path", else: "local_name"
     fn name -> page |> Map.put(key, name) |> page_path(query) end
   end
@@ -542,7 +541,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   sys={@sys}
                   wanted={@wanted_page}
                   base={page_path(@params)}
-                  query={tabs_query(@playing != nil, @wanted, @range, @interval, @lanes)}
+                  query={state_query(@wanted, @interval, @lanes)}
                 />
               </header>
 
