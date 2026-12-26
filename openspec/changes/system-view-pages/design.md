@@ -20,7 +20,7 @@
       ]
     }
 
-`body` and `pages` exclude each other. What the view reads and runs stays declared for the view as a whole: matching, the history's reads and the server's check of writes do not change. `key` is what the address carries, of lower case letters, digits, `-` and `_`, and unique in the view.
+`body` and `pages` exclude each other. What the view reads and runs stays declared for the view as a whole: matching, the history's reads and the server's check of writes do not change. `key` is what the address carries, of lower case letters, digits, `-` and `_`, and unique in the view. `title` is not empty, and an empty list of pages is refused. The struct no longer enforces `body`; the check at a load does.
 
 *Alternative:* a tabs component inside the body. The tabs would then not be in the sticky header, whose height the fitting needs, and the address would have to be passed through `sys`.
 
@@ -29,37 +29,46 @@
 A list of role paths, of modules or subsystems, optional. It does two things:
 
 - **Fault mark**: the worst state of `status` among the declared roles that are one of them or under one: error (400–499, or a status that cannot be read), else warning (200–299). As for `sv_status`, a role whose node is offline has no state; the header says that it is offline.
-- **Presence**: a page with `roles` is left out when `part_state/2` is `:absent` for all of them. A part that is expected and missing keeps its page, which shows it as missing.
+  The tooltip names all roles with a fault, errors first.
+- **Presence**: a page other than the first is left out, of the tabs and of the document, when `part_state/2` is `:absent` for all of its roles. While none of them is there but one is missing, the page of the service says so above the body: panels usually leave out what is not there, and the page would be empty. This covers parts that left with their node.
 
-An overview names no roles: it is always there, and has no mark, as it would repeat every other mark. A subsystem that is on no page's `roles` is marked nowhere; that is up to the definition.
+The first page is always there, whatever it names. An overview names only what is on no other page (the abstraction layer's: the gas analysis), as it would repeat every other mark otherwise. With one page left there are no tabs.
 
 ### All pages are rendered, one is shown
 
-Every page is in the document, in its own container, and all but the current have the `hidden` attribute. A component's state, a field's text and a chart's window then survive switching without any code for it, in both views. Switching sends the changed attributes only.
+Every page that is not left out is in the document, in its own container, and all but the current have the `hidden` attribute. A component's state, a field's text and a chart's window then survive switching without any code for it, in both views. Switching sends the changed attributes only.
 
-The cost is that of today, when the same panels are below the drawing: they render and update although out of sight. Charts out of sight already neither draw nor catch up until they are visible.
+The cost is that of today, when the same panels are below the drawing: they render and update although out of sight.
+
+Pages are iterated by key, over what the view declares and nothing that changes. Which page is on screen and the faults are assigns of their own: a switch or a new fault then sends attributes and tabs, but no body, and a value sends no tabs.
+
+A chart that starts on a hidden page has no size. The time chart and the x–y chart wait until they have one before they are created, and ignore a size of zero later: a title is otherwise laid out for a width of 80 px for good. The time chart asks for its data when it is created, so a page that is never opened loads no plots. Sparklines work this way today.
 
 *Alternative:* rendering the current page only. Every definition with state would have to keep it elsewhere, and a queue half edited would be lost by a look at the overview.
 
 ### The address
 
-`?page=<key>`; the first page has none. Tabs are `<.link patch>`, so back and forward go through pages. A key the view does not have, or whose page is absent now, shows the first page and leaves the address alone, so the page comes back with its part. Everything that builds an address of the page itself keeps the page: scrubbing, interval, lanes and the reload after new definitions. So do the links between live and history. A switch to another system or node starts at its first page.
+`?page=<key>`; the first page has none. Tabs are `<.link patch>`, so back and forward go through pages. A key the view does not have, or whose page is absent now, shows the first page and leaves the address alone, so the page comes back with its part. The page that is asked for is therefore kept apart from the one on screen, also while the node is starting or a recording has no view at the time shown. Everything that builds an address of the same system has it: scrubbing, interval, lanes, another run, the reload after new definitions, and the links between live and history. A switch to another system or node starts at its first page.
+
+A patch can also bring the address of another system, with the browser's back button. The live view then opens it anew, as the historical view does.
+
+In the historical view the tabs carry time, interval and lanes, but no time during playback, when the address is not kept up to date; and a time in the address is ignored then, so a switch does not throw playback back.
 
 ### Tabs in the header's second row
 
-A `<nav>` of links with `aria-current="page"`, at the left of the row that also has missing parts and conflicts, so there is at most one row more. On narrow windows it scrolls sideways. In the historical view the row is the same, in the header above the timeline. The mark is an icon with its state in the tab's text for screen readers and the roles in the tooltip.
+A `<nav>` of links with `aria-current="page"`, at the left of the row that also has missing parts and conflicts, so there is at most one row more. On narrow windows it scrolls sideways. In the historical view it is a second row of the header, above the timeline. The mark is an icon with its state in the tab's text for screen readers and the roles in the tooltip.
 
 *Alternative:* the ARIA tabs pattern. It is meant for panels without an address, and takes arrow keys and focus handling; links work without a script and can be opened in a new browser tab. The tabs of systems are links for the same reasons.
 
 ### Scrolling
 
-From 768 px, a page of a view with pages has a `max-height` of what the bars leave, the same calculation as for a drawing without the frame's 26 px, not less than 320 px, and scrolls by itself. A fitted drawing alone on a page fits exactly. Browsers keep the scroll position of an element that is hidden, so each page has its own. On phones the document scrolls, as today.
+Each page is a section with the frame that a body has today. From 768 px, a page of a view with pages has a `max-height` of what the bars leave, the calculation for a drawing without the 26 px of its frame, and not less than 346 px (320 + 26), and scrolls by itself. So a fitted drawing alone on a page always fits exactly. Browsers restore the scroll position of an element that was hidden (checked in Chrome), so each page has its own. On phones the document scrolls, as today, and has one position for all.
 
-The rules that ask whether the view has a drawing (the Fit switch, the frame around the body) ask about the page on screen.
+The rule that shows the Fit switch asks about the page on screen.
 
 ### Definitions
 
-- Abstraction layer: *Overview* (drawing), *Gas routing*, *MFC groups* (with the calibration, which calibrates their MFCs), *Reactor*, *Sample changer*.
+- Abstraction layer: *Overview* (drawing, and the mark for the gas analysis, whose plots are in it), *Gas routing*, *MFC groups* (with the calibration, which calibrates their MFCs), *Reactor*, *Sample changer*.
 - Hardware layer: *Overview*, *Gas analysis*, *Reactor*, *Gas dosing*, *Sample changer*.
 - Battery hotel slot: *Cell* (queue, drawing, voltammogram), *Pressure and temperature*.
 
