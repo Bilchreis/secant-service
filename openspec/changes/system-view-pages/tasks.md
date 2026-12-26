@@ -18,7 +18,7 @@ Tests run with `mix test`. Nothing here starts the app against the development d
 
 - [ ] 3.1 Add the CSS for tabs and scrolling pages, and let the rules for drawings ask about the page on screen
 - [ ] 3.2 Lay out the time chart again when it first gets a size, draw the x–y chart once it has one, and ignore a size of zero; verify in 4.2
-- [ ] 3.3 Describe pages in `guides/system-views.md`, with an example the guide's test compiles
+- [ ] 3.3 Describe pages in `guides/system-views.md`; the same shape is what the test system `PowerSupplyPages` has
 
 ## 4. Checks
 

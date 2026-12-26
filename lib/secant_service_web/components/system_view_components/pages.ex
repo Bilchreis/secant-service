@@ -18,7 +18,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
 
   attr :pages, :list, required: true, doc: "every page of the view"
   attr :sys, :map, required: true
-  attr :wanted, :string, required: true, doc: "the page the address asks for"
+  attr :wanted, :string, default: nil, doc: "the page the address asks for"
   attr :base, :string, required: true, doc: "the address of the view, without a query"
   attr :query, :list, default: [], doc: "what the address has besides the page"
 
@@ -89,7 +89,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
 
   attr :pages, :list, required: true, doc: "every page of the view"
   attr :sys, :map, required: true
-  attr :wanted, :string, required: true, doc: "the page the address asks for"
+  attr :wanted, :string, default: nil, doc: "the page the address asks for"
 
   @doc """
   The pages of the view, each in a section of its own, one of them on screen;

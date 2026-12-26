@@ -347,6 +347,47 @@ fitted. If the view box depends on the setup, so must the width.
 
 A view without such a frame keeps its size.
 
+## Pages
+
+What does not fit next to a drawing is better on a page of its own than far
+below it. Give `pages` instead of `body`, and the header has a tab for each:
+
+```elixir
+def view(0) do
+  %SecantServiceWeb.SystemView{
+    required: %{"gas.flow" => ["value", "target", "status"]},
+    optional: %{"heating.temperature" => ["value", "target", "status"]},
+    pages: [
+      %{key: "overview", title: "Overview", body: &overview/1},
+      %{key: "gas", title: "Gas flow", roles: ["gas"], body: &gas/1},
+      %{key: "reactor", title: "Reactor", roles: ["heating"], body: &reactor/1}
+    ]
+  }
+end
+```
+
+Each `body` is a function component with `sys`, as the body of a view. What
+is read and run is declared for the view as a whole.
+
+`key` is the page in the address (`?page=gas`): lower case letters, digits,
+`-` and `_`. Changing it breaks links that people have kept.
+
+`roles` says what a page is about, with roles or role paths of subsystems:
+
+- The tab is marked while the `status` of a module there is a warning or an
+  error. Name each role whose status the view reads on one page, or a fault
+  of it marks nothing. Usually the overview names none, as every mark would
+  be on it twice.
+- A page is left out while the setup has none of its parts. If one of them is
+  missing (see [Setups that vary](#setups-that-vary)), the page stays and says
+  so. The first page is always there.
+
+A page higher than the window scrolls below the header, which stays. A page
+with nothing but a fitted drawing does not scroll. All pages are rendered,
+also those not on screen: a component keeps its state and a field its text
+while another page is shown. Links between the live and the historical view
+keep the page.
+
 ## Setups that vary
 
 A setup rarely has everything its schema allows. The level a view declares a
