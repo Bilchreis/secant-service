@@ -7,7 +7,7 @@ const choices = window.secantViewChoices;
 
 const prefs = createPrefs(choices, {
   root,
-  width: () => window.innerWidth,
+  atLeast: (px) => window.matchMedia(`(min-width: ${px}px)`).matches,
   storage: () => window.localStorage,
   changed: () => window.dispatchEvent(new Event(VIEW_CHOICE_EVENT)),
 });
@@ -16,7 +16,6 @@ for (const { from } of Object.values(choices)) {
   window.matchMedia(`(min-width: ${from}px)`).addEventListener("change", prefs.refresh);
 }
 window.addEventListener("storage", prefs.refresh);
-root.toggleAttribute("data-no-fullscreen", !document.fullscreenEnabled);
 
 // A button for a choice (`data-choice`): with `data-value` it chooses that
 // value and is pressed while it is in effect, without it it switches between
@@ -67,7 +66,10 @@ const Fullscreen = {
 // mounts, so it stays behind on the others.
 const ViewBars = {
   mounted() {
-    const measure = () => root.style.setProperty("--sv-bars-h", `${this.el.offsetHeight}px`);
+    // not once the page is left: it is out of the document before `destroyed()`
+    const measure = () => {
+      if (this.el.isConnected) root.style.setProperty("--sv-bars-h", `${this.el.offsetHeight}px`);
+    };
     measure();
     this.observer = new ResizeObserver(measure);
     this.observer.observe(this.el);
@@ -85,21 +87,25 @@ let railTop = 0;
 const SystemRail = {
   mounted() {
     const list = this.el;
-    list.scrollTop = railTop;
-    const current = list.querySelector("[aria-current=page]");
-    if (current) {
+    const rail = list.closest("[popover]");
+    const restore = () => {
+      list.scrollTop = railTop;
+      const current = list.querySelector("[aria-current=page]");
+      if (!current) return;
       const box = list.getBoundingClientRect();
       const tab = current.getBoundingClientRect();
       if (tab.top < box.top) list.scrollTop -= box.top - tab.top;
       else if (tab.bottom > box.bottom) list.scrollTop += tab.bottom - box.bottom;
-    }
+    };
+    restore();
+    // closed on a phone it has no size, and cannot scroll before it opens
+    rail.addEventListener("toggle", (e) => e.newState === "open" && restore());
     list.addEventListener("scroll", () => (railTop = list.scrollTop), { passive: true });
 
     // opened over the page on a phone that is then turned
     this.wide = window.matchMedia("(min-width: 768px)");
     this.close = () => {
-      const rail = list.closest("[popover]");
-      if (rail?.matches(":popover-open")) rail.hidePopover();
+      if (rail.matches(":popover-open")) rail.hidePopover();
     };
     this.wide.addEventListener("change", this.close);
   },

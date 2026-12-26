@@ -41,9 +41,10 @@
         for (const { key, attr, values, from } of Object.values(window.secantViewChoices)) {
           let value = null;
           try { value = localStorage.getItem(key); } catch (_e) {}
-          if (!values.includes(value)) value = values[window.innerWidth >= from ? 0 : 1];
+          if (!values.includes(value)) value = values[matchMedia(`(min-width: ${from}px)`).matches ? 0 : 1];
           document.documentElement.setAttribute(attr, value);
         }
+        document.documentElement.toggleAttribute("data-no-fullscreen", !document.fullscreenEnabled);
       })();
     </script>
   </head>

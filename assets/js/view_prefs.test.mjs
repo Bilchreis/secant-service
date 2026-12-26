@@ -1,18 +1,41 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { createPrefs, effective, other } from "./view_prefs.mjs";
 
-const choices = {
-  scale: { key: "k:scale", attr: "data-scale", values: ["fit", "full"], from: 768 },
-  rail: { key: "k:rail", attr: "data-rail", values: ["open", "collapsed"], from: 1800 },
-};
+// The definitions, from the inline script that applies them before the first
+// paint: the two must agree in every window.
+const layout = readFileSync(
+  new URL("../../lib/secant_service_web/components/layouts/root.html.heex", import.meta.url),
+  "utf8",
+);
+const inline = [...layout.matchAll(/<script>([^]*?)<\/script>/g)]
+  .map((m) => m[1])
+  .find((code) => code.includes("secantViewChoices"));
+
+function runInline({ width = 2560, stored = {}, storage } = {}) {
+  const attrs = {};
+  const context = {
+    window: {},
+    localStorage: storage?.() ?? { getItem: (k) => stored[k] ?? null },
+    matchMedia: (q) => ({ matches: width >= Number(q.match(/\d+/)[0]) }),
+    document: {
+      fullscreenEnabled: true,
+      documentElement: { setAttribute: (a, v) => (attrs[a] = v), toggleAttribute() {} },
+    },
+  };
+  new Function(...Object.keys(context), inline)(...Object.values(context));
+  return { attrs, choices: context.window.secantViewChoices };
+}
+
+const { choices } = runInline();
 
 function page({ width = 2560, stored = {}, storage } = {}) {
   const attrs = {};
   const changes = [];
   const env = {
     root: { getAttribute: (a) => attrs[a] ?? null, setAttribute: (a, v) => (attrs[a] = v) },
-    width: () => width,
+    atLeast: (px) => width >= px,
     storage:
       storage ||
       (() => ({ getItem: (k) => stored[k] ?? null, setItem: (k, v) => (stored[k] = v) })),
@@ -24,14 +47,16 @@ function page({ width = 2560, stored = {}, storage } = {}) {
 }
 
 test("the default goes by the window's width", () => {
-  assert.equal(effective(choices.rail, null, 1800), "open");
-  assert.equal(effective(choices.rail, null, 1799), "collapsed");
-  assert.equal(effective(choices.scale, undefined, 375), "full");
+  const window = (width) => (px) => width >= px;
+  assert.equal(effective(choices.rail, null, window(1800)), "open");
+  assert.equal(effective(choices.rail, null, window(1799)), "collapsed");
+  assert.equal(effective(choices.scale, undefined, window(768)), "fit");
+  assert.equal(effective(choices.scale, undefined, window(767)), "full");
 });
 
 test("a stored choice wins, an unknown one does not", () => {
-  assert.equal(effective(choices.rail, "open", 375), "open");
-  assert.equal(effective(choices.rail, "sideways", 375), "collapsed");
+  assert.equal(effective(choices.rail, "open", () => false), "open");
+  assert.equal(effective(choices.rail, "sideways", () => false), "collapsed");
 });
 
 test("the other of two values", () => {
@@ -43,19 +68,19 @@ test("the first toggle acts, with either default", () => {
   for (const [width, after] of [[2560, "collapsed"], [1536, "open"]]) {
     const { prefs, attrs, stored } = page({ width });
     prefs.toggle("rail");
-    assert.equal(attrs["data-rail"], after);
-    assert.equal(stored["k:rail"], after);
+    assert.equal(attrs["data-sv-rail"], after);
+    assert.equal(stored["secant:system-rail"], after);
   }
 });
 
 test("without a choice the default follows the window, with one it stays", () => {
   const { prefs, attrs, resize } = page();
   resize(1000);
-  assert.equal(attrs["data-rail"], "collapsed");
+  assert.equal(attrs["data-sv-rail"], "collapsed");
   prefs.set("rail", "open");
   resize(400);
-  assert.equal(attrs["data-rail"], "open");
-  assert.equal(attrs["data-scale"], "full");
+  assert.equal(attrs["data-sv-rail"], "open");
+  assert.equal(attrs["data-sv-scale"], "full");
 });
 
 test("a browser that does not store keeps the choice while the page is open", () => {
@@ -66,7 +91,7 @@ test("a browser that does not store keeps the choice while the page is open", ()
   });
   prefs.set("scale", "full");
   resize(2000);
-  assert.equal(attrs["data-scale"], "full");
+  assert.equal(attrs["data-sv-scale"], "full");
 });
 
 test("only real changes are told, and only known values taken", () => {
@@ -75,7 +100,19 @@ test("only real changes are told, and only known values taken", () => {
   prefs.set("scale", "fit");
   prefs.set("scale", "huge");
   assert.deepEqual(changes, []);
-  assert.equal(attrs["data-scale"], "fit");
+  assert.equal(attrs["data-sv-scale"], "fit");
   prefs.set("scale", "full");
   assert.deepEqual(changes, ["scale"]);
+});
+
+test("the script before the first paint has the same values", () => {
+  const key = choices.rail.key;
+  const blocked = () => ({
+    getItem: () => {
+      throw new Error("blocked");
+    },
+  });
+  for (const width of [375, 767, 768, 1799, 1800, 2560])
+    for (const env of [{}, { stored: { [key]: "open" } }, { stored: { [key]: "x" } }, { storage: blocked }])
+      assert.deepEqual(runInline({ width, ...env }).attrs, page({ width, ...env }).attrs);
 });

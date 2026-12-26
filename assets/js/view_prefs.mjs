@@ -8,10 +8,13 @@
 
 export const VIEW_CHOICE_EVENT = "secant:view-choice";
 
-/** The value in effect: the stored one if it is one, else the default. */
-export function effective(choice, stored, width) {
+/**
+ * The value in effect: the stored one if it is one, else the default.
+ * `atLeast(px)` says whether the window is that wide.
+ */
+export function effective(choice, stored, atLeast) {
   if (choice.values.includes(stored)) return stored;
-  return choice.values[width >= choice.from ? 0 : 1];
+  return choice.values[atLeast(choice.from) ? 0 : 1];
 }
 
 /** The value after `value` of a choice between two. */
@@ -19,7 +22,7 @@ export const other = (choice, value) => choice.values[value === choice.values[0]
 
 /**
  * The choices of a page. `env` has the window's parts it needs: `root` (the
- * element with the attributes), `width()`, `storage()` (which may throw) and
+ * element with the attributes), `atLeast(px)`, `storage()` (which may throw) and
  * `changed(name)`.
  */
 export function createPrefs(choices, env) {
@@ -36,7 +39,7 @@ export function createPrefs(choices, env) {
 
   const apply = (name) => {
     const { attr } = choices[name];
-    const value = effective(choices[name], stored(name), env.width());
+    const value = effective(choices[name], stored(name), env.atLeast);
     if (env.root.getAttribute(attr) === value) return;
     env.root.setAttribute(attr, value);
     env.changed(name);
