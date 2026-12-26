@@ -1,10 +1,9 @@
 defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   @moduledoc """
   Navigation of the live system view (`SecantServiceWeb.SystemNav` builds its
-  entries and tabs): tabs for the top-level systems of all nodes, one per
-  equipment id and system, styled like the dashboard's node list and with the
-  same dropdown to choose a node, and a menu for the subsystems of the system
-  on screen. All link to live views with `navigate`. Also the nodes and
+  entries and tabs): a rail with the top-level systems of all nodes, one tab
+  per equipment id and system, with the dashboard's list to choose a node, and
+  a menu for the subsystems of the system on screen. All link to live views with `navigate`. Also the nodes and
   problems of a system spread over several nodes
   (`SecantServiceWeb.DistributedSystems`), on its view and the Systems page.
   """
@@ -16,6 +15,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   import SecantServiceWeb.CoreComponents
   import SecantServiceWeb.NodeGroupComponents
 
+  alias Phoenix.LiveView.JS
   alias SecantService.NodeGroups
   alias SecantService.Util
   alias SecantServiceWeb.DistributedSystems
@@ -27,59 +27,119 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   attr :address, :string, default: nil, doc: "address of the node on screen"
 
   @doc """
-  One tab per equipment id and top-level system. It shows the node on screen
-  or else its primary one, and opens the primary one; with several nodes a
-  dropdown opens the system on each of them. A distributed system has a tab of
-  its own.
+  The rail at the left of a live view: one tab per equipment id and top-level
+  system, grouped by equipment id (`SystemNav.groups/1`). A tab shows the node
+  on screen or else its primary one, and opens the primary one; with several
+  nodes a list below it opens the system on each of them. A distributed system
+  has a tab of its own.
+
+  It is rendered once for its three forms, which are up to CSS (`.sv-rail`):
+  open, collapsed to a strip of short names, and on phones a popover that
+  `rail_button/1` opens.
   """
-  def system_tabs(assigns) do
+  def system_rail(assigns) do
+    assigns = assign(assigns, :groups, SystemNav.groups(assigns.tabs))
+
     ~H"""
-    <nav
-      :if={@tabs != []}
-      id="system-tabs"
-      class="relative flex flex-wrap gap-2"
-      aria-label="Systems"
-    >
-      <div
-        :for={%{shown: entry, primary: primary} = tab <- @tabs}
-        id={"system-group-" <> NodeGroups.dom_id(tab.key)}
-        class={[
-          "flex max-w-full items-stretch rounded-lg border transition-colors sm:relative",
-          length(tab.members) > 1 && "sm:min-w-84",
-          if(entry.key == @current,
-            do: "border-primary bg-base-100",
-            else: "border-line hover:bg-base-100"
-          )
-        ]}
+    <nav :if={@tabs != []} id="system-rail" popover class="sv-rail" aria-label="Systems">
+      <button
+        id="system-rail-toggle"
+        type="button"
+        phx-hook="ViewChoice"
+        data-choice="rail"
+        aria-controls="system-tabs"
+        aria-label="Full names of the systems"
+        title="Open or collapse the list of systems"
+        class="sv-rail-toggle btn btn-xs btn-ghost font-normal text-muted"
       >
-        <.link
-          id={"system-tab-" <> dom_id(entry.key)}
-          navigate={SystemNav.view_path(primary.address, primary.target)}
-          aria-current={if(entry.key == @current, do: "page")}
-          title={tab_title(tab)}
-          data-connected={to_string(entry.online?)}
-          class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-lg py-1.5 pr-4 pl-3 text-left"
-        >
-          <span class={[
-            "size-2.5 shrink-0 rounded-full",
-            if(entry.online?, do: "bg-st-idle-fill", else: "bg-st-off")
-          ]}></span>
-          <span class="flex min-w-0 flex-col leading-tight">
-            <span class="truncate font-mono font-semibold">{entry.local_name}</span>
-            <span class="truncate font-mono text-[11px] text-muted">
-              {Util.display_name(entry.equipment_id)} · {entry.address}
+        <span class="sv-rail-text mr-auto">Systems</span>
+        <.icon name="hero-chevron-double-left-micro" class="sv-rail-chevron size-4" />
+      </button>
+      <div id="system-tabs" phx-hook="SystemRail" class="sv-rail-list">
+        <section :for={group <- @groups} data-rail-group class="sv-rail-group">
+          <h2 :if={group.heading} class="sv-rail-text px-2 pt-1 leading-tight">
+            <span class="block truncate text-[11px] font-semibold text-muted" title={group.heading}>
+              {group.heading}
             </span>
+            <span :if={group.address} class="block truncate font-mono text-[10px] text-muted">
+              {group.address}
+            </span>
+          </h2>
+          <.rail_tab
+            :for={tab <- group.tabs}
+            tab={tab}
+            subtitle={subtitle(group, tab.shown)}
+            current={@current}
+            address={@address}
+          />
+        </section>
+      </div>
+    </nav>
+    """
+  end
+
+  attr :tab, :map, required: true
+  attr :subtitle, :string, required: true, doc: "what the group's heading does not say"
+  attr :current, :string, required: true
+  attr :address, :string, required: true
+
+  defp rail_tab(%{tab: tab} = assigns) do
+    assigns = assign(assigns, entry: tab.shown, primary: tab.primary)
+
+    ~H"""
+    <div
+      id={"system-group-" <> NodeGroups.dom_id(@tab.key)}
+      class={[
+        "relative rounded-lg border transition-colors",
+        if(@entry.key == @current,
+          do: "border-primary bg-base-100",
+          else: "border-transparent hover:border-line hover:bg-base-100"
+        )
+      ]}
+    >
+      <.link
+        id={"system-tab-" <> dom_id(@entry.key)}
+        navigate={SystemNav.view_path(@primary.address, @primary.target)}
+        aria-current={if(@entry.key == @current, do: "page")}
+        title={"#{@entry.local_name} · #{node_label(@entry)}\n#{tab_title(@tab)}"}
+        data-connected={to_string(@entry.online?)}
+        class={["sv-rail-tab", length(@tab.members) > 1 && "sv-rail-tab-several"]}
+      >
+        <span class={[
+          "size-2 shrink-0 rounded-full",
+          if(@entry.online?, do: "bg-st-idle-fill", else: "bg-st-off")
+        ]}></span>
+        <span class="sv-rail-short font-mono text-[11px]" aria-hidden="true">
+          {SystemNav.short_name(@entry.local_name)}
+        </span>
+        <span class="sv-rail-text flex min-w-0 flex-1 flex-col items-start leading-tight">
+          <span class="max-w-full truncate font-mono font-medium">{@entry.local_name}</span>
+          <span :if={@subtitle} class="max-w-full truncate font-mono text-[10px] text-muted">
+            {@subtitle}
           </span>
-          <.online_hint group={tab} />
-        </.link>
-        <.member_dropdown
-          :if={length(tab.members) > 1}
-          id={"system-dropdown-" <> NodeGroups.dom_id(tab.key)}
-          label={"Choose one of the #{length(tab.members)} nodes with #{entry.local_name}"}
-          members={tab.members}
-          current={@address}
-          class="border-l border-line"
+          <span class="sr-only">
+            {if(!@subtitle, do: node_label(@entry))}, {if(@entry.online?,
+              do: "connected",
+              else: "disconnected"
+            )}
+          </span>
+          <.online_hint group={@tab} />
+        </span>
+      </.link>
+      <details
+        :if={length(@tab.members) > 1}
+        id={"system-nodes-" <> NodeGroups.dom_id(@tab.key)}
+        phx-mounted={JS.ignore_attributes(["open"])}
+        class="sv-rail-nodes"
+      >
+        <summary
+          aria-label={"Choose one of the #{length(@tab.members)} nodes with #{@entry.local_name}"}
+          title={"Choose one of the #{length(@tab.members)} nodes"}
         >
+          {length(@tab.members)}
+          <.icon name="hero-chevron-down-micro" class="size-4" />
+        </summary>
+        <.member_list members={@tab.members} current={@address}>
           <:item :let={member}>
             <.link
               id={"system-node-" <> dom_id(member.key)}
@@ -94,9 +154,39 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
               />
             </.link>
           </:item>
-        </.member_dropdown>
-      </div>
-    </nav>
+        </.member_list>
+      </details>
+    </div>
+    """
+  end
+
+  # the equipment id of a distributed system's entry is the number of its nodes
+  defp subtitle(%{key: {:distributed, _}}, entry), do: entry.equipment_id
+  defp subtitle(%{key: {:equipment, _}, address: nil}, entry), do: entry.address
+  defp subtitle(_group, _entry), do: nil
+
+  defp node_label(entry) do
+    cond do
+      entry.address == DistributedSystems.address() -> entry.equipment_id
+      entry.equipment_id in [nil, ""] -> entry.address
+      true -> Util.display_name(entry.equipment_id) <> " · " <> entry.address
+    end
+  end
+
+  attr :tabs, :list, required: true
+
+  @doc "On phones, the button that opens the rail over the page."
+  def rail_button(assigns) do
+    ~H"""
+    <button
+      :if={@tabs != []}
+      id="open-rail"
+      type="button"
+      popovertarget="system-rail"
+      class="btn btn-xs border-line font-normal md:hidden"
+    >
+      <.icon name="hero-bars-3-micro" class="size-4" /> Systems
+    </button>
     """
   end
 

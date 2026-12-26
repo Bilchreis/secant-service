@@ -30,6 +30,22 @@
         window.addEventListener("phx:set-theme", (e) => setTheme(e.target.dataset.phxTheme));
       })();
     </script>
+    <script>
+      (() => {
+        // the choices for system views (assets/js/view_prefs.mjs): the first value is the
+        // default in a window at least `from` pixels wide, the second below
+        window.secantViewChoices = {
+          scale: { key: "secant:view-scale", attr: "data-sv-scale", values: ["fit", "full"], from: 768 },
+          rail: { key: "secant:system-rail", attr: "data-sv-rail", values: ["open", "collapsed"], from: 1800 },
+        };
+        for (const { key, attr, values, from } of Object.values(window.secantViewChoices)) {
+          let value = null;
+          try { value = localStorage.getItem(key); } catch (_e) {}
+          if (!values.includes(value)) value = values[window.innerWidth >= from ? 0 : 1];
+          document.documentElement.setAttribute(attr, value);
+        }
+      })();
+    </script>
   </head>
   <body class="min-h-screen bg-base-200 font-sans text-[13px] text-base-content antialiased">
     {@inner_content}

@@ -218,7 +218,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
       {old, new} = two_nodes()
       disconnect_node(start_lab(old))
       {:ok, view, _html} = live(conn, view_path(old, "solo"))
-      refute has_element?(view, "#system-tabs .dropdown")
+      refute has_element?(view, "#system-tabs details")
 
       start_lab(new)
       eventually(fn -> has_element?(view, tab(old, "solo") <> " [data-online-hint]") end)
@@ -235,7 +235,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
 
       close(old)
       eventually(fn -> not has_element?(view, node_entry(old, "solo")) end)
-      refute has_element?(view, "#system-tabs .dropdown")
+      refute has_element?(view, "#system-tabs details")
 
       disconnect_node(state)
       close(new)

@@ -1,5 +1,5 @@
 defmodule SecantServiceWeb.SystemNavComponentsTest do
-  @moduledoc "The system tabs and the subsystem menu of the live system view, rendered from entries."
+  @moduledoc "The rail of systems and the subsystem menu of the live system view, rendered from entries."
   use ExUnit.Case, async: true
 
   import Phoenix.LiveViewTest
@@ -47,7 +47,7 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
   defp doc(fun, assigns), do: fun |> render_component(assigns) |> LazyHTML.from_fragment()
 
   defp tabs(entries, address, current) do
-    doc(&Components.system_tabs/1,
+    doc(&Components.system_rail/1,
       tabs: SystemNav.tabs(entries, address),
       address: address,
       current: current
@@ -58,7 +58,7 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
 
   defp id(key), do: Components.dom_id(key)
 
-  describe "system_tabs/1" do
+  describe "system_rail/1" do
     test "links each tab to its target and marks the current one" do
       d = tabs([gas(), mag()], "a:1", "a:1/gas_dosing")
 
@@ -70,16 +70,17 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
       assert attr(d, "#system-tab-#{id("a:1/gas_dosing")}", "aria-current") == ["page"]
       assert attr(d, "#system-tab-#{id("b:2/mag5t")}", "aria-current") == []
       assert attr(d, "#system-tab-#{id("b:2/mag5t")}", "data-connected") == ["false"]
-      assert LazyHTML.text(d) =~ "Sim Gas Dosing · a:1"
+      assert LazyHTML.text(d) =~ "Sim Gas Dosing"
+      assert LazyHTML.text(d) =~ "a:1"
     end
 
     test "renders nothing without entries" do
       assert [] |> tabs(nil, nil) |> LazyHTML.to_html() == ""
     end
 
-    test "a tab with one node has no dropdown" do
+    test "a tab with one node has no list of nodes" do
       d = tabs([gas()], "a:1", "a:1/gas_dosing")
-      assert LazyHTML.query(d, ".dropdown") |> Enum.empty?()
+      assert LazyHTML.query(d, "details") |> Enum.empty?()
     end
 
     test "a tab with several nodes opens the connected one and lists all" do
@@ -99,7 +100,41 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
     end
   end
 
-  describe "system_tabs/1 title" do
+  describe "system_rail/1 groups" do
+    test "the systems of a node are under one heading with its address" do
+      other = %{gas() | key: "a:1/reactor", local_name: "reactor", target: "reactor"}
+      d = tabs([gas(), mag(), other], "a:1", "a:1/gas_dosing")
+
+      assert [node, magnet] = d |> LazyHTML.query("[data-rail-group]") |> Enum.to_list()
+      assert node |> LazyHTML.query("h2") |> LazyHTML.text() =~ ~r/Sim Gas Dosing\s+a:1/
+      assert attr(node, "a[id^=system-tab-]", "href") |> length() == 2
+      assert magnet |> LazyHTML.query("h2") |> LazyHTML.text() =~ ~r/Magnet\s+b:2/
+    end
+
+    test "a distributed system has its number of nodes and no address" do
+      hotel = %{gas() | key: "distributed/hotel", address: "distributed", local_name: "hotel"}
+      d = tabs([%{hotel | equipment_id: "2 nodes"}], "a:1", nil)
+
+      assert LazyHTML.text(d) =~ "2 nodes"
+      refute LazyHTML.text(d) =~ "distributed"
+      assert d |> LazyHTML.query("h2") |> Enum.empty?()
+    end
+
+    test "the short name is not what a screen reader reads" do
+      d = tabs([gas()], "a:1", nil)
+      assert d |> LazyHTML.query("[aria-hidden=true]") |> LazyHTML.text() =~ "gd"
+      assert d |> LazyHTML.query("a .sr-only") |> LazyHTML.text() =~ "a:1, connected"
+    end
+
+    test "the list of nodes keeps its id when another node is shown" do
+      up = %{mag() | address: "b:3", key: "b:3/mag5t", online?: true}
+      ids = fn address -> attr(tabs([mag(), up], address, nil), "details", "id") end
+      assert [_] = ids.("b:2")
+      assert ids.("b:2") == ids.("b:3")
+    end
+  end
+
+  describe "system_rail/1 title" do
     test "names the node the tab opens, and says whether that one is connected" do
       later = ~U[2026-01-01 15:00:00Z]
       down = %{mag() | address: "b:3", key: "b:3/mag5t", disconnected_at: later}
@@ -108,8 +143,8 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
       title =
         &attr(tabs([mag(), &1], "b:2", "b:2/mag5t"), "#system-tab-#{id("b:2/mag5t")}", "title")
 
-      assert title.(up) == ["Open on b:3, which is connected"]
-      assert title.(down) == ["Open on b:3, which is disconnected too"]
+      assert title.(up) == ["mag5t · Magnet · b:2\nOpen on b:3, which is connected"]
+      assert title.(down) == ["mag5t · Magnet · b:2\nOpen on b:3, which is disconnected too"]
     end
 
     test "says whether all nodes of a distributed system are there" do
@@ -119,10 +154,10 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
       d = tabs([hotel], "a:1", nil)
 
       assert attr(d, tab, "href") == ["/distributed/hotel"]
-      assert attr(d, tab, "title") == ["All nodes connected"]
+      assert attr(d, tab, "title") == ["hotel · 2 nodes\nAll nodes connected"]
 
       assert attr(tabs([%{hotel | online?: false}], "a:1", nil), tab, "title") ==
-               ["Not all nodes are connected"]
+               ["hotel · 2 nodes\nNot all nodes are connected"]
     end
   end
 

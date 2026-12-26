@@ -277,6 +277,80 @@ defmodule SecantServiceWeb.SystemNavTest do
     end
   end
 
+  describe "groups/1" do
+    defp rail_entry(address, equipment_id, name, count, online? \\ true) do
+      Map.merge(@online, %{
+        key: SystemNav.key(address, name),
+        address: address,
+        equipment_id: equipment_id,
+        local_name: name,
+        target: name,
+        module_count: count,
+        online?: online?,
+        members: []
+      })
+    end
+
+    defp groups(entries) do
+      for group <- entries |> SystemNav.tabs(nil) |> SystemNav.groups(),
+          do: {group.heading, group.address, Enum.map(group.tabs, & &1.shown.local_name)}
+    end
+
+    test "the systems of an equipment id stay together, at the place of the largest" do
+      assert groups([
+               rail_entry("a:1", "gas", "gas_dosing", 23),
+               rail_entry("b:1", "magnet", "mag5t", 4),
+               rail_entry("a:1", "gas", "reactor", 2)
+             ]) == [{"Gas", "a:1", ["gas_dosing", "reactor"]}, {"Magnet", "b:1", ["mag5t"]}]
+    end
+
+    test "the channels of a potentiostat are in natural order" do
+      names = for n <- 1..10, do: "potentiostat_channel#{n}"
+      entries = for name <- Enum.shuffle(names), do: rail_entry("a:1", "sim_gamry", name, 5)
+      assert groups(entries) == [{"Sim Gamry", "a:1", names}]
+    end
+
+    test "each distributed system is a group, in the order of the tabs" do
+      assert groups([
+               rail_entry("distributed", "3 nodes", "hotel1", 10),
+               rail_entry("a:1", "gas", "gas_dosing", 5),
+               rail_entry("distributed", "2 nodes", "hotel2", 2)
+             ]) == [
+               {nil, nil, ["hotel1"]},
+               {"Gas", "a:1", ["gas_dosing"]},
+               {nil, nil, ["hotel2"]}
+             ]
+    end
+
+    test "systems on different nodes of an equipment id have no address in common" do
+      assert groups([
+               rail_entry("a:1", "lab_a", "gas_dosing", 5),
+               rail_entry("a:2", "lab_a", "reactor", 2, false)
+             ]) == [{"Lab A", nil, ["gas_dosing", "reactor"]}]
+    end
+
+    test "nodes without an equipment id are headed by their address" do
+      assert groups([rail_entry("a:1", nil, "reactor", 2), rail_entry("a:2", "", "reactor", 2)]) ==
+               [{"a:1", nil, ["reactor"]}, {"a:2", nil, ["reactor"]}]
+    end
+  end
+
+  test "short_name/1" do
+    for {name, short} <- [
+          {"potentiostat_channel1", "pc1"},
+          {"abstraction_layer", "al"},
+          {"HZB_sotex_hotel1", "Hsh1"},
+          {"cryo_0", "c0"},
+          {"hotel", "hot"},
+          {"hotel12", "hot12"},
+          {"mag5t", "mag"},
+          {"a_b_c_d_e_f_g", "abcde"},
+          {"___", "___"},
+          {"größe", "grö"}
+        ],
+        do: assert(SystemNav.short_name(name) == short, name)
+  end
+
   describe "connection/2" do
     test "online takes the client to be initialized with the session" do
       state = %{state: :initialized, uuid: "u", disconnected_at: nil}

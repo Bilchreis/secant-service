@@ -69,6 +69,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   import SecantServiceWeb.SessionInterval.Bar
   import SecantServiceWeb.SystemView.Runs.Components
   import SecantServiceWeb.SystemView.Timeline
+  import SecantServiceWeb.SystemViewComponents.Screen
 
   @speeds [1, 10, 60, 600]
 
@@ -461,163 +462,167 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       </:actions>
 
       <%= if @status == :ok do %>
-        <div class="flex flex-col gap-4" id="system-history">
-          <%!-- the header and the timeline, kept in view below the top bar
+        <div class="sv-page sv-page-history" id="system-history">
+          <div class="sv-column">
+            <%!-- the header and the timeline, kept in view below the top bar
                 however far the body scrolls --%>
-          <div
-            id="history-controls"
-            class="sticky top-[var(--app-bar-h,0px)] z-20 -mt-4 flex flex-col gap-4 bg-base-200 pt-4"
-          >
-            <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-4 py-3">
-              <h1 class="text-lg font-bold tracking-tight">
-                {@params["local_name"] || @params["path"]}
-              </h1>
-              <span
-                :if={@match}
-                class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
-              >
-                {@match.system}:{@match.version}
-              </span>
-              <span :if={@match && @match.description} class="text-sm text-muted">
-                {@match.description}
-              </span>
-              <Nav.subsystem_menu
-                entry={@entry}
-                local_name={@params["local_name"] || @params["path"]}
-                path={subsystem_path(@params, @shown, @interval, @lanes)}
-                nodes={Map.get(@source, :nodes)}
-              />
-              <Nav.missing_parts :if={@sys} sys={@sys} />
-              <.away nodes={@away} />
-              <span class="flex-1"></span>
-              <%= if @live_action == :distributed do %>
-                <.runs_nav source={@source} query={lanes_query(@lanes)} />
-              <% else %>
-                <span class="font-mono text-xs text-muted">{@source.equipment_id} · recording</span>
-                <.link
-                  :for={{root, nodes} <- @source.roots}
-                  data-open-distributed={root}
-                  navigate={SystemNav.history_path(root, at: History.iso(@shown))}
-                  class="btn btn-xs btn-primary btn-outline"
-                  title="Other nodes provided parts of this system: open its history with all of them"
-                >
-                  <.system_icon nodes={nodes} /> All nodes of {root}
-                </.link>
-              <% end %>
-              <.link
-                :if={@live}
-                id="open-live"
-                navigate={@live}
-                class="btn btn-xs btn-ghost"
-              >
-                <.icon name="hero-signal-micro" class="size-4" /> Live
-              </.link>
-            </header>
-
-            <section class="flex flex-col gap-3 rounded-box border border-line bg-base-100 p-4">
-              <div class="flex flex-wrap items-center gap-2">
-                <button
-                  :if={!@playing}
-                  id="history-play"
-                  type="button"
-                  class="btn btn-sm btn-primary"
-                  phx-click="play"
-                >
-                  <.icon name="hero-play-micro" class="size-4" /> Play
-                </button>
-                <button
-                  :if={@playing}
-                  id="history-pause"
-                  type="button"
-                  class="btn btn-sm btn-primary btn-outline"
-                  phx-click="pause"
-                >
-                  <.icon name="hero-pause-micro" class="size-4" /> Pause
-                </button>
-                <div class="join" id="history-speeds">
-                  <button
-                    :for={speed <- @speeds}
-                    type="button"
-                    id={"history-speed-#{speed}"}
-                    aria-pressed={to_string(speed == @speed)}
-                    class={["btn btn-xs join-item", speed == @speed && "btn-active"]}
-                    phx-click="speed"
-                    phx-value-speed={speed}
-                  >
-                    {speed}×
-                  </button>
-                </div>
-                <button
-                  :if={@live_action == :distributed}
-                  id="history-lanes-toggle"
-                  type="button"
-                  class="btn btn-xs btn-ghost font-normal"
-                  phx-click="toggle_lanes"
-                  aria-expanded={to_string(@lanes != nil)}
-                  aria-controls={@lanes && "history-lanes"}
-                  title="When each node of this run was recorded"
-                >
-                  <span class={["flex transition-transform", @lanes && "rotate-90"]}>
-                    <.icon name="hero-chevron-right-micro" class="size-4" />
-                  </span>
-                  {nodes(length(@source.run.nodes))}
-                </button>
-                <span class="flex-1"></span>
+            <div
+              id="history-controls"
+              phx-hook="ViewBars"
+              class="sticky top-[var(--app-bar-h,0px)] z-20 -mt-2 flex flex-col gap-2 bg-base-200 pt-2"
+            >
+              <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-3 py-1.5">
+                <h1 class="text-base font-bold tracking-tight">
+                  {@params["local_name"] || @params["path"]}
+                </h1>
                 <span
-                  :if={History.in_gap?(@range.gaps, @shown)}
-                  id="history-not-recorded"
-                  class="badge badge-sm badge-warning badge-soft"
+                  :if={@match}
+                  class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
                 >
-                  not recorded at this time
+                  {@match.system}:{@match.version}
                 </span>
-                <span
-                  :if={@reading}
-                  class="loading loading-spinner loading-xs text-muted"
-                  aria-label="loading"
-                ></span>
-                <.local_time
-                  id="history-at"
-                  at={@shown}
-                  precision={:millisecond}
-                  class="font-mono text-xs text-muted"
+                <span :if={@match && @match.description} class="text-sm text-muted">
+                  {@match.description}
+                </span>
+                <Nav.subsystem_menu
+                  entry={@entry}
+                  local_name={@params["local_name"] || @params["path"]}
+                  path={subsystem_path(@params, @shown, @interval, @lanes)}
+                  nodes={Map.get(@source, :nodes)}
                 />
-              </div>
-              <.bar
-                id="history-interval"
-                mode="system"
-                range={@whole}
-                interval={@interval}
-                at={@shown}
-              />
-              <.lanes
-                :if={@lanes not in [nil, []]}
-                lanes={@lanes}
-                range={@track}
-                at={@shown}
-              />
-              <.timeline
-                id="history-timeline"
-                range={@track}
-                at={@shown}
-                in_gap={History.in_gap?(@range.gaps, @shown)}
-              />
-              <p
-                :if={@live_action == :distributed}
-                id="history-plots-note"
-                class="text-[11px] text-muted"
-              >
-                Plots end with the recording they are of.
-              </p>
+                <Nav.missing_parts :if={@sys} sys={@sys} />
+                <.away nodes={@away} />
+                <span class="flex-1"></span>
+                <%= if @live_action == :distributed do %>
+                  <.runs_nav source={@source} query={lanes_query(@lanes)} />
+                <% else %>
+                  <span class="font-mono text-xs text-muted">{@source.equipment_id} · recording</span>
+                  <.link
+                    :for={{root, nodes} <- @source.roots}
+                    data-open-distributed={root}
+                    navigate={SystemNav.history_path(root, at: History.iso(@shown))}
+                    class="btn btn-xs btn-primary btn-outline"
+                    title="Other nodes provided parts of this system: open its history with all of them"
+                  >
+                    <.system_icon nodes={nodes} /> All nodes of {root}
+                  </.link>
+                <% end %>
+                <.link
+                  :if={@live}
+                  id="open-live"
+                  navigate={@live}
+                  class="btn btn-xs btn-ghost"
+                >
+                  <.icon name="hero-signal-micro" class="size-4" /> Live
+                </.link>
+                <.screen_buttons />
+              </header>
+
+              <section class="flex flex-col gap-2 rounded-box border border-line bg-base-100 px-3 py-2">
+                <div class="flex flex-wrap items-center gap-2">
+                  <button
+                    :if={!@playing}
+                    id="history-play"
+                    type="button"
+                    class="btn btn-sm btn-primary"
+                    phx-click="play"
+                  >
+                    <.icon name="hero-play-micro" class="size-4" /> Play
+                  </button>
+                  <button
+                    :if={@playing}
+                    id="history-pause"
+                    type="button"
+                    class="btn btn-sm btn-primary btn-outline"
+                    phx-click="pause"
+                  >
+                    <.icon name="hero-pause-micro" class="size-4" /> Pause
+                  </button>
+                  <div class="join" id="history-speeds">
+                    <button
+                      :for={speed <- @speeds}
+                      type="button"
+                      id={"history-speed-#{speed}"}
+                      aria-pressed={to_string(speed == @speed)}
+                      class={["btn btn-xs join-item", speed == @speed && "btn-active"]}
+                      phx-click="speed"
+                      phx-value-speed={speed}
+                    >
+                      {speed}×
+                    </button>
+                  </div>
+                  <button
+                    :if={@live_action == :distributed}
+                    id="history-lanes-toggle"
+                    type="button"
+                    class="btn btn-xs btn-ghost font-normal"
+                    phx-click="toggle_lanes"
+                    aria-expanded={to_string(@lanes != nil)}
+                    aria-controls={@lanes && "history-lanes"}
+                    title="When each node of this run was recorded"
+                  >
+                    <span class={["flex transition-transform", @lanes && "rotate-90"]}>
+                      <.icon name="hero-chevron-right-micro" class="size-4" />
+                    </span>
+                    {nodes(length(@source.run.nodes))}
+                  </button>
+                  <span class="flex-1"></span>
+                  <span
+                    :if={History.in_gap?(@range.gaps, @shown)}
+                    id="history-not-recorded"
+                    class="badge badge-sm badge-warning badge-soft"
+                  >
+                    not recorded at this time
+                  </span>
+                  <span
+                    :if={@reading}
+                    class="loading loading-spinner loading-xs text-muted"
+                    aria-label="loading"
+                  ></span>
+                  <.local_time
+                    id="history-at"
+                    at={@shown}
+                    precision={:millisecond}
+                    class="font-mono text-xs text-muted"
+                  />
+                </div>
+                <.bar
+                  id="history-interval"
+                  mode="system"
+                  range={@whole}
+                  interval={@interval}
+                  at={@shown}
+                />
+                <.lanes
+                  :if={@lanes not in [nil, []]}
+                  lanes={@lanes}
+                  range={@track}
+                  at={@shown}
+                />
+                <.timeline
+                  id="history-timeline"
+                  range={@track}
+                  at={@shown}
+                  in_gap={History.in_gap?(@range.gaps, @shown)}
+                />
+                <p
+                  :if={@live_action == :distributed}
+                  id="history-plots-note"
+                  class="text-[11px] text-muted"
+                >
+                  Plots end with the recording they are of.
+                </p>
+              </section>
+            </div>
+
+            <section class="sv-body rounded-box border border-line bg-base-100 p-4" id="history-body">
+              <%= if @body do %>
+                <.view_body body={@body} sys={@sys} />
+              <% else %>
+                <.no_view reason={@reason} />
+              <% end %>
             </section>
           </div>
-
-          <section class="rounded-box border border-line bg-base-100 p-4" id="history-body">
-            <%= if @body do %>
-              <.view_body body={@body} sys={@sys} />
-            <% else %>
-              <.no_view reason={@reason} />
-            <% end %>
-          </section>
         </div>
       <% else %>
         <div
