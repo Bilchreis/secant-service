@@ -243,17 +243,18 @@ defmodule SecantServiceWeb.SystemNav do
   @doc """
   The page of the live view of the system `local_name` of the node at
   `address`, or of the distributed system at that path for
-  `SecantServiceWeb.DistributedSystems.address/0`. The one place that knows.
+  `SecantServiceWeb.DistributedSystems.address/0`, with `query` (`page`). The
+  one place that knows.
   """
-  def view_path(address, local_name) do
+  def view_path(address, local_name, query \\ []) do
     if address == DistributedSystems.address(),
-      do: ~p"/distributed/#{local_name}",
-      else: ~p"/systems/#{address}/#{local_name}"
+      do: ~p"/distributed/#{local_name}?#{query}",
+      else: ~p"/systems/#{address}/#{local_name}?#{query}"
   end
 
   @doc """
   The page of the history of the distributed system at `path`, with `query`
-  (`at`, `from`, `to`).
+  (`at`, `from`, `to`, `page`).
   """
   def history_path(path, query \\ []), do: ~p"/distributed/#{path}/history?#{query}"
 

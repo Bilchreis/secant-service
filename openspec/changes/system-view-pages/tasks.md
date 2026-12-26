@@ -11,13 +11,13 @@ Tests run with `mix test`. Nothing here starts the app against the development d
 ## 2. Showing pages
 
 - [ ] 2.1 Render all pages with one shown, and the tabs with their marks in the header, in the live view, with `handle_params`; verify with LiveView tests for opening, switching, back to the first page, an unknown key, a reload of definitions on a page, a mark that appears and goes, a tab that appears with its part, a component that keeps its state, and a patch to the address of another system and of a distributed one
-- [ ] 2.2 The same in the historical view, with the page in every address it builds; verify with LiveView tests for scrubbing, interval and lanes on a page, a switch during playback, a page that is absent for a while, another run, a mark that follows the time, and the links between live and history
-- [ ] 2.3 Verify with a test of the rendered diff that a value update sends the widgets that changed and nothing of other widgets or tabs, and that a switch sends no body
+- [ ] 2.2 The same in the historical view, with the page in every address it builds; verify with LiveView tests for scrubbing, interval and lanes on a page, a switch during playback, also of an older run with the whole interval, a page that is absent for a while, another run, a mark that follows the time, and the links between live and history
+- [ ] 2.3 Verify with a test of the rendered diff that a value update sends the widgets that changed and nothing of other widgets or tabs, a fault its tab and widgets, and a switch no body
 
 ## 3. Style and guide
 
 - [ ] 3.1 Add the CSS for tabs and scrolling pages, and let the rules for drawings ask about the page on screen
-- [ ] 3.2 Let the time chart and the x–y chart wait for a size before they are created, and ignore a size of zero; verify in 4.2
+- [ ] 3.2 Lay out the time chart again when it first gets a size, draw the x–y chart once it has one, and ignore a size of zero; verify in 4.2
 - [ ] 3.3 Describe pages in `guides/system-views.md`, with an example the guide's test compiles
 
 ## 4. Checks

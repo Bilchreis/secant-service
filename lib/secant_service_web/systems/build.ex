@@ -410,7 +410,9 @@ defmodule SecantServiceWeb.Systems.Build do
             else: [
               breach.(
                 "view(#{version}) must return nil or a %SecantServiceWeb.SystemView{} " <>
-                  "with role paths mapped to lists of strings and a 1-arity function body"
+                  "with role paths mapped to lists of strings and either a 1-arity " <>
+                  "function body or pages, each with a key of its own (a-z, 0-9, - and _), " <>
+                  "a title, a 1-arity function body and, if any, a list of role paths as roles"
               )
             ]
 
@@ -425,20 +427,36 @@ defmodule SecantServiceWeb.Systems.Build do
   defp view?(nil), do: true
 
   defp view?(%SecantServiceWeb.SystemView{} = view) do
-    is_function(view.body, 1) and
+    body_or_pages?(view) and
       Enum.all?([view.required, view.expected, view.optional, view.commands], &role_paths?/1)
   end
 
   defp view?(_view), do: false
 
-  defp role_paths?(map) when is_map(map) do
-    Enum.all?(map, fn {role_path, names} ->
-      is_binary(role_path) and role_path |> String.split(".") |> Enum.all?(&(&1 != "")) and
-        strings?(names)
-    end)
+  defp body_or_pages?(%{body: nil, pages: [_ | _] = pages}) do
+    Enum.all?(pages, &page?/1) and pages == Enum.uniq_by(pages, & &1.key)
   end
 
+  defp body_or_pages?(%{body: body, pages: []}), do: is_function(body, 1)
+  defp body_or_pages?(_view), do: false
+
+  defp page?(%{key: key, title: title, body: body} = page)
+       when is_binary(key) and is_binary(title) do
+    roles = Map.get(page, :roles, [])
+
+    key =~ ~r/\A[a-z0-9_-]+\z/ and String.trim(title) != "" and is_function(body, 1) and
+      is_list(roles) and Enum.all?(roles, &role_path?/1)
+  end
+
+  defp page?(_page), do: false
+
+  defp role_paths?(map) when is_map(map),
+    do: Enum.all?(map, fn {role_path, names} -> role_path?(role_path) and strings?(names) end)
+
   defp role_paths?(_map), do: false
+
+  defp role_path?(path),
+    do: is_binary(path) and path |> String.split(".") |> Enum.all?(&(&1 != ""))
 
   @role_callbacks [required_parameters: 0, card: 0, plot: 0]
 

@@ -40,9 +40,9 @@ Every page that is not left out is in the document, in its own container, and al
 
 The cost is that of today, when the same panels are below the drawing: they render and update although out of sight.
 
-Pages are iterated by key, over what the view declares and nothing that changes. Which page is on screen and the faults are assigns of their own: a switch or a new fault then sends attributes and tabs, but no body, and a value sends no tabs.
+Pages are iterated by key, over what the view declares and nothing that changes. Which page is on screen and the faults are assigns of their own: a switch then sends attributes and tabs, but no body; a value sends no tabs; and a fault sends its tab and the widgets that show it.
 
-A chart that starts on a hidden page has no size. The time chart and the x–y chart wait until they have one before they are created, and ignore a size of zero later: a title is otherwise laid out for a width of 80 px for good. The time chart asks for its data when it is created, so a page that is never opened loads no plots. Sparklines work this way today.
+A chart that starts on a hidden page has no size. The time chart loads and trims its data as today and is laid out again when it first gets a size: a title otherwise stays cut off at 80 px. The x–y chart draws once it has one. Both ignore a size of zero later. Sparklines work this way today.
 
 *Alternative:* rendering the current page only. Every definition with state would have to keep it elsewhere, and a queue half edited would be lost by a look at the overview.
 
@@ -52,7 +52,7 @@ A chart that starts on a hidden page has no size. The time chart and the x–y c
 
 A patch can also bring the address of another system, with the browser's back button. The live view then opens it anew, as the historical view does.
 
-In the historical view the tabs carry time, interval and lanes, but no time during playback, when the address is not kept up to date; and a time in the address is ignored then, so a switch does not throw playback back.
+In the historical view the tabs carry time, interval and lanes, during playback the end of the recording instead of the time, which only says which run it is: while it plays nothing but the page is taken from an address, so a switch does not throw playback back.
 
 ### Tabs in the header's second row
 

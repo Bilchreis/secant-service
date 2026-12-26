@@ -164,11 +164,18 @@ export const EChartsChart = {
 
     requestAnimationFrame(() => {
       if (!this.el) return;
+      this._sized = this.el.clientWidth > 0;
       this._chart = this._initChart();
 
       this._resizeObserver = new ResizeObserver(() => {
-        if (!this._chart) return;
+        // out of sight (a page of a system view): it stays as it was drawn
+        if (!this._chart || !this.el.clientWidth) return;
         this._chart.resize();
+        if (!this._sized) {
+          // it was made out of sight, and laid out for no width
+          this._sized = true;
+          this._rebuild();
+        }
         // the strip's marks are sized in pixels (./activity.mjs)
         this._refreshActivity();
       });

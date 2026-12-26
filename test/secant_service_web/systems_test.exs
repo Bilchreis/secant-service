@@ -462,11 +462,12 @@ defmodule SecantServiceWeb.SystemsTest do
       assert lacking.(%{}, @ps_modules) == nil
     end
 
-    test "view_body fetches the body from the definition" do
+    test "view_pages fetches the body from the definition" do
       configure([PowerSupply])
       match = Systems.views(sys_node(ps(), @ps_modules))["ps"]
-      assert is_function(Systems.view_body(match), 1)
-      assert Systems.view_body(%{definition: RaisingView, version: 0}) == nil
+      assert [%{key: nil, body: body}] = Systems.view_pages(match)
+      assert is_function(body, 1)
+      assert Systems.view_pages(%{definition: RaisingView, version: 0}) == nil
     end
   end
 end

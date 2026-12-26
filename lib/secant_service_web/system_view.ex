@@ -17,6 +17,29 @@ defmodule SecantServiceWeb.SystemView do
     * `body`: a 1-arity function component. Its only assign is `sys`, a
       `SecantServiceWeb.SystemView.Context`; build it from the widgets in
       `SecantServiceWeb.SystemView.Widgets`.
+    * `pages`: instead of a body, a list of pages that the header has tabs
+      for, one of them on screen.
+
+  ## Pages
+
+  A page is a map with
+
+    * `key`: its name in the address, of lower case letters, digits, `-` and
+      `_`, unique in the view;
+    * `title`: the text of its tab;
+    * `body`: as the `body` of a view;
+    * `roles` (optional): what the page is about, a list of roles or role paths
+      of subsystems. Its tab is marked while the `status` of one of them, or of
+      a role under it, is a warning or an error. A page is left out while the
+      system has none of them, unless one is missing or the page is the first.
+
+  The declarations are those of the view as a whole. All pages are rendered,
+  also those not on screen, so a page keeps what was typed or edited in it.
+
+      pages: [
+        %{key: "overview", title: "Overview", body: &overview/1},
+        %{key: "reactor", title: "Reactor", roles: ["heating"], body: &reactor/1}
+      ]
 
   ## Role paths
 
@@ -71,8 +94,8 @@ defmodule SecantServiceWeb.SystemView do
 
   alias SecantServiceWeb.SystemView.Context
 
-  @enforce_keys [:body]
-  defstruct required: %{}, expected: %{}, optional: %{}, commands: %{}, body: nil
+  # either `body` or `pages`, which `SecantServiceWeb.Systems.Build` checks
+  defstruct required: %{}, expected: %{}, optional: %{}, commands: %{}, body: nil, pages: []
 
   @type role_path :: String.t()
 
@@ -81,7 +104,15 @@ defmodule SecantServiceWeb.SystemView do
           expected: %{role_path() => [String.t()]},
           optional: %{role_path() => [String.t()]},
           commands: %{role_path() => [String.t()]},
-          body: (map() -> Phoenix.LiveView.Rendered.t())
+          body: (map() -> Phoenix.LiveView.Rendered.t()) | nil,
+          pages: [
+            %{
+              required(:key) => String.t(),
+              required(:title) => String.t(),
+              required(:body) => (map() -> Phoenix.LiveView.Rendered.t()),
+              optional(:roles) => [role_path()]
+            }
+          ]
         }
 
   @doc ~s|Splits a role path into its roles (`"X.current"` → `["X", "current"]`).|

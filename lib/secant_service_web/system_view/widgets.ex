@@ -720,6 +720,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
+  @doc """
+  The state of the module in `role`, as `sv_status` colours it: `:idle`,
+  `:busy`, `:warning`, `:error` (also for a status that cannot be read) or
+  `:disabled`; nil without a status, or while the node is not connected.
+  """
+  def status_state(sys, role) do
+    {state, _text} = status_of(sys, role, "status")
+    if state != nil and not offline?(sys, role), do: state
+  end
+
   defp status_of(sys, role, param) do
     status = Map.get(sys.values, {role, param})
 

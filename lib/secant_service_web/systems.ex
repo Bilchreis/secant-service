@@ -175,8 +175,8 @@ defmodule SecantServiceWeb.Systems do
   An entry matches the first definition in use (`configured/0` order) that
   has its system name, handles its version, gives a view for it, and whose
   required roles all resolve (`SecantService.Systems.resolve/3`) to modules
-  with every required parameter. A match never carries the view's body:
-  pages fetch it with `view_body/1` when they load, and re-mount on a
+  with every required parameter. A match never carries the view's bodies:
+  the live and the historical view fetch them with `view_pages/1` when they load, and re-mount on a
   definitions load, so they always run the current code.
 
   Never raises: a definition that raises while matching counts as no match.
@@ -215,12 +215,13 @@ defmodule SecantServiceWeb.Systems do
   end
 
   @doc """
-  The body of a view match's view, fetched from its definition now, or nil
-  when the definition no longer gives a view for the version.
+  The pages of a view match's view (`SecantServiceWeb.SystemView.Pages`), one
+  for a view with a body, fetched from its definition now, or nil when the
+  definition no longer gives a view for the version.
   """
-  def view_body(%{definition: definition, version: version}) do
+  def view_pages(%{definition: definition, version: version}) do
     case safely(fn -> definition.view(version) end) do
-      {:ok, %SystemView{body: body}} when is_function(body, 1) -> body
+      {:ok, %SystemView{} = view} -> SystemView.Pages.of(view)
       _ -> nil
     end
   end

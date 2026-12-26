@@ -75,6 +75,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   on_mount SecantServiceWeb.SystemsLive.Forget
 
+  import SecantServiceWeb.SystemViewComponents.Pages
   import SecantServiceWeb.SystemViewComponents.Screen
 
   require Logger
@@ -88,8 +89,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantServiceWeb.InFlight
   alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
-  alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.Context
+  alias SecantServiceWeb.SystemView.Pages
   alias SecantServiceWeb.SystemView.Widgets
   alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
   alias SecantServiceWeb.ValueFormat
@@ -110,7 +111,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:local_name, local_name)
       |> assign(:node, nil)
       |> assign(:match, nil)
-      |> assign(:body, nil)
+      |> assign(:pages, nil)
+      # what the address asks for (`handle_params/3`)
+      |> assign(:wanted_page, nil)
       |> assign(:sys, nil)
       |> assign(:index, %{})
       |> assign(:poll_index, %{})
@@ -158,6 +161,27 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     if path = socket.assigns.assembled,
       do: {:ok, to_assembled(socket, path)},
       else: {:ok, load_nav_others(socket)}
+  end
+
+  # The page of the view that the address asks for. The browser's back and
+  # forward can also bring the address of another system, which is opened anew,
+  # as from a link: this page's controls belong to its own.
+  @impl true
+  def handle_params(params, _uri, socket) do
+    page = Pages.wanted(params)
+
+    {address, local_name} =
+      case params do
+        %{"path" => path} -> {DistributedSystems.address(), path}
+        %{"node" => address, "local_name" => local_name} -> {address, local_name}
+      end
+
+    if {address, local_name} == {socket.assigns.address, socket.assigns.local_name} do
+      {:noreply, assign(socket, :wanted_page, page)}
+    else
+      to = SystemNav.view_path(address, local_name, Pages.query(page))
+      {:noreply, push_navigate(socket, to: to, replace: true)}
+    end
   end
 
   # Subscribe before taking the snapshot so no update falls in between.
@@ -228,7 +252,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             socket
             |> assign(:node, node)
             |> assign(:match, match)
-            |> assign(:body, Systems.view_body(match))
+            |> assign(:pages, Systems.view_pages(match))
             |> assign(:sys, sys)
             |> assign(:index, index(match))
             |> assign(:poll_index, poll_index(match))
@@ -293,7 +317,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         socket
         |> keep_context()
         |> follow([])
-        |> assign(listed: nil, match: nil, body: nil, sys: nil, status: :unknown_node)
+        |> assign(listed: nil, match: nil, pages: nil, sys: nil, status: :unknown_node)
     end
   end
 
@@ -301,7 +325,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp assign_assembled(socket, _listed, nil, nil) do
     socket
     |> keep_context()
-    |> assign(match: nil, body: nil, sys: nil, lacking: nil, status: :off)
+    |> assign(match: nil, pages: nil, sys: nil, lacking: nil, status: :off)
   end
 
   defp assign_assembled(socket, listed, assembly, nil) do
@@ -310,7 +334,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
     socket
     |> keep_context()
-    |> assign(match: nil, body: nil, sys: nil, lacking: lacking)
+    |> assign(match: nil, pages: nil, sys: nil, lacking: lacking)
     |> assign(:status, if(listed.problems == [], do: :no_view, else: :invalid))
   end
 
@@ -335,7 +359,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     socket
     |> assign(:kept, nil)
     |> assign(:match, match)
-    |> assign(:body, Systems.view_body(match))
+    |> assign(:pages, Systems.view_pages(match))
     |> assign(:sys, sys)
     |> assign(:index, index(match))
     |> assign(:poll_index, poll_index(match))
@@ -1005,15 +1029,17 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   # new system definitions: re-mount in place to render with them
-  # until then the body comes from the new code too: a closure of the old
+  # until then the pages come from the new code too: a closure of the old
   # one fails once a second load purges it
   def handle_info({:system_definitions, _generation}, socket) do
     socket =
-      assign(socket, :body, socket.assigns.match && Systems.view_body(socket.assigns.match))
+      assign(socket, :pages, socket.assigns.match && Systems.view_pages(socket.assigns.match))
+
+    %{address: address, local_name: local_name, wanted_page: page} = socket.assigns
 
     {:noreply,
      push_navigate(socket,
-       to: SystemNav.view_path(socket.assigns.address, socket.assigns.local_name),
+       to: SystemNav.view_path(address, local_name, Pages.query(page)),
        replace: true
      )}
   end
@@ -1807,17 +1833,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   ## Rendering
 
-  attr :body, :any, required: true
-  attr :sys, :map, required: true
-
-  # a view body, fetched from its definition when the page loads (a
-  # definitions load re-mounts the page), with the context
-  defp view_body(assigns) do
-    ~H"""
-    {@body.(SystemView.body_assigns(assigns))}
-    """
-  end
-
   @impl true
   def render(assigns) do
     ~H"""
@@ -1838,7 +1853,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           current={@nav_current && @nav_current.key}
           address={@nav_address}
         />
-        <div :if={@status == :ok and @body} class="sv-column">
+        <div :if={@status == :ok and @pages} class="sv-column">
           <%!-- kept in view below the top bar, however far the body scrolls --%>
           <header
             id="system-header"
@@ -1919,16 +1934,20 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             </div>
             <%!-- only there when one of them has something to say --%>
             <div class="hidden flex-wrap items-center gap-x-3 gap-y-1 has-[*]:flex">
+              <.page_tabs
+                pages={@pages}
+                sys={@sys}
+                wanted={@wanted_page}
+                base={SystemNav.view_path(@address, @local_name)}
+              />
               <Nav.missing_parts sys={@sys} />
               <Nav.contributors :if={@listed} listed={@listed} />
               <Nav.conflict :if={@conflict} conflict={@conflict} root={conflict_root(assigns)} />
             </div>
           </header>
-          <section class="sv-body rounded-box border border-line bg-base-100 p-4">
-            <.view_body body={@body} sys={@sys} />
-          </section>
+          <.view_pages pages={@pages} sys={@sys} wanted={@wanted_page} />
         </div>
-        <div :if={!(@status == :ok and @body)} class="sv-column">
+        <div :if={!(@status == :ok and @pages)} class="sv-column">
           <div class="md:hidden"><Nav.rail_button tabs={@nav} /></div>
           <div
             id="system-unavailable"
@@ -1972,11 +1991,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   # the recorded sessions are kept for a distributed system that is remembered
-  defp history_path(%{distributed?: true, listed: listed, local_name: path}),
-    do: if(listed && listed.known?, do: SystemNav.history_path(path))
+  defp history_path(%{distributed?: true, listed: listed, local_name: path, wanted_page: page}),
+    do: if(listed && listed.known?, do: SystemNav.history_path(path, Pages.query(page)))
 
-  defp history_path(%{node: node, match: match}),
-    do: ~p"/browse/node/#{node.uuid}/systems/#{match.local_name}"
+  defp history_path(%{node: node, match: match, wanted_page: page}),
+    do: ~p"/browse/node/#{node.uuid}/systems/#{match.local_name}?#{Pages.query(page)}"
 
   # the system in conflict: that of the page, or the one the node's is part of
   defp conflict_root(%{distributed?: true, local_name: path}), do: DistributedSystems.root(path)
