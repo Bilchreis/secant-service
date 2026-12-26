@@ -151,6 +151,8 @@ defmodule SecantServiceWeb.SystemViewPagesLiveTest do
     assert shown?(view, "overview")
     assert has_element?(view, "#view-tab-power")
     assert has_element?(view, "#view-page-power [data-page-missing]")
+    # the first page names the part too, and shows its drawing without it
+    refute has_element?(view, "#view-page-overview [data-page-missing]")
 
     change_description(node_id, with_roles(node_id, %{voltage: "magvolt_x", power: "magcur_old"}))
     eventually(fn -> has_element?(view, "#view-page-voltage:not([hidden])") end)

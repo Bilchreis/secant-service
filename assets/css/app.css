@@ -293,6 +293,13 @@ main:has(> .sv-page) {
 .sv-page-history {
   --sv-bars: var(--sv-bars-h, 15rem);
 }
+/* tabs are a row more; until the script has measured, so that nothing jumps */
+.sv-page:has(.sv-tabs) {
+  --sv-bars: var(--sv-bars-h, 4.5rem);
+}
+.sv-page-history:has(.sv-tabs) {
+  --sv-bars: var(--sv-bars-h, 17.25rem);
+}
 /* min-width: a drawing at its natural size scrolls in its frame */
 .sv-column {
   display: flex;

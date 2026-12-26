@@ -294,6 +294,8 @@ export const EChartsChart = {
 
     if (reinit) {
       this._chart.dispose();
+      // out of sight, the new one is laid out for no width either
+      this._sized = this.el.clientWidth > 0;
       this._chart = this._initChart();
       this._heatTipBound = false;
     }

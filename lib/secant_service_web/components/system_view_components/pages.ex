@@ -103,7 +103,9 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
         %{
           visible: visible,
           current: Pages.current(visible, a.wanted),
-          missing: for(page <- visible, Pages.missing?(page, a.sys), do: page.key)
+          # the first page shows its drawing without them, and the header
+          # names what is missing
+          missing: for(page <- tl(visible), Pages.missing?(page, a.sys), do: page.key)
         }
       end)
 

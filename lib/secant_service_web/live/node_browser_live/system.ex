@@ -59,11 +59,11 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   alias SecantServiceWeb.SessionInterval
   alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
-  alias SecantServiceWeb.SystemView.Pages
   alias SecantServiceWeb.SystemView.History
   alias SecantServiceWeb.SystemView.History.Run
   alias SecantServiceWeb.SystemView.History.Session
   alias SecantServiceWeb.SystemView.History.Trends
+  alias SecantServiceWeb.SystemView.Pages
   alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
 
   import SecantServiceWeb.SessionInterval.Bar

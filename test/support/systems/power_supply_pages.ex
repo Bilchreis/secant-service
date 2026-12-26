@@ -21,7 +21,7 @@ defmodule SecantServiceWeb.TestSystems.PowerSupplyPages do
       expected: %{"power" => ["value"]},
       optional: %{"voltage" => ["value"]},
       pages: [
-        %{key: "overview", title: "Overview", body: &overview/1},
+        %{key: "overview", title: "Overview", roles: ["power"], body: &overview/1},
         %{key: "current", title: "Current", roles: ["current"], body: &current/1},
         %{key: "voltage", title: "Voltage", roles: ["voltage"], body: &voltage/1},
         %{key: "power", title: "Power", roles: ["power"], body: &power/1}

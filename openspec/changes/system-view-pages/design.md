@@ -30,7 +30,7 @@ A list of role paths, of modules or subsystems, optional. It does two things:
 
 - **Fault mark**: the worst state of `status` among the declared roles that are one of them or under one: error (400–499, or a status that cannot be read), else warning (200–299). As for `sv_status`, a role whose node is offline has no state; the header says that it is offline.
   The tooltip names all roles with a fault, errors first.
-- **Presence**: a page other than the first is left out, of the tabs and of the document, when `part_state/2` is `:absent` for all of its roles. While none of them is there but one is missing, the page of the service says so above the body: panels usually leave out what is not there, and the page would be empty. This covers parts that left with their node.
+- **Presence**: a page other than the first is left out, of the tabs and of the document, when it names roles and `part_state/2` is `:absent` for all of them. While none of them is there but one is missing, the page of the service says so above the body, but not on the first page, whose drawing is there without them: panels usually leave out what is not there, and the page would be empty. This covers parts that left with their node.
 
 The first page is always there, whatever it names. An overview names only what is on no other page (the abstraction layer's: the gas analysis), as it would repeat every other mark otherwise. With one page left there are no tabs.
 
@@ -42,7 +42,7 @@ The cost is that of today, when the same panels are below the drawing: they rend
 
 Pages are iterated by key, over what the view declares and nothing that changes. Which page is on screen and the faults are assigns of their own: a switch then sends attributes and tabs, but no body; a value sends no tabs; and a fault sends its tab and the widgets that show it.
 
-A chart that starts on a hidden page has no size. The time chart loads and trims its data as today and is laid out again when it first gets a size: a title otherwise stays cut off at 80 px. The x–y chart draws once it has one. Both ignore a size of zero later. Sparklines work this way today.
+A chart that starts on a hidden page has no size. The time chart loads and trims its data as today and is laid out again when it first gets a size: a title otherwise stays cut off at 80 px. The x–y chart draws once it has one. Both ignore a size of zero later, and one drawn anew for another theme while out of sight is laid out again too. Sparklines work this way today.
 
 *Alternative:* rendering the current page only. Every definition with state would have to keep it elsewhere, and a queue half edited would be lost by a look at the overview.
 

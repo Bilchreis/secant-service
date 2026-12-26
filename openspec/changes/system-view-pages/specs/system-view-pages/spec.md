@@ -82,7 +82,7 @@ A tab SHALL carry a mark while a module of a role its page names, or of a role u
 - **THEN** the tab shows the error mark
 
 ### Requirement: Pages of absent parts
-A page other than the first that names roles SHALL have no tab while none of them is there and none is missing. Its tab SHALL appear without a reload once one is. If the page on screen goes that way, the first page SHALL be shown. A page none of whose roles is there, while one is missing, SHALL say so.
+A page other than the first that names roles SHALL have no tab while none of them is there and none is missing. Its tab SHALL appear without a reload once one is. If the page on screen goes that way, the first page SHALL be shown. A page other than the first, none of whose roles is there while one is missing, SHALL say so.
 
 #### Scenario: Setup without a sample changer
 - **WHEN** a setup has no sample changer, which the view declares as optional
