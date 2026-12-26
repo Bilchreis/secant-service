@@ -62,7 +62,13 @@ defmodule SecantServiceWeb.SystemViewComponents.Screen do
     <span
       title={@text}
       data-description
-      class="min-w-0 grow basis-full truncate text-sm text-muted xl:basis-0"
+      class={
+        [
+          "grow truncate text-sm text-muted",
+          # some of it stays, to point at for the tooltip
+          if(@text in [nil, ""], do: "min-w-0 basis-0", else: "min-w-10 basis-full xl:basis-0")
+        ]
+      }
     >
       {@text}
     </span>

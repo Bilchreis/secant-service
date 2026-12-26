@@ -471,18 +471,19 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               phx-hook="ViewBars"
               class="sticky top-[var(--app-bar-h,0px)] z-20 -mt-2 flex flex-col gap-2 bg-base-200 pt-2"
             >
-              <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-3 py-1.5">
-                <h1 class="text-base font-bold tracking-tight">
+              <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-3 py-1.5 xl:flex-nowrap">
+                <h1
+                  class="min-w-24 truncate text-base font-bold tracking-tight"
+                  title={@params["local_name"] || @params["path"]}
+                >
                   {@params["local_name"] || @params["path"]}
                 </h1>
                 <span
                   :if={@match}
-                  class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                  class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                  title={"#{@match.system}:#{@match.version}"}
                 >
                   {@match.system}:{@match.version}
-                </span>
-                <span :if={@match && @match.description} class="text-sm text-muted">
-                  {@match.description}
                 </span>
                 <Nav.subsystem_menu
                   entry={@entry}
@@ -490,18 +491,21 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   path={subsystem_path(@params, @shown, @interval, @lanes)}
                   nodes={Map.get(@source, :nodes)}
                 />
-                <Nav.missing_parts :if={@sys} sys={@sys} />
-                <.away nodes={@away} />
-                <span class="flex-1"></span>
+                <.header_description text={@match && @match.description} />
                 <%= if @live_action == :distributed do %>
                   <.runs_nav source={@source} query={lanes_query(@lanes)} />
                 <% else %>
-                  <span class="font-mono text-xs text-muted">{@source.equipment_id} · recording</span>
+                  <span
+                    class="min-w-0 truncate font-mono text-xs text-muted"
+                    title={@source.equipment_id}
+                  >
+                    {@source.equipment_id} · recording
+                  </span>
                   <.link
                     :for={{root, nodes} <- @source.roots}
                     data-open-distributed={root}
                     navigate={SystemNav.history_path(root, at: History.iso(@shown))}
-                    class="btn btn-xs btn-primary btn-outline"
+                    class="btn btn-xs btn-primary btn-outline shrink-0"
                     title="Other nodes provided parts of this system: open its history with all of them"
                   >
                     <.system_icon nodes={nodes} /> All nodes of {root}
@@ -511,7 +515,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   :if={@live}
                   id="open-live"
                   navigate={@live}
-                  class="btn btn-xs btn-ghost"
+                  class="btn btn-xs btn-ghost shrink-0"
                 >
                   <.icon name="hero-signal-micro" class="size-4" /> Live
                 </.link>
@@ -613,6 +617,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   Plots end with the recording they are of.
                 </p>
               </section>
+              <%!-- they come and go with the time: below the timeline, which
+                    must not move while it is dragged --%>
+              <div class="hidden flex-wrap items-center gap-x-3 gap-y-1 has-[*]:flex">
+                <Nav.missing_parts :if={@sys} sys={@sys} />
+                <.away nodes={@away} />
+              </div>
             </div>
 
             <section class="sv-body rounded-box border border-line bg-base-100 p-4" id="history-body">

@@ -26,14 +26,15 @@ export const other = (choice, value) => choice.values[value === choice.values[0]
  * `changed(name)`.
  */
 export function createPrefs(choices, env) {
-  // chosen here, for a browser that does not store
-  const chosen = {};
+  // what could not be stored, and holds until the page is loaded again
+  const unstored = {};
 
   const stored = (name) => {
+    if (name in unstored) return unstored[name];
     try {
-      return env.storage().getItem(choices[name].key) ?? chosen[name];
+      return env.storage().getItem(choices[name].key);
     } catch (_e) {
-      return chosen[name];
+      return null;
     }
   };
 
@@ -49,11 +50,11 @@ export function createPrefs(choices, env) {
     get: (name) => env.root.getAttribute(choices[name].attr),
     set(name, value) {
       if (!choices[name].values.includes(value)) return;
-      chosen[name] = value;
       try {
         env.storage().setItem(choices[name].key, value);
+        delete unstored[name];
       } catch (_e) {
-        // not stored: it holds until the page is loaded again
+        unstored[name] = value;
       }
       apply(name);
     },

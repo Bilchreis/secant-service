@@ -116,3 +116,17 @@ test("the script before the first paint has the same values", () => {
     for (const env of [{}, { stored: { [key]: "open" } }, { stored: { [key]: "x" } }, { storage: blocked }])
       assert.deepEqual(runInline({ width, ...env }).attrs, page({ width, ...env }).attrs);
 });
+
+test("a choice that cannot be stored wins over the stored one", () => {
+  const storage = () => ({
+    getItem: () => "fit",
+    setItem: () => {
+      throw new Error("full");
+    },
+  });
+  const { prefs, attrs } = page({ storage });
+  assert.equal(attrs["data-sv-scale"], "fit");
+  prefs.set("scale", "full");
+  prefs.refresh();
+  assert.equal(attrs["data-sv-scale"], "full");
+});

@@ -71,7 +71,11 @@ defmodule SecantServiceWeb.Layouts do
       export default {
         mounted() {
           const root = document.documentElement;
-          this.measure = () => root.style.setProperty("--app-bar-h", this.el.offsetHeight + "px");
+          // not once the page is left: it is out of the document before destroyed()
+          this.measure = () => {
+            if (this.el.isConnected)
+              root.style.setProperty("--app-bar-h", this.el.offsetHeight + "px");
+          };
           this.measure();
           this.observer = new ResizeObserver(this.measure);
           this.observer.observe(this.el);

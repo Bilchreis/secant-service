@@ -103,7 +103,7 @@ const SystemRail = {
     list.addEventListener("scroll", () => (railTop = list.scrollTop), { passive: true });
 
     // opened over the page on a phone that is then turned
-    this.wide = window.matchMedia("(min-width: 768px)");
+    this.wide = window.matchMedia("(min-width: 48rem)");
     this.close = () => {
       if (rail.matches(":popover-open")) rail.hidePopover();
     };

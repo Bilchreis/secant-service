@@ -371,7 +371,7 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   flex-direction: column;
   gap: 0.375rem;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden auto;
   overscroll-behavior: contain;
 }
 .sv-rail-tab {
@@ -431,6 +431,9 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   [data-sv-rail="collapsed"] .sv-rail {
     width: 3.75rem;
   }
+  [data-sv-rail="collapsed"] .sv-rail-list {
+    scrollbar-width: thin;
+  }
   /* out of sight, and still the names of the links */
   [data-sv-rail="collapsed"] .sv-rail-text {
     position: absolute;
@@ -442,6 +445,8 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   }
   [data-sv-rail="collapsed"] .sv-rail-short {
     display: block;
+    min-width: 0;
+    overflow: hidden;
   }
   [data-sv-rail="collapsed"] .sv-rail-tab {
     gap: 0.25rem;
