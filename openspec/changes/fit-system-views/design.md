@@ -11,18 +11,15 @@ See proposal.md for the motivation. What shapes the approach:
 - `Layouts.app` measures the top bar and publishes `--app-bar-h`.
 - All pages concerned are in one live session, so `navigate` keeps the document.
 
-Estimated scale of the two large drawings, with a 40 px header, and the default rail (240 px open, 56 px collapsed). Text in the drawings is 12 px at scale 1.
+Scale of the two large drawings with the rail in its default form, from the sizes below. Text in the drawings is 12 px at scale 1.
 
 | Window (CSS px) | Rail | 1750 × 962 | 2000 × 870 |
 |---|---|---|---|
-| 2560 × 1305, WQHD | open | 1.24 | 1.13 |
-| 2048 × 1017, WQHD at 125 % | open | 0.94 | 0.88 |
-| 1920 × 945, 1080p | open | 0.86 | 0.81 |
-| 1920 × 945, 1080p | collapsed | 0.86 | 0.92 |
-| 1536 × 730, laptop | collapsed | 0.64 | 0.71 |
-| 1536 × 864, the same in fullscreen | collapsed | 0.83 | 0.71 |
-
-These are calculated, not measured; task 6.1 checks them.
+| 2560 × 1305, WQHD | open | 1.20 | 1.13 |
+| 2048 × 1017, WQHD at 125 % | open | 0.91 | 0.88 |
+| 1920 × 945, 1080p | open | 0.83 | 0.81 |
+| 1536 × 730, laptop | collapsed | 0.61 | 0.67 |
+| 1536 × 864, the same in fullscreen | collapsed | 0.80 | 0.71 |
 
 ## Goals / Non-Goals
 
@@ -41,30 +38,52 @@ These are calculated, not measured; task 6.1 checks them.
 
 ### Fit with CSS; script only measures the bars
 
-The frame of a drawing has the class `sv-fit` and holds the `<svg>` as its child. With `width: 100%`, automatic height and a `max-height`, an `<svg>` with a view box keeps its ratio and centres its content by itself (`preserveAspectRatio`). So fitting is one rule:
+The frame of a drawing has the class `sv-fit` and holds the `<svg>` as its child. With `width: 100%`, automatic height and a `max-height`, an `<svg>` with a view box keeps its ratio and centres its content by itself (`preserveAspectRatio`). So fitting is one rule, tried in Chrome at the sizes above:
 
-    .sv-fit > svg { min-width: 0 !important;
-                    max-height: max(320px, calc(100dvh - <bars> - <paddings>)); }
+    [data-sv-scale=fit] .sv-fit > svg {
+      min-width: 0 !important;
+      max-height: max(320px, calc(100dvh - var(--app-bar-h) - var(--sv-bars-h) - 3.25rem));
+    }
 
-`!important` is needed against the frame's inline `min-width`, which stays for older services. The bars are `--app-bar-h`, and a new `--sv-bars-h` that a small hook on the sticky block of either page sets from its `offsetHeight`. It uses the height, not the position on screen, so scrolling never changes the size of the drawing. Both have a fallback for the first paint.
+`!important` is needed against the frame's inline `min-width`, which stays for older services. The 320 px are the least *height available*; the width can still make the drawing lower.
+
+What the height is made of, on both pages:
+
+| Part | Size |
+|---|---|
+| top bar | `--app-bar-h`, measured by the existing hook |
+| sticky block (live: header; history: header, interval, timeline) | `--sv-bars-h`, its `offsetHeight` |
+| padding of `main` above and below, and the gap below the sticky block | 3 × 8 px, as `main` holding a system view gets less padding |
+| padding and border of the frame | 26 px, stated in the guide |
+
+A hook on the sticky block sets `--sv-bars-h` on `<html>`, where patches do not reach it. It uses the height, not the position on screen, so scrolling never changes the size of the drawing. Every page that reads the property sets it when it mounts, before painting, so it is not removed. Before that, a fallback per page applies: 2.75rem live, 15rem in the history.
+
+The column beside the rail needs `min-width: 0`, or a drawing at its natural size would widen the page.
 
 *Alternatives:* computing a scale in script and applying `transform`: it needs the view box, runs again on every patch, and keeps the untransformed size in the layout. Container queries: the height of the container would have to be fixed, which bodies with panels below the drawing do not allow. Locking the view to 16:9: a maximised window is wider than that, so it would waste room at the sides.
 
 ### Natural size from the frame
 
-CSS cannot read a view box, so the frame states its width as `--sv-drawing-w` (`1750px`). At 100 % the rule is `width: var(--sv-drawing-w); min-width: 0; max-width: none; max-height: none`, and the frame scrolls. A frame without the property falls back to its present behaviour. As the property is rendered with the view box, it follows it.
+CSS cannot read a view box, so the frame states its width as `--sv-drawing-w` (`1750px`). It is part of taking part in fitting. As it is rendered with the view box, it follows it.
+
+    [data-sv-scale=full] .sv-fit[style*="--sv-drawing-w"] > svg {
+      width: var(--sv-drawing-w) !important;
+      min-width: 0 !important; max-width: none !important;
+    }
+
+The inline styles of the `<svg>` need the `!important`. The attribute selector keeps a frame without the property as its inline styles have it, instead of resetting its width.
 
 100 % is the drawing's own unit rather than "full width, as today": today's rule makes a drawing *smaller* than its natural size on a laptop, which is where the switch is needed.
 
 ### State on the document, set before the first paint
 
-The scale and the rail's form are attributes on `<html>` (`data-sv-scale`, `data-sv-rail`), absent when the user has not chosen. Defaults are media queries in CSS, so no script decides them. The theme works the same way: the inline script in the root layout sets the stored choice before the first paint, and LiveView never patches `<html>`. The `localStorage` accesses are in `try`.
+The scale and the rail's form in effect are attributes on `<html>` (`data-sv-scale="fit|full"`, `data-sv-rail="open|collapsed"`): the stored choice, or the default for the window's width. LiveView never patches `<html>`. A small guarded block in the root layout's inline script sets them before the first paint, as the theme does. `assets/js/view_prefs.mjs` has the same rules, changes them, and follows the window crossing a breakpoint (`matchMedia`) as long as there is no choice. An Elixir test compares keys, values and breakpoints of the two.
 
-The logic is in `assets/js/view_prefs.mjs` with node tests, like the other modules there. The inline script only restores the attributes.
+So CSS, the buttons and their `aria` state all read one attribute, and there is no default in a media query that a script would have to mirror.
+
+One hook, `ViewChoice`, serves the buttons: it changes the choice on a click, and sets `aria-pressed` or `aria-expanded` when mounted, updated and when the choice changes.
 
 *Alternative:* assigns on the LiveView with the choice sent on connect. The first render would not know it, so every page would open in the default form and jump.
-
-Buttons change the attributes in the browser and keep `aria-pressed` and `aria-expanded` right after patches, with `JS.ignore_attributes` or by a hook that sets them again in `updated()`.
 
 ### Showing the switch only where it does something
 
@@ -72,27 +91,27 @@ Buttons change the attributes in the browser and keep `aria-pressed` and `aria-e
 
 ### Fullscreen of the document
 
-`document.documentElement.requestFullscreen()`, rather than of the view's element: messages, tooltips and dropdowns outside the view stay visible, and `navigate` between views keeps it. The top bar is hidden by CSS while `<html>` is in fullscreen (`:fullscreen`) *and* the page holds a system view, so another page reached by a link has its bar. `--app-bar-h` then becomes 0 through the existing observer. Leaving by any way is covered as there is no state of our own. The button is hidden when `document.fullscreenEnabled` is false, as on iPhones.
+`document.documentElement.requestFullscreen()`, rather than of the view's element: messages, tooltips and dropdowns outside the view stay visible, and `navigate` between views keeps it. CSS hides the top bar with `html:fullscreen:has(.sv-page)`, so a page that is no system view has its bar. `--app-bar-h` then becomes 0 through the existing observer. Leaving in any way is covered, as there is no state of our own. A small hook on the button asks for fullscreen and follows `fullscreenchange` for its `aria-pressed`, and removes that listener when destroyed. Where `document.fullscreenEnabled` is false, as on iPhones, an attribute on `<html>` hides the button.
 
 ### The rail
 
-`SystemNav.tabs/2` keeps making the tabs. A new pure function puts them into groups by the first part of their key, orders the groups by their first tab, and says whether a group has one address. `Nav.system_rail` renders them. Keys and DOM ids of tabs stay, so tests and links keep working.
+`SystemNav.tabs/2` keeps making the tabs. A new pure function puts them into groups: by the first part of their key, but a distributed system by its whole key, as all of these share the first part. It orders the groups by their first tab, and says whether a group has one address. A node without an equipment id has its address as the heading and no second line; a distributed system has its number of nodes on the tab and no address. Keys and DOM ids of tabs stay, as do the hint how many nodes are online and the tooltip that names the node a tab opens.
 
-Both forms are in the same markup, and CSS shows one: collapsing needs no server and no second render. The short name is made on the server from the parts of the local name: the first letter of each word and a trailing number (`potentiostat_channel1` → `pc1`, `abstraction_layer` → `al`). It can be ambiguous (`gas_dosing`, `gas_dilution`), so the tooltip has the full name.
+Both forms are in the same markup, and CSS shows one: collapsing needs no server and no second render. The collapsed form hides the full text visually only, so it stays the link's name for screen readers, and shows the short name with `aria-hidden`. The short name is made on the server: the first letter of each word and a trailing number (`potentiostat_channel1` → `pc1`, `abstraction_layer` → `al`). It can be ambiguous (`gas_dosing`, `gas_dilution`), so the tooltip has the full name.
 
-The nodes of a tab open as a `<details>` in the rail and not as a dropdown: the rail scrolls, and would cut off an absolutely placed panel. `phx-mounted={JS.ignore_attributes(["open"])}` keeps it open during updates. `member_dropdown/1` stays for the dashboard and the Systems page; the list itself, `member_list/1`, is shared.
+The nodes of a tab open as a `<details>` in the rail and not as a dropdown: the rail scrolls, and would cut off an absolutely placed panel. Its id comes from the tab's key, which does not change with the node shown, so it stays with its tab when tabs move, and `JS.ignore_attributes(["open"])` keeps it open during updates. `member_dropdown/1` stays for the dashboard and the Systems page; the list itself, `member_list/1`, is shared.
 
-The rail is `position: sticky` below the top bar with its own scrolling. Between systems LiveView replaces the page, so a hook stores the scroll position in `sessionStorage` and restores it on mount; when there is none it scrolls to the current tab.
+The rail is `position: sticky` below the top bar, `align-self: start`, with its own scrolling. LiveView replaces the page between systems and does so before a hook's `destroyed()`, so a hook keeps the scroll position in a module variable from the `scroll` event, restores it when mounted, and then moves the current tab into sight if it is not.
 
-On phones the same element is placed over the view, opened with a button in the header. This open state is not remembered.
+On phones the same element is a popover (`popover` attribute, opened by `popovertarget`), always in its open form. The browser then gives closing with Escape or a tap beside it, the focus returning to the button, and the button's expanded state, without a script; whether it is open is no attribute, so patches do not close it; and a new page starts with it closed. On wider windows CSS shows the element in the page although it is not opened. The button is in the header, and in the box that says why a system cannot open.
 
 *Alternatives:* a dropdown in the header takes no width, but hides the state of the other systems. One row of tabs that scrolls sideways still hides most of them.
 
 ### The header
 
-One line with the name, reference, subsystem menu, missing parts, connection, links, scale and fullscreen. The description is cut off with an ellipsis and has its full text as a tooltip. The equipment id and address move into the tooltip of the connection mark, as the open rail shows them already. Missing parts, conflicts and the nodes of a distributed system may take more lines: they matter more than the drawing's size, and the measured height accounts for them.
+A first row that does not wrap in windows from 1280 px: name, reference, subsystem menu, description, node, connection, links, scale and fullscreen. The description takes what is left and is cut off with an ellipsis by CSS, so screen readers still get all of it, and has a tooltip. The node stays visible, as the collapsed rail does not show it. Missing parts, conflicts and the nodes of a distributed system come in a second row, only when there are any: they matter more than the drawing's size, and the measured height accounts for them.
 
-The section around the body loses its border and most of its padding, which with a framed drawing is a box in a box.
+The section around the body loses its border and padding when the body holds a fitted drawing (`:has(.sv-fit)`), which would be a box in a box. Other bodies keep it.
 
 ### No database, query or payload changes
 
@@ -105,7 +124,7 @@ No migration and no query. The rail sends each tab once as before, plus a short 
 - [Small click targets when shrunk could lead to a wrong click on a control that writes] → nothing about writes changes, and 100 % is one click away. If it proves to be a problem, controls below a scale could be disabled in a later change.
 - [Charts in a `foreignObject` get their pointer position in unscaled pixels in some browsers, so tooltips are off at a scale far from 1] → this exists today near scale 1, where it does not show. Task 3.4 checks it at 0.64 and 1.24 and corrects it in the charts if needed.
 - [Charts scaled up look blurred, since their canvas keeps its natural resolution] → less than today on WQHD, where the drawing fills the width at about 1.4.
-- [The scrollbar's appearance changes the width, which could make the header wrap and the size flip] → the fitted height does not depend on the width; `scrollbar-gutter: stable` on system views rules out the rest.
+- [The scrollbar's appearance changes the width, which could make the header wrap and the size flip] → the fitted height does not depend on the width; `scrollbar-gutter: stable` on `html:has(.sv-page)` rules out the rest.
 - [Two repositories] → the class is ignored by older services, and frames without it keep their behaviour, so neither release waits for the other.
 
 ## Migration Plan

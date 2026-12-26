@@ -26,18 +26,22 @@ A drawing that takes part in fitting SHALL by default be scaled so that all of i
 - **THEN** it is 620 pixels wide
 
 ### Requirement: The drawing starts on the first screen
-When the first part of a live view is a fitted drawing, the whole drawing SHALL be visible when the page opens, without scrolling, as long as the header takes one line.
+When the first part of a live view is a fitted drawing, the whole drawing SHALL be visible when the page opens, without scrolling, unless the lower limit of the height applies.
 
 #### Scenario: Opening the view
 - **WHEN** the live view of `abstraction_layer` opens in a window of 2560 × 1305 and 15 systems are running
 - **THEN** the whole drawing is visible, and the panels after it are reached by scrolling down
 
 ### Requirement: Fitting has a lower limit
-A drawing SHALL NOT be fitted to a height below 320 pixels. Where the window leaves less, the page SHALL scroll.
+The height a drawing is fitted to SHALL NOT be less than 320 pixels. Where the window leaves less, the page SHALL scroll. The width can still make a drawing lower than that.
 
 #### Scenario: Tall bars in a low window
 - **WHEN** the bars kept in view leave 200 pixels of the window's height
 - **THEN** the drawing is fitted to a height of 320 pixels
+
+#### Scenario: Fitted on a phone
+- **WHEN** the user chooses the fitted size for a drawing of 1750 × 962 in a window 375 pixels wide
+- **THEN** the drawing is as wide as the view, and about 190 pixels high
 
 ### Requirement: Natural size
 The user SHALL be able to switch between the fitted size and the natural size, at which one unit of the drawing is one CSS pixel. At the natural size, a drawing wider than the view SHALL scroll sideways within its frame. Switching SHALL NOT lose anything typed into the view.
@@ -83,12 +87,12 @@ The browser SHALL remember whether the user chose the fitted or the natural size
 - **WHEN** the user chose 100 % and opens another system view the next day
 - **THEN** its drawing has its natural size, and is not seen fitted before that
 
-#### Scenario: Storage not available
-- **WHEN** the browser blocks the page's storage
-- **THEN** the view works with the default size
+#### Scenario: Choice cannot be stored
+- **WHEN** the browser refuses to store the choice
+- **THEN** the choice holds until the page is loaded again
 
 ### Requirement: Slim header
-The header of the live view SHALL take one line in a window at least 1280 pixels wide, for a system of one node without missing parts or a conflict. The system's description and its node's address SHALL be available from the header when they are not shown in it.
+The header of the live view SHALL take one line in a window at least 1280 pixels wide, for a system of one node without missing parts or a conflict. A description that does not fit SHALL be cut off, with all of it as a tooltip and for screen readers.
 
 #### Scenario: Long description
 - **WHEN** the system's description is longer than the room in the header
@@ -103,7 +107,7 @@ The historical view SHALL fit drawings, offer the natural size and offer fullscr
 
 #### Scenario: Timeline above the drawing
 - **WHEN** the historical view of `abstraction_layer` is open and scrolled to the drawing
-- **THEN** the whole drawing is visible below the timeline
+- **THEN** the whole drawing is visible below the timeline, unless the lower limit of the height applies
 
 #### Scenario: Lanes opened
 - **WHEN** the user opens the nodes' lanes of a distributed system's history

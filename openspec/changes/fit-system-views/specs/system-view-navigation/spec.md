@@ -88,6 +88,10 @@ The rail SHALL group the tabs by equipment id under a heading with the equipment
 - **WHEN** the node `sim_gamry_potentiostat` declares `potentiostat_channel1` … `potentiostat_channel6`
 - **THEN** the rail shows the equipment id and address once, with the six channels below in natural order
 
+#### Scenario: Two distributed systems
+- **WHEN** `hotel1` binds 10 modules, `gas_dosing` of one node 5 and `hotel2` 2
+- **THEN** the rail reads `hotel1`, `gas_dosing`, `hotel2`, with the distributed ones in groups of their own
+
 #### Scenario: Systems on different nodes of one equipment id
 - **WHEN** two nodes with equipment id `lab_a` run, one connected with `gas_dosing` and one disconnected with `reactor` only
 - **THEN** both tabs are in the group `lab_a`, each with its own address
@@ -102,6 +106,10 @@ The user SHALL be able to collapse the rail to a strip that shows per tab its co
 #### Scenario: Node disconnects
 - **WHEN** the rail is collapsed and the node of `mag5t` disconnects
 - **THEN** the strip shows that `mag5t` is not connected
+
+#### Scenario: Stale node on screen
+- **WHEN** the rail is collapsed and `reactor` is on screen on a disconnected node while another of its nodes is connected
+- **THEN** the tab shows the node on screen as disconnected, and its tooltip names the connected node it opens
 
 #### Scenario: Several nodes
 - **WHEN** the rail is collapsed and `reactor` runs on several nodes
@@ -119,11 +127,15 @@ The browser SHALL remember whether the user opened or collapsed the rail. Withou
 - **THEN** the rail is open on that system's view, at the same scroll position
 
 ### Requirement: The rail on phones
-In a window narrower than 768 pixels the rail SHALL take no width of the view. A button in the header SHALL open it over the view, and choosing a system, pressing Escape or tapping beside it SHALL close it.
+In a window narrower than 768 pixels the rail SHALL take no width of the view. A button on the page SHALL open it over the view, always in its open form, and choosing a system, pressing Escape or tapping beside it SHALL close it. Updates of the page SHALL NOT close it.
 
 #### Scenario: Phone
 - **WHEN** the live view of `gas_dosing` is open in a window 375 pixels wide and the user opens the rail and chooses `mag5t`
 - **THEN** the live view of `mag5t` opens with the rail closed
+
+#### Scenario: Rail collapsed on a wide window before
+- **WHEN** the user collapsed the rail, and opens it in a window 375 pixels wide
+- **THEN** it shows the full names
 
 ### Requirement: The rail without a view on screen
 The rail SHALL also show on the page of a system that cannot open now, so that the user can still go to another.
@@ -131,3 +143,7 @@ The rail SHALL also show on the page of a system that cannot open now, so that t
 #### Scenario: Node starting
 - **WHEN** the live view of a system is opened while its node is starting and other systems are running
 - **THEN** the page says that the node is starting, and the rail leads to the other systems
+
+#### Scenario: Node starting, on a phone
+- **WHEN** the same page is open in a window 375 pixels wide
+- **THEN** it has the button that opens the rail
