@@ -64,9 +64,8 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
       |> assign(:read, :none)
       # by session, nil for one that is gone
       |> assign(:views, %{})
-      # the sessions being matched, and whether all have to be again
+      # the sessions being matched
       |> assign(:matching, nil)
-      |> assign(:rematch?, false)
       |> assign(:limit, @systems_shown)
       |> assign(:recordings_limit, @recordings_shown)
       |> assign(:open, nil)
@@ -140,21 +139,19 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
     {:noreply, if(read == :again, do: read(socket), else: socket)}
   end
 
-  # given up when definitions were loaded meanwhile
+  # given up: definitions were loaded meanwhile, or none of it is shown any more
   def handle_async(:views, _result, %{assigns: %{matching: nil}} = socket),
     do: {:noreply, socket}
 
   def handle_async(:views, {:ok, {:ok, found}}, socket) do
-    %{matching: asked, rematch?: rematch?, views: views} = socket.assigns
+    %{matching: asked, views: views} = socket.assigns
     # a session that is gone is not asked for again
     found = Map.merge(Map.new(asked, &{&1, nil}), found)
-
-    views =
-      if rematch?, do: found, else: views |> Map.take(shown_sessions(socket)) |> Map.merge(found)
+    views = views |> Map.take(shown_sessions(socket)) |> Map.merge(found)
 
     {:noreply,
      socket
-     |> assign(views: views, matching: nil, rematch?: false, views_failed?: false)
+     |> assign(views: views, matching: nil, views_failed?: false)
      |> match_views()}
   end
 
@@ -190,12 +187,11 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
   defp match_views(%{assigns: %{systems: nil}} = socket), do: socket
 
   defp match_views(socket) do
-    %{views: views, matching: matching, rematch?: rematch?} = socket.assigns
-    shown = shown_sessions(socket)
-    wanted = if rematch?, do: shown, else: Enum.reject(shown, &is_map_key(views, &1))
+    %{views: views, matching: matching} = socket.assigns
+    wanted = socket |> shown_sessions() |> Enum.reject(&is_map_key(views, &1))
 
     cond do
-      wanted == [] -> assign(socket, :views_failed?, false)
+      wanted == [] -> assign(socket, matching: nil, views_failed?: false)
       matching != nil and wanted -- matching == [] -> socket
       true -> start_matching(socket, wanted)
     end
@@ -228,9 +224,8 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
 
   @impl true
   def handle_info({:system_definitions, _generation}, socket) do
-    # one that is running can still have used the old ones
-    {:noreply,
-     socket |> assign(matching: nil, rematch?: true) |> assign_viewable() |> match_views()}
+    # what was matched, or is being, used the old ones
+    {:noreply, socket |> assign(matching: nil, views: %{}) |> assign_viewable() |> match_views()}
   end
 
   def handle_info(:distributed_systems, socket),
@@ -333,7 +328,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
             type="button"
             id="recorded-systems-retry"
             phx-click="retry"
-            disabled={@read != :none}
+            disabled={@read != :none or @matching != nil}
             class="btn btn-sm btn-outline"
           >
             Try again

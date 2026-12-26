@@ -126,6 +126,17 @@ defmodule SecantService.DistributedSystemsTest do
       assert %{name: "b", address: "localhost:7"} = second
     end
 
+    test "and the last ones name a node with a blank equipment id by its address" do
+      node = generate(sec_node(equipment_id: "blank", port: 7))
+      record(node, @t0, @t1)
+      :ok = DistributedSystems.remember("hotel", known([{"a", []}], %{node.uuid => @t0}))
+      # refused by the resource, but not by the database
+      Repo.update_all(SecNodes.SecNode, set: [equipment_id: ""])
+
+      assert {:ok, [%{name: "localhost:7"}], 1} = DistributedSystems.recordings("hotel")
+      assert {:ok, _, %{"localhost:7" => @t1}} = DistributedSystems.load()
+    end
+
     test "leave out a session while it is in the trash" do
       a = session("a")
       record(a, @t0, @t1)

@@ -210,13 +210,45 @@ defmodule SecantServiceWeb.SystemRecordingsLiveTest do
       refute has_element?(view, "#recorded-systems-failed")
     end
 
+    test "is not missed when it fails and nothing of it is shown any more", ctx do
+      %{view: view, key: key, matching: old} = ctx
+      remember("gas1", [ctx.node])
+      send(view.pid, :read)
+      answer(:reading)
+      eventually(fn -> not has_element?(view, row(key)) end)
+
+      send(old, :fail)
+      render_async(view, 2_000)
+      refute has_element?(view, "#recorded-systems-failed")
+    end
+
+    test "leaves no link of the definitions before", ctx do
+      %{view: view, key: key, matching: matching} = ctx
+      send(matching, :go)
+      render_async(view, 2_000)
+      assert has_element?(view, recording(key, ctx.node.uuid))
+
+      put_env(:systems, [])
+      load_definitions(view)
+      assert_receive {:describing, matching}
+      refute has_element?(view, recording(key, ctx.node.uuid))
+      send(matching, :fail)
+      render_async(view, 2_000)
+      assert has_element?(view, "#recorded-systems-failed")
+      refute has_element?(view, recording(key, ctx.node.uuid))
+    end
+
     test "starts over when definitions are loaded meanwhile", ctx do
       %{view: view, key: key, matching: old} = ctx
       put_env(:systems, [])
       load_definitions(view)
       assert_receive {:describing, new}
-      send(old, :go)
+      # what became of the first one no longer counts
+      ref = Process.monitor(old)
+      send(old, :fail)
+      assert_receive {:DOWN, ^ref, :process, ^old, _}
       _ = render(view)
+      refute has_element?(view, "#recorded-systems-failed")
       refute has_element?(view, row(key) <> "[data-no-view]")
       send(new, :go)
       render_async(view, 2_000)
@@ -235,6 +267,7 @@ defmodule SecantServiceWeb.SystemRecordingsLiveTest do
       answer(:reading)
       assert_receive {:describing, matching}
       assert has_element?(view, "#recorded-systems-failed")
+      assert has_element?(view, "#recorded-systems-retry[disabled]")
       send(matching, :fail)
       render_async(view, 2_000)
 
