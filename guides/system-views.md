@@ -23,6 +23,12 @@ subsystems collapsed under the systems containing them, and links each one
 that has a view. The node headers on the dashboard and in the data browser
 link to the views too.
 
+*Recordings › Systems* (`/browse/systems`) lists every system that was
+recorded, whether or not its nodes are there now: one row per equipment id and
+local name, or per distributed system. A row opens to its recordings, the
+latest first, each leading to the historical view. A system without a view is
+greyed out, and its recordings lead to those of its node.
+
 ## A first view
 
 A view is the optional callback `c:SecantServiceWeb.SystemDefinition.view/1`
@@ -538,14 +544,14 @@ writes and commands go by the node of each module.
     missing, and the system names the node as missing until it returns.
   * A system that two nodes have declared once is **remembered**, also when the
     service restarts: with one node left, or none, it is still a distributed
-    system at the same address. The Systems page lists those without a running
-    node last, under “Off”.
+    system at the same address. Those without a running node are only listed
+    with the recorded systems (`/browse/systems`).
   * A node that was retired is no longer missed once it is **forgotten**, with
-    the × beside its name on the system's page or the Systems page. “Forget
-    system” there does the same for a whole system while at most one of its
-    nodes is connected; if that one still declares it, it is a system of that
-    node again. Recordings are kept, and what is connected again with its part
-    is remembered again.
+    the × beside its name on the system's page, the Systems page or the list of
+    recorded systems. “Forget system” there does the same for a whole system
+    while at most one of its nodes is connected; if that one still declares it,
+    it is a system of that node again. Recordings are kept, and what is
+    connected again with its part is remembered again.
   * Whether all roles a schema requires are there is not checked here;
     secop-checker checks several descriptions together.
   * Its past is at `/distributed/<root>/history`, assembled as it was then;
@@ -711,6 +717,11 @@ session and marks the stretches that were not recorded.
     window centred on the cursor, 20 minutes wide until zoomed to another
     width, which it then keeps.
 
+The header has the menu of subsystems that the live view has, made from what
+the session declared. It leads to their views at the time on screen, in the
+same interval. *Recorded systems* leads back to the list, with the row of the
+system open, and *Recording* to that of the node.
+
 The body renders the recorded values exactly as it renders live ones;
 `@sys.mode` is `:historical` there, and `@sys.at` the time shown (Unix ms),
 should a body want to show it.
@@ -721,14 +732,18 @@ A recorded session belongs to one node. The history of a system spread over
 several nodes puts the sessions together: at `/distributed/<root>/history`,
 and for a subsystem at `/distributed/<root>.<role>/history`, the view is
 assembled from the descriptions and readings that its nodes had at the chosen
-time. No node needs to be running for it. The system's live view, its entry on
-the Systems page and the recordings of its nodes link there.
+time. No node needs to be running for it. The list of recorded systems, the
+system's live view, its entry on the Systems page and the recordings of its
+nodes link there. The menu of subsystems follows the time, and keeps its
+entries while the nodes' parts do not fit together.
 
   * **Runs**: the timeline spans a *run*, a time in which its nodes were
     recorded without a common pause of an hour. A node that restarts, or the
     service, does not end it. The header lists the runs and leads to the one
     before and after. The address needs only the time to find its run.
-  * **Lanes** above the timeline show when each node was recorded. A line marks
+  * **Lanes** above the timeline show when each node was recorded. The button
+    with the number of nodes shows and hides them; other runs, and an address
+    with `nodes=open`, open with them. A line marks
     where another session of the node begins, as when its description changed
     or the service restarted, and each leads to that node's own recording.
     Pauses too short to be seen are left out until the interval is shorter.

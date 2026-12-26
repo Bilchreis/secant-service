@@ -25,25 +25,29 @@ defmodule SecantServiceWeb.SystemView.History.Run do
   alias SecantServiceWeb.SystemView.Runs
 
   # `runs`: all of them, newest first, as `%{start:, end:, nodes: [name]}`;
-  # `run` is the one on screen, with its spans
-  defstruct [:path, :root, :run, runs: []]
+  # `run` is the one on screen, with its spans; `nodes` is how many belong to
+  # the system
+  defstruct [:path, :root, :run, :nodes, runs: []]
 
   @impl true
   def open(%{"path" => path} = params) do
     root = DistributedSystems.root(path)
-
-    case Records.recordings(root) do
-      {:ok, [_ | _] = recordings} -> {:ok, open(path, root, recordings, params)}
-      {:ok, []} -> {:error, :never_recorded}
-      {:error, :unknown} -> {:error, :unknown_system}
-      {:error, error} -> unreadable(error)
-    end
+    open(path, root, params)
   rescue
     error in [DBConnection.ConnectionError, Postgrex.Error, Ash.Error.Unknown] ->
-      unreadable(error)
+      path |> DistributedSystems.root() |> unreadable(error)
   end
 
-  defp open(path, root, recordings, params) do
+  defp open(path, root, params) do
+    case Records.recordings(root) do
+      {:ok, [_ | _] = recordings, nodes} -> {:ok, open(path, root, recordings, nodes, params)}
+      {:ok, [], _nodes} -> {:error, :never_recorded, %{back: {:distributed, root}}}
+      {:error, :unknown} -> {:error, :unknown_system, %{}}
+      {:error, error} -> unreadable(root, error)
+    end
+  end
+
+  defp open(path, root, recordings, nodes, params) do
     runs = Runs.divide(recordings, System.os_time(:millisecond))
     run = Runs.at(runs, History.time(params))
 
@@ -51,20 +55,29 @@ defmodule SecantServiceWeb.SystemView.History.Run do
       path: path,
       root: root,
       run: run,
+      nodes: nodes,
       runs: runs |> Enum.map(&summary/1) |> Enum.reverse()
     }
 
     range = Runs.range(run)
     {_interval, t} = History.choice(params, range)
     at = t || range.end
-    nothing = %{key: nil, nodes: %{}, roles: %{}, ids: []}
+    nothing = %{key: nil, nodes: %{}, roles: %{}, ids: [], entry: nil}
     {view, readings} = shown(nothing, read(source, nothing, at).())
-    %{source: source, range: range, view: view, readings: readings, at: at}
+
+    %{
+      source: source,
+      range: range,
+      view: view,
+      readings: readings,
+      at: at,
+      back: {:distributed, root}
+    }
   end
 
-  defp unreadable(error) do
+  defp unreadable(root, error) do
     Logger.warning("system history: could not read the recordings: #{inspect(error)}")
-    {:error, :unreadable}
+    {:error, :unreadable, %{back: {:distributed, root}}}
   end
 
   defp summary(run),
@@ -86,7 +99,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
       fn -> {:same, away, off, reader.(ids, t)} end
     else
       reader = History.reader()
-      kept = Map.take(view, [:nodes, :roles])
+      kept = Map.take(view, [:nodes, :roles, :entry])
       span = {run.start, run.end}
 
       fn ->
@@ -125,6 +138,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
 
     {match, reason, assembly} = nodes |> Map.values() |> match(root, path)
     slots = if match, do: History.slots(match), else: []
+    views = if assembly, do: Systems.views(assembly.node), else: %{}
 
     %{
       key: key(chosen),
@@ -133,12 +147,23 @@ defmodule SecantServiceWeb.SystemView.History.Run do
       match: match,
       body: match && Systems.view_body(match),
       reason: reason,
-      sys: match && match |> context(assembly, span) |> put_offline(off(chosen)),
+      sys: match && match |> context(assembly, views, span) |> put_offline(off(chosen)),
       slots: slots,
       ids: History.ids(slots),
-      away: away(chosen, later)
+      away: away(chosen, later),
+      entry: entry(assembly, views, kept.entry)
     }
   end
+
+  # The menu lists the systems that were there. While the nodes' parts do not
+  # fit together, or there are none, it stays as it was, to leave the page by.
+  defp entry(%{problems: []} = assembly, views, _before) do
+    DistributedSystems.address()
+    |> SystemNav.node_entries(assembly.node, views, SystemNav.connection(nil, nil))
+    |> List.first()
+  end
+
+  defp entry(_assembly, _views, before), do: before
 
   # The sessions chosen from `candidates`, with their descriptions and the
   # roles of all that the choice asks for. A run can have hundreds of those, so
@@ -210,9 +235,8 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     end
   end
 
-  defp context(match, assembly, span) do
+  defp context(match, assembly, views, span) do
     page = %{host: DistributedSystems.address(), port: nil, uuid: "distributed"}
-    views = Systems.views(assembly.node)
 
     subsystems =
       for {role_path, path} <-
@@ -238,12 +262,12 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     do: runs |> Enum.reverse() |> Runs.at(History.time(params)) |> Map.get(:start) == run.start
 
   @impl true
-  def layout(%{run: run}, range, interval) do
-    %{
-      range: range |> SessionInterval.clip(interval) |> Runs.drawn(),
-      lanes: Runs.lanes(run, SessionInterval.bounds(interval, range))
-    }
-  end
+  def layout(_source, range, interval),
+    do: range |> SessionInterval.clip(interval) |> Runs.drawn()
+
+  @impl true
+  def lanes(%{run: run}, range, interval),
+    do: Runs.lanes(run, SessionInterval.bounds(interval, range))
 
   @impl true
   def follow(_source),

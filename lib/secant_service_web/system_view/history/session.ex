@@ -10,19 +10,31 @@ defmodule SecantServiceWeb.SystemView.History.Session do
   alias SecantService.PlotDB.Gaps
   alias SecantService.SecNodes
   alias SecantService.Topics
+  alias SecantServiceWeb.RecordedSystems
   alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.History
 
-  # `roots`: the distributed systems whose part of this session the system is
+  # `roots`: the distributed systems whose part of this session the system is,
+  # with their number of nodes
   defstruct [:uuid, :local_name, :equipment_id, :address, :node_id, roots: []]
 
   @impl true
   def open(%{"uuid" => uuid, "local_name" => local_name}) do
-    with {:ok, node} <- SecNodes.get_sec_node(uuid),
-         views = Systems.views(node),
-         {:view, _node, match} when match != nil <- {:view, node, views[local_name]},
+    case SecNodes.get_sec_node(uuid) do
+      {:ok, node} -> open(node, local_name, DistributedSystems.roots_of_session(uuid))
+      _ -> {:error, :not_found, %{}}
+    end
+  end
+
+  # `roots` are the distributed systems it contributed to
+  defp open(%{uuid: uuid} = node, local_name, roots) do
+    views = Systems.views(node)
+    parts = Enum.map(roots, &elem(&1, 0))
+    back = RecordedSystems.row_of(node, local_name, parts)
+
+    with {:view, match} when match != nil <- {:view, views[local_name]},
          {:spans, {:ok, spans}} <- {:spans, spans_reader().(uuid)} do
       slots = History.slots(match)
       ids = History.ids(slots)
@@ -38,7 +50,7 @@ defmodule SecantServiceWeb.SystemView.History.Session do
 
       case History.range(covered, first_ms, newest_or_oldest(last, &Enum.max/1)) do
         :nothing ->
-          {:error, :nothing_recorded}
+          {:error, :nothing_recorded, %{back: back}}
 
         range ->
           sys = %{
@@ -49,7 +61,8 @@ defmodule SecantServiceWeb.SystemView.History.Session do
 
           {:ok,
            %{
-             source: source(node, local_name),
+             source: source(node, local_name, roots),
+             back: back,
              range: range,
              at: range.end,
              readings: last,
@@ -60,30 +73,35 @@ defmodule SecantServiceWeb.SystemView.History.Session do
                sys: sys,
                slots: slots,
                ids: ids,
-               away: []
+               away: [],
+               entry: entry(node, local_name, views, parts)
              }
            }}
       end
     else
       {:spans, error} ->
         Logger.warning("system history: could not read the recording spans: #{inspect(error)}")
-        {:error, :unreadable}
+        {:error, :unreadable, %{back: back}}
 
-      {:view, node, nil} ->
-        {:error, :no_view, Systems.lacking(node, local_name)}
-
-      _ ->
-        {:error, :not_found}
+      {:view, nil} ->
+        {:error, :no_view, %{back: back, lacking: Systems.lacking(node, local_name)}}
     end
   end
 
-  defp source(node, local_name) do
+  defp entry(node, local_name, views, parts) do
+    address = "#{node.host}:#{node.port}"
+
+    address
+    |> SystemNav.node_entries(node, views, SystemNav.connection(nil, nil), parts)
+    |> SystemNav.current(address, local_name)
+  end
+
+  defp source(node, local_name, roots) do
     source = %__MODULE__{
       uuid: node.uuid,
       local_name: local_name,
       equipment_id: node.equipment_id,
-      roots:
-        Enum.filter(DistributedSystems.roots_of_session(node.uuid), &part?(node, &1, local_name))
+      roots: Enum.filter(roots, fn {root, _nodes} -> part?(node, root, local_name) end)
     }
 
     if is_binary(node.host) and is_integer(node.port) do
@@ -130,7 +148,10 @@ defmodule SecantServiceWeb.SystemView.History.Session do
 
   @impl true
   def layout(_source, range, interval),
-    do: %{range: SecantServiceWeb.SessionInterval.clip(range, interval), lanes: []}
+    do: SecantServiceWeb.SessionInterval.clip(range, interval)
+
+  @impl true
+  def lanes(_source, _range, _interval), do: []
 
   @impl true
   def follow(_source), do: Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")

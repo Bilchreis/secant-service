@@ -124,6 +124,8 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
     view
   end
 
+  defp toggle_lanes(view), do: view |> element("#history-lanes-toggle") |> render_click()
+
   defp scrub(view, time) do
     render_hook(view, "scrub_end", %{"at" => History.to_ms(at(time))})
     render_async(view, 2_000)
@@ -206,7 +208,7 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
       scrub(view, "18:40")
       assert has_element?(view, plot(a2))
       refute has_element?(view, plot(a1))
-      assert has_element?(view, "#history-lanes", "Plots end with the")
+      assert has_element?(view, "#history-plots-note", "Plots end with the")
     end
 
     test "the plot of a node that did not change stays, by its id, while another did" do
@@ -526,6 +528,7 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
     test "a run of a single moment has its bar in full" do
       session("a", 1, ["current"], 10.0, [{"18:00", "18:00"}])
       view = open()
+      toggle_lanes(view)
       bar = ~s([data-lane="a"] [data-session][style="left: 0%; width: 100%"])
       assert has_element?(view, bar)
       assert has_element?(view, bar <> ~s( [data-piece][style="left: 0%; width: 100%"]))
@@ -534,6 +537,7 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
     test "one per node, its sessions leading to their recordings" do
       %{b1: b1, b2: b2} = measurement()
       view = open(at: "18:10")
+      toggle_lanes(view)
 
       assert has_element?(view, ~s([data-lane="a"] [data-session]))
       lane = ~s([data-lane="b"])
@@ -553,6 +557,165 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
 
       refute has_element?(view, second)
       assert has_element?(view, ~s(#{lane} [data-session="#{b1.uuid}"]))
+    end
+
+    test "are collapsed at first, and then neither worked out nor missed" do
+      measurement()
+      view = open(at: "18:22")
+      button = "#history-lanes-toggle"
+      assert has_element?(view, button <> "[aria-expanded=false]", "2 nodes")
+      refute has_element?(view, "#history-lanes")
+      assert assigns(view).lanes == nil
+      # what does not need them
+      assert has_element?(view, "[data-away=b]", "not recorded")
+      assert has_element?(view, "#history-plots-note")
+
+      toggle_lanes(view)
+      assert_patched(view, history_path(at: "18:22") <> "&nodes=open")
+      assert has_element?(view, button <> "[aria-expanded=true]")
+      assert has_element?(view, "#history-lanes [data-lane=b]")
+
+      scrub(view, "18:10")
+      assert_patched(view, history_path(at: "18:10") <> "&nodes=open")
+      assert has_element?(view, "#history-lanes")
+
+      toggle_lanes(view)
+      assert_patched(view, history_path(at: "18:10"))
+      refute has_element?(view, "#history-lanes")
+    end
+
+    test "stay open for another run, by a link and by the browser, and over a definitions load" do
+      two_evenings()
+      path = &(history_path(at: &1) <> "&nodes=open")
+      view = open(at: {1, "18:10"})
+      refute view |> element("#run-previous") |> render() =~ "nodes=open"
+      toggle_lanes(view)
+      assert has_element?(view, ~s(#run-previous[href="#{path.("19:00")}"]))
+      assert view |> element("[data-run][aria-current]") |> render() =~ "nodes=open"
+
+      {:ok, other, _html} = live(build_conn(), path.("19:00"))
+      assert has_element?(other, "#history-lanes")
+
+      send(other.pid, {:system_definitions, 1})
+      assert {to, _flash} = assert_redirect(other, 1_000)
+      assert to == path.("19:00")
+
+      assert {:error, {:live_redirect, %{to: to}}} = live_patch_away(view, path.("18:10"))
+      assert to == path.("18:10")
+    end
+
+    test "open during playback without setting it back, the address follows later" do
+      measurement()
+      now = start_supervised!({Agent, fn -> 0 end})
+      put_env(:system_view_clock, fn -> Agent.get(now, & &1) end)
+      view = open(at: "18:10")
+      render_click(view, "play")
+      render_async(view, 2_000)
+      # five minutes at 60×
+      Agent.update(now, fn _ -> 5_000 end)
+      send(view.pid, {:tick, assigns(view).playing.token})
+      render_async(view, 2_000)
+      assert shown(view) == iso("18:15")
+
+      toggle_lanes(view)
+      assert has_element?(view, "#history-lanes")
+      assert assigns(view).playing
+      assert shown(view) == iso("18:15")
+
+      render_click(view, "pause")
+      assert_patched(view, history_path(at: "18:15") <> "&nodes=open")
+      assert has_element?(view, "#history-lanes")
+    end
+  end
+
+  describe "the subsystem menu" do
+    defp entry(path), do: "#subsystem-" <> Base.encode16("distributed/" <> path, case: :lower)
+
+    test "leads to the other systems, at the time and with the interval on screen" do
+      measurement()
+      put_env(:systems, [PowerSupply, VectorMagnet])
+      query = [at: "18:10", from: "18:05", to: "18:15"]
+      view = open(query)
+      assert has_element?(view, "#subsystem-menu [data-nodes='2']")
+      assert has_element?(view, entry("magnet.X") <> "[aria-current=page]")
+      assert has_element?(view, ~s(a#{entry("magnet")}[href="#{history_path(query, "magnet")}"]))
+
+      {:ok, view, _html} = live(build_conn(), history_path(query, "magnet"))
+      assert has_element?(view, entry("magnet") <> "[aria-current=page]")
+      assert has_element?(view, ~s(a#{entry("magnet.X")}[href="#{history_path(query)}"]))
+    end
+
+    test "follows the sessions of the time, also where the system on screen is not there" do
+      part = fn role, axis, module ->
+        %{
+          @root => %{"system" => "VectorMagnet:0", "modules" => %{role => axis}},
+          axis => %{"system" => "PowerSupply:0", "modules" => %{"current" => module}}
+        }
+      end
+
+      late =
+        for {name, port, role, from} <- [{"a", 1, "X", "18:00"}, {"b", 2, "Y", "18:30"}] do
+          systems = part.(role, "axis", "dev")
+
+          node = [
+            equipment_id: name,
+            host: "h",
+            port: port,
+            custom_properties: %{"systems" => systems}
+          ]
+
+          node = generate(sec_node(node))
+          module = [sec_node_id: node.uuid, name: "dev", interface_classes: ["Readable"]]
+          module = generate(sec_module(module))
+
+          for name <- ~w(value target status),
+              do: generate(parameter(name: name, module_id: module.id))
+
+          record_span!(node, at(from), at("19:00"))
+          {node.uuid, at(from)}
+        end
+
+      :ok = DistributedSystems.remember(@root, known(Map.new(late)))
+
+      view = open([at: "18:10"], "magnet.Y")
+      assert has_element?(view, "#history-no-view")
+      assert has_element?(view, "a" <> entry("magnet.X"))
+      refute has_element?(view, entry("magnet.Y"))
+
+      scrub(view, "18:40")
+      assert has_element?(view, entry("magnet.Y") <> "[aria-current=page]")
+      assert has_element?(view, "a" <> entry("magnet.X"))
+    end
+
+    test "keeps its entries while the nodes contradict each other" do
+      session("a", 1, ["current"], 10.0, [{"18:00", "19:00"}])
+      session("b", 2, ["current"], 20.0, [{"18:30", "19:00"}])
+      view = open(at: "18:10")
+      assert has_element?(view, "a" <> entry("magnet"))
+      scrub(view, "18:40")
+      assert has_element?(view, "#history-no-view", "did not fit together")
+      at = history_path([at: "18:40"], "magnet")
+      assert has_element?(view, ~s(a#{entry("magnet")}[href="#{at}"]))
+    end
+  end
+
+  describe "the way back" do
+    test "leads to the row of the system, also from where there is no history" do
+      %{a: a} = measurement()
+      back = "#back-to-systems[href='/browse/systems?system=#{@root}']"
+      for path <- ["magnet", "magnet.X"], do: assert(has_element?(open([], path), back))
+      # the part of a session is listed there too
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{a.uuid}/systems/axis")
+      assert has_element?(view, back)
+      assert has_element?(view, "#back-to-session")
+
+      SecantService.Repo.delete_all(SecNodes.RecordingSpan)
+      {:ok, view, _html} = live(build_conn(), history_path())
+      assert has_element?(view, "#system-unavailable")
+      assert has_element?(view, back)
+
+      {:ok, view, _html} = live(build_conn(), "/distributed/nothing/history")
+      assert has_element?(view, "#back-to-systems[href='/browse/systems']")
     end
   end
 
@@ -592,6 +755,9 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
                view,
                ~s([data-open-distributed="#{@root}"][href="#{history_path([at: "18:10"], @root)}"])
              )
+
+      # with the nodes that belong to it
+      assert has_element?(view, "[data-open-distributed] [data-nodes='2']")
 
       # a session's history marks no role, also in a gap
       refute has_element?(view, "[data-offline]")

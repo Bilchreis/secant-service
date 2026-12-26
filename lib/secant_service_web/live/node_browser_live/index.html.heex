@@ -22,13 +22,15 @@
             {DashboardComponents.recording_state_label(@node.state)}
           </span>
           <.link
-            :for={{root, path} <- distributed_paths(@distributed, @session_range, @interval)}
+            :for={
+              {root, nodes, path} <- distributed_paths(@distributed, @session_range, @interval)
+            }
             data-open-distributed={root}
             navigate={path}
             class="inline-flex h-6 items-center gap-1 rounded-full border border-line px-2.5 text-[11px] text-muted hover:bg-base-200 hover:text-base-content"
             title="This node provided a part of the system: open its history with all nodes"
           >
-            <.icon name="hero-share-micro" class="size-3" /> History of {root}
+            <.system_icon nodes={nodes} class="size-3" /> History of {root}
           </.link>
           <.link
             :if={@node.state == :active}

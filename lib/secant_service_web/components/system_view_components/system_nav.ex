@@ -119,10 +119,23 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   attr :entry, :map, default: nil, doc: "the entry of the system on screen"
   attr :local_name, :string, required: true, doc: "the system on screen"
 
-  @doc "The subsystem menu: shown when the entry has at least two members with a view."
+  attr :path, :any,
+    default: nil,
+    doc: "gives the address to open for a local name, that of the live view without it"
+
+  attr :nodes, :integer, default: nil, doc: "of a system spread over several nodes, how many"
+
+  @doc "The subsystem menu: shown when a system other than the one on screen has a view."
   def subsystem_menu(assigns) do
+    assigns =
+      update(
+        assigns,
+        :path,
+        &(&1 || fn name -> SystemNav.view_path(assigns.entry.address, name) end)
+      )
+
     ~H"""
-    <div :if={menu?(@entry)} id="subsystem-menu" class="dropdown">
+    <div :if={menu?(@entry, @local_name)} id="subsystem-menu" class="dropdown">
       <div
         tabindex="0"
         role="button"
@@ -130,7 +143,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         aria-label={"Switch subsystem of " <> @entry.local_name}
         class="btn btn-xs border-line bg-transparent font-mono font-normal"
       >
-        <.icon name="hero-squares-2x2-micro" class="size-3.5 text-muted" />
+        <.system_icon nodes={@nodes} class="size-3.5 text-muted" />
         {label(@entry.address, @local_name)}
         <.icon name="hero-chevron-down-micro" class="size-3.5 text-muted" />
       </div>
@@ -144,7 +157,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
             <.link
               id={"subsystem-" <> dom_id(member.key)}
               role="menuitem"
-              navigate={SystemNav.view_path(@entry.address, member.local_name)}
+              navigate={@path.(member.local_name)}
               aria-current={if(member.local_name == @local_name, do: "page")}
               class={["font-mono", member.local_name == @local_name && "menu-active"]}
               style={indent(member.depth)}
@@ -392,8 +405,10 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
       else: local_name
   end
 
-  defp menu?(nil), do: false
-  defp menu?(entry), do: Enum.count(entry.members, & &1.view?) > 1
+  defp menu?(nil, _local_name), do: false
+
+  defp menu?(entry, local_name),
+    do: Enum.any?(entry.members, &(&1.view? and &1.local_name != local_name))
 
   defp indent(depth), do: "padding-left: #{0.75 + depth}rem"
 

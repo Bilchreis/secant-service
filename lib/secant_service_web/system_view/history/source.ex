@@ -11,6 +11,7 @@ defmodule SecantServiceWeb.SystemView.History.Source do
   sessions its nodes had.
   """
 
+  alias SecantServiceWeb.RecordedSystems
   alias SecantServiceWeb.SessionInterval
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.History
@@ -23,7 +24,9 @@ defmodule SecantServiceWeb.SystemView.History.Source do
   (`SecantServiceWeb.Systems.lacking/2`) or `:no_view`. `away` are the nodes
   without a recording at the time, `{name, :off | :later}`. `ids` are the
   parameters to read, `slots` where their values go. `known` is the page's:
-  the time shown and the readings of `ids` at it. A source may keep more.
+  the time shown and the readings of `ids` at it. `entry` is what the subsystem
+  menu lists then (`SecantServiceWeb.SystemNav.node_entries/5`), nil without
+  any. A source may keep more.
   """
   @type view :: %{
           optional(atom()) => term(),
@@ -33,7 +36,8 @@ defmodule SecantServiceWeb.SystemView.History.Source do
           sys: Context.t() | nil,
           slots: [{String.t(), struct()}],
           ids: [integer()],
-          away: [{String.t(), :off | :later}]
+          away: [{String.t(), :off | :later}],
+          entry: map() | nil
         }
 
   @type opened :: %{
@@ -41,12 +45,23 @@ defmodule SecantServiceWeb.SystemView.History.Source do
           range: History.range(),
           view: view(),
           readings: map(),
-          at: integer()
+          at: integer(),
+          back: RecordedSystems.key()
+        }
+
+  @typedoc """
+  What is known where there is no history: the row to go `back` to in the list
+  of recorded systems, and what the view lacks
+  (`SecantServiceWeb.Systems.lacking/2`).
+  """
+  @type unavailable :: %{
+          optional(:back) => RecordedSystems.key() | nil,
+          optional(:lacking) => list() | nil
         }
 
   @doc "The history that the `params` of an address name, or why there is none."
   @callback open(params :: map()) ::
-              {:ok, opened()} | {:error, status :: atom()} | {:error, atom(), lacking :: list()}
+              {:ok, opened()} | {:error, status :: atom(), unavailable()}
 
   @doc """
   The function that reads the state at a time, run in a task: it holds only
@@ -61,11 +76,11 @@ defmodule SecantServiceWeb.SystemView.History.Source do
   @doc "Whether the `params` of an address lead to this same history."
   @callback covers?(t(), params :: map()) :: boolean()
 
-  @doc "The tracks for an interval: the `range` to draw, and the lanes above it."
-  @callback layout(t(), History.range(), SessionInterval.interval()) :: %{
-              range: History.range(),
-              lanes: list()
-            }
+  @doc "The track to draw for an interval."
+  @callback layout(t(), History.range(), SessionInterval.interval()) :: History.range()
+
+  @doc "The lanes above that track, one per node. Only called while they are shown."
+  @callback lanes(t(), History.range(), SessionInterval.interval()) :: list()
 
   @doc "Subscribes to what changes the link to the live view."
   @callback follow(t()) :: :ok

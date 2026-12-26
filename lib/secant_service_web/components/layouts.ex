@@ -110,20 +110,6 @@ defmodule SecantServiceWeb.Layouts do
             Dashboard
           </.link>
           <.link
-            id="nav-browse"
-            navigate={~p"/browse"}
-            aria-current={@active == :browse && "page"}
-            class={[
-              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-              if(@active == :browse,
-                do: "bg-base-300 text-base-content",
-                else: "text-muted hover:text-base-content hover:bg-base-300/60"
-              )
-            ]}
-          >
-            Recordings
-          </.link>
-          <.link
             id="nav-systems"
             navigate={~p"/systems"}
             aria-current={@active == :systems && "page"}
@@ -136,6 +122,20 @@ defmodule SecantServiceWeb.Layouts do
             ]}
           >
             Systems
+          </.link>
+          <.link
+            id="nav-browse"
+            navigate={~p"/browse"}
+            aria-current={@active == :browse && "page"}
+            class={[
+              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+              if(@active == :browse,
+                do: "bg-base-300 text-base-content",
+                else: "text-muted hover:text-base-content hover:bg-base-300/60"
+              )
+            ]}
+          >
+            Recordings
           </.link>
         </nav>
         <div class="flex-1"></div>
