@@ -62,7 +62,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
     status = generate(parameter(name: "status", module_id: cur.id, datainfo: @status_info))
     _voltage = generate(parameter(name: "value", module_id: volt.id))
 
-    params = %{value: value, target: target}
+    params = %{value: value, target: target, status: status}
     extra = for {p, v, t} <- Keyword.get(opts, :extra, []), do: {Map.fetch!(params, p), v, t}
 
     readings =
@@ -107,6 +107,70 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
   defp wait_shown(view, iso) do
     SecantService.NodeFixtures.eventually(fn -> shown(view) == DateTime.to_iso8601(at(iso)) end)
+  end
+
+  describe "a view with pages" do
+    alias SecantServiceWeb.TestSystems.PowerSupplyPages
+
+    setup do
+      put_env(:systems, [PowerSupplyPages])
+      :ok
+    end
+
+    defp page?(view, key), do: has_element?(view, "#view-page-#{key}:not([hidden])")
+
+    test "keeps the page over scrubbing, and the time and interval over a switch" do
+      node = session()
+      from = "2026-03-02T09:00:00.000Z"
+      to = "2026-03-02T11:00:00.000Z"
+      view = open(node, page: "current", from: from, to: to)
+      assert page?(view, "current")
+      assert has_element?(view, "#history-controls header #view-tab-current[aria-current=page]")
+
+      render_hook(view, "scrub_end", %{"at" => ms("2026-03-02T10:02:00Z")})
+      at = "2026-03-02T10:02:00.000Z"
+      assert_patch(view, history_path(node, at: at, from: from, to: to, page: "current"))
+      render_async(view, 2_000)
+
+      view |> element("#view-tab-voltage") |> render_click()
+      assert_patch(view, history_path(node, at: at, from: from, to: to, page: "voltage"))
+      assert page?(view, "voltage")
+      assert shown(view) == at
+      view |> element("#view-tab-overview") |> render_click()
+      assert_patch(view, history_path(node, at: at, from: from, to: to))
+    end
+
+    test "a switch during playback does not set it back" do
+      node = session()
+      view = open(node, at: "2026-03-02T10:00:00.000Z")
+      render_click(view, "play")
+      playing = :sys.get_state(view.pid).socket.assigns.playing
+      view |> element("#view-tab-current") |> render_click()
+      assert page?(view, "current")
+      assert %{playing: ^playing, wanted: wanted} = :sys.get_state(view.pid).socket.assigns
+      assert wanted == ms("2026-03-02T10:00:00Z")
+
+      render_click(view, "pause")
+      assert_patch(view, history_path(node, at: "2026-03-02T10:00:00.000Z", page: "current"))
+    end
+
+    test "the marks are those of the time shown" do
+      node = session(extra: [{:status, [400, "quench"], "2026-03-02T15:00:00Z"}])
+      view = open(node)
+      assert has_element?(view, "#view-tab-current [data-fault=error]")
+      render_hook(view, "scrub_end", %{"at" => ms("2026-03-02T10:00:00Z")})
+      render_async(view, 2_000)
+      wait_shown(view, "2026-03-02T10:00:00.000Z")
+      refute has_element?(view, "[data-fault]")
+    end
+
+    test "a load of the definitions keeps the page" do
+      node = session()
+      view = open(node, page: "current")
+      send(view.pid, {:system_definitions, 1})
+      {to, _flash} = assert_redirect(view, 1_000)
+      assert to =~ "page=current"
+    end
   end
 
   describe "opening" do
