@@ -22,7 +22,8 @@ defmodule SecantServiceWeb.SystemView.History.Source do
   body, `reason` says why: `{:problems, [text]}`, `{:lacking, lacking}`
   (`SecantServiceWeb.Systems.lacking/2`) or `:no_view`. `away` are the nodes
   without a recording at the time, `{name, :off | :later}`. `ids` are the
-  parameters to read, `slots` where their values go. A source may keep more.
+  parameters to read, `slots` where their values go. `known` is the page's:
+  the time shown and the readings of `ids` at it. A source may keep more.
   """
   @type view :: %{
           optional(atom()) => term(),

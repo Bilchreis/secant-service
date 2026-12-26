@@ -118,13 +118,16 @@ defmodule SecantServiceWeb.SystemView.History do
 
   @doc """
   Reads the last reading of each parameter in `ids` at or before a time:
-  a function of `(ids, ms)`. Tests replace it (`:system_view_history_reader`,
-  which gets the end of that millisecond).
+  a function of `(ids, ms)`. `known` is `{ms, readings}`, the result for the
+  same ids at another time, if there is one. Tests replace it
+  (`:system_view_history_reader`, which gets the end of that millisecond).
   """
-  def reader do
+  def reader(known \\ nil) do
+    known = with {t, readings} <- known, do: {end_of_ms(t), readings}
+
     reader =
       Application.get_env(:secant_service, :system_view_history_reader, fn ids, at ->
-        SecNodes.latest_readings(ids, at: at)
+        SecNodes.latest_readings(ids, at: at, known: known)
       end)
 
     fn ids, t -> reader.(ids, end_of_ms(t)) end

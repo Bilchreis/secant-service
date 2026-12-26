@@ -117,8 +117,8 @@ defmodule SecantServiceWeb.SystemView.History.Session do
       |> pick.()
 
   @impl true
-  def read(_source, %{ids: ids}, t) do
-    reader = History.reader()
+  def read(_source, %{ids: ids} = view, t) do
+    reader = History.reader(view[:known])
     fn -> reader.(ids, t) end
   end
 

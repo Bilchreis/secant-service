@@ -72,7 +72,6 @@ defmodule SecantServiceWeb.SystemView.History.Run do
 
   @impl true
   def read(%{run: run, root: root, path: path}, view, t) do
-    reader = History.reader()
     {candidates, later} = Runs.candidates(run, t)
     %{ids: ids, key: key} = view
 
@@ -83,8 +82,10 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     if chosen != nil and key(chosen) == key do
       away = away(chosen, later)
       off = off(chosen)
+      reader = History.reader(view[:known])
       fn -> {:same, away, off, reader.(ids, t)} end
     else
+      reader = History.reader()
       kept = Map.take(view, [:nodes, :roles])
       span = {run.start, run.end}
 

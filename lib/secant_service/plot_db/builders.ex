@@ -128,9 +128,9 @@ defmodule SecantService.PlotDB.Builders do
   defp last_before(param, from_ms) do
     end_ts = DateTime.from_unix!(trunc(from_ms) - 1, :millisecond)
 
-    param.id
-    |> SecNodes.latest_reading!(%{end_timestamp: end_ts})
-    |> List.wrap()
+    [param.id]
+    |> SecNodes.latest_readings(at: end_ts)
+    |> Map.values()
     |> Storage.value_timestamp_lists()
     |> case do
       {[value | _], _} -> value
@@ -181,27 +181,26 @@ defmodule SecantService.PlotDB.Builders do
     started = SecNodes.parameter_session_started_at(param)
     started_ms = DateTime.to_unix(started, :millisecond)
 
-    case second_reading_ms(param) do
+    case second_reading_ms(param, started) do
       ms when is_integer(ms) and ms < started_ms -> ms
       _ -> started_ms
     end
   end
 
-  # the second distinct timestamp: a reading may be stored twice
-  defp second_reading_ms(param) do
-    first =
-      from r in "readings", where: r.parameter_id == ^param.id, select: min(r.timestamp)
-
+  # the second distinct timestamp, if it is before `started`: a reading may be
+  # stored twice
+  defp second_reading_ms(param, started) do
     query =
       from r in "readings",
-        where: r.parameter_id == ^param.id and r.timestamp > subquery(first),
+        where: r.parameter_id == ^param.id and r.timestamp < ^DateTime.to_naive(started),
+        distinct: true,
         order_by: r.timestamp,
-        limit: 1,
+        limit: 2,
         select: r.timestamp
 
-    case Repo.one(query) do
-      nil -> nil
-      ts -> ts |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:millisecond)
+    case Repo.all(query) do
+      [_first, ts] -> ts |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:millisecond)
+      _ -> nil
     end
   end
 

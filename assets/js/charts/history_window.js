@@ -100,9 +100,9 @@ export const HistoryWindow = {
       // no readings to fetch: the activity strip may still be thinned there
       this._fetchActivityWindow(visible);
       this._windowReq++; // a reply still on its way is outdated
-      // beyond the readings with no detail to drop: nothing to redraw (a
-      // following plot gets here on every cursor move there)
-      if (outside && this._detail == null && this._detailState == null) return;
+      // no detail to drop: nothing to redraw (a following plot gets here on
+      // every cursor move)
+      if (this._detail == null && this._detailState == null) return;
       this._detail = null;
       this._detailState = null;
       this._bandCache = null;
