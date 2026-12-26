@@ -321,6 +321,32 @@ enum.
 Here the valves are the members of the struct parameter `target`; each
 click writes one member.
 
+A large drawing can be fitted to the screen. Put it in a frame with the class
+`sv-fit`, as its only child, and give the frame the width of the view box:
+
+```elixir
+<div class="sv-fit" style="--sv-drawing-w: 1750px">
+  <svg viewBox="0 0 1750 920" style="width: 100%">
+    …
+  </svg>
+</div>
+```
+
+The page then makes the whole drawing visible below its header without
+scrolling, and shows a switch between **Fit** and **100 %**, which is one
+unit of the view box per pixel. On a phone the drawing starts at 100 % and
+scrolls in its frame. An own `max-width` keeps a small drawing small when
+fitted. If the view box depends on the setup, so must the width.
+
+- Draw for a full screen of 2560 × 1440. With a ratio of about 1.9:1 the
+  drawing fills the window there; smaller screens show it smaller.
+- Text of 12 units is about 8 px high on a laptop. Do not go below that.
+- The height allows for 26 px of padding and border around the drawing
+  (12 px and 1 px on each side). A frame with more needs a little scrolling.
+- What follows the drawing in the body is below the fold.
+
+A view without such a frame keeps its size.
+
 ## Setups that vary
 
 A setup rarely has everything its schema allows. The level a view declares a
@@ -368,20 +394,22 @@ defmodule HZB.Systems.BatterySlot do
   def body(assigns) do
     ~H"""
     <div id="slot-body" class="grid gap-4">
-      <svg viewBox="0 0 260 90" class="w-full max-w-xl">
-        <rect x="100" y="20" width="60" height="50" rx="4" fill="none" stroke="currentColor" />
-        <.sv_svg_text sys={@sys} role="potentiostat" param="value" x="106" y="48" font-size="9" />
-        <.sv_part sys={@sys} role="temperature" svg>
-          <path d="M 60 45 h 40" fill="none" stroke="currentColor" />
-          <circle cx="45" cy="45" r="15" fill="none" stroke="currentColor" />
-          <.sv_svg_text sys={@sys} role="temperature.sensor" param="value" x="20" y="80" font-size="9" />
-        </.sv_part>
-        <.sv_part sys={@sys} role="pressure" svg>
-          <path d="M 160 45 h 40" fill="none" stroke="currentColor" />
-          <circle cx="215" cy="45" r="15" fill="none" stroke="currentColor" />
-          <.sv_svg_text sys={@sys} role="pressure" param="value" x="200" y="80" font-size="9" />
-        </.sv_part>
-      </svg>
+      <div class="sv-fit" style="--sv-drawing-w: 260px">
+        <svg viewBox="0 0 260 90" class="w-full max-w-xl">
+          <rect x="100" y="20" width="60" height="50" rx="4" fill="none" stroke="currentColor" />
+          <.sv_svg_text sys={@sys} role="potentiostat" param="value" x="106" y="48" font-size="9" />
+          <.sv_part sys={@sys} role="temperature" svg>
+            <path d="M 60 45 h 40" fill="none" stroke="currentColor" />
+            <circle cx="45" cy="45" r="15" fill="none" stroke="currentColor" />
+            <.sv_svg_text sys={@sys} role="temperature.sensor" param="value" x="20" y="80" font-size="9" />
+          </.sv_part>
+          <.sv_part sys={@sys} role="pressure" svg>
+            <path d="M 160 45 h 40" fill="none" stroke="currentColor" />
+            <circle cx="215" cy="45" r="15" fill="none" stroke="currentColor" />
+            <.sv_svg_text sys={@sys} role="pressure" param="value" x="200" y="80" font-size="9" />
+          </.sv_part>
+        </svg>
+      </div>
       <.sv_input sys={@sys} role="temperature.heater" param="target" />
       <.stop_button sys={@sys} role="potentiostat" />
     </div>

@@ -115,6 +115,8 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       view = open(node)
 
       assert has_element?(view, "#history-body #sv-body")
+      assert has_element?(view, "#history-controls[phx-hook=ViewBars] #view-scale-fit")
+      assert has_element?(view, "#history-controls #view-fullscreen")
       assert has_element?(view, "#sv-current", "16.0")
       # the session has a voltage module but no power one
       assert has_element?(view, "#sv-voltage-part")

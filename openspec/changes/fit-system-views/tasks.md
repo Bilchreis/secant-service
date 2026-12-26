@@ -5,7 +5,7 @@ Tests run with `mix test`. LiveView tests see the markup only; what CSS, hooks a
 ## 1. Choices of the browser
 
 - [ ] 1.1 Add `assets/js/view_prefs.mjs`: the choice in effect from the stored one and the window's width, changing and storing it, and following a breakpoint without a choice; add its test to the `node --test` list in `.github/workflows/ci.yml` and verify that it passes, with cases for an unknown stored value, storage that throws, and the first change on a window with each default
-- [ ] 1.2 Set both attributes in the root layout's inline script before the first paint, guarded and with known values only; verify with a test that compares keys, values and breakpoints with the module
+- [ ] 1.2 Define the choices and set both attributes in the root layout's inline script before the first paint, guarded and with known values only; verify with a node test that runs the script and compares the outcome with the module's
 - [ ] 1.3 Add the `ViewChoice` hook for the buttons; verify in 6.2 that the first click acts and the `aria` state is right after updates
 
 ## 2. The rail
@@ -35,7 +35,7 @@ Tests run with `mix test`. LiveView tests see the markup only; what CSS, hooks a
 
 ## 6. Checks
 
-- [ ] 6.1 With a script in a browser, at 2560 × 1305, 1920 × 945, 1536 × 730 and 375 × 700: measure the bottom edge of the drawing, its scale (`getScreenCTM`) and that the page does not scroll sideways, for a large drawing, a small one with a largest width and a body without a drawing, live and historical, fitted and at 100 %; compare with the table in design.md and look at screenshots in light and dark
+- [ ] 6.1 With a script in a browser, at 2560 × 1305, 1920 × 945, 1536 × 730, 1280 × 720 and 375 × 700: measure the bottom edge of the drawing, its scale (`getScreenCTM`) and that the page does not scroll sideways, for a large drawing, a small one with a largest width and a body without a drawing, live and historical, fitted and at 100 %; compare with the table in design.md and look at screenshots in light and dark
 - [ ] 6.2 In the same browser: the first click on each button, `aria` state after updates, an open list of nodes while tabs move, the scroll position over a change of systems, the phone's rail with Escape and a tap beside it, a half-typed target over a change of size, keyboard use, fullscreen over a change of systems and to the dashboard, and no jump on a reload
 - [ ] 6.3 Run `mix precommit` and fix what it reports
 
