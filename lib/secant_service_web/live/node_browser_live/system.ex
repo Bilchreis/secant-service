@@ -412,14 +412,32 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp live_path(live, nil), do: live
   defp live_path(live, page), do: live <> "?" <> URI.encode_query(page: page)
 
+  # the assembled history of a system, with the page if it is the one on screen
+  defp distributed_path(root, params, shown, page) do
+    page = if root == params["local_name"], do: page
+    SystemNav.history_path(root, [at: History.iso(shown)] ++ Pages.query(page))
+  end
+
   defp lanes_query(nil), do: []
   defp lanes_query(_lanes), do: [nodes: "open"]
 
-  # The history of another system at the time on screen. The interval can be
-  # ahead of that, while a read is on its way: it would move the time.
-  defp subsystem_path(page, shown, interval, lanes) do
+  # The same for the time on screen. The interval can be ahead of that, while
+  # a read is on its way: it would move the time.
+  defp shown_query(shown, interval, lanes) do
     interval = if SessionInterval.member?(interval, shown), do: interval
-    query = state_query(shown, interval, lanes)
+    state_query(shown, interval, lanes)
+  end
+
+  # Of the tabs: the time asked for, unless it plays, where that runs ahead of
+  # what was on screen when a tab was chosen.
+  defp tabs_query(nil, _shown, wanted, interval, lanes), do: state_query(wanted, interval, lanes)
+
+  defp tabs_query(_playing, shown, _wanted, interval, lanes),
+    do: shown_query(shown, interval, lanes)
+
+  # the history of another system at the time on screen
+  defp subsystem_path(page, shown, interval, lanes) do
+    query = shown_query(shown, interval, lanes)
     key = if page["path"], do: "path", else: "local_name"
     fn name -> page |> Map.put(key, name) |> page_path(query) end
   end
@@ -518,7 +536,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                     <.link
                       :for={{root, nodes} <- @source.roots}
                       data-open-distributed={root}
-                      navigate={SystemNav.history_path(root, at: History.iso(@shown))}
+                      navigate={distributed_path(root, @params, @shown, @wanted_page)}
                       class="btn btn-xs btn-primary btn-outline shrink-0"
                       title="Other nodes provided parts of this system: open its history with all of them"
                     >
@@ -541,7 +559,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   sys={@sys}
                   wanted={@wanted_page}
                   base={page_path(@params)}
-                  query={state_query(@wanted, @interval, @lanes)}
+                  query={tabs_query(@playing, @shown, @wanted, @interval, @lanes)}
                 />
               </header>
 

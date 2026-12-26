@@ -223,6 +223,19 @@ defmodule SecantServiceWeb.SystemView.PagesTest do
       refute update =~ "page-counter"
     end
 
+    test "a fault: not the tab of another that stays", %{page: page} do
+      sys = put(page.sys, "voltage", "status", {:warning, "warm"})
+      page = %{page | sys: %{sys | reads: Map.put(sys.reads, "voltage", ~w(value status))}}
+
+      {update, first} =
+        sent(page, %{page | sys: put(page.sys, "current", "status", {:error, "x"})})
+
+      assert first =~ "Warning: voltage"
+      assert update =~ "Error: current"
+      refute update =~ "Warning"
+      refute update =~ "triangle"
+    end
+
     test "a switch: which page and tab, and no body", %{page: page} do
       {update, _first} = sent(page, %{page | wanted: "voltage"})
       assert update =~ "hidden"

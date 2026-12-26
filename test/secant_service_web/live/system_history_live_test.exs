@@ -667,6 +667,28 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       assert wanted.() > start
     end
 
+    test "tabs lead to the time on screen while playing, not to one still being read" do
+      put_env(:systems, [SecantServiceWeb.TestSystems.PowerSupplyPages])
+      agent = clock()
+      node = session()
+      view = open(node, at: "2026-03-02T09:00:00Z")
+      wait_shown(view, "2026-03-02T09:00:00.000Z")
+      put_env(:system_view_history_reader, gated_reader(self()))
+      view |> element("#history-play") |> render_click()
+      advance_clock(agent, 30_000)
+      tick(view)
+      assert_receive {:read_started, reader, _}, 2_000
+
+      to = history_path(node, at: "2026-03-02T09:00:00.000Z", page: "current")
+      assert has_element?(view, "#view-tab-current[href='#{to}']")
+      send(reader, :release)
+      # that was the read at the start of playback; now that of the tick
+      assert_receive {:read_started, reader, _}, 2_000
+      send(reader, :release)
+      wait_shown(view, "2026-03-02T09:30:00.000Z")
+      assert has_element?(view, "#view-tab-current[href*='09%3A30%3A00']")
+    end
+
     test "slow reads while playing still move the view forward" do
       agent = clock()
       node = session()

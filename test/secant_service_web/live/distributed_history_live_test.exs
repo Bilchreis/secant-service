@@ -818,6 +818,15 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
       # with the nodes that belong to it
       assert has_element?(view, "[data-open-distributed] [data-nodes='2']")
 
+      # the page goes along to the same system, not to the one it is a part of
+      for {name, page} <- [{@root, "&page=x"}, {"axis", ""}] do
+        path = "/browse/node/#{a.uuid}/systems/#{name}?#{encode(at: "18:10")}&page=x"
+        {:ok, view, _html} = live(build_conn(), path)
+        render_async(view, 2_000)
+        to = history_path([at: "18:10"], @root) <> page
+        assert has_element?(view, ~s([data-open-distributed][href="#{to}"]))
+      end
+
       # a session's history marks no role, also in a gap
       refute has_element?(view, "[data-offline]")
     end

@@ -52,7 +52,7 @@ A chart that starts on a hidden page has no size. The time chart loads and trims
 
 A patch can also bring the address of another system, with the browser's back button. The live view then opens it anew, as the historical view does.
 
-In the historical view the tabs carry time, interval and lanes. While it plays nothing but the page is taken from an address, so a switch does not throw playback back. An address without a time is one of the end, also when back brings it.
+In the historical view the tabs carry time, interval and lanes, during playback the time on screen. While it plays nothing but the page is taken from an address, so a switch does not throw playback back. An address without a time is one of the end, also when back brings it.
 
 ### Tabs in the header's second row
 

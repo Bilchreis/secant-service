@@ -65,6 +65,8 @@ defmodule SecantServiceWeb.SystemView.Pages do
   error. The status of a role whose node is not connected does not count.
   """
   @spec faults([page()], SystemView.Context.t()) :: %{String.t() => fault()}
+  def faults([], _sys), do: %{}
+
   def faults(pages, sys) do
     states =
       for {role, params} <- sys.reads,

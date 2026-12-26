@@ -171,5 +171,10 @@ defmodule SecantServiceWeb.SystemViewPagesLiveTest do
       view = open(ctx)
       assert {:error, {:live_redirect, %{to: ^to}}} = render_patch(view, to)
     end
+
+    # a query names no system
+    view = open(ctx, "?path=other")
+    render_patch(view, ctx.path <> "?path=other&page=current")
+    assert shown?(view, "current")
   end
 end

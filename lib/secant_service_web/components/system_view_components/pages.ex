@@ -29,27 +29,28 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
         visible = Pages.visible(a.pages, a.sys)
 
         tabbed = if match?([_, _ | _], visible), do: visible, else: []
+        faults = Pages.faults(tabbed, a.sys)
 
         %{
-          tabs: Enum.map(tabbed, &{&1.key, &1.title}),
+          # with its fault, so that a new one sends its tab only
+          tabs: Enum.map(tabbed, &{&1.key, &1.title, faults[&1.key]}),
           first: hd(visible).key,
-          current: Pages.current(visible, a.wanted),
-          faults: Pages.faults(tabbed, a.sys)
+          current: Pages.current(visible, a.wanted)
         }
       end)
 
     ~H"""
     <nav :if={@tabs != []} id="view-tabs" class="sv-tabs" aria-label="Pages">
       <.link
-        :for={{key, title} <- @tabs}
+        :for={{key, title, fault} <- @tabs}
         :key={key}
         id={"view-tab-" <> key}
         patch={address(@base, @query, key != @first && key)}
         aria-current={key == @current && "page"}
-        title={fault_title(@faults[key])}
+        title={fault_title(fault)}
         class="sv-tab"
       >
-        {title}<.fault_mark :if={@faults[key]} state={@faults[key].state} />
+        {title}<.fault_mark :if={fault} state={fault.state} />
       </.link>
     </nav>
     """

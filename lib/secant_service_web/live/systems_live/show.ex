@@ -97,13 +97,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantServiceWeb.ValueFreshness
 
   @impl true
-  def mount(%{"path" => path} = params, _session, socket),
-    do: mount_system(DistributedSystems.address(), path, params, socket)
+  def mount(params, _session, socket) do
+    {address, local_name} = named(socket.assigns.live_action, params)
 
-  def mount(%{"node" => address, "local_name" => local_name} = params, _session, socket),
-    do: mount_system(address, local_name, params, socket)
-
-  defp mount_system(address, local_name, params, socket) do
     socket =
       socket
       |> assign(:page_title, local_name)
@@ -170,11 +166,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   def handle_params(params, _uri, socket) do
     page = Pages.wanted(params)
 
-    {address, local_name} =
-      case params do
-        %{"path" => path} -> {DistributedSystems.address(), path}
-        %{"node" => address, "local_name" => local_name} -> {address, local_name}
-      end
+    {address, local_name} = named(socket.assigns.live_action, params)
 
     if {address, local_name} == {socket.assigns.address, socket.assigns.local_name} do
       {:noreply, assign(socket, :wanted_page, page)}
@@ -183,6 +175,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       {:noreply, push_navigate(socket, to: to, replace: true)}
     end
   end
+
+  # the system that the route names, whatever a query adds
+  defp named(:distributed, %{"path" => path}), do: {DistributedSystems.address(), path}
+  defp named(_show, %{"node" => address, "local_name" => name}), do: {address, name}
 
   # Subscribe before taking the snapshot so no update falls in between.
   defp subscribe(node_id) do
