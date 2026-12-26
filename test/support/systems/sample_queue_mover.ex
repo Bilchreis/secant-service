@@ -24,7 +24,7 @@ defmodule SecantServiceWeb.TestSystems.SampleQueue.Mover do
      socket
      |> assign(:id, id)
      |> assign(:sys, sys)
-     |> assign(:enabled, sys.mode == :live and sys.writable?)
+     |> assign(:enabled, Widgets.writable?(sys, @role))
      |> assign(:run, sys.writes[target])
      |> assign(:invalid, get_in(sys.drafts, [target, :error]))}
   end

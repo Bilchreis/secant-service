@@ -356,6 +356,14 @@ defmodule SecantServiceWeb.Systems.BuildTest do
          end, nil},
         {"view(0) must return",
          fn d, r ->
+           view_definition(
+             d,
+             r,
+             "%SecantServiceWeb.SystemView{expected: [\"current\"], body: &Function.identity/1}"
+           )
+         end, nil},
+        {"view(0) must return",
+         fn d, r ->
            view_definition(d, r, "%SecantServiceWeb.SystemView{required: %{}, body: nil}")
          end, nil},
         {"view(0) failed", fn d, r -> view_definition(d, r, "raise(\"boom\")") end, nil}
@@ -407,6 +415,46 @@ defmodule SecantServiceWeb.Systems.BuildTest do
 
       assert {:ok, %{definitions: definitions}} = load(dir)
       assert Enum.sort(definitions) == Enum.sort([with_view, without])
+    end
+
+    test "a view matches from the directory with and without `expected`", %{tmp_dir: dir} do
+      %{definition: plain} = definition(dir, view: "hi", system: "Plain")
+      %{definition: expecting} = definition(dir, view: "hi", system: "Expecting")
+      file = Enum.find(Path.wildcard(dir <> "/*.ex"), &(File.read!(&1) =~ inspect(expecting)))
+      source = File.read!(file)
+
+      with_expected =
+        String.replace(source, "SystemView{", ~s(SystemView{expected: %{"t" => []}, ))
+
+      assert with_expected != source
+      File.write!(file, with_expected)
+      assert {:ok, _} = load(dir)
+
+      node = %{
+        custom_properties: %{
+          "systems" => %{
+            "a" => %{"system" => "Plain:0", "modules" => %{"current" => "m"}},
+            "b" => %{"system" => "Expecting:0", "modules" => %{"current" => "m"}}
+          }
+        },
+        modules: [%{name: "m", parameters: [%{name: "value"}], commands: []}]
+      }
+
+      previous = Application.fetch_env(:secant_service, :systems)
+      Application.put_env(:secant_service, :systems, [plain, expecting])
+
+      on_exit(fn ->
+        case previous do
+          {:ok, value} -> Application.put_env(:secant_service, :systems, value)
+          :error -> Application.delete_env(:secant_service, :systems)
+        end
+      end)
+
+      assert %{"a" => %{absent: none}, "b" => %{absent: absent}} =
+               SecantServiceWeb.Systems.views(node)
+
+      assert none == %{}
+      assert absent == %{"t" => :expected}
     end
   end
 

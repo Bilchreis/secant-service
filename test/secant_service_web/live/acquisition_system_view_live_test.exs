@@ -348,6 +348,88 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       assert_push_event(view, "xy-add-" <> ^xy_id, %{series: [%{points: [[5.5, 6.6]]}]}, 2_000)
     end
 
+    test "in a system over two nodes, a cycle goes to the plots of its node", %{conn: conn} do
+      [a, b] = [unique_node_id(), unique_node_id()]
+
+      # both have the modules; A provides `u` and `i`, B only `other`
+      [uuid_a, uuid_b] =
+        for {id, roles} <- [{a, %{u: "queue_u", i: "queue_i"}}, {b, %{other: "queue_u"}}] do
+          raw = live_acq_system_description(id, :incremental)
+          systems = %{acq_shared: %{raw.systems.acq1 | modules: roles}}
+          connect_node(id, %{raw | systems: systems})
+          assert_receive {:node_services_ready, ^id, uuid}, 5_000
+          uuid
+        end
+
+      eventually(fn ->
+        Enum.any?(SecantServiceWeb.DistributedSystems.list(), &(length(&1.contributors) == 2))
+      end)
+
+      now = DateTime.utc_now()
+      now_s = DateTime.to_unix(now, :microsecond) / 1_000_000
+
+      cycles =
+        for uuid <- [uuid_a, uuid_b], into: %{} do
+          cycle =
+            SecNodes.record_acquisition_cycle!(%{
+              id: Ecto.UUID.generate(),
+              sec_node_id: uuid,
+              controller: "queue",
+              started_at: DateTime.add(now, -5, :second),
+              acquisition: now_s - 5.0,
+              sample_count: 2,
+              state: :open
+            })
+
+          store_chunk(cycle.id, "t", 0, [0.0, 1.0], now_s - 5.0)
+          store_chunk(cycle.id, "u", 0, [0.1, 0.2], now_s - 5.0)
+          store_chunk(cycle.id, "i", 0, [1.0, 2.0], now_s - 5.0)
+          {uuid, cycle.id}
+        end
+
+      # A is slow while the page opens: its plots are those of an acquisition all the same
+      [{slow, _}] = Registry.lookup(Registry.NodeValues, a)
+      :sys.suspend(slow)
+      {:ok, view, _html} = live(conn, ~p"/distributed/acq_shared")
+      :sys.resume(slow)
+      render_async(view, 6_000)
+      plot_id = Widgets.plot_id(uuid_a, "u")
+      assert has_element?(view, ~s([id="#{plot_id}-source-acquisition"][aria-pressed="true"]))
+
+      broadcast = fn uuid ->
+        Phoenix.PubSub.broadcast(
+          SecantService.PubSub,
+          Topics.acquisition_cycles(uuid),
+          {:acquisition_cycle, uuid, cycles[uuid]}
+        )
+
+        render_async(view, 2_000)
+      end
+
+      xy_id = Widgets.xy_plot_id(sys(view), "u", "i")
+      assert points(xy_ready(view, xy_id)) == [[0.1, 1.0], [0.2, 2.0]]
+
+      broadcast.(uuid_b)
+      refute_push_event(view, "replace-chart-data-" <> plot_id, _, 50)
+      refute_push_event(view, "xy-data-" <> xy_id, _, 50)
+
+      store_chunk(cycles[uuid_a], "t", 2, [2.0], now_s - 5.0)
+      store_chunk(cycles[uuid_a], "u", 2, [0.3], now_s - 5.0)
+      store_chunk(cycles[uuid_a], "i", 2, [3.0], now_s - 5.0)
+      broadcast.(uuid_a)
+
+      assert_push_event(
+        view,
+        "replace-chart-data-" <> ^plot_id,
+        %{seriesUpdates: [%{seriesIndex: 0, data: data}]},
+        2_000
+      )
+
+      assert Enum.map(data, &Enum.at(&1, 1)) == [0.1, 0.2, 0.3]
+      assert_push_event(view, "xy-data-" <> ^xy_id, refreshed, 2_000)
+      assert points(refreshed) == [[0.1, 1.0], [0.2, 2.0], [0.3, 3.0]]
+    end
+
     test "end-of-cycle controller in live system view shows no toggle on sv_plot or sv_xy_plot",
          %{
            conn: conn

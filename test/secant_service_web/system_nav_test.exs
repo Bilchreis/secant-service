@@ -197,6 +197,21 @@ defmodule SecantServiceWeb.SystemNavTest do
       assert length(SystemNav.tabs(entries, nil)) == 4
     end
 
+    test "a distributed system has a tab of its own, whatever a node is called" do
+      entries = [
+        entry("distributed", "2 nodes", "hotel", 3),
+        entry("distributed", "2 nodes", "magnet", 3),
+        entry("a:1", "2 nodes", "hotel", 3)
+      ]
+
+      tabs = SystemNav.tabs(entries, "distributed")
+      assert Enum.map(tabs, &length(&1.members)) == [1, 1, 1]
+
+      # the key stays when it gains or loses a node
+      [tab] = SystemNav.tabs([entry("distributed", "3 nodes", "magnet", 3)], nil)
+      assert tab.key in Enum.map(tabs, & &1.key)
+    end
+
     test "two systems of one equipment id have two tabs" do
       entries = [entry("a:1", "lab", "gas", 3), entry("a:1", "lab", "reactor", 2)]
       assert tab_names(SystemNav.tabs(entries, nil)) == ~w(gas reactor)

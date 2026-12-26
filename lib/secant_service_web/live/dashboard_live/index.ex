@@ -12,7 +12,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   alias SecantService.Topics
   alias SecantServiceWeb.DashboardComponents
+  alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.SECoPComponents
+  alias SecantServiceWeb.SystemNav
   require Logger
 
   alias SecantClient.NodeStatem
@@ -71,6 +73,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.schemata())
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
     end
 
     model = Model.get_initial_model()
@@ -167,7 +170,15 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     do: assign(socket, :schemata, SecantService.Schemata.load(node.schemata))
 
   defp systems_for(nil),
-    do: %{uuid: nil, bindings: %{}, matches: %{}, shown: MapSet.new(), tree: [], view_paths: %{}}
+    do: %{
+      uuid: nil,
+      bindings: %{},
+      matches: %{},
+      shown: MapSet.new(),
+      tree: [],
+      view_paths: %{},
+      distributed: []
+    }
 
   defp systems_for(node) do
     bindings = SecantService.Systems.bindings(node)
@@ -178,14 +189,47 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       bindings: bindings,
       matches: matches,
       shown: SecantServiceWeb.Systems.shown_parameters(matches),
-      tree: SecantService.Systems.tree(node),
-      view_paths:
-        for(
-          {local_name, _match} <- SecantServiceWeb.Systems.views(node),
-          into: %{},
-          do: {local_name, ~p"/systems/#{"#{node.host}:#{node.port}"}/#{local_name}"}
-        )
+      tree: SecantService.Systems.tree(node)
     }
+    |> put_view_links(node)
+  end
+
+  # Where the systems of the node have a view: at the node, or for one that is
+  # only a part of a distributed system, in that. `distributed` are the
+  # assembled systems the node contributes to, with nil for one without a view.
+  defp put_view_links(systems, node) do
+    address = "#{node.host}:#{node.port}"
+    list = DistributedSystems.list()
+    assembled = DistributedSystems.assembled(list, address, node)
+
+    own =
+      for {local_name, _match} <- SecantServiceWeb.Systems.views(node),
+          not is_map_key(assembled, local_name),
+          into: %{},
+          do: {local_name, SystemNav.view_path(address, local_name)}
+
+    listed = Enum.filter(list, &({address, &1.root} in DistributedSystems.hidden([&1])))
+
+    viewable =
+      for %{rows: rows} <- listed, %{view?: true, local_name: path} <- rows, into: MapSet.new() do
+        path
+      end
+
+    moved =
+      for {local_name, path} <- assembled,
+          path in viewable,
+          into: %{},
+          do: {local_name, SystemNav.view_path(DistributedSystems.address(), path)}
+
+    systems
+    |> Map.put(:view_paths, Map.merge(own, moved))
+    |> Map.put(
+      :distributed,
+      for(
+        %{root: root, entry: entry} <- listed,
+        do: %{root: root, path: entry && SystemNav.view_path(entry.address, entry.target)}
+      )
+    )
   end
 
   # The plotted parameter may be gone after a description change.
@@ -368,6 +412,13 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         {:noreply, socket}
     end
   end
+
+  # only the links: the node's description is the same
+  def handle_info(:distributed_systems, %{assigns: %{current_node: %{} = node}} = socket),
+    do: {:noreply, assign(socket, :systems, put_view_links(socket.assigns.systems, node))}
+
+  # no node on screen, or its services are still starting
+  def handle_info(:distributed_systems, socket), do: {:noreply, socket}
 
   def handle_info({:node_services_stopped, _node_id}, socket) do
     # They may be about to start again (see :node_closed for a node that is

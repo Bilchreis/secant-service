@@ -10,19 +10,25 @@ defmodule SecantServiceWeb.SystemNav do
   name (`SecantService.NodeGroups`), so the same system on several nodes of
   one equipment id shares a tab. Everything here is pure.
   """
+  use SecantServiceWeb, :verified_routes
+
   alias SecantService.NodeGroups
   alias SecantService.Systems
+  alias SecantServiceWeb.DistributedSystems
 
   @doc """
   The systems of `node` in the order of the Systems page: each subsystem after
   its container, with the local names of the systems containing it
   (`ancestors`, outermost first), its number of subsystems and whether
   `views` (`%{local_name => match}`) has a view for it. A subsystem reached a
-  second time (shared, or a cycle) is listed once, where first reached.
+  second time (shared, or a cycle) is listed once, where first reached. The
+  top-level systems named in `parts`, a node's parts of distributed systems,
+  come last, so what they share with a system of the node's own is listed
+  there.
   """
-  def rows(node, views) do
+  def rows(node, views, parts \\ []) do
     node
-    |> Systems.tree()
+    |> Systems.tree(parts)
     |> flatten([])
     |> Enum.map(&Map.put(&1, :view?, is_map_key(views, &1.local_name)))
   end
@@ -60,10 +66,11 @@ defmodule SecantServiceWeb.SystemNav do
   first subsystem with one. `members` are the system and its subsystems in
   row order, keeping those with a view or with a subsystem that has one.
   `module_count` counts the distinct modules bound by the system and its
-  subsystems at any depth. `connection` is the node's `connection/2`.
+  subsystems at any depth. `connection` is the node's `connection/2`, and
+  `parts` as for `rows/3`.
   """
-  def node_entries(address, node, views, connection) do
-    rows = rows(node, views)
+  def node_entries(address, node, views, connection, parts \\ []) do
+    rows = rows(node, views, parts)
     needed = needed(rows)
 
     module_names =
@@ -134,7 +141,7 @@ defmodule SecantServiceWeb.SystemNav do
   The tabs for the entries of all nodes, with the node at `address` on screen:
   groups as from `SecantService.NodeGroups.group/3`, keyed by equipment id (or
   node) and local name. A tab stands for its `shown` entry and opens its
-  `primary` one.
+  `primary` one. Distributed systems are no node's, and are not grouped.
 
   The shown entry with most modules comes first, then by equipment id (or
   address without one), then by local name in natural order. None of these
@@ -142,10 +149,17 @@ defmodule SecantServiceWeb.SystemNav do
   """
   def tabs(entries, address) do
     entries
-    |> NodeGroups.group(address, &{NodeGroups.key(&1), &1.local_name})
-    |> Enum.sort_by(fn %{shown: entry} ->
-      {-entry.module_count, NodeGroups.sort_name(entry), Systems.natural_key(entry.local_name)}
+    |> NodeGroups.group(address, &{group_key(&1), &1.local_name})
+    |> Enum.sort_by(fn %{key: {{_kind, name}, local_name}, shown: entry} ->
+      {-entry.module_count, name, Systems.natural_key(local_name)}
     end)
+  end
+
+  # the equipment id of a distributed system's entry is the number of its nodes
+  defp group_key(entry) do
+    if entry.address == DistributedSystems.address(),
+      do: {:node, entry.address},
+      else: NodeGroups.key(entry)
   end
 
   @doc "The entry whose members include the system `local_name` of the node at `address`, or nil."
@@ -175,6 +189,23 @@ defmodule SecantServiceWeb.SystemNav do
 
   @doc "Sets the node's `connection/2` on its entries."
   def put_connection(entries, connection), do: Enum.map(entries, &Map.merge(&1, connection))
+
+  @doc """
+  The page of the live view of the system `local_name` of the node at
+  `address`, or of the distributed system at that path for
+  `SecantServiceWeb.DistributedSystems.address/0`. The one place that knows.
+  """
+  def view_path(address, local_name) do
+    if address == DistributedSystems.address(),
+      do: ~p"/distributed/#{local_name}",
+      else: ~p"/systems/#{address}/#{local_name}"
+  end
+
+  @doc """
+  The page of the history of the distributed system at `path`, with `query`
+  (`at`, `from`, `to`).
+  """
+  def history_path(path, query \\ []), do: ~p"/distributed/#{path}/history?#{query}"
 
   @doc "The key of a system, unique across nodes: `address/local_name`."
   def key(address, local_name), do: address <> "/" <> local_name

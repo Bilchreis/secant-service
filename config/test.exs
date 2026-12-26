@@ -62,5 +62,9 @@ config :secant_service, systems_poll_ms: false
 # Tests drive orphan finalisation sweeps directly: no background timer
 config :secant_service, acquisition_finaliser_sweep_interval: false
 
+# Only node tests have a database connection for what outlives them (NodeCase)
+config :secant_service, distributed_system_records: nil
+config :secant_service, distributed_system_records_retry: 20
+
 # Schema repositories are served by Req.Test stubs, never fetched
 config :secant_service, schemata_req_options: [plug: {Req.Test, SecantService.Schemata}]

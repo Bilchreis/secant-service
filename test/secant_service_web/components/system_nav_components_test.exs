@@ -111,6 +111,19 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
       assert title.(up) == ["Open on b:3, which is connected"]
       assert title.(down) == ["Open on b:3, which is disconnected too"]
     end
+
+    test "says whether all nodes of a distributed system are there" do
+      hotel = %{gas() | key: "distributed/hotel", address: "distributed", local_name: "hotel"}
+      hotel = %{hotel | target: "hotel", equipment_id: "2 nodes"}
+      tab = "#system-tab-#{id("distributed/hotel")}"
+      d = tabs([hotel], "a:1", nil)
+
+      assert attr(d, tab, "href") == ["/distributed/hotel"]
+      assert attr(d, tab, "title") == ["All nodes connected"]
+
+      assert attr(tabs([%{hotel | online?: false}], "a:1", nil), tab, "title") ==
+               ["Not all nodes are connected"]
+    end
   end
 
   describe "subsystem_menu/1" do

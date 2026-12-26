@@ -18,6 +18,14 @@ defmodule SecantServiceWeb.SystemsLive.Index do
   connection states come from the client's `state_change` messages. It never
   subscribes to values.
 
+  ## Distributed systems
+
+  Systems spread over several nodes (`SecantServiceWeb.DistributedSystems`)
+  come first, assembled, with the nodes they are on; the parts of an
+  assembled one are not listed again with their nodes. One whose parts do not
+  fit together shows why, and its parts stay with the nodes. Remembered ones
+  that no running node declares come last.
+
   ## Subsystems
 
   Subsystems are collapsed under the systems containing them until those are
@@ -26,13 +34,17 @@ defmodule SecantServiceWeb.SystemsLive.Index do
   """
   use SecantServiceWeb, :live_view
 
+  on_mount SecantServiceWeb.SystemsLive.Forget
+
   alias SecantService.Model
   alias SecantService.NodeControl
   alias SecantService.NodeGroups
   alias SecantService.NodeValues
   alias SecantService.Topics
+  alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
+  alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
 
   import SecantServiceWeb.NodeGroupComponents
 
@@ -42,6 +54,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
       Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
     end
 
@@ -114,6 +127,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
   def handle_info({:system_definitions, _generation}, socket),
     do: {:noreply, assign_rows(socket)}
 
+  def handle_info(:distributed_systems, socket), do: {:noreply, assign_rows(socket)}
+
   def handle_info(_message, socket), do: {:noreply, socket}
 
   @impl true
@@ -141,21 +156,39 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  # the nodes that declare systems, with their rows
+  # the distributed systems, and the nodes that declare others, with their rows
   defp assign_rows(socket) do
+    distributed = DistributedSystems.list()
+    hidden = DistributedSystems.hidden(distributed)
+
     members =
       for {node_id, node} <- socket.assigns.nodes,
-          rows = SystemNav.rows(node, Systems.views(node)),
+          address = Topics.node_address(node_id),
+          rows = own_rows(node, address, distributed, hidden),
           rows != [],
           do: %{
             node_id: node_id,
-            address: Topics.node_address(node_id),
+            address: address,
             equipment_id: node.equipment_id,
             uuid: node.uuid,
             rows: rows
           }
 
-    socket |> assign(:members, members) |> assign_groups()
+    {off, distributed} =
+      Enum.split_with(distributed, &(&1.contributors == [] and &1.conflict == nil))
+
+    socket
+    |> assign(members: members, distributed: distributed, off: off)
+    |> assign_groups()
+  end
+
+  # without the parts of assembled systems
+  defp own_rows(node, address, distributed, hidden) do
+    node
+    |> SystemNav.rows(Systems.views(node), DistributedSystems.parts(distributed, address))
+    |> Enum.reject(fn row ->
+      MapSet.member?(hidden, {address, List.first(row.ancestors) || row.local_name})
+    end)
   end
 
   # one section per equipment id, in that order, each showing the chosen node
@@ -176,14 +209,15 @@ defmodule SecantServiceWeb.SystemsLive.Index do
     assign(socket, :groups, groups)
   end
 
-  # names a system of a section, whichever node it shows
-  defp expand_key(group, local_name), do: NodeGroups.dom_id({group.key, local_name})
+  # names a system of the section with the key `section`, whichever node it shows
+  defp expand_key(section, local_name), do: NodeGroups.dom_id({section, local_name})
 
-  defp expanded?(group, local_name, expanded),
-    do: MapSet.member?(expanded, expand_key(group, local_name))
+  defp expanded?(section, local_name, expanded),
+    do: MapSet.member?(expanded, expand_key(section, local_name))
 
   # shown when every system containing it is expanded
-  defp shown?(row, group, expanded), do: Enum.all?(row.ancestors, &expanded?(group, &1, expanded))
+  defp shown?(row, section, expanded),
+    do: Enum.all?(row.ancestors, &expanded?(section, &1, expanded))
 
   @impl true
   def render(assigns) do
@@ -198,7 +232,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         </header>
 
         <div
-          :if={@groups == []}
+          :if={@groups == [] and @distributed == []}
           id="systems-empty"
           class="rounded-box border border-dashed border-line px-6 py-10 text-center"
         >
@@ -211,6 +245,33 @@ defmodule SecantServiceWeb.SystemsLive.Index do
             Go to the dashboard
           </.link>
         </div>
+
+        <section
+          :for={system <- @distributed}
+          id={"systems-distributed-" <> Base.encode16(system.root, case: :lower)}
+          class="rounded-box border border-line bg-base-100"
+        >
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2.5">
+            <span class="font-semibold">{system.root}</span>
+            <span class="text-xs text-muted">distributed</span>
+            <span class="flex-1"></span>
+            <.history_link :if={system.known?} root={system.root} />
+            <Nav.contributors listed={system} />
+          </div>
+          <div :if={system.conflict} class="px-4 py-3">
+            <Nav.conflict conflict={system.conflict} root={system.root} />
+          </div>
+          <div :if={!system.conflict and system.problems ++ system.notices != []} class="px-4 py-3">
+            <Nav.problems problems={system.problems ++ system.notices} />
+          </div>
+          <.system_rows
+            :if={system.problems == []}
+            section={{:node, DistributedSystems.address()}}
+            address={DistributedSystems.address()}
+            rows={system.rows}
+            expanded={@expanded}
+          />
+        </section>
 
         <section
           :for={group <- @groups}
@@ -266,65 +327,118 @@ defmodule SecantServiceWeb.SystemsLive.Index do
               </:item>
             </.member_dropdown>
           </div>
+          <.system_rows
+            section={group.key}
+            address={group.shown.address}
+            rows={group.shown.rows}
+            expanded={@expanded}
+          />
+        </section>
+
+        <section :if={@off != []} id="systems-off" class="rounded-box border border-line bg-base-100">
+          <div class="flex items-baseline gap-2 border-b border-line px-4 py-2.5">
+            <span class="font-semibold">Off</span>
+            <span class="text-xs text-muted">distributed systems without a running node</span>
+          </div>
           <ul class="divide-y divide-line">
             <li
-              :for={row <- group.shown.rows}
-              id={"system-" <> Base.encode16(SystemNav.key(group.shown.address, row.local_name), case: :lower)}
-              data-local-name={row.local_name}
-              hidden={not shown?(row, group, @expanded)}
-              class="flex items-center gap-3 py-2.5 pr-4"
-              style={"padding-left: #{1 + length(row.ancestors) * 1.5}rem"}
+              :for={system <- @off}
+              id={"system-off-" <> Base.encode16(system.root, case: :lower)}
+              class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5"
             >
-              <button
-                :if={row.subsystems > 0}
-                type="button"
-                phx-click="toggle_system"
-                phx-value-key={expand_key(group, row.local_name)}
-                aria-expanded={to_string(expanded?(group, row.local_name, @expanded))}
-                aria-label={"Toggle subsystems of #{row.local_name}"}
-                title={"#{row.subsystems} #{if(row.subsystems == 1, do: "subsystem", else: "subsystems")}"}
-                data-toggle
-                class="btn btn-ghost btn-xs btn-square -ml-1 text-muted"
+              <.link
+                navigate={SystemNav.view_path(DistributedSystems.address(), system.root)}
+                class="link link-hover font-mono font-semibold"
               >
-                <span class={[
-                  "flex transition-transform",
-                  expanded?(group, row.local_name, @expanded) && "rotate-90"
-                ]}>
-                  <.icon name="hero-chevron-right-micro" class="size-4" />
-                </span>
-              </button>
-              <span :if={row.subsystems == 0} class="w-5 -ml-1 shrink-0"></span>
-              <div class="min-w-0 flex-1">
-                <div class="flex flex-wrap items-center gap-2">
-                  <span class="font-mono font-semibold">{row.local_name}</span>
-                  <span class="rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
-                    {row.reference}
-                  </span>
-                  <span :if={row.parent} class="text-xs text-muted" data-parent={row.parent}>
-                    part of <span class="font-mono">{row.parent}</span>
-                  </span>
-                  <span :if={row.subsystems > 0} class="text-xs text-muted">
-                    {row.subsystems} {if(row.subsystems == 1, do: "subsystem", else: "subsystems")}
-                  </span>
-                </div>
-                <p :if={row.description} class="truncate text-sm text-muted">{row.description}</p>
-              </div>
-              <%= if row.view? do %>
-                <.link
-                  navigate={~p"/systems/#{group.shown.address}/#{row.local_name}"}
-                  class="btn btn-sm btn-primary btn-outline"
-                  data-view-link
-                >
-                  Open view <.icon name="hero-arrow-right-micro" class="size-4" />
-                </.link>
-              <% else %>
-                <span class="text-xs text-muted" data-no-view>no view</span>
-              <% end %>
+                {system.root}
+              </.link>
+              <span class="rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
+                {system.reference}
+              </span>
+              <span class="flex-1"></span>
+              <.history_link root={system.root} />
+              <Nav.contributors listed={system} />
             </li>
           </ul>
         </section>
       </div>
     </Layouts.app>
+    """
+  end
+
+  attr :root, :string, required: true
+
+  defp history_link(assigns) do
+    ~H"""
+    <.link navigate={SystemNav.history_path(@root)} data-history={@root} class="btn btn-xs btn-ghost">
+      <.icon name="hero-clock-micro" class="size-4" /> History
+    </.link>
+    """
+  end
+
+  attr :section, :any, required: true, doc: "the key of the section, for what is expanded"
+  attr :address, :string, required: true, doc: "of the node, or `DistributedSystems.address/0`"
+  attr :rows, :list, required: true
+  attr :expanded, :any, required: true
+
+  defp system_rows(assigns) do
+    ~H"""
+    <ul class="divide-y divide-line">
+      <li
+        :for={row <- @rows}
+        id={"system-" <> Base.encode16(SystemNav.key(@address, row.local_name), case: :lower)}
+        data-local-name={row.local_name}
+        hidden={not shown?(row, @section, @expanded)}
+        class="flex items-center gap-3 py-2.5 pr-4"
+        style={"padding-left: #{1 + length(row.ancestors) * 1.5}rem"}
+      >
+        <button
+          :if={row.subsystems > 0}
+          type="button"
+          phx-click="toggle_system"
+          phx-value-key={expand_key(@section, row.local_name)}
+          aria-expanded={to_string(expanded?(@section, row.local_name, @expanded))}
+          aria-label={"Toggle subsystems of #{row.local_name}"}
+          title={"#{row.subsystems} #{if(row.subsystems == 1, do: "subsystem", else: "subsystems")}"}
+          data-toggle
+          class="btn btn-ghost btn-xs btn-square -ml-1 text-muted"
+        >
+          <span class={[
+            "flex transition-transform",
+            expanded?(@section, row.local_name, @expanded) && "rotate-90"
+          ]}>
+            <.icon name="hero-chevron-right-micro" class="size-4" />
+          </span>
+        </button>
+        <span :if={row.subsystems == 0} class="w-5 -ml-1 shrink-0"></span>
+        <div class="min-w-0 flex-1">
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-mono font-semibold">{Nav.label(@address, row.local_name)}</span>
+            <span class="rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
+              {row.reference}
+            </span>
+            <span :if={row.parent} class="text-xs text-muted" data-parent={row.parent}>
+              part of <span class="font-mono">{Nav.label(@address, row.parent)}</span>
+            </span>
+            <span :if={row.subsystems > 0} class="text-xs text-muted">
+              {row.subsystems} {if(row.subsystems == 1, do: "subsystem", else: "subsystems")}
+            </span>
+          </div>
+          <p :if={row.description} class="truncate text-sm text-muted">{row.description}</p>
+        </div>
+        <%= if row.view? do %>
+          <.link
+            navigate={SystemNav.view_path(@address, row.local_name)}
+            class="btn btn-sm btn-primary btn-outline"
+            data-view-link
+          >
+            Open view <.icon name="hero-arrow-right-micro" class="size-4" />
+          </.link>
+        <% else %>
+          <span class="text-xs text-muted" data-no-view>no view</span>
+        <% end %>
+      </li>
+    </ul>
     """
   end
 

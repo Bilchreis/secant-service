@@ -426,7 +426,7 @@ defmodule SecantServiceWeb.Systems.Build do
 
   defp view?(%SecantServiceWeb.SystemView{} = view) do
     is_function(view.body, 1) and
-      Enum.all?([view.required, view.optional, view.commands], &role_paths?/1)
+      Enum.all?([view.required, view.expected, view.optional, view.commands], &role_paths?/1)
   end
 
   defp view?(_view), do: false

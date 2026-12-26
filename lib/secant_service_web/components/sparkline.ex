@@ -69,18 +69,12 @@ defmodule SecantServiceWeb.Components.Sparkline do
   end
 
   def update(%{value_param: value_param} = assigns, socket) do
-    target_param =
-      case assigns[:target_param] do
-        %{datainfo: datainfo} = param -> if ValueFormat.numeric?(datainfo), do: param
-        _ -> nil
-      end
-
-    params =
-      Enum.reject([{"value", value_param}, {"target", target_param}], &(elem(&1, 1) == nil))
-
+    params = [{"value", value_param} | target_series(assigns[:target_param])]
     ids = Enum.map(params, fn {_, p} -> p.id end)
     at = assigns[:at]
-    socket = assign(socket, :height, assigns[:height] || 32)
+
+    socket =
+      assign(socket, height: assigns[:height] || 32, offline: assigns[:offline] || false)
 
     cond do
       socket.assigns[:param_ids] != ids ->
@@ -107,6 +101,11 @@ defmodule SecantServiceWeb.Components.Sparkline do
         {:ok, socket}
     end
   end
+
+  defp target_series(%{datainfo: datainfo} = param),
+    do: if(ValueFormat.numeric?(datainfo), do: [{"target", param}], else: [])
+
+  defp target_series(_none), do: []
 
   # loads the last minutes of a live trend
   defp load(socket) do
@@ -295,6 +294,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
       phx-hook="Sparkline"
       phx-update="ignore"
       data-label={@name}
+      data-offline={@offline}
       data-unit={@unit}
       data-min={elem(@limits, 0)}
       data-max={elem(@limits, 1)}

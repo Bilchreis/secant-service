@@ -15,6 +15,9 @@ Every view comes in two forms, rendered by the same body:
     any recorded session, including one still recording, read-only, at a
     moment chosen on a timeline.
 
+Systems [spread over several nodes](#systems-spread-over-several-nodes) have
+addresses of their own for both.
+
 The *Systems* page (`/systems`) lists the systems of all connected nodes,
 subsystems collapsed under the systems containing them, and links each one
 that has a view. The node headers on the dashboard and in the data browser
@@ -73,11 +76,17 @@ repository holds complete examples.
   * `required`: `%{role_path => [parameter]}`. A system matches the view
     only when each of these roles resolves to a module with all of the
     listed parameters.
-  * `optional`: read when the role resolves and the module has the
-    parameter; otherwise shown as missing.
+  * `expected`: what belongs to a complete system, but the view works
+    without: read when the role resolves and the module has the parameter;
+    an absent role is marked as missing.
+  * `optional`: as `expected`, for what a system may well not have: an
+    absent role is drawn faintly.
   * `commands`: `%{role_path => [command]}`, the commands the body may run.
   * `body`: a function component. Its only assign is `sys`, a
     `SecantServiceWeb.SystemView.Context`.
+
+A role named at several levels has the strictest of them. When to use which
+is under [Setups that vary](#setups-that-vary).
 
 The declarations bound the view: only the declared parameters re-render it,
 the historical view reads only them, and the server accepts writes and
@@ -102,7 +111,8 @@ contains it: give the panel an `at` attr (the subsystem role path, nil for
 the system itself) and pass it on to each widget, which looks up
 `role` under it. Build the panel's declarations with
 `SecantServiceWeb.SystemView.at/2`, and combine the parts of a system with
-`merge/1` and, for a part a setup may lack, `optional/1`.
+`merge/1`; for a part a setup may lack, `expected/1` and `optional/1` weaken
+its declarations to that level.
 
 ```elixir
 def declarations(at) do
@@ -156,12 +166,26 @@ and optionally a member `path`.
 | `sv_xy_plot` | one quantity against another (current against potential), one line per `series`, from the latest change of a `segment`; see below | – |
 | `sv_svg_text` | an SVG `<text>` showing what `sv_value` shows | – |
 | `sv_svg_state` | an SVG group whose state follows a value | toggles a bool or two-member enum |
+| `sv_part` | a piece of the layout or, with `svg`, of a drawing that belongs to a role or subsystem; see [Setups that vary](#setups-that-vary) | – |
 
 Writing widgets are disabled in a historical view, while the node is
 disconnected and for read-only parameters. They show the write's progress
-and the node's reply. A widget whose role, parameter or path does not
-resolve shows itself as missing and never fails the view. Text from the
-node is always rendered as text.
+and the node's reply. A widget whose parameter or path does not resolve
+shows itself as missing, and one of an absent role as a part that is not
+there; neither fails the view. Text from the node is always rendered as
+text.
+
+While a node is disconnected, the widgets of its roles keep the last values
+and mark them, with hatching, an icon and a tooltip; a status loses its
+colour. A value drawn without a widget, and a component's own controls,
+should follow the same rules. Ask per role:
+
+  * `offline?(@sys, role)`: what is shown for the role is only the last value
+    of a disconnected node or, in the history of a system spread over several
+    nodes, of one that was not recorded at the time shown;
+  * `writable?(@sys, role)`: something can be written to the role now.
+    `@sys.writable?` is not enough for that: it says that *some* node of the
+    system is connected, and a system can be spread over several.
 
 `sv_choice` takes `options` to offer only some of an enum's members, or to
 name them otherwise: a list of member names, or of `{name, label}`. A
@@ -292,11 +316,108 @@ click writes one member.
 
 ## Setups that vary
 
-A view for a setup whose devices change between experiments declares each
-device's roles as `optional`, so it matches with any of them present, or
-none. Leave out the part of an absent device with
-`SecantServiceWeb.SystemView.Widgets.present?/2`; without it, the absent
-device's widgets show as missing.
+A setup rarely has everything its schema allows. The level a view declares a
+role at says what its absence means:
+
+| Level | Declare so | When the role is absent |
+| --- | --- | --- |
+| `required` | what the view cannot do without: its body, or a component in it, relies on it | the view does not open, and its page names the role |
+| `expected` | what belongs to a complete setup | the view opens; the part is marked as missing, and the header counts it |
+| `optional` | what a setup may well not have | the view opens; the part is only hinted at, faintly |
+
+A role is absent when the node's `systems` property leaves it out, or names
+a module the node does not have. A role that a node provided since the
+service started, and that went with that node, is marked as missing at
+either level, and the tooltip names the node. The parts show up without a
+reload once they are there.
+
+Every widget of an absent role shows this by itself and keeps its place. For
+the symbols, pipes and labels around it, wrap the whole piece in an
+`sv_part`, with `svg` inside a drawing: everything in it is then faint, or
+outlined and marked once. Its `role` is a role or the role path of a
+subsystem, which is there when any role the view declares under it is.
+
+```elixir
+defmodule HZB.Systems.BatterySlot do
+  @behaviour SecantServiceWeb.SystemDefinition
+  use Phoenix.Component
+
+  import SecantServiceWeb.SystemView.Widgets
+
+  def system, do: "BatterySlot"
+  def versions, do: [0]
+  def roles(0), do: %{}
+
+  def view(0) do
+    %SecantServiceWeb.SystemView{
+      required: %{"potentiostat" => ["value", "status"]},
+      expected: %{"temperature.sensor" => ["value"], "temperature.heater" => ["value", "target"]},
+      optional: %{"pressure" => ["value"]},
+      commands: %{"potentiostat" => ["stop"]},
+      body: &body/1
+    }
+  end
+
+  def body(assigns) do
+    ~H"""
+    <div id="slot-body" class="grid gap-4">
+      <svg viewBox="0 0 260 90" class="w-full max-w-xl">
+        <rect x="100" y="20" width="60" height="50" rx="4" fill="none" stroke="currentColor" />
+        <.sv_svg_text sys={@sys} role="potentiostat" param="value" x="106" y="48" font-size="9" />
+        <.sv_part sys={@sys} role="temperature" svg>
+          <path d="M 60 45 h 40" fill="none" stroke="currentColor" />
+          <circle cx="45" cy="45" r="15" fill="none" stroke="currentColor" />
+          <.sv_svg_text sys={@sys} role="temperature.sensor" param="value" x="20" y="80" font-size="9" />
+        </.sv_part>
+        <.sv_part sys={@sys} role="pressure" svg>
+          <path d="M 160 45 h 40" fill="none" stroke="currentColor" />
+          <circle cx="215" cy="45" r="15" fill="none" stroke="currentColor" />
+          <.sv_svg_text sys={@sys} role="pressure" param="value" x="200" y="80" font-size="9" />
+        </.sv_part>
+      </svg>
+      <.sv_input sys={@sys} role="temperature.heater" param="target" />
+      <.stop_button sys={@sys} role="potentiostat" />
+    </div>
+    """
+  end
+
+  attr :sys, :map, required: true
+  attr :role, :string, required: true
+
+  # a control of the view's own, under the rules of the widgets
+  defp stop_button(assigns) do
+    ~H"""
+    <button
+      id="slot-stop"
+      type="button"
+      class="btn btn-sm btn-error"
+      phx-click="sv_command"
+      phx-value-role={@role}
+      phx-value-session={session(@sys, @role)}
+      phx-value-command="stop"
+      disabled={not writable?(@sys, @role)}
+      title={offline?(@sys, @role) && "Last value only"}
+    >
+      Stop
+    </button>
+    """
+  end
+end
+```
+
+`session(@sys, role)` says which node the control is meant for: if another
+one has taken its place by the time of the click, nothing is sent. In a system
+spread over several nodes a control without it is refused, except for `stop`.
+The widgets do this by themselves.
+
+A body that needs to know can ask `part_state(@sys, role)`: `:present`,
+`:offline` (there, but only with the last values), `:missing` or `:absent`.
+Recorded sessions follow the same rules, except that nothing is `:offline` in
+the history of a single node.
+
+To leave an absent part out altogether, ask
+`SecantServiceWeb.SystemView.Widgets.present?/2`. That suits a list of
+devices of which each setup has some:
 
 ```elixir
 @parts [
@@ -332,8 +453,128 @@ def body(assigns) do
 end
 ```
 
-A role is absent when the node's `systems` property leaves it out, or names
-a module the node does not have.
+## Links to subsystems
+
+`subsystem_path(@sys, role)` gives the address of the view of the subsystem
+in a role path, for a card that opens the subsystem it shows. In a live view
+that is the subsystem's live view, in a historical view the one of the same
+recording, or of the same distributed system, at the time shown. It is nil for a role that leads to no subsystem
+or to one without a view.
+
+```elixir
+defmodule HZB.Systems.BatteryHotel do
+  @behaviour SecantServiceWeb.SystemDefinition
+  use Phoenix.Component
+
+  import SecantServiceWeb.SystemView.Widgets
+
+  @slots ["slot1", "slot2"]
+
+  def system, do: "BatteryHotel"
+  def versions, do: [0]
+  def roles(0), do: %{}
+
+  def view(0) do
+    %SecantServiceWeb.SystemView{
+      optional: Map.new(@slots, &{"#{&1}.potentiostat", ["value"]}),
+      body: &body/1
+    }
+  end
+
+  def body(assigns) do
+    assigns = assign(assigns, :slots, @slots)
+
+    ~H"""
+    <div id="hotel-body" class="grid gap-4">
+      <.sv_part :for={slot <- @slots} sys={@sys} role={slot}>
+        <.sv_value sys={@sys} at={slot} role="potentiostat" param="value" />
+        <.link
+          :if={subsystem_path(@sys, slot)}
+          id={"open-" <> slot}
+          navigate={subsystem_path(@sys, slot)}
+          class="link"
+        >
+          Open {slot}
+        </.link>
+      </.sv_part>
+    </div>
+    """
+  end
+end
+```
+
+## Systems spread over several nodes
+
+Following the draft SECoP RFC-110, a system can be declared in parts by
+several SEC nodes. Each node declares what it hosts, with the chain of systems
+up to a shared root: a system no other system of that node contains. Roots of
+exactly the same name on several running nodes are one system, merged from the
+root down by role name:
+
+```json
+{
+  "slot1": {"system": "BatterySlot:0", "description": "slot 1",
+            "modules": {"potentiostat": "potentiostat_channel1"}},
+  "HZB_sotex_hotel1": {"system": "BatteryHotel:0", "description": "hotel 1",
+                       "modules": {"slot1": "slot1"}}
+}
+```
+
+Another node declares the same root with the other roles of `slot1`; what it
+calls its own part of the slot does not matter. A view needs no change for
+this: its role paths lead to modules wherever they are, and values, plots,
+writes and commands go by the node of each module.
+
+  * The assembled system is on the Systems page and in the tabs once, at
+    `/distributed/<root>`, and its subsystems at
+    `/distributed/<root>.<role>`. `@sys.node` stands for the whole
+    there; `SecantServiceWeb.SystemView.Context.node/2` gives a role's node.
+  * A node's part has no view of its own: its address leads to the assembled
+    system. **For a view of one node alone, declare a second root** on that
+    node, with a name no other node uses. It can bind the same subsystems and
+    modules, which then open as systems of that node.
+  * When a node disconnects, its widgets keep their last values, marked; the
+    others go on. When its services stop, its roles are absent and marked as
+    missing, and the system names the node as missing until it returns.
+  * A system that two nodes have declared once is **remembered**, also when the
+    service restarts: with one node left, or none, it is still a distributed
+    system at the same address. The Systems page lists those without a running
+    node last, under “Off”.
+  * A node that was retired is no longer missed once it is **forgotten**, with
+    the × beside its name on the system's page or the Systems page. “Forget
+    system” there does the same for a whole system while at most one of its
+    nodes is connected; if that one still declares it, it is a system of that
+    node again. Recordings are kept, and what is connected again with its part
+    is remembered again.
+  * Whether all roles a schema requires are there is not checked here;
+    secop-checker checks several descriptions together.
+  * Its past is at `/distributed/<root>/history`, assembled as it was then;
+    see [The history of a distributed system](#the-history-of-a-distributed-system).
+
+**Root names must be unique in a deployment**, like equipment ids: two
+unrelated nodes that both call a root `cryo` are taken for one system. If
+their roles do not collide, they are shown as one.
+
+### Conflicts
+
+Nodes of a system are in conflict when two provide one role, also when one of
+them is disconnected or missing, when they declare different schemas or
+versions, or when a role leads to nothing. Then:
+
+  * The system's page, and those of every node's part of it, show a warning
+    with the reasons and the nodes. Every control is locked: nothing but `stop`
+    is sent. The dashboards of the nodes are not locked.
+  * A remembered system stays assembled from the nodes that belong to it, and
+    the parts of the others stay with their nodes. A system that is not
+    remembered yet, or whose own nodes contradict each other, is not assembled.
+
+It ends by itself, with what was typed still there, once the nodes agree:
+switch off the node that does not belong, or give its root another name. If it
+replaces a node that is off, forget that one; the warning has a button for it.
+
+A control of a view's own asks `Widgets.writable?/2`, and for a command
+`Widgets.runnable?/3`, whether it can be used: `sys.writable?` does not know of
+a conflict, though the page refuses what such a control sends.
 
 ## Views with state
 
@@ -374,7 +615,7 @@ defmodule HZB.Systems.Queue.Mover do
      socket
      |> assign(:id, id)
      |> assign(:sys, sys)
-     |> assign(:enabled, sys.mode == :live and sys.writable?)
+     |> assign(:enabled, Widgets.writable?(sys, @role))
      |> assign(:run, sys.writes[target])
      |> assign(:invalid, get_in(sys.drafts, [target, :error]))}
   end
@@ -474,6 +715,38 @@ The body renders the recorded values exactly as it renders live ones;
 `@sys.mode` is `:historical` there, and `@sys.at` the time shown (Unix ms),
 should a body want to show it.
 
+### The history of a distributed system
+
+A recorded session belongs to one node. The history of a system spread over
+several nodes puts the sessions together: at `/distributed/<root>/history`,
+and for a subsystem at `/distributed/<root>.<role>/history`, the view is
+assembled from the descriptions and readings that its nodes had at the chosen
+time. No node needs to be running for it. The system's live view, its entry on
+the Systems page and the recordings of its nodes link there.
+
+  * **Runs**: the timeline spans a *run*, a time in which its nodes were
+    recorded without a common pause of an hour. A node that restarts, or the
+    service, does not end it. The header lists the runs and leads to the one
+    before and after. The address needs only the time to find its run.
+  * **Lanes** above the timeline show when each node was recorded. A line marks
+    where another session of the node begins, as when its description changed
+    or the service restarted, and each leads to that node's own recording.
+    Pauses too short to be seen are left out until the interval is shorter.
+  * **A node that was off** at the chosen time keeps its last values, marked as
+    not recorded, unless another took its address or one of its roles since.
+    One that was first recorded later in the run is absent until then.
+  * **No view**: where the parts of that time do not fit together, or a
+    required role was not there yet, the page says why. The timeline stays.
+  * **Plots** show one session of a node, on the time axis of the whole run,
+    and end where it does. With the cursor in the next session, they show that.
+  * Playback skips only what no node recorded.
+
+Only sessions that contributed to the system count, not those of a node that
+was kept out of a conflict. When a system is first remembered, the sessions
+stored before that declare it are added, also after it was forgotten. A session
+in the trash is left out until it is restored, and one that was deleted for
+good is missing from its run.
+
 ## Keeping views fast
 
   * **Don't declare long arrays** (spectra): the historical view reads every
@@ -483,7 +756,8 @@ should a body want to show it.
     and each widget sends only what changed for it: a few hundred bytes for
     a view of a hundred widgets. An expression in the body that reads
     `@sys` itself, rather than passing it to a widget, is sent again on
-    every update; keep those few, like the `present?/2` checks above.
+    every update; keep those few, like the `present?/2` and
+    `subsystem_path/2` calls above.
   * **Don't `assign/3` in a component between the body and its widgets.**
     A key a function component assigns is marked changed on every render,
     and the widgets below then re-send everything: a panel of ten rows
