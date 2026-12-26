@@ -9,7 +9,9 @@ defmodule SecantServiceWeb.SystemView.History do
   """
 
   alias SecantService.NodeValues
+  alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
+  alias SecantServiceWeb.SessionInterval
 
   @type range :: %{start: integer, end: integer, gaps: [[integer]]}
 
@@ -69,17 +71,80 @@ defmodule SecantServiceWeb.SystemView.History do
     end
   end
 
-  defp to_ms(t) when is_integer(t), do: t
-  defp to_ms(%DateTime{} = t), do: DateTime.to_unix(t, :millisecond)
+  @doc "Such a time in Unix ms, or nil."
+  def to_ms(t) when is_integer(t), do: t
+  def to_ms(%DateTime{} = t), do: DateTime.to_unix(t, :millisecond)
 
-  defp to_ms(t) when is_binary(t) do
+  def to_ms(t) when is_binary(t) do
     case DateTime.from_iso8601(t) do
       {:ok, datetime, _offset} -> to_ms(datetime)
       _ -> nil
     end
   end
 
-  defp to_ms(_t), do: nil
+  def to_ms(_t), do: nil
+
+  @doc """
+  The time that the `params` of an address name, for finding the run it
+  belongs to: `at`, or without one the end of the interval. nil without
+  either. What cannot be read counts as not there, as in `choice/2`.
+  """
+  def time(params), do: to_ms(params["at"]) || interval_end(params)
+
+  defp interval_end(params) do
+    {from, to} = {to_ms(params["from"]), to_ms(params["to"])}
+    if from != nil and to != nil and from < to, do: to
+  end
+
+  @doc """
+  The interval and the chosen time in the `params` of an address: without a
+  time an interval puts the cursor at its end, and nil is no choice.
+  """
+  def choice(params, range) do
+    interval = SessionInterval.parse(params, range)
+
+    case {params["at"], interval} do
+      {nil, nil} -> {nil, nil}
+      {nil, {_from, to}} -> {interval, to}
+      {at, _} -> {interval, clamp(at, bounds(interval, range))}
+    end
+  end
+
+  @doc "The part of `range` that is on screen: the interval, or all of it."
+  def bounds(interval, range) do
+    {start, stop} = SessionInterval.bounds(interval, range)
+    %{start: start, end: stop}
+  end
+
+  @doc """
+  Reads the last reading of each parameter in `ids` at or before a time:
+  a function of `(ids, ms)`. `known` is `{ms, readings}`, the result for the
+  same ids at another time, if there is one. Tests replace it
+  (`:system_view_history_reader`, which gets the end of that millisecond).
+  """
+  def reader(known \\ nil) do
+    known = with {t, readings} <- known, do: {end_of_ms(t), readings}
+
+    reader =
+      Application.get_env(:secant_service, :system_view_history_reader, fn ids, at ->
+        SecNodes.latest_readings(ids, at: at, known: known)
+      end)
+
+    fn ids, t -> reader.(ids, end_of_ms(t)) end
+  end
+
+  @doc "The parameters that a view match reads, as `{role_path, parameter}`."
+  def slots(match) do
+    for {role, params} <- match.reads,
+        module = Map.fetch!(match.modules, role),
+        name <- params,
+        parameter = Enum.find(module.parameters, &(&1.name == name)),
+        parameter != nil,
+        do: {role, parameter}
+  end
+
+  @doc "The ids of the parameters in `slots`."
+  def ids(slots), do: slots |> Enum.map(fn {_role, p} -> p.id end) |> Enum.uniq()
 
   @doc "The `DateTime` that ends the millisecond `ms`, the bound of a state read."
   def end_of_ms(ms),

@@ -7,7 +7,10 @@ defmodule SecantService.PlotCache do
   One process per node: it subscribes to the node's value topic itself and
   keeps the readings of all parameters of the description in one buffer.
   The batch is broadcast as `{:plot_data, [{module, parameter, reports}]}` on
-  `SecantService.Topics.plot_data/1`, reports oldest first.
+  `SecantService.Topics.plot_data/1`, reports oldest first. Every message is
+  also sent as `{:node_plots, node_id, message}` on
+  `SecantService.Topics.node_plot_data/1`, for a page that follows several
+  nodes and has to tell them apart.
 
   When recording of the node stops or resumes (`SecantService.RecordingTracker`
   calls `recording/4`), the buffered batch is published first and then
@@ -53,11 +56,7 @@ defmodule SecantService.PlotCache do
         GenServer.cast(pid, {:recording, kind, ms, reason})
 
       [] ->
-        Phoenix.PubSub.broadcast(
-          @service_pubsub,
-          Topics.plot_data(node_id),
-          {:recording, kind, ms, reason}
-        )
+        broadcast(node_id, {:recording, kind, ms, reason})
     end
   end
 
@@ -78,14 +77,14 @@ defmodule SecantService.PlotCache do
         {module.name, parameter.name}
       end
 
-    {:ok, %{topic: Topics.plot_data(node_db.node_id), known: known, buffer: %{}}}
+    {:ok, %{node_id: node_db.node_id, known: known, buffer: %{}}}
   end
 
   @impl true
   def handle_info({:value_update, module, parameter, data_report}, state) do
     key = {module, parameter}
 
-    if MapSet.member?(state.known, key) and has_subscribers?(state.topic) do
+    if MapSet.member?(state.known, key) and has_subscribers?(state.node_id) do
       {:noreply,
        %{state | buffer: Map.update(state.buffer, key, [data_report], &[data_report | &1])}}
     else
@@ -104,7 +103,7 @@ defmodule SecantService.PlotCache do
   @impl true
   def handle_cast({:recording, kind, ms, reason}, state) do
     state = publish(state)
-    Phoenix.PubSub.broadcast(@service_pubsub, state.topic, {:recording, kind, ms, reason})
+    broadcast(state.node_id, {:recording, kind, ms, reason})
     {:noreply, state}
   end
 
@@ -115,20 +114,32 @@ defmodule SecantService.PlotCache do
   defp publish(%{buffer: buffer} = state) when map_size(buffer) == 0, do: state
 
   defp publish(state) do
-    if has_subscribers?(state.topic) do
+    if has_subscribers?(state.node_id) do
       batch =
         for {{module, parameter}, reports} <- state.buffer do
           {module, parameter, Enum.reverse(reports)}
         end
 
-      Phoenix.PubSub.broadcast(@service_pubsub, state.topic, {:plot_data, batch})
+      broadcast(state.node_id, {:plot_data, batch})
     end
 
     %{state | buffer: %{}}
   end
 
-  defp has_subscribers?(topic) do
-    Registry.count_match(@service_pubsub, topic, :_) > 0
+  defp broadcast(node_id, message) do
+    Phoenix.PubSub.broadcast(@service_pubsub, Topics.plot_data(node_id), message)
+
+    Phoenix.PubSub.broadcast(
+      @service_pubsub,
+      Topics.node_plot_data(node_id),
+      {:node_plots, node_id, message}
+    )
+  end
+
+  defp has_subscribers?(node_id) do
+    Enum.any?([Topics.plot_data(node_id), Topics.node_plot_data(node_id)], fn topic ->
+      Registry.count_match(@service_pubsub, topic, :_) > 0
+    end)
   rescue
     ArgumentError -> true
   end

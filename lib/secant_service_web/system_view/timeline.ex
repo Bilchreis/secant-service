@@ -9,7 +9,7 @@ defmodule SecantServiceWeb.SystemView.Timeline do
   track from them and keeps them up to date, since LiveView still patches
   `data-*` attributes of an element it otherwise leaves alone. While the
   cursor is dragged or moved with keys the hook pushes `"scrub"` at most
-  every 100 ms with `%{"at" => ms}`, then one `"scrub_end"` when the pointer
+  every 50 ms with `%{"at" => ms}`, then one `"scrub_end"` when the pointer
   or key is released. It ignores the server's cursor meanwhile, and formats
   times in the browser's locale. Its pure parts are in `assets/js/system_timeline.mjs`.
   """
@@ -24,6 +24,9 @@ defmodule SecantServiceWeb.SystemView.Timeline do
     ~H"""
     <script :type={Phoenix.LiveView.ColocatedHook} name=".SystemTimeline">
       import { fractionAt, gapLayout, keyStep, timeAtPointer } from "@/js/system_timeline.mjs";
+      import { moveCursor } from "@/js/charts/follow.mjs";
+
+      const PUSH_MS = 50;
 
       const fmt = (t) =>
         new Date(t).toLocaleString(undefined, {
@@ -51,6 +54,7 @@ defmodule SecantServiceWeb.SystemView.Timeline do
             if (!this.dragging) return;
             this.dragging = false;
             clearTimeout(this.pending);
+            moveCursor(this.local, true);
             this.pushEvent("scrub_end", { at: this.local });
           };
           this.track.addEventListener("pointerup", end);
@@ -69,6 +73,7 @@ defmodule SecantServiceWeb.SystemView.Timeline do
             if (!this.keying) return;
             this.keying = false;
             clearTimeout(this.pending);
+            moveCursor(this.local, true);
             this.pushEvent("scrub_end", { at: this.local });
           };
           this.track.addEventListener("keyup", keyEnd);
@@ -77,6 +82,7 @@ defmodule SecantServiceWeb.SystemView.Timeline do
 
         destroyed() {
           clearTimeout(this.pending);
+          if (this.dragging || this.keying) moveCursor(this.local, true);
         },
 
         // a playback tick moves only the cursor: the gaps are laid out
@@ -179,18 +185,19 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           this.scrub(t);
         },
 
-        // "scrub" at most every 100 ms, the last time always sent
+        // "scrub" at most every 50 ms, the last time always sent
         scrub(t) {
+          moveCursor(t);
           const now = Date.now();
           clearTimeout(this.pending);
-          if (now - this.lastPush >= 100) {
+          if (now - this.lastPush >= PUSH_MS) {
             this.lastPush = now;
             this.pushEvent("scrub", { at: t });
           } else {
             this.pending = setTimeout(() => {
               this.lastPush = Date.now();
               this.pushEvent("scrub", { at: this.local });
-            }, 100 - (now - this.lastPush));
+            }, PUSH_MS - (now - this.lastPush));
           }
         },
       };

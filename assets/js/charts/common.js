@@ -124,6 +124,7 @@ export const ChartFlushDriver = createTickDriver(1000, (hook) => hook._flushBuff
 
 export const ChartVisibilityObserver = createVisibilityObserver((hook, visible) => {
   hook._isVisible = visible;
+  if (visible && hook._catchUpCursor) hook._catchUpCursor();
 });
 
 // ---------------------------------------------------------------------------

@@ -374,6 +374,106 @@ svg text[data-value-stale="true"] {
   opacity: 0.65;
 }
 
+/* System views: the last value of a node that is disconnected (`data-offline`,
+   see SecantServiceWeb.SystemView.Widgets). Hatched, not only dimmed: a stale
+   or secondary value is dimmed too. */
+[data-offline] {
+  color: var(--color-muted);
+  opacity: 0.85;
+  background-image: repeating-linear-gradient(
+    135deg,
+    color-mix(in oklab, var(--color-muted) 16%, transparent) 0 1.5px,
+    transparent 1.5px 6px
+  );
+}
+/* a toggle and a select have a shape and background of their own */
+[data-offline]:not(.toggle) {
+  border-radius: 0.25rem;
+}
+select[data-offline] {
+  background-position: 0 0;
+  background-size: auto;
+}
+.sv-offline-icon {
+  color: var(--color-warning);
+}
+svg text[data-offline] {
+  fill: var(--color-muted);
+  opacity: 0.6;
+  text-decoration: line-through;
+}
+.sv-svg-state[data-offline] .sv-shape {
+  fill: transparent;
+  stroke-dasharray: 3 2;
+}
+
+/* System views: a part of the system that is not there (`data-part`, see
+   SecantServiceWeb.SystemView.Widgets.part_state/2). `absent`: optional, so
+   only hinted at. `missing`: it belongs there, so it is outlined and marked.
+   Inside a part marked as a whole (sv_part, sv_form) nothing has a mark of
+   its own. */
+[data-part="absent"] {
+  color: var(--color-muted);
+  filter: grayscale(1);
+  opacity: 0.25;
+}
+[data-part="missing"] {
+  position: relative;
+  color: var(--color-warning);
+  outline: 1.5px dashed var(--color-warning);
+  outline-offset: 3px;
+  border-radius: 0.25rem;
+}
+.sv-part-corner {
+  position: absolute;
+  top: -0.7rem;
+  left: -0.7rem;
+  z-index: 1;
+  display: inline-flex;
+  color: var(--color-warning);
+  background: var(--color-base-100);
+  border-radius: 9999px;
+}
+.sv-part-dash {
+  display: none;
+}
+svg [data-part="absent"] {
+  fill: var(--color-muted);
+}
+svg [data-part="missing"] {
+  outline: none;
+}
+svg text[data-part="missing"] {
+  fill: var(--color-warning);
+}
+/* the shapes of a drawing, but not its text, and not the mark itself */
+svg
+  g[data-part="missing"]
+  :is(path, line, polyline, polygon, rect, circle, ellipse):not(.sv-part-mark *) {
+  fill: transparent;
+  stroke: var(--color-warning);
+  stroke-dasharray: 4 3;
+}
+svg g.sv-part-mark path {
+  fill: var(--color-warning);
+  stroke: var(--color-base-100);
+  stroke-width: 0.5;
+}
+.sv-part[data-part] [data-part] {
+  filter: none;
+  opacity: 1;
+  outline: none;
+}
+.sv-part[data-part] [data-part] .sv-part-mark {
+  display: none;
+}
+.sv-part[data-part] .sv-part-dash {
+  display: inline;
+}
+.sv-part[data-part="missing"] [data-part] {
+  color: inherit;
+}
+
 /* Keyboard-accessible freshness details on focus without shifting layout. */
 .sc-freshness-focusable {
   position: relative;

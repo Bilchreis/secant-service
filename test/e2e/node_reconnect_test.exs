@@ -97,6 +97,44 @@ defmodule SecantService.E2E.NodeReconnectTest do
     assert Ash.get!(SecNode, ctx.uuid).state == :active
   end
 
+  test "closing a node that went away stops the attempts, and it returns as a new session",
+       ctx do
+    node_id = ctx.node_id
+    Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
+
+    FrappyServer.stop(ctx.frappy)
+    wait_for_client_state(node_id, :disconnected)
+    lost_at = client_state(node_id).disconnected_at
+    assert DateTime.diff(DateTime.utc_now(), lost_at) in 0..60
+
+    NodeManager.close_nodes([node_id])
+    assert_receive {:nodes_closed, %{closed: [^node_id], kept: []}}, 10_000
+    assert_received {:node_closed, ^node_id}
+    refute NodeSupervisor.services_running?(node_id)
+    refute Ash.get!(SecNode, ctx.uuid).state == :active
+
+    # nothing connects to the address any more, though it answers again: the
+    # client tried every 500 ms before
+    {:ok, listener} = :gen_tcp.listen(ctx.tcp_port, ip: {127, 0, 0, 1}, reuseaddr: true)
+    assert {:error, :timeout} = :gen_tcp.accept(listener, 3_000)
+    :gen_tcp.close(listener)
+
+    frappy = FrappyServer.start(ctx.tmp_dir, ctx.tcp_port, equipment_id: "cryo_before")
+    Agent.update(ctx.agent, fn _ -> frappy end)
+
+    {:ok, _pid} =
+      SecantClient.NodeSupervisor.start_child(%{
+        host: @host,
+        port: ctx.tcp_port,
+        manual: true,
+        reconnect_backoff: 500
+      })
+
+    uuid = wait_for_running_uuid(node_id, fn uuid -> uuid not in [nil, ctx.uuid] end)
+    assert Ash.get!(SecNode, uuid).state == :active
+    refute Ash.get!(SecNode, ctx.uuid).state == :active
+  end
+
   test "a discovered node that never answers is not stored and does not block the dashboard",
        ctx do
     dead_port = FrappyServer.free_tcp_port()

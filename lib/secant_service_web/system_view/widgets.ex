@@ -16,15 +16,28 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       param, path}`; the roles must be declared, their parameters need not.
 
   They read from `sys.values`, so one body renders live and recorded state
-  alike. Anything that does not resolve (an absent optional role, a
-  parameter the view does not declare, a path that does not fit the value)
-  is shown as missing and never fails the view. Text from the node is always
+  alike. Anything that does not resolve (an absent role, a parameter the
+  view does not declare, a path that does not fit the value) never fails the
+  view. Text from the node is always
   rendered as text.
 
   Writing widgets send `sv_write` (and `sv_validate` while typing) and
   `sv_command` to the page, which checks and sends them (see
   `SecantServiceWeb.SystemsLive.Show`). They are disabled in a historical
-  view, while the node is disconnected and for read-only parameters.
+  view, while the node is disconnected, for read-only parameters and, but for
+  `stop`, while a system spread over several nodes is in conflict.
+
+  While the node of a role is disconnected (in a system spread over several
+  nodes, others may not be), its widgets keep the last values but mark them:
+  they are dimmed and hatched, with an icon and `data-offline`, and the
+  tooltip says so. A status loses its colour. The history of such a system
+  marks the roles of a node that was not recorded at the time shown.
+
+  The widgets of an absent role keep their place without a value. They carry
+  `data-part`: `absent`, drawn faintly, for an optional role, and `missing`,
+  with an icon and a dashed outline, for an expected one and for one whose
+  node has left (`part_state/2`). `sv_part` gives a whole piece of a layout or
+  drawing that look.
 
   A DOM id is built from `sys.location`, the role, the parameter and the
   path; show one target twice by giving the second a `key`.
@@ -42,10 +55,23 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   alias SecantService.PlotDB
   alias SecantService.PlotDB.XY.Quantity
   alias SecantService.SecNodes.Module
+  alias SecantService.Systems
   alias SecantService.ValuePath
   alias SecantServiceWeb.Components.ValueFreshness, as: ValueFreshnessComponent
+  alias SecantServiceWeb.SystemView.Context
+  alias SecantServiceWeb.SystemView.History
   alias SecantServiceWeb.ValueFormat
   alias SecantServiceWeb.ValueFreshness
+
+  @offline_title "Node disconnected, last value"
+  @unrecorded_title "Node not recorded at this time, last value before it"
+  @locked_title "Locked: nodes of the system are in conflict"
+
+  @typedoc """
+  The state of a part of the system (`part_state/2`): there, there with the
+  last values of a disconnected node, missing, or not there.
+  """
+  @type part_state :: :present | :offline | :missing | :absent
 
   ## Reading
 
@@ -82,13 +108,104 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   @doc """
-  Whether `role` resolved to a module on this node. An optional role of a
-  device that is not there does not resolve; leave its part of a synoptic
-  view out with `:if={present?(@sys, "ftir.concentration")}` (an absent
-  role's widgets would show it as missing). A role path names a module, so
-  for a subsystem name one of its module roles.
+  Whether `role` resolved to a module. An optional role of a device that is
+  not there does not resolve; to leave its part out rather than have it drawn
+  faintly, use `:if={present?(@sys, "ftir.concentration")}`. A role path names
+  a module, so for a subsystem name one of its module roles, or ask
+  `part_state/2`.
   """
   def present?(sys, role), do: Map.has_key?(sys.modules, role)
+
+  @doc """
+  The state of the part of the system in `role`, a role or the role path of
+  a subsystem, as the widgets and `sv_part` show it:
+
+    * `:present`: a role the view declares there resolves;
+    * `:offline`: as `:present`, but no such role has a connected node, so all
+      its values are the last ones (in a historical view: no such role has a
+      node recorded at the time shown);
+    * `:missing`: none resolves, and one of them is expected or was provided
+      by a node that has left;
+    * `:absent`: none resolves, and nothing says that one should.
+  """
+  @spec part_state(Context.t(), String.t()) :: part_state()
+  def part_state(sys, role) do
+    case Enum.filter(Map.keys(sys.modules), &under?(&1, role)) do
+      [] ->
+        if missing_under(sys, role) == [], do: :absent, else: :missing
+
+      roles ->
+        if Enum.all?(roles, &offline?(sys, &1)), do: :offline, else: :present
+    end
+  end
+
+  @doc "The absent roles that are shown as missing, in natural order."
+  def missing_roles(sys) do
+    for({role, why} when why != :optional <- absent(sys), do: role)
+    |> Enum.sort_by(&Systems.natural_key/1)
+  end
+
+  defp missing_under(sys, role),
+    do: for({path, why} when why != :optional <- absent(sys), under?(path, role), do: why)
+
+  defp under?(path, role), do: path == role or String.starts_with?(path, role <> ".")
+
+  # contexts built by hand need not have it
+  defp absent(sys), do: Map.get(sys, :absent, %{})
+
+  # What a widget of `role` shows of its part when that is not there: `part`
+  # for `data-part`, nil for a role that is there or that the view does not
+  # declare, and the tooltip.
+  defp part(sys, role) do
+    if not present?(sys, role) and is_map_key(absent(sys), role),
+      do: describe_part(sys, role),
+      else: %{part: nil, part_title: nil}
+  end
+
+  defp describe_part(sys, role) do
+    case part_state(sys, role) do
+      :absent -> %{part: "absent", part_title: "Optional part “#{role}” is not there"}
+      :missing -> %{part: "missing", part_title: missing_title(sys, role)}
+      _there -> %{part: nil, part_title: nil}
+    end
+  end
+
+  defp missing_title(sys, role) do
+    left = for {:left, node} <- missing_under(sys, role), uniq: true, do: node
+
+    cond do
+      left != [] ->
+        "“#{role}” is missing: its node #{left |> Enum.sort() |> Enum.join(", ")} has left"
+
+      sys.mode == :historical and distributed?(sys) ->
+        "“#{role}” is missing: no node recorded by this time provides it"
+
+      sys.mode == :historical ->
+        "“#{role}” is missing from this recording"
+
+      true ->
+        "“#{role}” is missing: no connected node provides it"
+    end
+  end
+
+  defp distributed?(sys),
+    do: Map.get(sys.node, :uuid) == SecantServiceWeb.DistributedSystems.address()
+
+  @doc """
+  The address of the view of the subsystem in the role path `role`, or nil
+  when `role` leads to no subsystem or to one without a view: the live view in
+  a live view, and in a historical view that of the same recording, at the
+  time shown.
+
+      <.link :if={path = subsystem_path(@sys, "slot1")} navigate={path}>Slot 1</.link>
+  """
+  def subsystem_path(sys, role) do
+    path = sys |> Map.get(:subsystems, %{}) |> Map.get(role)
+
+    if path != nil and sys.mode == :historical and is_integer(sys.at),
+      do: path <> "?" <> URI.encode_query(at: History.iso(sys.at)),
+      else: path
+  end
 
   @doc "The parameter `param` of the module in `role`, or nil."
   def parameter(sys, role, param) do
@@ -108,12 +225,55 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     end
   end
 
+  @doc """
+  Whether anything can be written to `role` now: the view is live, and the
+  role is there, its node connected and the system not locked by a conflict.
+  For a body's or component's own controls: `sys.writable?` says no more than
+  that some node of the system is connected. For a command use `runnable?/3`.
+  """
+  def writable?(sys, role), do: reachable?(sys, role) and not Context.locked?(sys)
+
+  @doc "Whether `command` of `role` can be run now: `stop` also during a conflict."
+  def runnable?(sys, role, "stop"), do: reachable?(sys, role)
+  def runnable?(sys, role, _command), do: writable?(sys, role)
+
+  defp reachable?(sys, role),
+    do: sys.mode == :live and present?(sys, role) and Context.online?(sys, role)
+
+  # why a control does nothing now, for its tooltip
+  defp blocked(sys, role, command \\ nil) do
+    cond do
+      offline?(sys, role) -> offline_title(sys)
+      command != "stop" and sys.mode == :live and Context.locked?(sys) -> @locked_title
+      true -> nil
+    end
+  end
+
   @doc "Whether a write of `role`/`param` can be sent from this page now."
   def writable?(sys, role, param) do
-    sys.mode == :live and sys.writable? and
+    writable?(sys, role) and
       match?(%{readonly: false}, parameter(sys, role, param)) and
       param in Map.get(sys.reads, role, [])
   end
+
+  @doc """
+  Whether what is shown for `role` is only its last value: the node of its
+  module is not connected or, in the history of a system spread over several
+  nodes, was not recorded at the time shown.
+  """
+  def offline?(%{mode: :historical} = sys, role),
+    do: present?(sys, role) and MapSet.member?(Map.get(sys, :offline, MapSet.new()), role)
+
+  def offline?(sys, role), do: present?(sys, role) and not Context.online?(sys, role)
+
+  @doc """
+  The session of the node of `role`, which every control of a view's own that
+  sends `sv_write` or `sv_command` gives as `phx-value-session`. An event for
+  another session than the one shown by then is refused, so that nothing meant
+  for a node goes to one that took its place. In a system spread over several
+  nodes an event without it is refused too, except a `stop`.
+  """
+  def session(sys, role), do: Context.session(sys, role)
 
   @doc "The key of a write target in `sys.writes` and `sys.drafts`."
   def target(role, param, path), do: {role, param, path || ""}
@@ -121,11 +281,25 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   @doc "The key of a command in `sys.writes` and `sys.drafts`."
   def command_target(role, command), do: {:cmd, role, command}
 
-  @doc "A DOM id for a widget, unique per location, target and `key`."
+  @doc """
+  A DOM id for a widget, unique per location, target and `key`. In a system
+  spread over several nodes it also has the session of the role that is the
+  first text in `parts`: with another node in that role the widget starts anew, and
+  the browser keeps nothing typed for the one before.
+  """
   def dom_id(sys, parts, key \\ nil) do
     encoded = Enum.map_join(parts, "-", &Base.encode16(to_string(&1 || ""), case: :lower))
     suffix = if key, do: "-k" <> Base.encode16(to_string(key), case: :lower), else: ""
-    sys.location <> "-" <> encoded <> suffix
+    session = role_session(sys, Enum.find(parts, &is_binary/1))
+
+    sys.location <> "-" <> session <> encoded <> suffix
+  end
+
+  defp role_session(sys, role) do
+    case Map.get(sys, :nodes, %{}) do
+      %{^role => %{uuid: uuid}} -> uuid <> "-"
+      _ -> ""
+    end
   end
 
   @doc """
@@ -236,7 +410,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role = role_path(a.at, a.role)
           shown = lookup(a.sys, role, a.param, a.path)
           meta = widget_freshness(a.sys, role, a.param, shown)
-          base_title = title(shown)
+          offline = offline?(a.sys, role)
+          part = part(a.sys, role)
+          base_title = part.part_title || title(shown, offline, a.sys)
 
           prepared =
             ValueFreshnessComponent.prepare(%{
@@ -251,8 +427,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
           %{
             shown: shown,
-            text: value_text(shown, a.digits, a.unit, a.blank, a.width),
-            state: value_class(shown, a.blank),
+            offline: offline,
+            part: part.part,
+            text: value_text(part.part, shown, a),
+            state: value_class(part.part, shown, a.blank),
             base_title: base_title,
             tooltip: prepared.tooltip,
             ts_ms: prepared.ts_ms,
@@ -284,6 +462,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-e={@e_text}
       data-base-title={@base_title}
       data-value-stale={@stale_attr}
+      data-offline={@offline}
+      data-part={@part}
       class={[
         "font-mono tabular-nums",
         @tooltip && "sc-freshness-focusable",
@@ -294,7 +474,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       ]}
       style={@width && "min-width: #{@width}ch"}
     >
-      {@text}<span
+      <.offline_icon :if={@offline} /><.part_text part={@part} />{@text}<span
         :if={@age_text != nil}
         data-freshness-age
         class={[
@@ -311,6 +491,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     </span>
     """
   end
+
+  # an absent role shows its mark, see `part_text/1`
+  defp value_text(nil, shown, a), do: value_text(shown, a.digits, a.unit, a.blank, a.width)
+  defp value_text(_absent, _shown, _assigns), do: nil
+
+  defp value_class(nil, shown, blank), do: value_class(shown, blank)
+  defp value_class(_absent, _shown, _blank), do: nil
 
   defp value_text({:ok, "", _info}, _digits, _unit?, blank, _width) when is_binary(blank),
     do: blank
@@ -391,6 +578,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       derive(assigns, [:at, :role, :param, :key, :now_ms], fn a ->
         role = role_path(a.at, a.role)
         {color, text} = status_of(a.sys, role, a.param)
+        offline = offline?(a.sys, role)
+        part = part(a.sys, role)
+
+        base_title =
+          part.part_title || if(offline, do: offline_title(a.sys) <> ": " <> text, else: text)
+
         meta = widget_freshness(a.sys, role, a.param, nil)
 
         prepared =
@@ -398,13 +591,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             freshness: meta.freshness,
             readonly: false,
             mode: a.sys.mode,
-            base_title: text,
+            base_title: base_title,
             now_ms: a.now_ms
           })
 
         %{
-          color: color,
+          color: if(not offline, do: color),
           text: text,
+          offline: offline,
+          part: part.part,
+          base_title: base_title,
           tooltip: prepared.tooltip,
           ts_ms: prepared.ts_ms,
           ts_source: prepared.ts_source,
@@ -425,8 +621,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-ts-source={@ts_source}
       data-readonly={@mode == :live && "false"}
       data-e={@e_text}
-      data-base-title={@text}
+      data-base-title={@base_title}
       data-status={@color}
+      data-offline={@offline}
+      data-part={@part}
       class={[
         "inline-flex items-center gap-1.5 text-sm",
         @tooltip && "sc-freshness-focusable",
@@ -435,12 +633,90 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       ]}
       style={@width && "width: #{@width}ch"}
     >
-      <span class={[
-        "size-2.5 shrink-0 rounded-full transition-colors",
-        SecantServiceWeb.SECoPComponents.status_to_color(@color)
-      ]}></span>
-      <span class={["min-w-0 truncate", @color == nil && "text-muted"]}>{@text}</span>
+      <.offline_icon :if={@offline} />
+      <.part_text part={@part} />
+      <span
+        :if={!@offline and !@part}
+        class={[
+          "size-2.5 shrink-0 rounded-full transition-colors",
+          SecantServiceWeb.SECoPComponents.status_to_color(@color)
+        ]}
+      ></span>
+      <span :if={!@part} class={["min-w-0 truncate", @color == nil && "text-muted"]}>{@text}</span>
     </span>
+    """
+  end
+
+  defp offline_icon(assigns) do
+    ~H"""
+    <.icon name="hero-signal-slash-micro" class="sv-offline-icon mr-0.5 size-3 shrink-0" />
+    """
+  end
+
+  attr :part, :string, required: true
+
+  # What a display shows in place of the value of an absent role. The word and
+  # its icon give way to a dash inside a part that is marked as a whole.
+  defp part_text(assigns) do
+    ~H"""
+    <span :if={@part == "missing"} class="sv-part-mark"><.icon
+      name="hero-exclamation-triangle-micro"
+      class="mr-0.5 size-3 shrink-0"
+    />missing</span><span :if={@part} class={@part == "missing" && "sv-part-dash"}>—</span>
+    """
+  end
+
+  attr :part, :string, required: true
+
+  # The mark on the corner of a control or part that is missing: it takes no
+  # place, so nothing moves when the part turns up.
+  defp part_corner(assigns) do
+    ~H"""
+    <span :if={@part == "missing"} class="sv-part-mark sv-part-corner">
+      <.icon name="hero-exclamation-triangle-micro" class="size-3.5" /><span class="sr-only">missing</span>
+    </span>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :part, :string, required: true
+
+  # The same for a drawing: the script puts it on the corner of its group,
+  # whose extent only the browser knows.
+  defp svg_part_corner(assigns) do
+    ~H"""
+    <g :if={@part == "missing"} id={@id} class="sv-part-mark" phx-hook=".PartMark" phx-update="ignore">
+      <path d="M6.701 2.25c.577-1 2.02-1 2.598 0l5.196 9a1.5 1.5 0 0 1-1.299 2.25H2.804a1.5 1.5 0 0 1-1.3-2.25l5.197-9ZM8 4a.75.75 0 0 1 .75.75v3a.75.75 0 1 1-1.5 0v-3A.75.75 0 0 1 8 4Zm0 8a1 1 0 1 0 0-2 1 1 0 0 0 0 2Z" />
+    </g>
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".PartMark">
+      // 16 screen pixels large at the top left corner of the group it is in
+      export default {
+        mounted() {
+          this.place = () => {
+            const mark = this.el, group = mark.parentNode;
+            mark.style.display = "none";
+            let box = null;
+            // Firefox throws for a drawing that is not displayed
+            try { box = group.getBBox(); } catch (_) {}
+            mark.style.display = "";
+            if (!box) return;
+            const m = group.getScreenCTM();
+            const scale = 1 / ((m && Math.hypot(m.a, m.b)) || 1);
+            const shift = 8 * scale;
+            mark.setAttribute(
+              "transform",
+              `translate(${box.x - shift} ${box.y - shift}) scale(${scale})`
+            );
+          };
+          this.place();
+          this.observer = new ResizeObserver(this.place);
+          this.observer.observe(this.el.ownerSVGElement);
+        },
+        destroyed() {
+          this.observer?.disconnect();
+        }
+      };
+    </script>
     """
   end
 
@@ -490,9 +766,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           role_path: role,
           shown: lookup(a.sys, role, a.param, a.path),
+          offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
+          part: part(a.sys, role),
           enabled: writable?(a.sys, role, a.param),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
           write: Map.get(a.sys.writes, target),
+          session: Context.session(a.sys, role),
           id: dom_id(a.sys, [:i, role, a.param, a.path], a.key)
         }
       end)
@@ -503,8 +783,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       class={["flex flex-col gap-1", @class]}
       phx-submit="sv_write"
       phx-change="sv_validate"
+      title={@part.part_title}
+      data-part={@part.part}
     >
+      <.part_corner part={@part.part} />
       <input type="hidden" name="role" value={@role_path} />
+      <input type="hidden" name="session" value={@session} />
       <input type="hidden" name="param" value={@param} />
       <input type="hidden" name="path" value={@path || ""} />
       <div class="join w-full">
@@ -514,7 +798,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id <> "-field"}
           aria-label={name(@field_label, @role_path, @path, @param)}
           value={@draft.text}
-          placeholder={placeholder(@shown)}
+          placeholder={if @part.part, do: part_word(@part.part), else: placeholder(@shown)}
+          title={@blocked}
+          data-offline={@offline}
           disabled={not @enabled}
           autocomplete="off"
           class={[
@@ -525,6 +811,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         <button
           type="submit"
           id={@id <> "-set"}
+          title={@blocked}
           disabled={not @enabled or match?({:pending, _}, @write)}
           class="btn btn-sm btn-primary join-item"
         >
@@ -559,10 +846,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           shown: shown,
           states: states,
+          offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
+          part: part(a.sys, role),
           on: on?(shown, states),
           write: Map.get(a.sys.writes, target(role, a.param, a.path)),
           enabled:
             states != nil and match?({:ok, _, _}, shown) and writable?(a.sys, role, a.param),
+          session: Context.session(a.sys, role),
           id: dom_id(a.sys, [:t, role, a.param, a.path], a.key)
         }
       end)
@@ -571,7 +862,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     # click, which for a checkbox is "on" or nothing; this one carries the
     # state to write. It shows the node's state only, never one of its own.
     ~H"""
-    <span class={["inline-flex flex-col gap-1", @class]}>
+    <span
+      class={["inline-flex flex-col gap-1", @class]}
+      title={@part.part_title}
+      data-part={@part.part}
+    >
+      <.part_corner part={@part.part} />
       <span class="inline-flex items-center gap-2">
         <button
           type="button"
@@ -581,17 +877,25 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           aria-label={name(@label, @role_path, @path, @param)}
           aria-describedby={@label in [nil, ""] && @id <> "-state"}
           class="toggle toggle-sm toggle-primary"
+          title={@blocked}
+          data-offline={@offline}
           disabled={not @enabled or match?({:pending, _}, @write)}
           phx-click={@enabled && "sv_write"}
           phx-value-role={@role_path}
+          phx-value-session={@session}
           phx-value-param={@param}
           phx-value-path={@path || ""}
           phx-value-value={@states && other_state(@on, @states)}
           value={@states && other_state(@on, @states)}
         ></button>
         <label :if={@label not in [nil, ""]} for={@id} class="cursor-pointer text-sm">{@label}</label>
-        <span :if={@label in [nil, ""]} id={@id <> "-state"} class={["text-sm", state_class(@shown)]}>
-          {text(@shown)}
+        <span
+          :if={@label in [nil, ""]}
+          id={@id <> "-state"}
+          data-offline={@offline}
+          class={["text-sm", !@part.part && state_class(@shown)]}
+        >
+          {if @part.part, do: part_word(@part.part), else: text(@shown)}
         </span>
       </span>
       <.feedback id={@id <> "-feedback"} draft={%{error: nil}} write={@write} />
@@ -638,6 +942,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           role_path: role,
           missing: members == [],
+          offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
+          part: part(a.sys, role),
           options: options,
           current: current,
           # shown as chosen when no option is: a member that is not offered
@@ -651,6 +958,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             end,
           write: Map.get(a.sys.writes, target(role, a.param, a.path)),
           enabled: options != [] and writable?(a.sys, role, a.param),
+          session: Context.session(a.sys, role),
           id: dom_id(a.sys, [:c, role, a.param, a.path], a.key)
         }
       end)
@@ -663,8 +971,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       class={["flex flex-col gap-1", @class]}
       phx-change="sv_write"
       phx-auto-recover="ignore"
+      title={@part.part_title}
+      data-part={@part.part}
     >
+      <.part_corner part={@part.part} />
       <input type="hidden" name="role" value={@role_path} />
+      <input type="hidden" name="session" value={@session} />
       <input type="hidden" name="param" value={@param} />
       <input type="hidden" name="path" value={@path || ""} />
       <select
@@ -672,9 +984,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         id={@id <> "-select"}
         aria-label={name(@label, @role_path, @path, @param)}
         class="select select-sm"
+        title={@blocked}
+        data-offline={@offline}
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
-        <option :if={@missing} value="">missing</option>
+        <option :if={@missing} value="">{part_word(@part.part)}</option>
         <option :if={@other} value="" disabled selected>{@other}</option>
         <option :for={{label, code} <- @options} value={code} selected={code == @current}>
           {label}
@@ -710,16 +1024,29 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           found: command != nil,
           has_arg: command != nil and is_map(command.argument),
-          enabled: command != nil and a.sys.mode == :live and a.sys.writable?,
+          offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role, a.command),
+          part: part(a.sys, role),
+          enabled: command != nil and runnable?(a.sys, role, a.command),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
           write: Map.get(a.sys.writes, target),
+          session: Context.session(a.sys, role),
           id: dom_id(a.sys, [:x, role, a.command], a.key)
         }
       end)
 
     ~H"""
-    <form id={@id} class={["flex flex-col gap-1", @class]} phx-submit="sv_command">
+    <form
+      id={@id}
+      class={["flex flex-col gap-1", @class]}
+      phx-submit="sv_command"
+      phx-change={@has_arg && "sv_validate"}
+      title={@part.part_title}
+      data-part={@part.part}
+    >
+      <.part_corner part={@part.part} />
       <input type="hidden" name="role" value={@role_path} />
+      <input type="hidden" name="session" value={@session} />
       <input type="hidden" name="command" value={@command} />
       <div class="join">
         <input
@@ -729,17 +1056,21 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id <> "-arg"}
           value={@draft.text}
           placeholder="argument"
+          title={@blocked}
+          data-offline={@offline}
           disabled={not @enabled}
           class={["input input-sm join-item min-w-0 font-mono", @draft.error && "input-error"]}
         />
         <button
           type="submit"
           id={@id <> "-run"}
+          title={@blocked}
+          data-offline={@offline}
           disabled={not @enabled or (@command != "stop" and match?({:pending, _}, @write))}
           class={["btn btn-sm btn-outline join-item", command_tone(@command)]}
         >
           <span :if={match?({:pending, _}, @write)} class="loading loading-spinner loading-xs"></span>
-          {@label || if(@found, do: @command, else: "#{@command} (missing)")}
+          {@label || if(@found or @part.part, do: @command, else: "#{@command} (missing)")}
         </button>
       </div>
       <.feedback id={@id <> "-feedback"} draft={@draft} write={@write} />
@@ -782,9 +1113,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
         %{
           role_path: role,
+          offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
+          part: part(a.sys, role),
           enabled: writable?(a.sys, role, a.param),
           draft: Map.get(a.sys.drafts, target, %{text: nil, error: nil}),
           write: Map.get(a.sys.writes, target),
+          session: Context.session(a.sys, role),
           id: dom_id(a.sys, [:f, role, a.param, a.path], a.key)
         }
       end)
@@ -794,12 +1129,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           edit of the user's --%>
     <form
       id={@id}
-      class={["flex flex-col gap-2", @class]}
+      class={["flex flex-col gap-2", @part.part && "sv-part", @class]}
       phx-submit="sv_write"
       phx-change="sv_validate"
       phx-auto-recover="ignore"
+      title={@part.part_title}
+      data-part={@part.part}
     >
+      <.part_corner part={@part.part} />
       <input type="hidden" name="role" value={@role_path} />
+      <input type="hidden" name="session" value={@session} />
       <input type="hidden" name="param" value={@param} />
       <input type="hidden" name="path" value={@path || ""} />
       {render_slot(@inner_block)}
@@ -807,6 +1146,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         <button
           type="submit"
           id={@id <> "-set"}
+          title={@blocked}
+          data-offline={@offline}
           disabled={not @enabled or match?({:pending, _}, @write)}
           class="btn btn-sm btn-primary"
         >
@@ -859,6 +1200,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           role_path: role,
           shown: shown,
           options: options,
+          offline: offline?(a.sys, role),
+          blocked: blocked(a.sys, role),
+          part: part(a.sys, role),
           chosen: chosen,
           # no option to show as chosen: a select must not fall back to its first
           unknown: options != nil and not Enum.any?(options, &(elem(&1, 1) == chosen)),
@@ -872,12 +1216,15 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       end)
 
     ~H"""
-    <span class={["flex flex-col gap-1", @class]}>
+    <span class={["flex flex-col gap-1", @class]} title={@part.part_title} data-part={@part.part}>
+      <.part_corner part={@part.part} />
       <select
         :if={@options != nil}
         name={"members[#{@path}]"}
         aria-label={name(@label, @role_path, @path, @param)}
         id={@id}
+        title={@blocked}
+        data-offline={@offline}
         disabled={not @enabled}
         class={["select select-sm", @draft.error && "select-error"]}
       >
@@ -894,8 +1241,15 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         aria-label={name(@label, @role_path, @path, @param)}
         id={@id}
         value={@draft.text}
-        placeholder={if @resolves, do: placeholder(@shown), else: "missing"}
-        title={if not @resolves, do: "Not available on this node"}
+        placeholder={if @resolves, do: placeholder(@shown), else: part_word(@part.part)}
+        title={
+          cond do
+            @part.part != nil -> nil
+            not @resolves -> "Not available on this node"
+            true -> @blocked
+          end
+        }
+        data-offline={@offline}
         disabled={not @enabled}
         autocomplete="off"
         class={["input input-sm min-w-0 font-mono", @draft.error && "input-error"]}
@@ -1013,7 +1367,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
         acquisition_source =
           if plot_spec == nil and module != nil do
-            Map.get(Map.get(a.sys, :acquisition_sources, %{}), module.name)
+            source(a.sys, :acquisition_sources, role, module)
           end
 
         %{
@@ -1022,11 +1376,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           plottable: plottable?(module, plot_spec) or acquisition_source != nil,
           plot_spec: plot_spec,
           acquisition_source: acquisition_source,
-          activity_source: module && Map.get(Map.get(a.sys, :activity_sources, %{}), module.name),
+          activity_source: module && source(a.sys, :activity_sources, role, module),
           plot_mode: a.sys.mode,
+          offline: offline?(a.sys, role) && {a.sys.mode, offline_title(a.sys)},
+          part: part(a.sys, role),
           cursor: if(a.sys.mode == :historical, do: a.sys.at),
           span: if(a.sys.mode == :historical, do: a.sys.span),
-          id: plot_id(a.sys.node.uuid, role)
+          id: plot_id(Context.node(a.sys, role).uuid, role)
         }
       end)
 
@@ -1046,19 +1402,44 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         plot_mode={@plot_mode}
         acquisition_source={@acquisition_source}
         activity_source={@activity_source}
+        offline={@offline}
         height={@height}
         class={@class}
       />
     </div>
+    <.no_plot :if={!@plottable} id={@id} part={@part} height={@height} what={@role_path} />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :part, :map, required: true
+  attr :height, :integer, required: true
+  attr :what, :string, required: true
+
+  # in place of a plot; that of an absent role takes the plot's height
+  defp no_plot(assigns) do
+    ~H"""
     <div
-      :if={!@plottable}
       id={@id}
-      class="rounded-box border border-dashed border-line px-3 py-6 text-center text-sm text-muted"
+      title={@part.part_title}
+      data-part={@part.part}
+      style={@part.part && "min-height: #{@height}px"}
+      class={[
+        "rounded-box border border-dashed border-line px-3 py-6 text-center text-sm text-muted",
+        @part.part && "grid min-w-0 flex-1 place-content-center"
+      ]}
     >
-      <.icon name="hero-chart-bar-micro" class="size-4" /> No plot for {@role_path}
+      <.part_corner part={@part.part} />
+      <span>
+        <.icon name="hero-chart-bar-micro" class="size-4" />
+        {if @part.part, do: @what, else: "No plot for " <> @what}
+      </span>
     </div>
     """
   end
+
+  defp source(sys, kind, role, module),
+    do: sys |> Map.get(kind, %{}) |> Map.get(Context.module_key(sys, role, module.name))
 
   # as HistoryDB decides: a module with a value, or one the role's plot can draw
   defp plottable?(nil, _spec), do: false
@@ -1082,8 +1463,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   next. No axes; hovering shows the readings. Live in a live view; in a
   historical view the 10 minutes before the chosen time, which it follows.
   It loads its own readings, so the view need not declare the parameter for
-  it. Nothing is shown for an absent role, a parameter the module does not
-  have or one that is not a number. One per role and parameter.
+  it. An absent role keeps the place of its trend, without a line; nothing is
+  shown for a parameter the module does not have or one that is not a number.
+  One per role and parameter.
   """
   def sv_sparkline(assigns) do
     assigns =
@@ -1096,20 +1478,36 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           target_param:
             if(a.param == "value", do: module && Module.get_parameter(module, "target")),
           at: if(a.sys.mode == :historical, do: a.sys.at),
-          id: sparkline_id(a.sys.node.uuid, a.role, a.param)
+          offline: offline?(a.sys, a.role),
+          offline_title: offline_title(a.sys),
+          part: part(a.sys, a.role),
+          id: sparkline_id(Context.node(a.sys, a.role).uuid, a.role, a.param)
         }
       end)
 
     ~H"""
-    <.live_component
-      :if={@value_param}
-      module={SecantServiceWeb.Components.Sparkline}
-      id={@id}
-      value_param={@value_param}
-      target_param={@target_param}
-      at={@at}
-      height={@height}
-    />
+    <div :if={@value_param} class="contents" title={@offline && @offline_title}>
+      <.live_component
+        module={SecantServiceWeb.Components.Sparkline}
+        id={@id}
+        value_param={@value_param}
+        target_param={@target_param}
+        at={@at}
+        offline={@offline}
+        height={@height}
+      />
+    </div>
+    <div
+      :if={@part.part}
+      id={@id <> "-part"}
+      class="relative"
+      style={"height: #{@height}px"}
+      title={@part.part_title}
+      data-part={@part.part}
+    >
+      <.part_corner part={@part.part} />
+      <div class="absolute inset-x-0 top-1/2 border-t border-dashed border-line"></div>
+    </div>
     """
   end
 
@@ -1192,7 +1590,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           series_name: xy_field(series, :label),
           scales: %{x: a.x_scale, y: a.y_scale},
           at: if(a.sys.mode == :historical, do: a.sys.at),
-          node: if(a.sys.mode == :live, do: a.sys.node[:uuid]),
+          nodes: if(a.sys.mode == :live, do: xy_nodes(a)),
+          # also of the node that says which run a point belongs to
+          offline:
+            Enum.any?(resolved, fn {kind, quantity} ->
+              quantity != nil and offline?(a.sys, xy_role(Map.fetch!(a, kind)))
+            end) && {a.sys.mode, offline_title(a.sys)},
+          part: xy_part(a.sys, [a.x, a.y]),
           missing:
             [{a.x, x}, {a.y, y}]
             |> Enum.filter(fn {_, resolved} -> resolved == nil end)
@@ -1215,21 +1619,45 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       pair={@pair}
       window={@window}
       at={@at}
-      node={@node}
+      nodes={@nodes}
+      offline={@offline}
       height={@height}
     />
-    <div
-      :if={!@plottable}
-      id={@id}
-      class="rounded-box border border-dashed border-line px-3 py-6 text-center text-sm text-muted"
-    >
-      <.icon name="hero-chart-bar-micro" class="size-4" /> No plot for {@missing}
-    </div>
+    <.no_plot :if={!@plottable} id={@id} part={@part} height={@height} what={@missing} />
     """
   end
 
   @doc "The DOM and component id of the x–y plot of `x` and `y` (quantities) in `sys`."
-  def xy_plot_id(sys, x, y), do: dom_id(sys, [:xy, xy_label(x), xy_label(y)])
+  def xy_plot_id(sys, x, y) do
+    # an axis on another session is another plot: reports on their way to the
+    # one before must not reach it
+    sessions = Enum.map_join([x, y], &role_session(sys, xy_role(&1)))
+    sessions <> dom_id(%{sys | nodes: %{}}, [:xy, xy_label(x), xy_label(y)])
+  end
+
+  # the session whose recording each quantity is in
+  defp xy_nodes(a) do
+    for kind <- [:x, :y, :series, :segment],
+        given = Map.fetch!(a, kind),
+        role = xy_role(given),
+        role != nil,
+        into: %{},
+        do: {kind, Context.node(a.sys, role)[:uuid]}
+  end
+
+  # of an absent axis: that one is missing counts more than that one is not
+  # there
+  defp xy_part(sys, quantities) do
+    parts =
+      for given <- quantities, role = xy_role(given), role != nil, do: part(sys, role)
+
+    Enum.find(parts, &(&1.part == "missing")) || Enum.find(parts, &(&1.part != nil)) ||
+      %{part: nil, part_title: nil}
+  end
+
+  defp xy_role(given) when is_tuple(given) and tuple_size(given) > 0, do: xy_role(elem(given, 0))
+  defp xy_role(role) when is_binary(role), do: role
+  defp xy_role(_given), do: nil
 
   defp xy_field(nil, _key), do: nil
   defp xy_field(resolved, key), do: Map.fetch!(resolved, key)
@@ -1256,12 +1684,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
       acq_channel =
         if param == "value" and path == nil do
-          Map.get(Map.get(sys, :acquisition_sources, %{}), module.name)
+          source(sys, :acquisition_sources, role, module)
         end
 
       %{
         quantity: quantity,
-        want: {module.name, param},
+        want: {Context.module_key(sys, role, module.name), param},
         acq_channel: acq_channel,
         label: label,
         unit: ValueFormat.unit(quantity.datainfo)
@@ -1297,7 +1725,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         role = role_path(a.at, a.role)
         shown = lookup(a.sys, role, a.param, a.path)
         meta = widget_freshness(a.sys, role, a.param, shown)
-        base_title = title(shown)
+        offline = offline?(a.sys, role)
+        part = part(a.sys, role)
+        base_title = part.part_title || title(shown, offline, a.sys)
 
         prepared =
           ValueFreshnessComponent.prepare(%{
@@ -1313,8 +1743,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           role_path: role,
           shown: shown,
-          text: text(shown),
-          state: state_class(shown),
+          offline: offline,
+          part: part.part,
+          text: if(!part.part, do: text(shown)),
+          state: if(!part.part, do: state_class(shown)),
           base_title: base_title,
           tooltip: prepared.tooltip,
           ts_ms: prepared.ts_ms,
@@ -1340,10 +1772,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-e={@e_text}
       data-base-title={@base_title}
       data-value-stale={@stale_attr}
+      data-offline={@offline}
+      data-part={@part}
       class={["fill-current font-mono", @state, @class]}
       {@rest}
     >
       <title :if={@tooltip} data-freshness-title>{@tooltip}</title>
+      <tspan :if={@part == "missing"} class="sv-part-mark">⚠&#xFE0E; missing</tspan>
+      <tspan :if={@part} class={@part == "missing" && "sv-part-dash"}>—</tspan>
       {@text}
     </text>
     """
@@ -1389,11 +1825,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         %{
           role_path: role,
           state: svg_state(shown, a.sys, role, a.param),
+          offline: offline?(a.sys, role),
+          offline_title: offline_title(a.sys),
+          blocked: states != nil && blocked(a.sys, role),
+          part: part(a.sys, role),
           enabled:
             states != nil and match?({:ok, _, _}, shown) and writable?(a.sys, role, a.param),
           on: states && match?({:ok, _, _}, shown) && to_string(on),
           next: states && other_state(on, states),
           write: Map.get(a.sys.writes, target(role, a.param, a.path)),
+          session: Context.session(a.sys, role),
           id: dom_id(a.sys, [:g, role, a.param, a.path], a.key)
         }
       end)
@@ -1406,6 +1847,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       id={@id}
       data-state={@state}
       data-on={@on}
+      data-offline={@offline}
+      data-part={@part.part}
       data-write={write_state(@write)}
       role={@enabled && "button"}
       tabindex={@enabled && "0"}
@@ -1417,14 +1860,80 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       phx-keydown={@enabled && not match?({:pending, _}, @write) && "sv_write"}
       phx-key="Enter"
       phx-value-role={@role_path}
+      phx-value-session={@session}
       phx-value-param={@param}
       phx-value-path={@path || ""}
       phx-value-value={@next}
       {@rest}
     >
       <title :if={match?({:error, _}, @write)} id={@id <> "-feedback"}>{elem(@write, 1)}</title>
+      <title :if={(@offline || @blocked) && not match?({:error, _}, @write)}>
+        {@blocked || @offline_title}
+      </title>
+      <title :if={@part.part}>{@part.part_title}</title>
       {render_slot(@inner_block)}
+      <.svg_part_corner id={@id <> "-mark"} part={@part.part} />
     </g>
+    """
+  end
+
+  ## Parts
+
+  attr :sys, :map, required: true
+  attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
+
+  attr :role, :string,
+    required: true,
+    doc: "a role, or the role path of a subsystem for everything in it"
+
+  attr :svg, :boolean, default: false, doc: "a group of an SVG drawing"
+  attr :key, :string, default: nil
+  attr :class, :any, default: nil
+  attr :rest, :global, include: ~w(transform)
+  slot :inner_block, required: true
+
+  @doc """
+  A piece of a layout, or with `svg` of a drawing, that belongs to `role`:
+  the symbol, pipe and readings of a heater, say. While the part is not there
+  (`part_state/2`) all of it is drawn faintly, or marked once as missing,
+  with a dashed outline and an icon on its corner. The widgets inside then
+  carry no marks of their own.
+
+      <.sv_part sys={@sys} role="temperature_control" svg>
+        <path d="M 40 60 h 80" stroke="currentColor" />
+        <.sv_svg_text sys={@sys} role="temperature_control.heater" param="value" x="60" y="50" />
+      </.sv_part>
+
+  A part that is there is drawn as it is, also while its node is
+  disconnected: then its widgets carry the marks.
+  """
+  def sv_part(assigns) do
+    assigns =
+      derive(assigns, [:at, :role, :key], fn a ->
+        role = role_path(a.at, a.role)
+
+        a.sys
+        |> describe_part(role)
+        |> Map.put(:id, dom_id(a.sys, [:p, role], a.key))
+      end)
+
+    ~H"""
+    <g :if={@svg} id={@id} data-part={@part} class={["sv-part", @class]} {@rest}>
+      <title :if={@part}>{@part_title}</title>
+      {render_slot(@inner_block)}
+      <.svg_part_corner id={@id <> "-mark"} part={@part} />
+    </g>
+    <div
+      :if={!@svg}
+      id={@id}
+      title={@part_title}
+      data-part={@part}
+      class={["sv-part", @class]}
+      {@rest}
+    >
+      <.part_corner part={@part} />
+      {render_slot(@inner_block)}
+    </div>
     """
   end
 
@@ -1467,6 +1976,20 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp text({:error, cls, msg}), do: "#{cls}: #{msg}"
   defp text({:none, _info}), do: "—"
   defp text(:missing), do: "missing"
+
+  defp offline_title(%{mode: :historical}), do: @unrecorded_title
+  defp offline_title(_sys), do: @offline_title
+
+  # in a control, where no icon fits
+  defp part_word("absent"), do: "—"
+  defp part_word(_part), do: "missing"
+
+  defp title(:missing, _offline, _sys), do: title(:missing)
+
+  defp title(shown, true, sys),
+    do: Enum.join([offline_title(sys) | List.wrap(title(shown))], ": ")
+
+  defp title(shown, false, _sys), do: title(shown)
 
   defp title({:error, cls, msg}), do: "#{cls}: #{msg}"
   defp title(:missing), do: "Not available on this node"

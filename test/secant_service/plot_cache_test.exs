@@ -25,6 +25,18 @@ defmodule SecantService.PlotCacheTest do
     assert_receive {:recording, :stopped, 5_000, :disconnected}
   end
 
+  test "a page following several nodes gets every message with its node", ctx do
+    %{node_id: node_id} = ctx
+    Phoenix.PubSub.unsubscribe(SecantService.PubSub, Topics.plot_data(node_id))
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_plot_data(node_id))
+    start_supervised!({PlotCache, ctx.node_db})
+    send_value_update(node_id, "m", "value", [1.0, %{t: 1.0}])
+    PlotCache.recording(node_id, :stopped, 5_000)
+
+    assert_receive {:node_plots, ^node_id, {:plot_data, [{"m", "value", [[1.0, %{t: 1.0}]]}]}}
+    assert_receive {:node_plots, ^node_id, {:recording, :stopped, 5_000, nil}}
+  end
+
   test "without a running cache, a stop is published at once", ctx do
     PlotCache.recording(ctx.node_id, :stopped, 7_000)
     assert_receive {:recording, :stopped, 7_000, nil}

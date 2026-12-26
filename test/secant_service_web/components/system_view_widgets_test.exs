@@ -98,6 +98,88 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
   defp text_of(doc, selector),
     do: doc |> LazyHTML.query(selector) |> LazyHTML.text() |> String.trim()
 
+  describe "while the node is disconnected" do
+    defp offline?(fun, sys, assigns) do
+      doc(fun, Map.merge(%{sys: sys, role: "manifold"}, assigns))
+      |> LazyHTML.query("[data-offline]")
+      |> Enum.any?()
+    end
+
+    test "every widget marks its last value; in a historical view by the time shown" do
+      widgets = [
+        {&Widgets.sv_value/1, %{param: "value", path: "pressure"}},
+        {&Widgets.sv_status/1, %{}},
+        {&Widgets.sv_input/1, %{param: "label"}},
+        {&Widgets.sv_toggle/1, %{param: "valve"}},
+        {&Widgets.sv_choice/1, %{param: "mode"}},
+        {&Widgets.sv_field/1, %{param: "value", path: "pressure"}},
+        {&Widgets.sv_field/1, %{param: "value", path: "valves.v1"}},
+        {&Widgets.sv_svg_text/1, %{param: "value", path: "pressure"}},
+        {&Widgets.sv_svg_state/1, %{param: "valve", inner_block: []}}
+      ]
+
+      for {fun, assigns} <- widgets do
+        assert offline?(fun, sys(writable?: false), assigns), inspect(fun)
+        # the node of this role, in a system over several nodes
+        assert offline?(fun, sys(offline: MapSet.new(["manifold"])), assigns), inspect(fun)
+        refute offline?(fun, sys(offline: MapSet.new(["other"])), assigns), inspect(fun)
+        refute offline?(fun, sys(mode: :historical, writable?: false), assigns), inspect(fun)
+        past = sys(mode: :historical, writable?: false, offline: MapSet.new(["manifold"]))
+        assert offline?(fun, past, assigns), inspect(fun)
+        refute offline?(fun, %{past | offline: MapSet.new(["other"])}, assigns), inspect(fun)
+      end
+    end
+
+    test "the value stays, with a tooltip; a status loses its colour" do
+      s = sys(writable?: false)
+      a = %{sys: s, role: "manifold", param: "value", path: "pressure"}
+      d = doc(&Widgets.sv_value/1, a)
+      assert text_of(d, "[data-offline]") =~ "1.2"
+      assert [title] = d |> LazyHTML.query("[data-offline]") |> LazyHTML.attribute("title")
+      assert title =~ "Node disconnected"
+
+      past = sys(mode: :historical, writable?: false, offline: MapSet.new(["manifold"]))
+      d = doc(&Widgets.sv_value/1, %{a | sys: past})
+      assert [title] = d |> LazyHTML.query("[data-offline]") |> LazyHTML.attribute("title")
+      assert title =~ "not recorded at this time"
+      refute title =~ "disconnected"
+
+      d = doc(&Widgets.sv_status/1, %{sys: s, role: "manifold"})
+      assert text_of(d, "[data-offline]") =~ "ramping"
+      assert d |> LazyHTML.query("[data-status]") |> Enum.empty?()
+    end
+
+    test "a role that is not there is missing, not offline" do
+      a = %{param: "value", role: "gone"}
+      refute offline?(&Widgets.sv_value/1, sys(writable?: false), a)
+    end
+  end
+
+  test "while the system is locked every control is disabled and says so, but for stop" do
+    s = sys(locked?: true)
+
+    for {fun, assigns} <- [
+          {&Widgets.sv_input/1, %{param: "label"}},
+          {&Widgets.sv_toggle/1, %{param: "valve"}},
+          {&Widgets.sv_choice/1, %{param: "mode"}},
+          {&Widgets.sv_form/1, %{param: "value", inner_block: []}},
+          {&Widgets.sv_field/1, %{param: "value", path: "pressure"}}
+        ] do
+      d = doc(fun, Map.merge(%{sys: s, role: "manifold"}, assigns))
+      assert Enum.any?(LazyHTML.query(d, "[disabled][title^=Locked]")), inspect(fun)
+      assert Enum.empty?(LazyHTML.query(d, "[data-offline]")), inspect(fun)
+    end
+
+    d = doc(&Widgets.sv_svg_state/1, %{sys: s, role: "manifold", param: "valve", inner_block: []})
+    assert text_of(d, "title") =~ "Locked"
+    assert Enum.empty?(LazyHTML.query(d, "[phx-click]"))
+
+    assert Widgets.runnable?(s, "manifold", "stop")
+    refute Widgets.runnable?(s, "manifold", "go")
+    refute Widgets.writable?(s, "manifold")
+    refute Widgets.runnable?(sys(writable?: false), "manifold", "stop")
+  end
+
   describe "form fields" do
     defp field(sys, path),
       do: doc(&Widgets.sv_field/1, %{sys: sys, role: "manifold", param: "value", path: path})
@@ -629,6 +711,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       assert SystemView.merge([part, %{required: %{"flow" => ["value", "target"]}}]) == %{
                required: %{"flow" => ["value", "target"]},
+               expected: %{},
                optional: %{},
                commands: %{"flow" => ["stop"]}
              }

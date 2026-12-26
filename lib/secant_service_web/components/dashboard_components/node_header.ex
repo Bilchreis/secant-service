@@ -17,6 +17,12 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   attr :node, :map, required: true
   attr :systems_tree, :list, default: [], doc: "`SecantService.Systems.tree/1` of the node"
   attr :view_paths, :map, default: %{}, doc: "local system name → path of its system view"
+
+  attr :distributed, :list,
+    default: [],
+    doc:
+      "the distributed systems the node contributes to, `[%{root:, path:}]`, path nil without a view"
+
   attr :schemata, :map, default: nil, doc: "the node's resolved schemata, nil while loading"
   attr :state_map, :map, default: nil, doc: "live connection state; nil in the data browser"
   attr :status_counts, :list, default: []
@@ -106,7 +112,11 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
       </div>
 
       <div class="flex flex-wrap items-center gap-2">
-        <.system_views_button tree={@systems_tree} view_paths={@view_paths} />
+        <.system_views_button
+          tree={@systems_tree}
+          view_paths={@view_paths}
+          distributed={@distributed}
+        />
         <button
           :if={@state_map}
           type="button"
@@ -168,6 +178,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   end
 
   attr :conn_state, :atom, required: true
+  slot :action
 
   @doc "Warns that the values on screen are not live."
   def stale_banner(assigns) do
@@ -206,6 +217,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           Values below are the last received before the connection was lost and may be stale.
         </span>
       <% end %>
+      <span :if={@action != []} class="ml-auto shrink-0">{render_slot(@action)}</span>
     </div>
     """
   end

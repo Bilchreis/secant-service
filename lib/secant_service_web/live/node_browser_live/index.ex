@@ -16,6 +16,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   alias SecantService.SecNodes
   alias SecantServiceWeb.DashboardComponents
   alias SecantServiceWeb.SessionInterval
+  alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.SystemView.History
 
   import SecantServiceWeb.DashboardComponents.NodeHeader
@@ -43,6 +44,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
       |> assign(:session_range, session_range(node))
+      |> assign(:distributed, distributed(node))
       |> assign(:interval, nil)
       |> assign(:page_title, if(node, do: node.equipment_id, else: "Recording not found"))
       |> stream_configure(:cycles, dom_id: &"cycle-#{&1.id}")
@@ -235,6 +237,20 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   end
 
   def selected_module(%{modules: modules}, name), do: Enum.find(modules, &(&1.name == name))
+
+  # the systems spread over several nodes that this session was part of
+  defp distributed(nil), do: []
+  defp distributed(node), do: SecantService.DistributedSystems.roots_of_session(node.uuid)
+
+  # their history at the end of what is shown, nil without a recorded time
+  defp distributed_paths(_roots, :none, _interval), do: []
+
+  defp distributed_paths(roots, range, interval) do
+    {_from, to} = SessionInterval.bounds(interval, range)
+
+    for root <- roots,
+        do: {root, SystemNav.history_path(root, at: History.iso(to))}
+  end
 
   # the recorded node's SECoP system bindings and matched role modules, for
   # the module panel's membership and custom module plot

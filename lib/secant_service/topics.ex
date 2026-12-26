@@ -14,7 +14,10 @@ defmodule SecantService.Topics do
     * `plot_data/1`: batched plot points, `{:plot_data, batch}`, and the
       starts and ends of recording, `{:recording, :stopped | :resumed, ms, reason}`,
       from `SecantService.PlotCache`
-    * `node_services/0`: services started and stopped, from `SecantService.NodeManager`
+    * `node_plot_data/1`: the same messages as `{:node_plots, node_id, message}`,
+      for a page that follows several nodes
+    * `node_services/0`: services started and stopped, and nodes that are gone,
+      from `SecantService.NodeManager`
     * `secop_checks/0`: `{:secop_check, uuid, check_result}` when the SECoP
       check of a stored node is done, from `SecantService.SecNodes.Changes.RunSecopCheck`
     * `schemata/0`: `{:schemata, uuid, schemata}` when where the systems of a
@@ -26,6 +29,8 @@ defmodule SecantService.Topics do
     * `system_nav/0`: `{:system_nav_updated, node_id, config_key, {uuid, entries}}`,
       `{:system_nav_removed, node_id}` and `:system_nav_reset` when the cached
       system-view tabs of a node change, from `SecantServiceWeb.SystemNav.Cache`
+    * `distributed_systems/0`: `:distributed_systems` when the systems spread
+      over several nodes change, from `SecantServiceWeb.DistributedSystems`
     * `acquisition_cycles/1`: `{:acquisition_cycle, uuid, cycle_id}` after a
       change of a session's acquisition cycle is stored, from
       `SecantService.AcquisitionRecorder`
@@ -45,6 +50,9 @@ defmodule SecantService.Topics do
   @spec plot_data(node_id) :: String.t()
   def plot_data(node_id), do: "plot_data:" <> address(node_id)
 
+  @spec node_plot_data(node_id) :: String.t()
+  def node_plot_data(node_id), do: "node_plot_data:" <> address(node_id)
+
   @spec node_services() :: String.t()
   def node_services, do: "node_services"
 
@@ -59,6 +67,9 @@ defmodule SecantService.Topics do
 
   @spec system_nav() :: String.t()
   def system_nav, do: "system_nav"
+
+  @spec distributed_systems() :: String.t()
+  def distributed_systems, do: "distributed_systems"
 
   @spec acquisition_cycles(String.t()) :: String.t()
   def acquisition_cycles(uuid), do: "acquisition_cycles:" <> uuid

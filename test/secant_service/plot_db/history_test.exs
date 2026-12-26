@@ -596,10 +596,11 @@ defmodule SecantService.PlotDB.HistoryTest do
       assert %{aggregated: true} = plot.option._windowFetch
 
       # per parameter: its session start, its second reading, the window
-      # (parameter, bounds, count, readings) and the held reading before it;
+      # (parameter, bounds, count, readings) and the held reading before it
+      # (in the last day, then in any earlier one);
       # loading the resolution again doubled this. Per plot: its gaps, and
       # (a session without spans) the value's poll interval.
-      assert count_messages({ref, :query}) <= 16
+      assert count_messages({ref, :query}) <= 18
     end
 
     test "a zoomed enum window comes back as state points" do

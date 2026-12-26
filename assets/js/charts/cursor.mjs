@@ -72,9 +72,21 @@ export const Cursor = {
     this._followWidth = FOLLOW_MS;
     this._ownZoom = false;
     this.handleEvent("sv-cursor", ({ at }) => {
-      if (this._cursorOn()) this._moveCursor(at);
-      else if (this._arrayCursorOn()) this._showReadingAt(at);
+      this._cursorLate = at;
+      if (this._isVisible) this._catchUpCursor();
     });
+  },
+
+  // Moves to the time last heard of. A plot off screen does so once it is
+  // scrolled into view: a page of plots would otherwise spend most of each
+  // step on those that nobody sees.
+  _catchUpCursor() {
+    const at = this._cursorLate;
+    if (at == null) return;
+    this._cursorLate = null;
+    if (this._cursorOn()) this._moveCursor(at);
+    else if (this._arrayCursorOn()) this._showReadingAt(at);
+    else this._cursorLate = at;
   },
 
   _cursorOn() {
@@ -115,6 +127,7 @@ export const Cursor = {
   _initCursor() {
     if (!this._cursorOn() && !this._arrayCursorOn()) return;
     const at = Number(this.el.closest("[data-sv-cursor]").dataset.svCursor);
+    this._cursorLate = null;
     if (!Number.isFinite(at)) return;
     if (this._cursorOn()) this._moveCursor(at);
     else this._showReadingAt(at);

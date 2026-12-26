@@ -11,8 +11,10 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     * on startup (for nodes already running);
     * on `{:node_services_ready, node_id, uuid}` (refreshes that node);
     * on `{:node_services_stopped, node_id}` (drops that node);
-    * on `{:state_change, pubsub_topic, state}` (updates `connected?` in place);
-    * on `{:system_definitions, _generation}` (rebuilds all running nodes).
+    * on `{:state_change, pubsub_topic, state}` (updates the connection in place);
+    * on `{:system_definitions, _generation}` (rebuilds all running nodes);
+    * on `:distributed_systems` (refreshes the nodes whose parts of
+      distributed systems changed, see `SystemNav.rows/3`).
 
   Every change is broadcast on `SecantService.Topics.system_nav/0`.
   `SystemsLive.Show` reads the full tab bar from ETS synchronously in
@@ -26,6 +28,8 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
   alias SecantService.Topics
+  alias SecantServiceWeb.ClientSubscription
+  alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
 
@@ -136,14 +140,19 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   def read_node(node_id) do
     case NodeValues.get_node_db(node_id) do
       {:ok, node} ->
-        connected =
-          match?(
-            {:ok, %{uuid: uuid, state: :initialized}} when uuid == node.uuid,
-            NodeControl.client_state(node_id, @client_state_timeout_ms)
-          )
+        client_state =
+          case NodeControl.client_state(node_id, @client_state_timeout_ms) do
+            {:ok, state} -> state
+            :error -> nil
+          end
 
         address = Topics.node_address(node_id)
-        {:ok, {node.uuid, SystemNav.node_entries(address, node, Systems.views(node), connected)}}
+        connection = SystemNav.connection(client_state, node.uuid)
+        parts = DistributedSystems.parts(DistributedSystems.list(), address)
+
+        {:ok,
+         {node.uuid,
+          SystemNav.node_entries(address, node, Systems.views(node), connection, parts)}}
 
       _ ->
         :error
@@ -209,12 +218,14 @@ defmodule SecantServiceWeb.SystemNav.Cache do
       client_pubsub_retry_ms: Keyword.get(opts, :client_pubsub_retry_ms, @client_pubsub_retry_ms),
       in_flight: %{},
       refs: %{},
+      hidden: DistributedSystems.hidden(DistributedSystems.list()),
       client_pubsub_ref: nil
     }
 
     if Keyword.get(opts, :subscribe?, true) do
       Phoenix.PubSub.subscribe(state.pubsub, Topics.node_services())
       Phoenix.PubSub.subscribe(state.pubsub, Topics.system_definitions())
+      Phoenix.PubSub.subscribe(state.pubsub, Topics.distributed_systems())
     end
 
     state =
@@ -280,6 +291,20 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     {:noreply, refresh_all_running(state)}
   end
 
+  def handle_info(:distributed_systems, state) do
+    hidden = DistributedSystems.hidden(DistributedSystems.list())
+    changed = MapSet.symmetric_difference(hidden, state.hidden)
+    addresses = MapSet.new(changed, &elem(&1, 0))
+
+    state =
+      for {node_id, uuid} <- state.list_running.(),
+          MapSet.member?(addresses, Topics.node_address(node_id)),
+          reduce: %{state | hidden: hidden},
+          do: (acc -> start_refresh(acc, node_id, uuid, []))
+
+    {:noreply, state}
+  end
+
   def handle_info({:state_change, pubsub_topic, client_state}, state) do
     case Topics.parse_node_address(pubsub_topic) do
       {:ok, node_id} ->
@@ -306,8 +331,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   end
 
   def handle_info({:DOWN, ref, :process, _pid, _reason}, %{client_pubsub_ref: ref} = state) do
-    Process.send_after(self(), :subscribe_client_pubsub, state.client_pubsub_retry_ms)
-    {:noreply, %{state | client_pubsub_ref: nil}}
+    {:noreply, %{state | client_pubsub_ref: ClientSubscription.retry(client_pubsub_opts(state))}}
   end
 
   def handle_info({ref, result}, state) when is_reference(ref) do
@@ -353,41 +377,12 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     do: state
 
   defp subscribe_client_pubsub(state) do
-    case Process.whereis(state.client_pubsub) do
-      pid when is_pid(pid) ->
-        monitor_and_subscribe_client_pubsub(state, pid)
-
-      nil ->
-        schedule_client_pubsub_retry(state)
-    end
+    ref = ClientSubscription.subscribe("state_change", client_pubsub_opts(state))
+    %{state | client_pubsub_ref: ref}
   end
 
-  defp monitor_and_subscribe_client_pubsub(state, pid) do
-    ref = Process.monitor(pid)
-
-    case safe_subscribe(state.client_pubsub, "state_change") do
-      :ok ->
-        %{state | client_pubsub_ref: ref}
-
-      :error ->
-        Process.demonitor(ref, [:flush])
-        schedule_client_pubsub_retry(state)
-    end
-  end
-
-  defp safe_subscribe(pubsub, topic) do
-    case Phoenix.PubSub.subscribe(pubsub, topic) do
-      :ok -> :ok
-      _ -> :error
-    end
-  catch
-    :exit, _reason -> :error
-  end
-
-  defp schedule_client_pubsub_retry(state) do
-    Process.send_after(self(), :subscribe_client_pubsub, state.client_pubsub_retry_ms)
-    %{state | client_pubsub_ref: nil}
-  end
+  defp client_pubsub_opts(state),
+    do: [pubsub: state.client_pubsub, retry_ms: state.client_pubsub_retry_ms]
 
   defp refresh_all_running(state) do
     running = state.list_running.()
@@ -517,7 +512,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   defp apply_pending_state(entries, _uuid, nil), do: entries
 
   defp apply_pending_state(entries, uuid, client_state),
-    do: SystemNav.put_connected(entries, connected?(client_state, uuid))
+    do: SystemNav.put_connection(entries, SystemNav.connection(client_state, uuid))
 
   defp apply_state_change(state, node_id, client_state) do
     state =
@@ -534,7 +529,8 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
     case lookup(state.table, node_id) do
       {:ok, {uuid, key, entries}} ->
-        updated = SystemNav.put_connected(entries, connected?(client_state, uuid))
+        connection = SystemNav.connection(client_state, uuid)
+        updated = SystemNav.put_connection(entries, connection)
 
         if updated != entries do
           :ets.insert(state.table, {node_id, uuid, key, updated})
@@ -547,9 +543,6 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
     state
   end
-
-  defp connected?(client_state, uuid),
-    do: Map.get(client_state, :state) == :initialized and Map.get(client_state, :uuid) == uuid
 
   defp broadcast_updated(state, node_id, key, nav) do
     Phoenix.PubSub.broadcast(

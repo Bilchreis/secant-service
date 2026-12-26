@@ -67,15 +67,63 @@ defmodule SecantServiceWeb.SystemViewTest do
     end
   end
 
+  describe "the levels of declarations" do
+    @part %{
+      required: %{"flow" => ["value"]},
+      expected: %{"flow" => ["status"], "valve" => ["value"]},
+      optional: %{"valve" => ["target"], "lamp" => ["value"]},
+      commands: %{"flow" => ["stop"]}
+    }
+
+    test "expected/1 and optional/1 weaken them, and never strengthen" do
+      expected = SystemView.expected(@part)
+      assert expected.required == %{}
+      assert %{"flow" => flow, "valve" => ["value"]} = expected.expected
+      assert Enum.sort(flow) == ["status", "value"]
+      assert expected.optional == @part.optional
+      assert expected.commands == @part.commands
+
+      optional = SystemView.optional(@part)
+      assert {optional.required, optional.expected} == {%{}, %{}}
+      assert Map.keys(optional.optional) == ["flow", "lamp", "valve"]
+      assert Enum.sort(optional.optional["valve"]) == ["target", "value"]
+
+      # declarations written before `expected` existed
+      old = %{required: %{"flow" => ["value"]}, optional: %{}, commands: %{}}
+      assert SystemView.optional(old).optional == %{"flow" => ["value"]}
+      assert SystemView.expected(old).expected == %{"flow" => ["value"]}
+    end
+
+    test "at/2 and merge/1 carry them, and the strictest of a role counts" do
+      merged = SystemView.merge([SystemView.at(@part, "a"), SystemView.optional(@part)])
+      assert merged.expected == %{"a.flow" => ["status"], "a.valve" => ["value"]}
+
+      assert SystemView.level(merged, "a.flow") == :required
+      assert SystemView.level(merged, "a.valve") == :expected
+      assert SystemView.level(merged, "a.lamp") == :optional
+      assert SystemView.level(merged, "flow") == :optional
+
+      twice = SystemView.merge([SystemView.expected(@part), SystemView.optional(@part)])
+      assert SystemView.level(twice, "flow") == :expected
+      assert SystemView.level(SystemView.merge([twice, @part]), "flow") == :required
+    end
+
+    test "a view works with them as a map does" do
+      view = %SystemView{required: %{"flow" => ["value"]}, body: &Function.identity/1}
+      assert %SystemView{expected: %{"flow" => ["value"]}} = SystemView.expected(view)
+      assert %SystemView{required: %{"x.flow" => ["value"]}} = SystemView.at(view, "x")
+    end
+  end
+
   describe "run_command/4" do
     test "in a live view the caller is sent the command" do
-      sys = %Context{mode: :live}
+      sys = %Context{mode: :live, node: %{uuid: "s1"}, nodes: %{"X.current" => %{uuid: "s2"}}}
 
       assert SystemView.run_command(sys, "queue", "_move", ~s({"position": 0})) == :ok
-      assert_received {:sv_command, "queue", "_move", ~s({"position": 0})}
+      assert_received {:sv_command, "queue", "_move", ~s({"position": 0}), "s1"}
 
       assert SystemView.run_command(sys, "X.current", "stop") == :ok
-      assert_received {:sv_command, "X.current", "stop", nil}
+      assert_received {:sv_command, "X.current", "stop", nil, "s2"}
     end
 
     test "in a historical view nothing is sent" do
@@ -83,7 +131,7 @@ defmodule SecantServiceWeb.SystemViewTest do
 
       assert SystemView.run_command(sys, "queue", "_move", "1") == :ok
       assert SystemView.run_command(sys, "queue", "stop") == :ok
-      refute_received {:sv_command, _, _, _}
+      refute_received {:sv_command, _, _, _, _}
     end
   end
 

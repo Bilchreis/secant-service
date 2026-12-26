@@ -171,19 +171,48 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
     default: %{},
     doc: "local system name → path of its system view, for the systems that have one"
 
+  attr :distributed, :list,
+    default: [],
+    doc:
+      "the distributed systems the node contributes to, `[%{root:, path:}]`, path nil without a view"
+
   @doc """
-  The way from the node to its system views: a button to the view of the
-  one top level system that has one, or a menu of the top level systems when
-  several do. Nothing when none has a view; the views of subsystems are
-  linked in the tree of `node_systems/1`.
+  The way from the node to its system views, in parts. For the systems of its
+  own a button to the view of the one top level system that has one, or a
+  menu of the top level systems when several do; and a button for each
+  system the node shares with others, named after its root, to the whole of
+  it. Nothing when none has a view; the views of subsystems are linked in
+  the tree of `node_systems/1`.
   """
   def system_views_button(assigns) do
-    viewable = Enum.filter(assigns.tree, &is_map_key(assigns.view_paths, &1.local_name))
+    shared = Enum.map(assigns.distributed, & &1.root)
+    own = Enum.reject(assigns.tree, &(&1.local_name in shared))
 
-    assigns
-    |> assign(:viewable, viewable)
-    |> views_button()
+    assigns =
+      assigns
+      |> assign(:tree, own)
+      |> assign(:viewable, Enum.filter(own, &is_map_key(assigns.view_paths, &1.local_name)))
+
+    ~H"""
+    <.views_button tree={@tree} viewable={@viewable} view_paths={@view_paths} />
+    <.link
+      :for={system <- @distributed}
+      :if={system.path}
+      id={"open-distributed-system-" <> system.root}
+      navigate={system.path}
+      class="btn btn-sm btn-primary btn-outline max-w-full"
+      title={"Open #{system.root} with all its nodes"}
+      data-distributed={system.root}
+    >
+      <.icon name="hero-share-micro" class="size-4 shrink-0" />
+      <span class="truncate font-mono">{system.root}</span>
+    </.link>
+    """
   end
+
+  attr :tree, :list, required: true
+  attr :viewable, :list, required: true
+  attr :view_paths, :map, required: true
 
   defp views_button(%{viewable: []} = assigns), do: ~H""
 

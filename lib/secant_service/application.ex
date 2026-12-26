@@ -35,6 +35,8 @@ defmodule SecantService.Application do
           SecantService.NodeRuntime,
           # shared ETS cache of system-view tabs across all running nodes
           SecantServiceWeb.SystemNav.Cache,
+          # the systems spread over several nodes, assembled
+          SecantServiceWeb.DistributedSystems,
           SecantServiceWeb.Endpoint,
           {AshAuthentication.Supervisor, [otp_app: :secant_service]}
         ]

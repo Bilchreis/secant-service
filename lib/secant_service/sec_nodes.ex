@@ -271,17 +271,26 @@ defmodule SecantService.SecNodes do
     Ash.load!(parameter, :session_started_at).session_started_at
   end
 
+  # how far back a state at a time is looked for first: about one chunk
+  @recent_days 1
+
   @doc """
   The newest stored reading of each of the given parameters, as
   `%{parameter_id => reading}`; ties on the timestamp go to the last one
   stored.
 
-  With `at: datetime` (option), the newest reading at or before that time.
-  There is deliberately no lower bound: parameter ids belong to one session,
-  and a node stamps a rarely changing parameter with the time of its last
-  change, which can lie before the session started.
+  With `at: datetime` (option), the newest reading at or before that time,
+  however old: parameter ids belong to one session, and a node stamps a rarely
+  changing parameter with the time of its last change, which can lie before the
+  session started. The day before `at` is read first, since a query without a
+  lower bound is planned over every chunk, which takes longer than running it.
+  A second query looks for the parameters without a reading in that day.
 
-  One query, a `LIMIT 1` per parameter (lateral join), so Postgres walks the
+  `known: {datetime, readings}` gives the result for the same parameters at
+  another time, and saves that second query where it settles what the reading
+  is, as between the steps of a timeline.
+
+  Each is one query, a `LIMIT 1` per parameter (lateral join), so Postgres walks the
   `(parameter_id, timestamp)` index backwards and TimescaleDB decompresses
   only that parameter's segment, however long the history is. Plain Ecto on
   the resource's schema, because Ash queries can't express a lateral join.
@@ -290,11 +299,55 @@ defmodule SecantService.SecNodes do
 
   def latest_readings([], _opts), do: %{}
 
-  def latest_readings(parameter_ids, opts),
-    do: parameter_ids |> latest_readings_query(opts) |> run_lateral()
+  def latest_readings(parameter_ids, opts) do
+    case Keyword.get(opts, :at) do
+      nil ->
+        parameter_ids |> latest_readings_query() |> run_lateral()
+
+      at ->
+        since = DateTime.add(at, -@recent_days, :day)
+        recent = parameter_ids |> latest_readings_query(at: at, since: since) |> run_lateral()
+        rest = Enum.reject(parameter_ids, &is_map_key(recent, &1))
+        {held, unknown} = held(rest, at, since, Keyword.get(opts, :known))
+
+        older =
+          if unknown == [],
+            do: %{},
+            else: unknown |> latest_readings_query(at: at) |> run_lateral()
+
+        recent |> Map.merge(held) |> Map.merge(older)
+    end
+  end
+
+  # Of parameters `ids` without a reading in `since..at`: the readings that the
+  # result at another time settles, and the ids that it does not.
+  defp held(ids, _at, _since, nil), do: {%{}, ids}
+
+  defp held(ids, at, since, {known_at, known}) do
+    # nothing was read between the two times, so what held then holds now
+    later? = DateTime.compare(at, known_at) != :lt
+    settled? = not later? or DateTime.compare(known_at, since) != :lt
+
+    {held, unknown} =
+      Enum.reduce(ids, {%{}, []}, fn id, {held, unknown} ->
+        reading = known[id]
+
+        cond do
+          not settled? -> {held, [id | unknown]}
+          # none by the later time, so none by the earlier one
+          reading == nil -> {held, unknown}
+          later? or not_after?(reading, at) -> {Map.put(held, id, reading), unknown}
+          true -> {held, [id | unknown]}
+        end
+      end)
+
+    {held, Enum.reverse(unknown)}
+  end
+
+  defp not_after?(reading, at), do: DateTime.compare(reading.timestamp, at) != :gt
 
   @doc false
-  # the query of `latest_readings/2`, for EXPLAIN in the performance test
+  # the queries of `latest_readings/2`, for EXPLAIN in the performance test
   def latest_readings_query(parameter_ids, opts \\ []) do
     newest =
       case Keyword.get(opts, :at) do
@@ -311,6 +364,12 @@ defmodule SecantService.SecNodes do
             order_by: [desc: r.timestamp, desc: r.id],
             limit: 1
           )
+      end
+
+    newest =
+      case Keyword.get(opts, :since) do
+        nil -> newest
+        %DateTime{} = since -> from(r in newest, where: r.timestamp > ^since)
       end
 
     lateral(parameter_ids, newest)

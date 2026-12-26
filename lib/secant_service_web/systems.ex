@@ -47,6 +47,7 @@ defmodule SecantServiceWeb.Systems do
   """
 
   alias SecantService.Systems
+  alias SecantServiceWeb.SystemView
 
   require Logger
 
@@ -151,7 +152,8 @@ defmodule SecantServiceWeb.Systems do
   @typedoc """
   A system entry of a node matched to a view (`views/1`): the definition and
   version that give it, the modules of its declared roles, what the view
-  reads and may run on each, and the plot of each role.
+  reads and may run on each, and the plot of each role. `absent` has the
+  declared roles that lead to no module, by their level.
   """
   @type view_match :: %{
           local_name: String.t(),
@@ -162,7 +164,8 @@ defmodule SecantServiceWeb.Systems do
           modules: %{String.t() => struct()},
           reads: %{String.t() => [String.t()]},
           commands: %{String.t() => [String.t()]},
-          plots: %{String.t() => struct() | nil}
+          plots: %{String.t() => struct() | nil},
+          absent: %{String.t() => :expected | :optional}
         }
 
   @doc """
@@ -217,14 +220,14 @@ defmodule SecantServiceWeb.Systems do
   """
   def view_body(%{definition: definition, version: version}) do
     case safely(fn -> definition.view(version) end) do
-      {:ok, %SecantServiceWeb.SystemView{body: body}} when is_function(body, 1) -> body
+      {:ok, %SystemView{body: body}} when is_function(body, 1) -> body
       _ -> nil
     end
   end
 
   defp view_match(definition, entry, node, modules, systems) do
     case safely(fn -> matching_view(definition, entry) end) do
-      {:ok, %SecantServiceWeb.SystemView{} = view} ->
+      {:ok, %SystemView{} = view} ->
         case safely(fn -> resolve_view(view, definition, entry, node, modules, systems) end) do
           {:ok, match} -> match
           _ -> nil
@@ -283,7 +286,7 @@ defmodule SecantServiceWeb.Systems do
 
     if required do
       optional =
-        for {role_path, params} <- view.optional,
+        for {role_path, params} <- SystemView.unrequired(view),
             {module, _} = Map.get(required, role_path) || {resolve.(role_path), []},
             module != nil,
             into: %{},
@@ -326,8 +329,59 @@ defmodule SecantServiceWeb.Systems do
         plots:
           Map.new(modules_by_role, fn {role_path, module} ->
             {role_path, role_plot(node, entry, role_path, module, systems)}
-          end)
+          end),
+        absent: absent(view, modules_by_role)
       }
+    end
+  end
+
+  # the declared roles without a module, by their level
+  defp absent(view, modules) do
+    for declared <- [view.expected, view.optional, view.commands],
+        {role_path, _names} <- declared,
+        not is_map_key(modules, role_path),
+        into: %{},
+        do: {role_path, SystemView.level(view, role_path)}
+  end
+
+  @doc """
+  What the entry `local_name` of `node` lacks for a view, when it matches
+  none: `[{role_path, parameters}]` for each required role, with the required
+  parameters its module does not have, or `:absent` when it leads to no
+  module. `nil` when it lacks nothing, or no definition gives a view for its
+  name and version.
+  """
+  def lacking(node, local_name) do
+    with %{} = entry <- Enum.find(Systems.entries(node), &(&1.local_name == local_name)),
+         %SystemView{} = view <- Enum.find_value(configured(), &declared_view(&1, entry)) do
+      modules = Map.new(node.modules || [], &{&1.name, &1})
+
+      lacking =
+        for {role_path, params} <- Enum.sort_by(view.required, &Systems.natural_key(elem(&1, 0))),
+            lacks = lacks(node, local_name, role_path, params, modules),
+            lacks != [],
+            do: {role_path, lacks}
+
+      # nothing: the view fails for another reason
+      if lacking != [], do: lacking
+    else
+      _ -> nil
+    end
+  end
+
+  defp declared_view(definition, entry) do
+    case safely(fn -> matching_view(definition, entry) end) do
+      {:ok, %SystemView{} = view} -> view
+      _ -> nil
+    end
+  end
+
+  defp lacks(node, local_name, role_path, params, modules) do
+    with {:module, name} <- Systems.resolve(node, local_name, role_path),
+         %{} = module <- modules[name] do
+      params -- param_names(module)
+    else
+      _ -> :absent
     end
   end
 

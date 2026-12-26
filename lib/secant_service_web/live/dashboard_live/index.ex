@@ -6,16 +6,21 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   alias SecantClient.NodeSupervisor
   alias SecantService.Acquisition
   alias SecantService.Model
+  alias SecantService.NodeGroups
+  alias SecantService.NodeManager
   alias SecantServiceWeb.Components.AcquisitionGoal
 
   alias SecantService.Topics
   alias SecantServiceWeb.DashboardComponents
+  alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.SECoPComponents
+  alias SecantServiceWeb.SystemNav
   require Logger
 
   alias SecantClient.NodeStatem
   import SecantServiceWeb.SECoPComponents
   import SecantServiceWeb.DashboardComponents, only: [conn_state: 1]
+  import SecantServiceWeb.DashboardComponents.CloseNodes
   import SecantServiceWeb.DashboardComponents.NodeTabs
   import SecantServiceWeb.DashboardComponents.NodeHeader
   import SecantServiceWeb.DashboardComponents.ModuleRail
@@ -68,6 +73,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.schemata())
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
     end
 
     model = Model.get_initial_model()
@@ -85,7 +91,11 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> sync_acquisition_subscription()
       |> assign_systems()
       |> assign(:show_connect_modal, false)
-      |> assign(:hidden_node_ids, MapSet.new())
+      |> assign(:hidden_groups, MapSet.new())
+      |> assign(:close_request, nil)
+      # the node on screen was closed: `%{node:, timer:, message:}` until the
+      # page switches, `message` being what the user is told then
+      |> assign(:leaving, nil)
       |> assign(:selected_node_id, nil)
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
@@ -160,7 +170,15 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     do: assign(socket, :schemata, SecantService.Schemata.load(node.schemata))
 
   defp systems_for(nil),
-    do: %{uuid: nil, bindings: %{}, matches: %{}, shown: MapSet.new(), tree: [], view_paths: %{}}
+    do: %{
+      uuid: nil,
+      bindings: %{},
+      matches: %{},
+      shown: MapSet.new(),
+      tree: [],
+      view_paths: %{},
+      distributed: []
+    }
 
   defp systems_for(node) do
     bindings = SecantService.Systems.bindings(node)
@@ -171,14 +189,47 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       bindings: bindings,
       matches: matches,
       shown: SecantServiceWeb.Systems.shown_parameters(matches),
-      tree: SecantService.Systems.tree(node),
-      view_paths:
-        for(
-          {local_name, _match} <- SecantServiceWeb.Systems.views(node),
-          into: %{},
-          do: {local_name, ~p"/systems/#{"#{node.host}:#{node.port}"}/#{local_name}"}
-        )
+      tree: SecantService.Systems.tree(node)
     }
+    |> put_view_links(node)
+  end
+
+  # Where the systems of the node have a view: at the node, or for one that is
+  # only a part of a distributed system, in that. `distributed` are the
+  # assembled systems the node contributes to, with nil for one without a view.
+  defp put_view_links(systems, node) do
+    address = "#{node.host}:#{node.port}"
+    list = DistributedSystems.list()
+    assembled = DistributedSystems.assembled(list, address, node)
+
+    own =
+      for {local_name, _match} <- SecantServiceWeb.Systems.views(node),
+          not is_map_key(assembled, local_name),
+          into: %{},
+          do: {local_name, SystemNav.view_path(address, local_name)}
+
+    listed = Enum.filter(list, &({address, &1.root} in DistributedSystems.hidden([&1])))
+
+    viewable =
+      for %{rows: rows} <- listed, %{view?: true, local_name: path} <- rows, into: MapSet.new() do
+        path
+      end
+
+    moved =
+      for {local_name, path} <- assembled,
+          path in viewable,
+          into: %{},
+          do: {local_name, SystemNav.view_path(DistributedSystems.address(), path)}
+
+    systems
+    |> Map.put(:view_paths, Map.merge(own, moved))
+    |> Map.put(
+      :distributed,
+      for(
+        %{root: root, entry: entry} <- listed,
+        do: %{root: root, path: entry && SystemNav.view_path(entry.address, entry.target)}
+      )
+    )
   end
 
   # The plotted parameter may be gone after a description change.
@@ -362,9 +413,48 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
+  # only the links: the node's description is the same
+  def handle_info(:distributed_systems, %{assigns: %{current_node: %{} = node}} = socket),
+    do: {:noreply, assign(socket, :systems, put_view_links(socket.assigns.systems, node))}
+
+  # no node on screen, or its services are still starting
+  def handle_info(:distributed_systems, socket), do: {:noreply, socket}
+
   def handle_info({:node_services_stopped, _node_id}, socket) do
-    # The node tab shows the connection state; keep the last known data.
+    # They may be about to start again (see :node_closed for a node that is
+    # gone). The node list shows the connection state; keep the last known data.
     {:noreply, socket}
+  end
+
+  # The client no longer has the node, whoever closed it.
+  def handle_info({:node_closed, node_id}, socket) do
+    {closed, active_nodes} = Map.pop(socket.assigns.active_nodes, node_id)
+    socket = socket |> assign(:active_nodes, active_nodes) |> drop_close_request([node_id])
+
+    cond do
+      closed != nil and node_id == socket.assigns.selected_node_id ->
+        {:noreply, leave_later(socket, closed)}
+
+      leaving = socket.assigns.leaving ->
+        {:noreply, leave_later(socket, leaving.node)}
+
+      true ->
+        {:noreply, socket}
+    end
+  end
+
+  def handle_info(:leave_closed, socket), do: {:noreply, leave_closed(socket)}
+
+  # What became of the nodes this page asked to close
+  def handle_info({:nodes_closed, result}, socket) do
+    message = result_message(result)
+    leaving = socket.assigns.leaving && %{socket.assigns.leaving | message: message}
+
+    {:noreply,
+     socket
+     |> assign(:leaving, leaving)
+     |> drop_close_request(result.closed ++ result.kept)
+     |> put_timed_flash(:info, message)}
   end
 
   def handle_info({:conn_state, pubsub_topic, active}, socket) do
@@ -597,23 +687,61 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   @impl true
-  def handle_event("toggle_hidden", %{"pstopic" => pubsub_topic}, socket) do
-    case parse_node_param(pubsub_topic) do
-      {:ok, node_id} ->
-        hidden = socket.assigns.hidden_node_ids
+  def handle_event("toggle_hidden", %{"group" => id}, socket) do
+    hidden = socket.assigns.hidden_groups
 
-        updated =
-          if MapSet.member?(hidden, node_id) do
-            MapSet.delete(hidden, node_id)
-          else
-            MapSet.put(hidden, node_id)
-          end
+    updated =
+      case members_of_group(socket, id) do
+        [] ->
+          hidden
 
-        {:noreply, assign(socket, :hidden_node_ids, updated)}
+        [member | _] ->
+          key = NodeGroups.key(member)
 
-      :error ->
-        {:noreply, socket}
+          if MapSet.member?(hidden, key),
+            do: MapSet.delete(hidden, key),
+            else: MapSet.put(hidden, key)
+      end
+
+    {:noreply, assign(socket, :hidden_groups, updated)}
+  end
+
+  @impl true
+  def handle_event("ask_close", params, socket) do
+    members =
+      case params do
+        %{"node" => address} -> Enum.filter(members(socket), &(&1.address == address))
+        %{"group" => id} -> members_of_group(socket, id)
+        %{"all" => _} -> members(socket)
+        _ -> []
+      end
+
+    {:noreply,
+     assign(socket, :close_request, close_request(members, socket.assigns.hidden_groups))}
+  end
+
+  @impl true
+  def handle_event("cancel_close", _params, socket),
+    do: {:noreply, assign(socket, :close_request, nil)}
+
+  @impl true
+  def handle_event("confirm_close", _params, socket) do
+    if request = socket.assigns.close_request,
+      do: NodeManager.close_nodes(Enum.map(request.members, & &1.node_id))
+
+    {:noreply, assign(socket, :close_request, nil)}
+  end
+
+  # One of the nodes in the dialog. The dialog stays open and drops the node
+  # once it is closed.
+  @impl true
+  def handle_event("close_one", %{"node" => address}, socket) do
+    with %{members: members} <- socket.assigns.close_request,
+         %{node_id: node_id} <- Enum.find(members, &(&1.address == address)) do
+      NodeManager.close_nodes([node_id])
     end
+
+    {:noreply, socket}
   end
 
   @impl true
@@ -621,7 +749,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     Logger.debug("Switching to node with pubsub topic: #{new_pubsub_topic}")
 
     # A patch, not a navigate: handle_params switches the node, and the page
-    # state that is not per node (the hidden nodes) survives the switch.
+    # state that is not per node (the hidden groups) survives the switch.
     {:noreply, push_patch(socket, to: ~p"/dashboard?node=#{new_pubsub_topic}")}
   end
 
@@ -681,7 +809,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   def handle_event("trigger-node-scan", _params, socket), do: {:noreply, socket}
 
-  @default_max_nodes 50
   @connect_timeout_ms 20_000
 
   def handle_event("connect-node", params, socket) do
@@ -690,36 +817,103 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     # rendered back into the form, so an error doesn't wipe what was typed
     socket = assign(socket, :connect_input, %{"host" => host, "port" => port})
 
-    with {:ok, {host_cl, port_num}} <- parse_node_param("#{host}:#{port}"),
-         :ok <- check_node_capacity() do
-      address = "#{host_cl}:#{port_num}"
+    case parse_node_param("#{host}:#{port}") do
+      {:ok, {host_cl, port_num}} ->
+        address = "#{host_cl}:#{port_num}"
 
-      case NodeSupervisor.start_child(%{
-             host: host_cl,
-             port: port_num,
-             manual: true,
-             reconnect_backoff: 5000
-           }) do
-        {:ok, _pid} ->
-          ref = make_ref()
-          Process.send_after(self(), {:connect_timeout, ref}, @connect_timeout_ms)
-          {:noreply, assign(socket, connecting: address, connect_ref: ref, connect_error: nil)}
+        case NodeSupervisor.start_child(%{
+               host: host_cl,
+               port: port_num,
+               manual: true,
+               reconnect_backoff: 5000
+             }) do
+          {:ok, _pid} ->
+            ref = make_ref()
+            Process.send_after(self(), {:connect_timeout, ref}, @connect_timeout_ms)
+            {:noreply, assign(socket, connecting: address, connect_ref: ref, connect_error: nil)}
 
-        {:error, {:already_started, _pid}} ->
-          {:noreply, assign(socket, :connect_error, "#{address} is already in the node list.")}
+          {:error, {:already_started, _pid}} ->
+            {:noreply, assign(socket, :connect_error, "#{address} is already in the node list.")}
 
-        {:error, reason} ->
-          {:noreply,
-           assign(socket, :connect_error, "Could not connect to #{address}: #{inspect(reason)}")}
-      end
-    else
-      {:error, :limit_reached} ->
-        {:noreply,
-         assign(socket, :connect_error, "The maximum number of connected nodes is reached.")}
+          {:error, reason} ->
+            {:noreply,
+             assign(socket, :connect_error, "Could not connect to #{address}: #{inspect(reason)}")}
+        end
 
       :error ->
         {:noreply, assign(socket, :connect_error, "Enter a host and a port between 1 and 65535.")}
     end
+  end
+
+  defp members(socket), do: NodeGroups.from_nodes(socket.assigns.active_nodes)
+
+  # `id` comes from the page and is only compared, never decoded
+  defp members_of_group(socket, id),
+    do: Enum.filter(members(socket), &(NodeGroups.dom_id(NodeGroups.key(&1)) == id))
+
+  # Closing a group removes its nodes one by one. Switching after each would
+  # load node after node only to leave it again, so the page waits for a pause.
+  @leave_after_ms 200
+
+  defp leave_later(socket, closed) do
+    leaving = socket.assigns.leaving
+    if leaving, do: Process.cancel_timer(leaving.timer)
+
+    socket =
+      assign(socket, :leaving, %{
+        node: closed,
+        # already waiting: the result of closing may have arrived meanwhile
+        message:
+          if(leaving, do: leaving.message, else: "Node #{closed.pubsub_topic} was closed."),
+        timer: Process.send_after(self(), :leave_closed, @leave_after_ms)
+      })
+
+    if socket.assigns.active_nodes == %{}, do: leave_closed(socket), else: socket
+  end
+
+  defp drop_close_request(socket, node_ids),
+    do: assign(socket, :close_request, drop_from_request(socket.assigns.close_request, node_ids))
+
+  # Switches from the closed node on screen to the primary node of its group,
+  # or the default node, or clears the page.
+  defp leave_closed(%{assigns: %{leaving: nil}} = socket), do: socket
+
+  defp leave_closed(%{assigns: %{leaving: %{node: closed} = leaving}} = socket) do
+    Process.cancel_timer(leaving.timer)
+    %{active_nodes: active_nodes, selected_node_id: selected} = socket.assigns
+    socket = assign(socket, :leaving, nil)
+
+    # the user chose another node meanwhile, or this one was found again
+    if selected != closed.node_id or is_map_key(active_nodes, selected) do
+      socket
+    else
+      # a patch clears the flash, so what was said already is said again
+      socket |> put_timed_flash(:info, leaving.message) |> switch_from(closed)
+    end
+  end
+
+  defp switch_from(socket, closed) do
+    [closed] = NodeGroups.from_nodes(%{closed.node_id => closed})
+    group = Enum.filter(members(socket), &(NodeGroups.key(&1) == NodeGroups.key(closed)))
+
+    next =
+      if group == [],
+        do: socket |> Model.from_socket() |> Model.get_default_node_id(),
+        else: NodeGroups.primary(group, nil).node_id
+
+    if next,
+      do: push_patch(socket, to: ~p"/dashboard?node=#{Topics.node_address(next)}"),
+      else: socket |> clear_node() |> push_patch(to: ~p"/dashboard")
+  end
+
+  defp clear_node(socket) do
+    if node = socket.assigns.current_node, do: unsubscribe_from_node(node.node_id)
+
+    socket
+    |> Model.to_socket(%{Model.from_socket(socket) | current_node: nil, values: nil})
+    |> sync_acquisition_subscription()
+    |> assign_systems()
+    |> assign(status_map: %{}, selected_module: nil, plot_param: nil, selected_node_id: nil)
   end
 
   # Ends this tab's attempt. The error goes next to the form when one is on
@@ -730,20 +924,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     if socket.assigns.show_connect_modal or socket.assigns.active_nodes == %{},
       do: assign(socket, :connect_error, message),
       else: put_timed_flash(socket, :error, message)
-  end
-
-  defp check_node_capacity do
-    max = Application.get_env(:secant_service, :max_connected_nodes, @default_max_nodes)
-
-    case Process.whereis(NodeSupervisor) do
-      nil ->
-        :ok
-
-      _pid ->
-        if DynamicSupervisor.count_children(NodeSupervisor).active < max,
-          do: :ok,
-          else: {:error, :limit_reached}
-    end
   end
 
   defp pubsubtopic_to_node_id(pubsub_topic) do
