@@ -225,7 +225,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
       )
 
     ~H"""
-    <div :if={menu?(@entry, @local_name)} id="subsystem-menu" class="dropdown">
+    <div :if={menu?(@entry, @local_name)} id="subsystem-menu" class="dropdown shrink-0">
       <div
         tabindex="0"
         role="button"
