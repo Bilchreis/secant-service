@@ -18,7 +18,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Screen do
   """
   def screen_buttons(assigns) do
     ~H"""
-    <div id="view-scale" class="sv-scale join" role="group" aria-label="Size of the drawing">
+    <div id="view-scale" class="sv-scale join shrink-0" role="group" aria-label="Size of the drawing">
       <button
         :for={
           {value, label, title} <- [
@@ -32,7 +32,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Screen do
         data-choice="scale"
         data-value={value}
         title={title}
-        class="btn btn-xs join-item border-line font-normal aria-pressed:btn-active"
+        class="btn btn-xs join-item border-line font-normal aria-pressed:z-1 aria-pressed:border-primary aria-pressed:bg-primary/15 aria-pressed:text-primary"
       >
         {label}
       </button>
@@ -43,7 +43,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Screen do
       phx-hook="Fullscreen"
       title="Fullscreen"
       aria-label="Fullscreen"
-      class="sv-fullscreen btn btn-xs btn-ghost btn-square"
+      class="sv-fullscreen btn btn-xs btn-ghost btn-square shrink-0"
     >
       <.icon name="hero-arrows-pointing-out-micro" class="size-4 in-aria-pressed:hidden" />
       <.icon name="hero-arrows-pointing-in-micro" class="hidden size-4 in-aria-pressed:inline-block" />
