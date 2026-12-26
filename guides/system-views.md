@@ -322,7 +322,7 @@ Here the valves are the members of the struct parameter `target`; each
 click writes one member.
 
 A large drawing can be fitted to the screen. Put it in a frame with the class
-`sv-fit`, as its only child, and give the frame the width of the view box:
+`sv-fit`, directly inside it, and give the frame the width of the view box:
 
 ```elixir
 <div class="sv-fit" style="--sv-drawing-w: 1750px">
