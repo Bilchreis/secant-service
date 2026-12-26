@@ -27,7 +27,8 @@ link to the views too.
 recorded, whether or not its nodes are there now: one row per equipment id and
 local name, or per distributed system. A row opens to its recordings, the
 latest first, each leading to the historical view. A system without a view is
-greyed out, and its recordings lead to those of its node.
+greyed out, and its recordings lead to those of its node; those of a
+distributed system always lead to its history.
 
 ## A first view
 

@@ -891,7 +891,11 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   # what a node is remembered by
   defp name(contributor), do: contributor.equipment_id || contributor.address
-  defp node_name(node_id, node), do: node.equipment_id || Topics.node_address(node_id)
+
+  defp node_name(node_id, %{equipment_id: name}) when name in [nil, ""],
+    do: Topics.node_address(node_id)
+
+  defp node_name(_node_id, node), do: node.equipment_id
 
   defp names(nil), do: []
   defp names(assembly), do: Enum.map(assembly.contributors, &name/1)
