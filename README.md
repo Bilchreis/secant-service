@@ -13,8 +13,9 @@ for interactive plotting and export.
 - **Live dashboard (`/dashboard`)**: Automatic UDP broadcast discovery (port
   `10767`) plus manual `host:port` connections, dynamically generated module
   cards, parameter controls, commands, live plots, and acquisition progress.
-- **Data browser (`/browse`)**: Browse active, archived, trashed, and
-  favourited recording sessions; inspect historical plots (with TimescaleDB
+- **Recordings (`/browse`)**: Browse active, archived, trashed, and
+  favourited recording sessions, or every recorded system
+  (`/browse/systems`); inspect historical plots (with TimescaleDB
   continuous aggregates and recording-gap markers); download per-parameter CSV,
   full-session NeXus (HDF5), or generated `ophyd` Python classes.
 - **SECoP systems (`/systems`)**: Custom cards, module plots, and live +

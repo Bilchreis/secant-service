@@ -248,8 +248,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   defp distributed_paths(roots, range, interval) do
     {_from, to} = SessionInterval.bounds(interval, range)
 
-    for root <- roots,
-        do: {root, SystemNav.history_path(root, at: History.iso(to))}
+    for {root, nodes} <- roots,
+        do: {root, nodes, SystemNav.history_path(root, at: History.iso(to))}
   end
 
   # the recorded node's SECoP system bindings and matched role modules, for

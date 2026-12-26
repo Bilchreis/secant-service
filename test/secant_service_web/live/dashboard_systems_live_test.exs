@@ -80,8 +80,11 @@ defmodule SecantServiceWeb.DashboardSystemsLiveTest do
 
     assert has_element?(
              view,
-             ~s(#system-view-link-axis_hotel1[href="/distributed/hotel1.X"])
+             ~s(#system-view-link-axis_hotel1[href="/distributed/hotel1.X"] [data-nodes="2"])
            )
+
+    assert has_element?(view, shared("hotel1") <> " [data-nodes='2']")
+    refute has_element?(view, "#system-view-link-own1 [data-nodes]")
   end
 
   test "a node with nothing of its own has only the distributed system's part", ctx do

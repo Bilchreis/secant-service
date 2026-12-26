@@ -251,6 +251,9 @@ defmodule SecantServiceWeb.DistributedSystems do
         do: row.local_name
   end
 
+  @doc "How many nodes belong to a listed system, there or missing."
+  def size(listed), do: length(listed.contributors) + length(listed.missing)
+
   @doc "Whether every node of a listed system is there and connected."
   def complete?(listed),
     do: listed.missing == [] and Enum.all?(listed.contributors, & &1.connected?)
@@ -888,7 +891,11 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   # what a node is remembered by
   defp name(contributor), do: contributor.equipment_id || contributor.address
-  defp node_name(node_id, node), do: node.equipment_id || Topics.node_address(node_id)
+
+  defp node_name(node_id, %{equipment_id: name}) when name in [nil, ""],
+    do: Topics.node_address(node_id)
+
+  defp node_name(_node_id, node), do: node.equipment_id
 
   defp names(nil), do: []
   defp names(assembly), do: Enum.map(assembly.contributors, &name/1)

@@ -53,6 +53,13 @@ defmodule SecantService.Systems.DistributedTest do
     assembly.problems
   end
 
+  test "nodes with a blank equipment id are different ones, named by their address" do
+    assert [assembly] = Distributed.assemble([temperature(2, ""), potentiostat(1, "")])
+    assert assembly.problems == []
+    assert Enum.map(assembly.contributors, & &1.node_id) == [{~c"10.0.0.1", 1}, {~c"10.0.0.1", 2}]
+    assert Enum.map(assembly.contributors, & &1.equipment_id) == [nil, nil]
+  end
+
   test "merges by role, whatever each node calls the subsystem" do
     assert [assembly] = Distributed.assemble([temperature(), potentiostat()])
     assert assembly.problems == []

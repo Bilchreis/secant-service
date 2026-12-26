@@ -24,7 +24,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
   come first, assembled, with the nodes they are on; the parts of an
   assembled one are not listed again with their nodes. One whose parts do not
   fit together shows why, and its parts stay with the nodes. Remembered ones
-  that no running node declares come last.
+  that no running node declares are only listed with the recordings
+  (`SecantServiceWeb.SystemRecordingsLive.Index`).
 
   ## Subsystems
 
@@ -174,11 +175,10 @@ defmodule SecantServiceWeb.SystemsLive.Index do
             rows: rows
           }
 
-    {off, distributed} =
-      Enum.split_with(distributed, &(&1.contributors == [] and &1.conflict == nil))
+    distributed = Enum.reject(distributed, &(&1.contributors == [] and &1.conflict == nil))
 
     socket
-    |> assign(members: members, distributed: distributed, off: off)
+    |> assign(members: members, distributed: distributed)
     |> assign_groups()
   end
 
@@ -227,7 +227,12 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         <header>
           <h1 class="text-xl font-bold tracking-tight">Systems</h1>
           <p class="text-sm text-muted">
-            The SECoP systems of the connected nodes. A system with a view opens live.
+            The SECoP systems of the connected nodes. A system with a view opens live. Those that
+            are off are listed with their <.link
+              navigate={~p"/browse/systems"}
+              class="link"
+              id="systems-to-recordings"
+            >recordings</.link>.
           </p>
         </header>
 
@@ -333,33 +338,6 @@ defmodule SecantServiceWeb.SystemsLive.Index do
             rows={group.shown.rows}
             expanded={@expanded}
           />
-        </section>
-
-        <section :if={@off != []} id="systems-off" class="rounded-box border border-line bg-base-100">
-          <div class="flex items-baseline gap-2 border-b border-line px-4 py-2.5">
-            <span class="font-semibold">Off</span>
-            <span class="text-xs text-muted">distributed systems without a running node</span>
-          </div>
-          <ul class="divide-y divide-line">
-            <li
-              :for={system <- @off}
-              id={"system-off-" <> Base.encode16(system.root, case: :lower)}
-              class="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5"
-            >
-              <.link
-                navigate={SystemNav.view_path(DistributedSystems.address(), system.root)}
-                class="link link-hover font-mono font-semibold"
-              >
-                {system.root}
-              </.link>
-              <span class="rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
-                {system.reference}
-              </span>
-              <span class="flex-1"></span>
-              <.history_link root={system.root} />
-              <Nav.contributors listed={system} />
-            </li>
-          </ul>
         </section>
       </div>
     </Layouts.app>

@@ -76,6 +76,7 @@ defmodule SecantService.Systems.Distributed do
 
     parts =
       nodes
+      |> Enum.map(&unnamed/1)
       |> Enum.sort_by(fn {id, _} ->
         {MapSet.member?(disconnected, id), Topics.node_address(id)}
       end)
@@ -96,6 +97,10 @@ defmodule SecantService.Systems.Distributed do
       assembly(root, parts, Enum.filter(others, &on_other_node?(by_root[&1], parts)))
     end)
   end
+
+  # nodes with a blank equipment id are not one and the same
+  defp unnamed({node_id, %{equipment_id: ""} = node}), do: {node_id, %{node | equipment_id: nil}}
+  defp unnamed(node), do: node
 
   # whether two roots, declared by `parts` and `other_parts`, are on
   # different nodes: one node may well have two names of its own

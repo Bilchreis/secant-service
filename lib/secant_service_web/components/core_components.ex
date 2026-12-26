@@ -351,6 +351,33 @@ defmodule SecantServiceWeb.CoreComponents do
     """
   end
 
+  @doc """
+  The icon of SECoP systems. One spread over several nodes has the number of
+  its `nodes` as a badge.
+  """
+  attr :nodes, :integer, default: nil
+  attr :class, :any, default: "size-4"
+
+  def system_icon(assigns) do
+    ~H"""
+    <span class="inline-flex shrink-0 items-center gap-0.5">
+      <.icon name="hero-squares-2x2-micro" class={@class} />
+      <span
+        :if={@nodes}
+        data-nodes={@nodes}
+        title={"Spread over #{nodes(@nodes)}"}
+        class="rounded-full border border-current px-1 text-[10px] leading-3 font-semibold tabular-nums"
+      >
+        {@nodes}<span class="sr-only">{if @nodes == 1, do: " node", else: " nodes"}</span>
+      </span>
+    </span>
+    """
+  end
+
+  @doc "A number of nodes in words."
+  def nodes(1), do: "1 node"
+  def nodes(count), do: "#{count} nodes"
+
   ## JS Commands
 
   def show(js \\ %JS{}, selector) do

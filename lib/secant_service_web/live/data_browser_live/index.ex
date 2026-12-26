@@ -3,6 +3,8 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
 
   alias SecantService.SecNodes
 
+  import SecantServiceWeb.RecordingsComponents, only: [recordings_header: 1]
+
   @impl true
   def mount(_params, _session, socket) do
     socket =

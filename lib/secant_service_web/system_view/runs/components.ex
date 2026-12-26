@@ -62,8 +62,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
         </div>
       </div>
       <p class="text-[11px] text-muted">
-        A bar is a recording of its node, and a line where the next one begins. Plots end with the
-        recording they are of.
+        A bar is a recording of its node, and a line where the next one begins.
       </p>
     </div>
     """
@@ -84,6 +83,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
     do: ((t - from) / (to - from) * 100) |> max(0.0) |> min(100.0) |> Float.round(4)
 
   attr :source, Run, required: true
+  attr :query, :list, default: [], doc: "what the addresses of the other runs keep"
 
   @doc "The runs of the system, and the one before and after that on screen."
   def runs_nav(assigns) do
@@ -101,7 +101,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
 
     ~H"""
     <div id="history-runs" class="join">
-      <.run_step id="run-previous" run={@older} source={@source} label="Previous run">
+      <.run_step id="run-previous" run={@older} source={@source} query={@query} label="Previous run">
         <.icon name="hero-chevron-left-micro" class="size-4" />
       </.run_step>
       <div class="dropdown dropdown-end join-item">
@@ -124,7 +124,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
               id={"run-#{run.start}"}
               role="menuitem"
               data-run
-              navigate={run_path(@source, run)}
+              navigate={run_path(@source, run, @query)}
               aria-current={if(run.start == @source.run.start, do: "page")}
               class={[
                 "flex flex-col items-start gap-0",
@@ -145,7 +145,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
           </li>
         </ul>
       </div>
-      <.run_step id="run-next" run={@newer} source={@source} label="Next run">
+      <.run_step id="run-next" run={@newer} source={@source} query={@query} label="Next run">
         <.icon name="hero-chevron-right-micro" class="size-4" />
       </.run_step>
     </div>
@@ -155,6 +155,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
   attr :id, :string, required: true
   attr :run, :map, required: true
   attr :source, Run, required: true
+  attr :query, :list, required: true
   attr :label, :string, required: true
   slot :inner_block, required: true
 
@@ -163,7 +164,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
     <.link
       :if={@run}
       id={@id}
-      navigate={run_path(@source, @run)}
+      navigate={run_path(@source, @run, @query)}
       title={@label}
       aria-label={@label}
       class="btn btn-xs btn-square join-item border-line bg-transparent"
@@ -180,10 +181,11 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
     """
   end
 
-  defp run_path(source, run), do: Run.path(source, at: History.iso(run.end))
+  defp run_path(source, run, query),
+    do: Run.path(source, [at: History.iso(run.end)] ++ query)
 
-  # to the minute, and to the second below one
-  defp duration(ms) do
+  @doc "A length of time in words, to the minute, and to the second below one."
+  def duration(ms) do
     minutes = div(ms, 60_000)
 
     case {div(minutes, 1440), rem(div(minutes, 60), 24), rem(minutes, 60)} do

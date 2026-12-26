@@ -177,6 +177,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       shown: MapSet.new(),
       tree: [],
       view_paths: %{},
+      view_nodes: %{},
       distributed: []
     }
 
@@ -197,6 +198,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   # Where the systems of the node have a view: at the node, or for one that is
   # only a part of a distributed system, in that. `distributed` are the
   # assembled systems the node contributes to, with nil for one without a view.
+  # `view_nodes` has the number of nodes for the paths that lead to one.
   defp put_view_links(systems, node) do
     address = "#{node.host}:#{node.port}"
     list = DistributedSystems.list()
@@ -221,13 +223,23 @@ defmodule SecantServiceWeb.DashboardLive.Index do
           into: %{},
           do: {local_name, SystemNav.view_path(DistributedSystems.address(), path)}
 
+    sizes = Map.new(listed, &{&1.root, DistributedSystems.size(&1)})
+
     systems
     |> Map.put(:view_paths, Map.merge(own, moved))
+    |> Map.put(
+      :view_nodes,
+      Map.new(moved, fn {name, _} -> {name, sizes[DistributedSystems.root(assembled[name])]} end)
+    )
     |> Map.put(
       :distributed,
       for(
         %{root: root, entry: entry} <- listed,
-        do: %{root: root, path: entry && SystemNav.view_path(entry.address, entry.target)}
+        do: %{
+          root: root,
+          nodes: sizes[root],
+          path: entry && SystemNav.view_path(entry.address, entry.target)
+        }
       )
     )
   end

@@ -18,6 +18,10 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   attr :systems_tree, :list, default: [], doc: "`SecantService.Systems.tree/1` of the node"
   attr :view_paths, :map, default: %{}, doc: "local system name → path of its system view"
 
+  attr :view_nodes, :map,
+    default: %{},
+    doc: "local system name → number of nodes, for a path to a distributed system"
+
   attr :distributed, :list,
     default: [],
     doc:
@@ -171,6 +175,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         tree={@systems_tree}
         schemata={@schemata}
         view_paths={@view_paths}
+        view_nodes={@view_nodes}
         repositories={SecantService.Schemata.urls(@node)}
       />
     </section>

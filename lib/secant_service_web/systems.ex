@@ -256,6 +256,13 @@ defmodule SecantServiceWeb.Systems do
     end
   end
 
+  @doc """
+  Whether a definition in use gives a view for systems with the name and
+  version of `entry`, whatever modules they have.
+  """
+  def view_for?(%{system: _, version: _} = entry),
+    do: Enum.any?(configured(), &(declared_view(&1, entry) != nil))
+
   defp matching_view(definition, entry) do
     if view?(definition) and definition.system() == entry.system and
          entry.version in definition.versions(),

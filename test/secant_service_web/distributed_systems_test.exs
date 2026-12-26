@@ -11,6 +11,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
 
   alias SecantService.NodeManager
   alias SecantService.NodeValues
+  alias SecantService.Topics
   alias SecantService.WatchedRecords
   alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.TestSystems.{PowerSupply, VectorMagnet}
@@ -542,6 +543,27 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
       # it was replaced
       assert DistributedSystems.forget_node("magnet", name(ctx.b)) == :ok
       assert %{conflict: nil, missing: []} = contributed_by([ctx.a, ctx.c])
+    end
+
+    test "is also what a node with a blank equipment id causes", ctx do
+      start(ctx.a, @current)
+      start(ctx.b, @voltage)
+      contributed_by([ctx.a, ctx.b])
+      start(ctx.c, @voltage)
+      eventually(fn -> magnet().conflict end)
+
+      # such a node cannot be stored, so it is only made blank here
+      c = ctx.c
+
+      :sys.replace_state(DistributedSystems, fn %{nodes: %{^c => {node, connected?}}} = state ->
+        put_in(state.nodes[c], {%{node | equipment_id: ""}, connected?})
+      end)
+
+      heard(ctx.b, @voltage, :disconnected)
+      eventually(fn -> match?(%{conflict: %{forget: [_]}}, magnet()) end)
+      assert magnet().conflict.forget == [name(ctx.b)]
+      contributed_by([ctx.a, ctx.b])
+      assert Enum.any?(magnet().conflict.reasons, &(&1 =~ Topics.node_address(c)))
     end
 
     test "is what a node causes that provides a role of a disconnected one", ctx do

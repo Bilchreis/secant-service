@@ -61,6 +61,10 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
     default: %{},
     doc: "local system name → path of its system view, for the systems that have one"
 
+  attr :view_nodes, :map,
+    default: %{},
+    doc: "local system name → number of nodes, for a path to a distributed system"
+
   @doc """
   The node's systems: the top level ones in a line, opening to the whole
   structure with roles, subsystems and modules; then its schema repositories.
@@ -121,6 +125,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
             system={system}
             schemata={@schemata}
             view_paths={@view_paths}
+            view_nodes={@view_nodes}
           />
         </ul>
       </details>
@@ -174,7 +179,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
   attr :distributed, :list,
     default: [],
     doc:
-      "the distributed systems the node contributes to, `[%{root:, path:}]`, path nil without a view"
+      "the distributed systems the node contributes to, `[%{root:, nodes:, path:}]`, path nil without a view"
 
   @doc """
   The way from the node to its system views, in parts. For the systems of its
@@ -204,7 +209,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
       title={"Open #{system.root} with all its nodes"}
       data-distributed={system.root}
     >
-      <.icon name="hero-share-micro" class="size-4 shrink-0" />
+      <.system_icon nodes={system.nodes} />
       <span class="truncate font-mono">{system.root}</span>
     </.link>
     """
@@ -285,6 +290,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
   attr :role, :string, default: nil
   attr :schemata, :map, default: nil
   attr :view_paths, :map, default: %{}
+  attr :view_nodes, :map, default: %{}
 
   defp system_node(assigns) do
     ~H"""
@@ -300,6 +306,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
           :if={!@system.repeat? and Map.has_key?(@view_paths, @system.local_name)}
           id={"system-view-link-" <> @system.local_name}
           path={@view_paths[@system.local_name]}
+          nodes={@view_nodes[@system.local_name]}
         />
         <span :if={@system.repeat?} class="text-muted italic">(shown above)</span>
         <span :if={@system.description && !@system.repeat?} class="truncate text-muted">
@@ -329,6 +336,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
           role={role}
           schemata={@schemata}
           view_paths={@view_paths}
+          view_nodes={@view_nodes}
         />
       </ul>
     </li>
@@ -337,6 +345,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
 
   attr :id, :string, required: true
   attr :path, :string, required: true
+  attr :nodes, :integer, default: nil
 
   defp view_link(assigns) do
     ~H"""
@@ -346,7 +355,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
       class="inline-flex items-center gap-0.5 rounded border border-primary/40 px-1.5 py-px text-[11px] text-primary transition-colors hover:bg-primary/10"
       title="Open the system view"
     >
-      <.icon name="hero-squares-2x2-micro" class="size-3" /> view
+      <.system_icon nodes={@nodes} class="size-3" /> view
     </.link>
     """
   end

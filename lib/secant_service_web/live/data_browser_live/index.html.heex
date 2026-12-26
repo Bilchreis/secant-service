@@ -1,6 +1,6 @@
 <Layouts.app flash={@flash} active={:browse}>
   <div class="flex flex-col gap-3">
-    <h1 class="text-xl font-bold tracking-tight">Recordings</h1>
+    <.recordings_header by={:nodes} />
     <div class="rounded-box border border-line bg-base-100">
       <%!-- State filter tabs & action buttons --%>
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line p-2">
@@ -68,7 +68,7 @@
             phx-click="filter_state"
             phx-value-state="all"
           >
-            <.icon name="hero-squares-2x2" class="size-4" /> All
+            <.icon name="hero-list-bullet" class="size-4" /> All
           </button>
         </div>
         <div class="flex gap-2">

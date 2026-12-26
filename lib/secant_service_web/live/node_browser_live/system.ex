@@ -21,7 +21,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   broken database causes no retry loop. A read gives the view together with
   its values, so what is on screen is always of one time.
 
-  A run can have times without a view, when its nodes did not fit together or
+  The subsystem menu is built from what was recorded then too, and leads to
+  the other systems at the time on screen. A run can have times without a view, when its nodes did not fit together or
   a required one was not there. The page then says why in place of the body.
 
   ## Playback
@@ -31,6 +32,13 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   walks recorded time only, skipping gaps, and never moves back. Scrubbing
   while playing continues from the new time. The chosen time is kept in the
   address (`?at=`) when scrubbing or playback stops.
+
+  ## Lanes
+
+  The nodes of a run can be shown as lanes over the timeline, worked out only
+  while they are. That is kept in the address (`?nodes=open`), since another
+  run is opened as a page of its own. During playback the address follows once
+  that stops.
 
   ## Back to live
 
@@ -47,6 +55,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   require Logger
 
   alias SecantServiceWeb.DistributedSystems
+  alias SecantServiceWeb.RecordedSystems
   alias SecantServiceWeb.SessionInterval
   alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
@@ -80,6 +89,9 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:source, nil)
       |> assign(:live, nil)
       |> assign(:lacking, nil)
+      |> assign(:back, nil)
+      # nil while they are not shown
+      |> assign(:lanes, nil)
 
     if connected?(socket),
       do:
@@ -104,17 +116,15 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
         socket
         |> assign(:status, :ok)
         |> assign(:source, source)
+        |> assign(:back, opened.back)
         |> assign(:range, opened.range)
         |> assign(:live, source.__struct__.live(source))
         |> assign(:wanted, opened.at)
         |> put_interval(nil)
         |> show(opened.at, opened.view, opened.readings)
 
-      {:error, status} ->
-        assign(socket, :status, status)
-
-      {:error, status, lacking} ->
-        assign(socket, status: status, lacking: lacking)
+      {:error, status, known} ->
+        assign(socket, status: status, lacking: known[:lacking], back: known[:back])
     end
   end
 
@@ -127,7 +137,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     socket
     |> assign(:shown, t)
     |> assign(:view, view)
-    |> assign(Map.take(view, [:match, :body, :reason, :away]))
+    |> assign(Map.take(view, [:match, :body, :reason, :away, :entry]))
     |> assign(:sys, view.sys && %{view.sys | values: values, at: t})
   end
 
@@ -140,7 +150,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     if page == socket.assigns.params and covers?(socket.assigns, params) do
       {:noreply, choose(socket, params)}
     else
-      query = for key <- ["at", "from", "to"], value = params[key], do: {key, value}
+      query = for key <- ["at", "from", "to", "nodes"], value = params[key], do: {key, value}
       {:noreply, push_navigate(socket, to: page_path(page, query), replace: true)}
     end
   end
@@ -154,29 +164,36 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp choose(%{assigns: %{status: :ok}} = socket, params) do
     %{range: range, wanted: wanted} = socket.assigns
     {interval, t} = History.choice(params, range)
-    socket = put_interval(socket, interval)
+    socket = socket |> put_interval(interval) |> show_lanes(params["nodes"] == "open")
     if t == nil or t == wanted, do: socket, else: request(socket, t)
   end
 
   defp choose(socket, _params), do: socket
 
-  # the interval, and the tracks laid out for it
-  defp put_interval(%{assigns: %{tracks: _, interval: interval}} = socket, interval), do: socket
+  defp show_lanes(%{assigns: %{lanes: lanes}} = socket, show?) when show? == (lanes != nil),
+    do: socket
+
+  defp show_lanes(socket, show?), do: assign(socket, :lanes, if(show?, do: lay_lanes(socket)))
+
+  defp lay_lanes(%{assigns: %{source: source, range: range, interval: interval}}),
+    do: source.__struct__.lanes(source, range, interval)
+
+  # the interval, and the track laid out for it
+  defp put_interval(%{assigns: %{track: _, interval: interval}} = socket, interval), do: socket
 
   defp put_interval(socket, interval) do
     %{source: source, range: range} = socket.assigns
-    tracks = source.__struct__.layout(source, range, interval)
+    track = source.__struct__.layout(source, range, interval)
 
     whole =
       case socket.assigns do
         %{whole: whole} -> whole
-        _ when interval == nil -> tracks.range
-        _ -> source.__struct__.layout(source, range, nil).range
+        _ when interval == nil -> track
+        _ -> source.__struct__.layout(source, range, nil)
       end
 
-    socket
-    |> assign(interval: interval, whole: whole)
-    |> assign(tracks: tracks)
+    socket = assign(socket, interval: interval, whole: whole, track: track)
+    if socket.assigns.lanes, do: assign(socket, :lanes, lay_lanes(socket)), else: socket
   end
 
   defp page_path(page, query \\ [])
@@ -307,6 +324,11 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     end
   end
 
+  def handle_event("toggle_lanes", _params, socket) do
+    socket = show_lanes(socket, socket.assigns.lanes == nil)
+    {:noreply, if(socket.assigns.playing, do: socket, else: patch_at(socket))}
+  end
+
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
   # playing on from a new time keeps the speed
@@ -345,13 +367,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   # until then the body comes from the new code too: a closure of the old
   # one fails once a second load purges it
   def handle_info({:system_definitions, _generation}, %{assigns: %{status: :ok}} = socket) do
-    %{match: match, wanted: wanted, interval: interval} = socket.assigns
-    query = [at: History.iso(wanted)] ++ SessionInterval.query(interval)
+    %{match: match} = socket.assigns
 
     {:noreply,
      socket
      |> assign(:body, match && Systems.view_body(match))
-     |> push_navigate(to: page_path(socket.assigns.params, query), replace: true)}
+     |> push_navigate(to: current_path(socket.assigns), replace: true)}
   end
 
   def handle_info({:system_definitions, _generation}, socket),
@@ -363,10 +384,24 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  defp patch_at(socket) do
-    %{wanted: wanted, interval: interval} = socket.assigns
-    query = [at: History.iso(wanted)] ++ SessionInterval.query(interval)
-    push_patch(socket, to: page_path(socket.assigns.params, query), replace: true)
+  defp patch_at(socket),
+    do: push_patch(socket, to: current_path(socket.assigns), replace: true)
+
+  defp current_path(%{params: page, wanted: wanted, interval: interval, lanes: lanes}) do
+    query = [at: History.iso(wanted)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
+    page_path(page, query)
+  end
+
+  defp lanes_query(nil), do: []
+  defp lanes_query(_lanes), do: [nodes: "open"]
+
+  # The history of another system at the time on screen. The interval can be
+  # ahead of that, while a read is on its way: it would move the time.
+  defp subsystem_path(page, shown, interval, lanes) do
+    interval = if SessionInterval.member?(interval, shown), do: interval
+    query = [at: History.iso(shown)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
+    key = if page["path"], do: "path", else: "local_name"
+    fn name -> page |> Map.put(key, name) |> page_path(query) end
   end
 
   # playback carried the time past the interval: the interval moves to start
@@ -417,12 +452,11 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
           <.icon name="hero-arrow-left-micro" class="size-4" /> Recording
         </.link>
         <.link
-          :if={@live_action == :distributed}
-          navigate={~p"/systems"}
+          navigate={RecordedSystems.path(@back)}
           class="btn btn-sm border-line bg-transparent font-normal"
           id="back-to-systems"
         >
-          <.icon name="hero-arrow-left-micro" class="size-4" /> Systems
+          <.icon name="hero-arrow-left-micro" class="size-4" /> Recorded systems
         </.link>
       </:actions>
 
@@ -447,21 +481,27 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               <span :if={@match && @match.description} class="text-sm text-muted">
                 {@match.description}
               </span>
+              <Nav.subsystem_menu
+                entry={@entry}
+                local_name={@params["local_name"] || @params["path"]}
+                path={subsystem_path(@params, @shown, @interval, @lanes)}
+                nodes={Map.get(@source, :nodes)}
+              />
               <Nav.missing_parts :if={@sys} sys={@sys} />
               <.away nodes={@away} />
               <span class="flex-1"></span>
               <%= if @live_action == :distributed do %>
-                <.runs_nav source={@source} />
+                <.runs_nav source={@source} query={lanes_query(@lanes)} />
               <% else %>
                 <span class="font-mono text-xs text-muted">{@source.equipment_id} · recording</span>
                 <.link
-                  :for={root <- @source.roots}
+                  :for={{root, nodes} <- @source.roots}
                   data-open-distributed={root}
                   navigate={SystemNav.history_path(root, at: History.iso(@shown))}
                   class="btn btn-xs btn-primary btn-outline"
                   title="Other nodes provided parts of this system: open its history with all of them"
                 >
-                  <.icon name="hero-share-micro" class="size-4" /> All nodes of {root}
+                  <.system_icon nodes={nodes} /> All nodes of {root}
                 </.link>
               <% end %>
               <.link
@@ -507,6 +547,21 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                     {speed}×
                   </button>
                 </div>
+                <button
+                  :if={@live_action == :distributed}
+                  id="history-lanes-toggle"
+                  type="button"
+                  class="btn btn-xs btn-ghost font-normal"
+                  phx-click="toggle_lanes"
+                  aria-expanded={to_string(@lanes != nil)}
+                  aria-controls={@lanes && "history-lanes"}
+                  title="When each node of this run was recorded"
+                >
+                  <span class={["flex transition-transform", @lanes && "rotate-90"]}>
+                    <.icon name="hero-chevron-right-micro" class="size-4" />
+                  </span>
+                  {nodes(length(@source.run.nodes))}
+                </button>
                 <span class="flex-1"></span>
                 <span
                   :if={History.in_gap?(@range.gaps, @shown)}
@@ -535,17 +590,24 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                 at={@shown}
               />
               <.lanes
-                :if={@tracks.lanes != []}
-                lanes={@tracks.lanes}
-                range={@tracks.range}
+                :if={@lanes not in [nil, []]}
+                lanes={@lanes}
+                range={@track}
                 at={@shown}
               />
               <.timeline
                 id="history-timeline"
-                range={@tracks.range}
+                range={@track}
                 at={@shown}
                 in_gap={History.in_gap?(@range.gaps, @shown)}
               />
+              <p
+                :if={@live_action == :distributed}
+                id="history-plots-note"
+                class="text-[11px] text-muted"
+              >
+                Plots end with the recording they are of.
+              </p>
             </section>
           </div>
 
@@ -577,12 +639,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
           >
             Back to the recording
           </.link>
-          <.link
-            :if={@live_action == :distributed}
-            navigate={~p"/systems"}
-            class="btn btn-sm btn-ghost mt-3"
-          >
-            All systems
+          <.link navigate={RecordedSystems.path(@back)} class="btn btn-sm btn-ghost mt-3">
+            Recorded systems
           </.link>
         </div>
       <% end %>
