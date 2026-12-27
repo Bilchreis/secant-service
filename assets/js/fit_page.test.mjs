@@ -5,12 +5,12 @@ import { bestLayout, bestScale, LEAST } from "./fit_page.mjs";
 const fixed = (height) => (scale) => height * scale;
 
 test("a page that fits is not shrunk", () => {
-  assert.deepEqual(bestScale(fixed(800), 800), { scale: 1, tall: false, fits: true });
+  assert.deepEqual(bestScale(fixed(800), 800), { scale: 1, tall: false, fits: true, failed: null });
   assert.equal(bestScale(fixed(802), 800).scale, 1);
 });
 
 test("a higher one is, by as little as it takes", () => {
-  assert.deepEqual(bestScale(fixed(1000), 800), { scale: 0.8, tall: true, fits: true });
+  assert.deepEqual(bestScale(fixed(1000), 800), { scale: 0.8, tall: true, fits: true, failed: null });
 });
 
 test("panels that move side by side need less", () => {
@@ -20,7 +20,7 @@ test("panels that move side by side need less", () => {
 });
 
 test("not smaller than can be read: it scrolls", () => {
-  assert.deepEqual(bestScale(fixed(5000), 800), { scale: LEAST, tall: true, fits: false });
+  assert.deepEqual(bestScale(fixed(5000), 800), { scale: LEAST, tall: true, fits: false, failed: 2500 });
 });
 
 test("every percent is tried before a page scrolls, and not at each value after that", () => {
@@ -30,12 +30,25 @@ test("every percent is tried before a page scrolls, and not at each value after 
   bestScale(tooHigh, 800);
   assert.ok(layouts > 50);
   layouts = 0;
-  assert.deepEqual(bestScale(tooHigh, 800, true, LEAST, true), { scale: LEAST, tall: true, fits: false });
+  assert.deepEqual(bestScale(tooHigh, 800, true, LEAST, 2500), { scale: LEAST, tall: true, fits: false, failed: 2500 });
   assert.ok(layouts < 15);
+  // nor when it nearly fits now and then
+  let was = null;
+  const counts = [1210, 1190, 1210, 1190, 1210].map((height) => {
+    layouts = 0;
+    was = bestLayout(({ scale, columns }) => (layouts++, (columns ? 9000 : height) * scale), 600, true, was);
+    return layouts;
+  });
+  assert.ok(counts[0] > 50);
+  assert.ok(counts.slice(1).every((n) => n < 30), String(counts));
+  // but once the page is lower
+  layouts = 0;
+  bestScale(tooHigh, 800, true, LEAST, 2600);
+  assert.ok(layouts > 50);
 });
 
 test("at 100 % it is only said to be too high", () => {
-  assert.deepEqual(bestScale(fixed(1000), 800, false), { scale: 1, tall: true, fits: false });
+  assert.deepEqual(bestScale(fixed(1000), 800, false), { scale: 1, tall: true, fits: false, failed: null });
 });
 
 test("a scale is kept while a larger one gains little, and left when it does not fit", () => {
@@ -83,7 +96,7 @@ test("a page that is too high in any number of columns is shown smaller", () => 
   const { columns, scale, fits } = bestLayout(panels(8, 2), 700);
   assert.equal(columns, null);
   assert.ok(fits && scale < 1);
-  assert.deepEqual(bestLayout(panels(8, 2), 700, false), { columns: null, scale: 1, grow: 1, tall: true, fits: false });
+  assert.deepEqual(bestLayout(panels(8, 2), 700, false), { columns: null, scale: 1, grow: 1, tall: true, fits: false, failed: null });
 });
 
 test("values that take a line more and less do not move the panels", () => {

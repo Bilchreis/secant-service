@@ -16,17 +16,19 @@ const SPARE = 24;
  *
  * Each scale tried is a layout of the page, of 10 ms and more: so steps of 5 %,
  * which may pass over a larger one that fits, and every percent only before a
- * page scrolls. Not again for one that did (`scrolled`), at each of its values.
+ * page scrolls. `failed` is its height at the least scale when that last found
+ * none, or null: it is not tried again, at each value, before the page is lower
+ * than that by a line.
  *
- * Returns `{scale, tall, fits}`: whether the page is too high at scale 1, and
- * whether it fits at `scale`. Without `shrink` the scale is 1.
+ * Returns `{scale, tall, fits, failed}`: whether the page is too high at scale
+ * 1, and whether it fits at `scale`. Without `shrink` the scale is 1.
  */
-export function bestScale(heightAt, room, shrink = true, was = 1, scrolled = false) {
+export function bestScale(heightAt, room, shrink = true, was = 1, failed = null) {
   const fitsAt = (scale, spare = -TOLERANCE) => heightAt(scale) <= room - spare;
   const kept = shrink && was < 1 && fitsAt(was);
   const spare = kept ? SPARE : -TOLERANCE;
-  if (fitsAt(1, spare)) return { scale: 1, tall: false, fits: true };
-  if (!shrink) return { scale: 1, tall: true, fits: false };
+  if (fitsAt(1, spare)) return { scale: 1, tall: false, fits: true, failed };
+  if (!shrink) return { scale: 1, tall: true, fits: false, failed };
 
   // whole percents, as sums are not exact
   const fits = (percent) => fitsAt(percent / 100, spare);
@@ -34,17 +36,19 @@ export function bestScale(heightAt, room, shrink = true, was = 1, scrolled = fal
   // from the top, as one that fits may have some below it that do not
   let percent = 100 - COARSE;
   while (percent > least && !fits(percent)) percent -= COARSE;
-  if (kept && percent / 100 <= was) return { scale: was, tall: true, fits: true };
+  if (kept && percent / 100 <= was) return { scale: was, tall: true, fits: true, failed };
   if (percent > least || fits(least)) {
     const passed = percent + COARSE;
     while (percent + 1 < passed && fits(percent + 1)) percent += 1;
-    return { scale: percent / 100, tall: true, fits: true };
+    return { scale: percent / 100, tall: true, fits: true, failed };
   }
-  if (!scrolled) {
+  const height = heightAt(LEAST);
+  if (failed === null || height < failed - SPARE) {
     percent = 99;
     while (percent > least && !fits(percent)) percent -= 1;
+    failed = percent > least ? null : height;
   }
-  return { scale: percent / 100, tall: true, fits: percent > least };
+  return { scale: percent / 100, tall: true, fits: percent > least, failed };
 }
 
 // columns of the panels, fewer first, and how high plots are: up to three
@@ -55,7 +59,7 @@ const GROW = 3;
 const GROW_STEP = 0.05;
 
 /**
- * The layout of a page in `room` pixels: `{columns, scale, grow, tall, fits}`.
+ * The layout of a page in `room` pixels: `{columns, scale, grow, tall, fits, failed}`.
  * `heightAt({columns, scale, grow})` is its height as shown. `columns` is the
  * most that panels are put side by side, null for as many as there is width
  * for.
@@ -63,18 +67,20 @@ const GROW_STEP = 0.05;
  * At its natural size it has as few columns as fit, so that the panels fill
  * the height; one that is too high for that has as many as there is width for
  * and is shown smaller (`bestScale`). What height is left goes to the plots.
- * `was` is the layout so far.
+ * `was` is the layout so far; its `failed` holds for one size of the window.
  */
 export function bestLayout(heightAt, room, shrink = true, was = null) {
   const at = (layout) => heightAt({ columns: null, scale: 1, grow: 1, ...layout });
   const spare = (columns) => (was && (was.columns ?? Infinity) > columns ? SPARE : -TOLERANCE);
   const columns = COLUMNS.find((n) => at({ columns: n, grow: LOWEST }) <= room - spare(n)) ?? null;
 
-  const { scale, tall, fits } = columns
-    ? { scale: 1, tall: false, fits: true }
-    : bestScale((s) => at({ scale: s }), room, shrink, was?.scale, was?.scale === LEAST && !was.fits);
+  const failed = was?.failed ?? null;
+  const best = columns
+    ? { scale: 1, tall: false, fits: true, failed }
+    : bestScale((s) => at({ scale: s }), room, shrink, was?.scale, failed);
+  const { scale, fits } = best;
   const least = columns ? LOWEST : 1;
-  const layout = { columns, scale, grow: least, tall, fits };
+  const layout = { columns, grow: least, ...best };
   if (!fits) return layout;
 
   // also where it makes no row higher, beside a higher panel or without plots

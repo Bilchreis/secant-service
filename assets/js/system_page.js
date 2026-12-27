@@ -87,10 +87,11 @@ const ViewBars = {
 // case is laid out wider and shown smaller (./fit_page.mjs). The result is on
 // <html>, outside the LiveView DOM, as one page is shown at a time.
 const wide = window.matchMedia("(min-width: 48rem)");
-const PLAIN = { columns: null, scale: 1, grow: 1, tall: false, fits: false };
+const PLAIN = { columns: null, scale: 1, grow: 1, tall: false, fits: false, failed: null };
 let fitted = null;
 let layout = PLAIN;
 let shownPage = null;
+let shownIn = null;
 
 // How many columns the page's grid has at a layout: fewer than it was given
 // where the window is too narrow for them. Without one, nothing.
@@ -144,8 +145,11 @@ function fitPage() {
     showLayout(content, tried);
     return content.offsetHeight * tried.scale;
   };
-  const was = page === shownPage ? layout : null;
+  // at another size of the window a scale may fit where none did
+  const size = [room, page.clientWidth].join();
+  const was = page === shownPage ? { ...layout, failed: size === shownIn ? layout.failed : null } : null;
   shownPage = page;
+  shownIn = size;
   layout = wide.matches ? bestLayout(heightAt, room, prefs.get("scale") === "fit", was) : PLAIN;
 
   showLayout(content, layout);

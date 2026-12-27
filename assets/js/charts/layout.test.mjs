@@ -70,7 +70,13 @@ test("keepRanges: the part chosen on a colour scale stays, all of it is not a ch
   assert.equal(keepRanges(scale, undefined), scale);
   assert.deepEqual(keepRanges([scale, scale], [{ min: 0, max: 9 }, { min: 0, max: 9, range: [1, 9] }]), [
     scale,
-    { ...scale, range: [1, 9] },
+    { min: 0, max: 9, range: [1, 9] },
   ]);
+  // the scale of the load, once readings have widened it
+  assert.deepEqual(keepRanges({ min: 0, max: 10 }, [{ min: 0, max: 100, range: [25, 75] }]), {
+    min: 0,
+    max: 100,
+    range: [25, 75],
+  });
   assert.equal(keepRanges(undefined, []), undefined);
 });
