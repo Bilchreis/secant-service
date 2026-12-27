@@ -642,6 +642,16 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+/* in a table, which cuts off what leaves it where it scrolls sideways: above
+   the field in the last row, and to the right of a coloured choice */
+.sv-float-feedback tr:last-child .sv-feedback {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+.sv-float-feedback td .sv-coloured ~ .sv-feedback {
+  right: auto;
+  left: 0;
+}
 .sv-float-feedback .sv-accepted {
   animation: sv-fade 4s forwards;
 }

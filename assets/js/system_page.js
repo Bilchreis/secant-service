@@ -145,8 +145,9 @@ function fitPage() {
     showLayout(content, tried);
     return content.offsetHeight * tried.scale;
   };
-  // at another size of the window a scale may fit where none did
-  const size = [room, page.clientWidth].join();
+  // at another size of the window a scale may fit where none did; with the
+  // page's own scroll bar, which comes and goes, it is the same size
+  const size = [room, page.offsetWidth].join();
   const was = page === shownPage ? { ...layout, failed: size === shownIn ? layout.failed : null } : null;
   shownPage = page;
   shownIn = size;
