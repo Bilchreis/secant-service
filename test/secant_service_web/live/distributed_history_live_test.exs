@@ -453,6 +453,65 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
       end
     end
 
+    test "a view with pages: the page stays over runs, times without it and playback" do
+      two_evenings()
+      put_env(:systems, [SecantServiceWeb.TestSystems.PowerSupplyPages, VectorMagnet])
+      page = &(history_path(&1) <> "&page=voltage")
+      {:ok, view, _html} = live(build_conn(), page.(at: "18:10"))
+      render_async(view, 2_000)
+      assert has_element?(view, "#view-page-voltage:not([hidden])")
+
+      # an older run, with the whole of it as the interval
+      render_click(view, "play")
+      view |> element("#view-tab-current") |> render_click()
+      assert has_element?(view, "#view-page-current:not([hidden])")
+      assert assigns(view).playing
+      view |> element("#view-tab-voltage") |> render_click()
+      render_click(view, "pause")
+
+      assert {:error, {:live_redirect, %{to: to}}} =
+               view |> element("#run-next") |> render_click()
+
+      assert to =~ "page=voltage"
+      other = page.(at: {1, "18:10"})
+      {:ok, view, _html} = live(build_conn(), page.(at: "18:10"))
+      assert {:error, {:live_redirect, %{to: ^other}}} = live_patch_away(view, other)
+    end
+
+    test "the page stays over times without a view, and with the lanes" do
+      session("a", 1, ["voltage"], 10.0, [{"18:00", "19:00"}])
+      session("b", 2, ["current"], 20.0, [{"18:30", "19:00"}])
+      put_env(:systems, [SecantServiceWeb.TestSystems.PowerSupplyPages, VectorMagnet])
+      {:ok, view, _html} = live(build_conn(), history_path(at: "18:40") <> "&page=voltage")
+      render_async(view, 2_000)
+      toggle_lanes(view)
+      assert_patched(view, history_path(at: "18:40") <> "&nodes=open&page=voltage")
+
+      scrub(view, "18:10")
+      refute has_element?(view, "#view-tabs")
+      scrub(view, "18:50")
+      assert has_element?(view, "#view-page-voltage:not([hidden])")
+
+      view |> element("#view-tab-current") |> render_click()
+      assert_patched(view, history_path(at: "18:50") <> "&nodes=open&page=current")
+      assert has_element?(view, "#history-lanes")
+    end
+
+    test "a page of a part that joined later comes back with it" do
+      session("a", 1, ["current"], 10.0, [{"18:00", "19:00"}])
+      session("b", 2, ["voltage"], 20.0, [{"18:30", "19:00"}])
+      put_env(:systems, [SecantServiceWeb.TestSystems.PowerSupplyPages, VectorMagnet])
+      {:ok, view, _html} = live(build_conn(), history_path(at: "18:40") <> "&page=voltage")
+      render_async(view, 2_000)
+      assert has_element?(view, "#view-page-voltage:not([hidden])")
+
+      scrub(view, "18:10")
+      assert has_element?(view, "#view-page-overview:not([hidden])")
+      refute has_element?(view, "#view-tab-voltage")
+      scrub(view, "18:50")
+      assert has_element?(view, "#view-page-voltage:not([hidden])")
+    end
+
     test "the query names no other page" do
       %{a: a} = measurement()
       other = "local_name[x]=y&uuid=z"
@@ -758,6 +817,15 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
 
       # with the nodes that belong to it
       assert has_element?(view, "[data-open-distributed] [data-nodes='2']")
+
+      # the page goes along to the same system, not to the one it is a part of
+      for {name, page} <- [{@root, "&page=x"}, {"axis", ""}] do
+        path = "/browse/node/#{a.uuid}/systems/#{name}?#{encode(at: "18:10")}&page=x"
+        {:ok, view, _html} = live(build_conn(), path)
+        render_async(view, 2_000)
+        to = history_path([at: "18:10"], @root) <> page
+        assert has_element?(view, ~s([data-open-distributed][href="#{to}"]))
+      end
 
       # a session's history marks no role, also in a gap
       refute has_element?(view, "[data-offline]")

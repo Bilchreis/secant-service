@@ -221,7 +221,8 @@ export const Live = {
     // makes a live chart visibly advance with wall-clock time while idle.
     const patch = {};
     if (range.xMin !== null) patch.xAxis = this._xAxisPatch({ min: range.xMin, max: range.xMax });
-    else if (this._xAxisCount > 1) patch.xAxis = this._xAxisPatch({ min: null, max: null });
+    // "all" again, too, after a rebuild: the option has the range of the load
+    else if (this._xAxisCount > 1 || (btn && this._dataDirty)) patch.xAxis = this._xAxisPatch({ min: null, max: null });
 
     // The rest (rebuilding series + heatmap extras) is the expensive part —
     // an ECharts re-diff over up to maxPoints per series — so only do it

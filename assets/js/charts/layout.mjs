@@ -18,6 +18,25 @@ export function sliderGrids(grids, height, room) {
   }));
 }
 
+// Panels on top of each other in pixels, `bottom` above the end of the chart
+// they were placed for, in one that is `height` high: the panels get higher or
+// lower, the space between them stays. null where they fit as they are.
+export function stretchGrids(grids, height, bottom = 40) {
+  if (!Array.isArray(grids) || !grids.length) return null;
+  if (grids.some((g) => typeof g?.top !== "number" || typeof g.height !== "number")) return null;
+  const last = grids[grids.length - 1];
+  const extra = height - bottom - (last.top + last.height);
+  const high = grids.reduce((sum, g) => sum + g.height, 0);
+  const k = (high + extra) / high;
+  if (!extra || !(k > 0)) return null;
+  let moved = 0;
+  return grids.map((g) => {
+    const placed = { ...g, top: Math.round(g.top + moved), height: Math.round(g.height * k) };
+    moved += g.height * (k - 1);
+    return placed;
+  });
+}
+
 // Shared [first, max(last, now)] extent across a live multi-grid plot's buffers.
 export function sharedExtent(buffers, pointTs, now) {
   let first = Infinity;
@@ -28,6 +47,19 @@ export function sharedExtent(buffers, pointTs, now) {
     last = Math.max(last, pointTs(d[d.length - 1]));
   });
   return first === Infinity ? null : [first, Math.max(last, now)];
+}
+
+// Colour scales with the part that was chosen with their handles on the chart
+// `shown` before, and the scale it is a part of, which readings may have
+// widened. One with all of its scale follows the readings.
+export function keepRanges(visualMap, shown) {
+  if (!visualMap || !Array.isArray(shown)) return visualMap;
+  const keep = (vm, i) => {
+    const { range, min, max } = shown[i] || {};
+    const part = Array.isArray(range) && (range[0] > min || range[1] < max);
+    return part ? { ...vm, min, max, range: [...range] } : vm;
+  };
+  return Array.isArray(visualMap) ? visualMap.map(keep) : keep(visualMap, 0);
 }
 
 // Restricts an unscoped heatmap visualMap to series 0 so appended gap or

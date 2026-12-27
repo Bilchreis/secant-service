@@ -366,6 +366,15 @@ defmodule SecantServiceWeb.Systems.BuildTest do
          fn d, r ->
            view_definition(d, r, "%SecantServiceWeb.SystemView{required: %{}, body: nil}")
          end, nil},
+        {"view(0) must return", pages_definition("[]"), nil},
+        {"view(0) must return", pages_definition("[#{page()}], body: &Function.identity/1"), nil},
+        {"view(0) must return", pages_definition("[#{page()}, #{page()}]"), nil},
+        {"view(0) must return", pages_definition("[#{page(key: "Gas flow")}]"), nil},
+        {"view(0) must return", pages_definition("[#{page(title: " ")}]"), nil},
+        {"view(0) must return", pages_definition("[#{page(roles: "current")}]"), nil},
+        {"view(0) must return", pages_definition("[#{page(roles: ["a..b"])}]"), nil},
+        {"view(0) must return", pages_definition("[#{page(role: ["current"])}]"), nil},
+        {"view(0) must return", pages_definition(~s([%{key: "a", title: "A"}])), nil},
         {"view(0) failed", fn d, r -> view_definition(d, r, "raise(\"boom\")") end, nil}
       ]
 
@@ -399,6 +408,17 @@ defmodule SecantServiceWeb.Systems.BuildTest do
     end
   end
 
+  defp pages_definition(pages),
+    do: fn d, r -> view_definition(d, r, "%SecantServiceWeb.SystemView{pages: #{pages}}") end
+
+  defp page(attrs \\ []) do
+    fields = Keyword.merge([key: "a", title: "A", roles: ["current"]], attrs)
+
+    "%{" <>
+      Enum.map_join(fields, ", ", fn {k, v} -> "#{k}: #{inspect(v)}" end) <>
+      ", body: &Function.identity/1}"
+  end
+
   defp view_definition(definition, role, view) do
     String.replace(
       definition_source(definition, role),
@@ -415,6 +435,15 @@ defmodule SecantServiceWeb.Systems.BuildTest do
 
       assert {:ok, %{definitions: definitions}} = load(dir)
       assert Enum.sort(definitions) == Enum.sort([with_view, without])
+    end
+
+    test "a view with pages loads", %{tmp_dir: dir} do
+      definition = unique_module("Paged")
+      role = Module.concat(definition, Role)
+      pages = "[#{page()}, #{page(key: "gas-flow_2", roles: ["gas.mfc_1"])}]"
+      write(dir, "def.ex", pages_definition(pages).(definition, role))
+      write(dir, "def/role.ex", role_source(role))
+      assert {:ok, %{definitions: [^definition]}} = load(dir)
     end
 
     test "a view matches from the directory with and without `expected`", %{tmp_dir: dir} do

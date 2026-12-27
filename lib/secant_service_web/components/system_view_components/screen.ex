@@ -1,6 +1,6 @@
 defmodule SecantServiceWeb.SystemViewComponents.Screen do
   @moduledoc """
-  How a system view uses the screen: the buttons for the scale of its drawings
+  How a system view uses the screen: the buttons for its scale
   and for fullscreen, for the headers of the live and the historical view.
 
   What was chosen is kept by the browser, on `<html>`
@@ -12,18 +12,18 @@ defmodule SecantServiceWeb.SystemViewComponents.Screen do
   import SecantServiceWeb.CoreComponents
 
   @doc """
-  Fit / 100 % and fullscreen. CSS shows the first only when the view has a
-  drawing that takes part in fitting (`sv-fit`), and the second only where the
+  Fit / 100 % and fullscreen. CSS shows the first only when the page has a
+  drawing that is fitted (`sv-fit`) or is too high, and the second only where the
   browser allows it.
   """
   def screen_buttons(assigns) do
     ~H"""
-    <div id="view-scale" class="sv-scale join shrink-0" role="group" aria-label="Size of the drawing">
+    <div id="view-scale" class="sv-scale join shrink-0" role="group" aria-label="Size of the view">
       <button
         :for={
           {value, label, title} <- [
-            {"fit", "Fit", "The whole drawing on the screen"},
-            {"full", "100 %", "The drawing at its natural size"}
+            {"fit", "Fit", "All of it on the screen"},
+            {"full", "100 %", "At its natural size"}
           ]
         }
         id={"view-scale-" <> value}

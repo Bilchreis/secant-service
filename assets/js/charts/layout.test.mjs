@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { sharedExtent, sliderGrids } from "./layout.mjs";
+import { keepRanges, sharedExtent, sliderGrids, stretchGrids } from "./layout.mjs";
 
 test("sliderGrids: panels in pixels move up together, keeping their shares", () => {
   // two panels of a 340 px chart: 44..142 and 174..272 (bottom margin 68)
@@ -37,10 +37,46 @@ test("sliderGrids: grids placed otherwise, or too little room, are left alone", 
   assert.equal(sliderGrids([], 300, 40), null);
 });
 
+test("stretchGrids: panels fill a higher chart, down to the time axis", () => {
+  // placed for 340 px: 44..156 and 188..300
+  const grids = [{ top: 44, height: 112, left: 60 }, { top: 188, height: 112 }];
+  const out = stretchGrids(grids, 600);
+  assert.deepEqual([out[0].top, out[0].left], [44, 60]);
+  assert.ok(Math.abs(out[1].top + out[1].height - 560) <= 1);
+  // the names between the panels keep their space
+  assert.ok(Math.abs(out[1].top - (out[0].top + out[0].height) - 32) <= 1);
+  // in a lower one the time axis stays in sight as well
+  const low = stretchGrids(grids, 279);
+  assert.ok(Math.abs(low[1].top + low[1].height - 239) <= 1);
+  assert.equal(low[0].height, low[1].height);
+  assert.equal(stretchGrids(grids, 340), null);
+  assert.equal(stretchGrids(grids, 0), null);
+  assert.equal(stretchGrids([{ top: "10%", height: "30%" }], 600), null);
+  assert.equal(stretchGrids(undefined, 600), null);
+});
+
 test("sharedExtent: from the first reading of any buffer to now", () => {
   const ts = (p) => p[0];
   assert.deepEqual(sharedExtent([[[500, 1]], [], [[200, 1], [900, 2]]], ts, 1000), [200, 1000]);
   // a node clock ahead of the browser: to its latest reading
   assert.deepEqual(sharedExtent([[[500, 1], [1500, 2]], [[200, 1]]], ts, 1000), [200, 1500]);
   assert.equal(sharedExtent([[], undefined], ts, 1000), null);
+});
+
+test("keepRanges: the part chosen on a colour scale stays, all of it is not a choice", () => {
+  const scale = { min: 0, max: 100 };
+  assert.deepEqual(keepRanges(scale, [{ min: 0, max: 100, range: [20, 50] }]), { ...scale, range: [20, 50] });
+  assert.equal(keepRanges(scale, [{ min: 0, max: 100, range: [0, 100] }]), scale);
+  assert.equal(keepRanges(scale, undefined), scale);
+  assert.deepEqual(keepRanges([scale, scale], [{ min: 0, max: 9 }, { min: 0, max: 9, range: [1, 9] }]), [
+    scale,
+    { min: 0, max: 9, range: [1, 9] },
+  ]);
+  // the scale of the load, once readings have widened it
+  assert.deepEqual(keepRanges({ min: 0, max: 10 }, [{ min: 0, max: 100, range: [25, 75] }]), {
+    min: 0,
+    max: 100,
+    range: [25, 75],
+  });
+  assert.equal(keepRanges(undefined, []), undefined);
 });

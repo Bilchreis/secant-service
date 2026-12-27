@@ -76,7 +76,11 @@ export const XYChart = {
       this._schedule();
     };
     ThemeWatch.add(this._onThemeChange);
-    this._resize = new ResizeObserver(() => this.chart && this.chart.resize());
+    this._resize = new ResizeObserver(() => {
+      if (!this.box.clientWidth) return;
+      if (this.chart) this.chart.resize();
+      if (this._undrawn) this._draw();
+    });
     this._resize.observe(this.box);
 
     this._draw();
@@ -155,6 +159,9 @@ export const XYChart = {
   },
 
   _draw() {
+    // out of sight (a page of a system view): drawn once it has a size
+    this._undrawn = !this.box.clientWidth;
+    if (this._undrawn) return;
     const points = [...this.series.values()].reduce((n, s) => n + s.data.length, 0);
     this.empty.style.display = points > 0 ? "none" : "";
     if (!this.chart) this.chart = echarts.init(this.box, isDarkTheme() ? "dark" : null, { renderer: "canvas" });

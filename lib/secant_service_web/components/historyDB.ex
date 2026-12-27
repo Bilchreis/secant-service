@@ -1002,7 +1002,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
               <:loading>
                 <div
                   class="flex animate-pulse items-center justify-center rounded-box bg-base-200 text-muted"
-                  style={"height: #{@chart_height}px"}
+                  style={"height: calc(#{@chart_height}px * var(--plot-grow, 1))"}
                 >
                   Loading plot…
                 </div>
@@ -1015,7 +1015,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
               <div
                 class="rounded-box border border-line bg-base-100 p-1"
-                style={"height: #{@chart_height}px"}
+                style={"height: calc(#{@chart_height}px * var(--plot-grow, 1))"}
               >
                 <div id={@id} class="h-full" phx-hook="EChartsChart" phx-update="ignore"></div>
               </div>

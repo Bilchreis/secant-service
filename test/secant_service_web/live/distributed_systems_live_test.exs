@@ -539,6 +539,12 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
 
         assert {:error, {:live_redirect, %{to: ^to}}} =
                  live(ctx.conn, ~p"/systems/#{topic(id)}/#{name}")
+
+        # with the page of its view
+        to = to <> "?page=x"
+
+        assert {:error, {:live_redirect, %{to: ^to}}} =
+                 live(ctx.conn, ~p"/systems/#{topic(id)}/#{name}?page=x")
       end
 
       # one of its own does not

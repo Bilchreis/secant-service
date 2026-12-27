@@ -720,6 +720,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
+  @doc """
+  The state of the module in `role`, as `sv_status` colours it: `:idle`,
+  `:busy`, `:warning`, `:error` (also for a status that cannot be read) or
+  `:disabled`; nil without a status, or while the node is not connected.
+  """
+  def status_state(sys, role) do
+    {state, _text} = status_of(sys, role, "status")
+    if state != nil and not offline?(sys, role), do: state
+  end
+
   defp status_of(sys, role, param) do
     status = Map.get(sys.values, {role, param})
 
@@ -919,6 +929,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     doc:
       "the members to offer, in this order, each a name or `{name, label}`; default: all, by number"
 
+  attr :coloured, :boolean,
+    default: false,
+    doc: "in the colour the member has on cards and in plots, and so each option"
+
+  attr :confirm, :string,
+    default: nil,
+    doc: "a question to ask before writing; `%{option}` in it is what was chosen"
+
   attr :class, :any, default: nil
 
   @doc """
@@ -928,6 +946,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   member names, or of `{name, label}` to show `label` for the member. Names
   the enum lacks are left out. A current value that is not offered shows as
   chosen, by its name, but cannot be chosen again.
+
+  With `confirm`, for example `confirm="Set the gas to %{option}?"`, the browser
+  asks first. Without a yes nothing is written, and the choice goes back.
   """
   def sv_choice(assigns) do
     assigns =
@@ -947,6 +968,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           part: part(a.sys, role),
           options: options,
           current: current,
+          # nothing for a code that the enum lacks
+          colour: List.keymember?(members, current, 1) && ValueFormat.enum_class(current),
           # shown as chosen when no option is: a member that is not offered
           # by its name, else (no value yet, one the enum lacks) a dash
           other:
@@ -979,21 +1002,30 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <input type="hidden" name="session" value={@session} />
       <input type="hidden" name="param" value={@param} />
       <input type="hidden" name="path" value={@path || ""} />
-      <select
-        name="value"
-        id={@id <> "-select"}
-        aria-label={name(@label, @role_path, @path, @param)}
-        class="select select-sm"
-        title={@blocked}
-        data-offline={@offline}
-        disabled={not @enabled or match?({:pending, _}, @write)}
-      >
-        <option :if={@missing} value="">{part_word(@part.part)}</option>
-        <option :if={@other} value="" disabled selected>{@other}</option>
-        <option :for={{label, code} <- @options} value={code} selected={code == @current}>
-          {label}
-        </option>
-      </select>
+      <span class={["flex", @coloured && ["sv-coloured rounded-field", @colour]]}>
+        <select
+          name="value"
+          id={@id <> "-select"}
+          aria-label={name(@label, @role_path, @path, @param)}
+          class={["select select-sm", @coloured && "font-mono font-medium"]}
+          phx-hook={@confirm && "ConfirmChoice"}
+          data-question={@confirm}
+          title={@blocked}
+          data-offline={@offline}
+          disabled={not @enabled or match?({:pending, _}, @write)}
+        >
+          <option :if={@missing} value="">{part_word(@part.part)}</option>
+          <option :if={@other} value="" disabled selected>{@other}</option>
+          <option
+            :for={{label, code} <- @options}
+            value={code}
+            selected={code == @current}
+            class={@coloured && ValueFormat.enum_class(code)}
+          >
+            {label}
+          </option>
+        </select>
+      </span>
       <.feedback id={@id <> "-feedback"} draft={%{error: nil}} write={@write} />
     </form>
     """
@@ -1423,7 +1455,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       id={@id}
       title={@part.part_title}
       data-part={@part.part}
-      style={@part.part && "min-height: #{@height}px"}
+      style={@part.part && "min-height: calc(#{@height}px * var(--plot-grow, 1))"}
       class={[
         "rounded-box border border-dashed border-line px-3 py-6 text-center text-sm text-muted",
         @part.part && "grid min-w-0 flex-1 place-content-center"

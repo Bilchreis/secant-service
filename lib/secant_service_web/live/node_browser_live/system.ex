@@ -59,16 +59,17 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   alias SecantServiceWeb.SessionInterval
   alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
-  alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.History
   alias SecantServiceWeb.SystemView.History.Run
   alias SecantServiceWeb.SystemView.History.Session
   alias SecantServiceWeb.SystemView.History.Trends
+  alias SecantServiceWeb.SystemView.Pages
   alias SecantServiceWeb.SystemViewComponents.SystemNav, as: Nav
 
   import SecantServiceWeb.SessionInterval.Bar
   import SecantServiceWeb.SystemView.Runs.Components
   import SecantServiceWeb.SystemView.Timeline
+  import SecantServiceWeb.SystemViewComponents.Pages
   import SecantServiceWeb.SystemViewComponents.Screen
 
   @speeds [1, 10, 60, 600]
@@ -93,6 +94,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       |> assign(:back, nil)
       # nil while they are not shown
       |> assign(:lanes, nil)
+      |> assign(:wanted_page, Pages.wanted(params))
 
     if connected?(socket),
       do:
@@ -138,7 +140,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     socket
     |> assign(:shown, t)
     |> assign(:view, view)
-    |> assign(Map.take(view, [:match, :body, :reason, :away, :entry]))
+    |> assign(Map.take(view, [:match, :pages, :reason, :away, :entry]))
     |> assign(:sys, view.sys && %{view.sys | values: values, at: t})
   end
 
@@ -149,9 +151,11 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     page = page(socket.assigns.live_action, params)
 
     if page == socket.assigns.params and covers?(socket.assigns, params) do
-      {:noreply, choose(socket, params)}
+      {:noreply, socket |> assign(:wanted_page, Pages.wanted(params)) |> choose(params)}
     else
-      query = for key <- ["at", "from", "to", "nodes"], value = params[key], do: {key, value}
+      query =
+        for key <- ["at", "from", "to", "nodes", "page"], value = params[key], do: {key, value}
+
       {:noreply, push_navigate(socket, to: page_path(page, query), replace: true)}
     end
   end
@@ -161,12 +165,18 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   defp covers?(_assigns, _params), do: true
 
+  # Playback is ahead of the address, which follows when it stops: only a tab
+  # is chosen meanwhile.
+  defp choose(%{assigns: %{playing: %{}}} = socket, _params), do: socket
+
   # the interval first, then the time inside it
   defp choose(%{assigns: %{status: :ok}} = socket, params) do
     %{range: range, wanted: wanted} = socket.assigns
     {interval, t} = History.choice(params, range)
+    # an address without a time is one of the end, as when it is opened
+    t = t || range.end
     socket = socket |> put_interval(interval) |> show_lanes(params["nodes"] == "open")
-    if t == nil or t == wanted, do: socket, else: request(socket, t)
+    if t == wanted, do: socket, else: request(socket, t)
   end
 
   defp choose(socket, _params), do: socket
@@ -365,19 +375,21 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   def handle_info({:tick, _token}, socket), do: {:noreply, socket}
 
   # new system definitions: re-mount in place, at the current time
-  # until then the body comes from the new code too: a closure of the old
+  # until then the pages come from the new code too: a closure of the old
   # one fails once a second load purges it
   def handle_info({:system_definitions, _generation}, %{assigns: %{status: :ok}} = socket) do
     %{match: match} = socket.assigns
 
     {:noreply,
      socket
-     |> assign(:body, match && Systems.view_body(match))
+     |> assign(:pages, match && Systems.view_pages(match))
      |> push_navigate(to: current_path(socket.assigns), replace: true)}
   end
 
-  def handle_info({:system_definitions, _generation}, socket),
-    do: {:noreply, push_navigate(socket, to: page_path(socket.assigns.params), replace: true)}
+  def handle_info({:system_definitions, _generation}, socket) do
+    %{params: page, wanted_page: wanted} = socket.assigns
+    {:noreply, push_navigate(socket, to: page_path(page, Pages.query(wanted)), replace: true)}
+  end
 
   # a node connected or disconnected: the link to the live view follows
   def handle_info(message, %{assigns: %{source: %module{} = source, live: live}} = socket),
@@ -388,19 +400,44 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp patch_at(socket),
     do: push_patch(socket, to: current_path(socket.assigns), replace: true)
 
-  defp current_path(%{params: page, wanted: wanted, interval: interval, lanes: lanes}) do
-    query = [at: History.iso(wanted)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
+  defp current_path(%{params: page, wanted: wanted, interval: interval, lanes: lanes} = assigns) do
+    query = state_query(wanted, interval, lanes) ++ Pages.query(assigns.wanted_page)
     page_path(page, query)
+  end
+
+  # what the address of the view has besides its page
+  defp state_query(wanted, interval, lanes),
+    do: [at: History.iso(wanted)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
+
+  defp live_path(live, nil), do: live
+  defp live_path(live, page), do: live <> "?" <> URI.encode_query(page: page)
+
+  # the assembled history of a system, with the page if it is the one on screen
+  defp distributed_path(root, params, shown, page) do
+    page = if root == params["local_name"], do: page
+    SystemNav.history_path(root, [at: History.iso(shown)] ++ Pages.query(page))
   end
 
   defp lanes_query(nil), do: []
   defp lanes_query(_lanes), do: [nodes: "open"]
 
-  # The history of another system at the time on screen. The interval can be
-  # ahead of that, while a read is on its way: it would move the time.
-  defp subsystem_path(page, shown, interval, lanes) do
+  # The same for the time on screen. The interval can be ahead of that, while
+  # a read is on its way: it would move the time.
+  defp shown_query(shown, interval, lanes) do
     interval = if SessionInterval.member?(interval, shown), do: interval
-    query = [at: History.iso(shown)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
+    state_query(shown, interval, lanes)
+  end
+
+  # Of the tabs: the time asked for, unless it plays, where that runs ahead of
+  # what was on screen when a tab was chosen.
+  defp tabs_query(nil, _shown, wanted, interval, lanes), do: state_query(wanted, interval, lanes)
+
+  defp tabs_query(_playing, shown, _wanted, interval, lanes),
+    do: shown_query(shown, interval, lanes)
+
+  # the history of another system at the time on screen
+  defp subsystem_path(page, shown, interval, lanes) do
+    query = shown_query(shown, interval, lanes)
     key = if page["path"], do: "path", else: "local_name"
     fn name -> page |> Map.put(key, name) |> page_path(query) end
   end
@@ -429,15 +466,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp tick_ms, do: Application.get_env(:secant_service, :system_view_tick_ms, 250)
 
   ## Rendering
-
-  attr :body, :any, required: true
-  attr :sys, :map, required: true
-
-  defp view_body(assigns) do
-    ~H"""
-    {@body.(SystemView.body_assigns(assigns))}
-    """
-  end
 
   @impl true
   def render(assigns) do
@@ -471,55 +499,68 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               phx-hook="ViewBars"
               class="sticky top-[var(--app-bar-h,0px)] z-20 -mt-2 flex flex-col gap-2 bg-base-200 pt-2"
             >
-              <header class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-3 py-1.5 xl:flex-nowrap">
-                <h1
-                  class="min-w-24 truncate text-base font-bold tracking-tight"
-                  title={@params["local_name"] || @params["path"]}
-                >
-                  {@params["local_name"] || @params["path"]}
-                </h1>
-                <span
-                  :if={@match}
-                  class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
-                  title={"#{@match.system}:#{@match.version}"}
-                >
-                  {@match.system}:{@match.version}
-                </span>
-                <Nav.subsystem_menu
-                  entry={@entry}
-                  local_name={@params["local_name"] || @params["path"]}
-                  path={subsystem_path(@params, @shown, @interval, @lanes)}
-                  nodes={Map.get(@source, :nodes)}
-                />
-                <.header_description text={@match && @match.description} />
-                <%= if @live_action == :distributed do %>
-                  <.runs_nav source={@source} query={lanes_query(@lanes)} />
-                <% else %>
+              <header class="flex flex-col gap-1.5 rounded-box border border-line bg-base-100 px-3 py-1.5">
+                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
+                  <h1
+                    class="min-w-24 truncate text-base font-bold tracking-tight"
+                    title={@params["local_name"] || @params["path"]}
+                  >
+                    {@params["local_name"] || @params["path"]}
+                  </h1>
                   <span
-                    class="min-w-0 truncate font-mono text-xs text-muted"
-                    title={@source.equipment_id}
+                    :if={@match}
+                    class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                    title={"#{@match.system}:#{@match.version}"}
                   >
-                    {@source.equipment_id} · recording
+                    {@match.system}:{@match.version}
                   </span>
+                  <Nav.subsystem_menu
+                    entry={@entry}
+                    local_name={@params["local_name"] || @params["path"]}
+                    path={subsystem_path(@params, @shown, @interval, @lanes)}
+                    nodes={Map.get(@source, :nodes)}
+                  />
+                  <.header_description text={@match && @match.description} />
+                  <%= if @live_action == :distributed do %>
+                    <.runs_nav
+                      source={@source}
+                      query={lanes_query(@lanes) ++ Pages.query(@wanted_page)}
+                    />
+                  <% else %>
+                    <span
+                      class="min-w-0 truncate font-mono text-xs text-muted"
+                      title={@source.equipment_id}
+                    >
+                      {@source.equipment_id} · recording
+                    </span>
+                    <.link
+                      :for={{root, nodes} <- @source.roots}
+                      data-open-distributed={root}
+                      navigate={distributed_path(root, @params, @shown, @wanted_page)}
+                      class="btn btn-xs btn-primary btn-outline shrink-0"
+                      title="Other nodes provided parts of this system: open its history with all of them"
+                    >
+                      <.system_icon nodes={nodes} /> All nodes of {root}
+                    </.link>
+                  <% end %>
                   <.link
-                    :for={{root, nodes} <- @source.roots}
-                    data-open-distributed={root}
-                    navigate={SystemNav.history_path(root, at: History.iso(@shown))}
-                    class="btn btn-xs btn-primary btn-outline shrink-0"
-                    title="Other nodes provided parts of this system: open its history with all of them"
+                    :if={@live}
+                    id="open-live"
+                    navigate={live_path(@live, @wanted_page)}
+                    class="btn btn-xs btn-ghost shrink-0"
                   >
-                    <.system_icon nodes={nodes} /> All nodes of {root}
+                    <.icon name="hero-signal-micro" class="size-4" /> Live
                   </.link>
-                <% end %>
-                <.link
-                  :if={@live}
-                  id="open-live"
-                  navigate={@live}
-                  class="btn btn-xs btn-ghost shrink-0"
-                >
-                  <.icon name="hero-signal-micro" class="size-4" /> Live
-                </.link>
-                <.screen_buttons />
+                  <.screen_buttons />
+                </div>
+                <.page_tabs
+                  :if={@pages}
+                  pages={@pages}
+                  sys={@sys}
+                  wanted={@wanted_page}
+                  base={page_path(@params)}
+                  query={tabs_query(@playing, @shown, @wanted, @interval, @lanes)}
+                />
               </header>
 
               <section class="flex flex-col gap-2 rounded-box border border-line bg-base-100 px-3 py-2">
@@ -625,13 +666,15 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               </div>
             </div>
 
-            <section class="sv-body rounded-box border border-line bg-base-100 p-4" id="history-body">
-              <%= if @body do %>
-                <.view_body body={@body} sys={@sys} />
+            <div id="history-body">
+              <%= if @pages do %>
+                <.view_pages pages={@pages} sys={@sys} wanted={@wanted_page} />
               <% else %>
-                <.no_view reason={@reason} />
+                <section class="rounded-box border border-line bg-base-100 p-4">
+                  <.no_view reason={@reason} />
+                </section>
               <% end %>
-            </section>
+            </div>
           </div>
         </div>
       <% else %>

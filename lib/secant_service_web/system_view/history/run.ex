@@ -145,7 +145,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
       nodes: nodes,
       roles: kept.roles,
       match: match,
-      body: match && Systems.view_body(match),
+      pages: match && Systems.view_pages(match),
       reason: reason,
       sys: match && match |> context(assembly, views, span) |> put_offline(off(chosen)),
       slots: slots,

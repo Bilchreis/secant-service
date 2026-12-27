@@ -196,7 +196,10 @@ should follow the same rules. Ask per role:
 
 `sv_choice` takes `options` to offer only some of an enum's members, or to
 name them otherwise: a list of member names, or of `{name, label}`. A
-current value that is not offered still shows as chosen, by its name.
+current value that is not offered still shows as chosen, by its name. With
+`coloured`, it looks like a badge, in the colour the member has on dashboard
+cards and in plots. With `confirm="Set the gas to %{option}?"` the browser asks
+before it writes, for a choice that must not be made by accident.
 
 To show the same target twice on one page, give the second widget a
 `key="…"`: widget ids are built from the role, parameter and path.
@@ -342,10 +345,87 @@ fitted. If the view box depends on the setup, so must the width.
   drawing fills the window there; smaller screens show it smaller.
 - Text of 12 units is about 8 px high on a laptop. Do not go below that.
 - The height allows for 26 px of padding and border around the drawing
-  (12 px and 1 px on each side). A frame with more needs a little scrolling.
-- What follows the drawing in the body is below the fold.
+  (12 px and 1 px on each side). A frame with more makes the page a little smaller.
+- What follows the drawing in the body makes both smaller. Put it on another
+  page.
 
-A view without such a frame keeps its size.
+## Fitting the window
+
+A view, or a page of it (see [Pages](#pages)), does not scroll: what is higher
+than the window is laid out wider and shown smaller until it fits, down to
+50 %. Below that it scrolls. **100 %** in the header shows it at its natural
+size. On a phone the document scrolls.
+
+A page that has room to spare fills it: its panels are in as few columns as
+fit, and the height that is left goes to the plots, by the same factor for all.
+The panels of a row are equally high; one with less in it is empty at the bottom.
+A definition has to use the service's classes for that:
+
+```elixir
+<div class="sv-grid" style="--sv-grid-min: 26rem">
+  <section class="sv-panel">
+    <h3>Heating</h3>
+    <div class="sv-panel-body">
+      <.sv_plot sys={@sys} role="heating.temperature" height={200} />
+    </div>
+  </section>
+  <div class="sv-stack">…</div>
+</div>
+```
+
+- `sv-grid` places its children in columns of at least `--sv-grid-min`. Put
+  all panels of a page directly in one grid, so that they share its rows.
+- `sv-panel` is a panel, with what follows its heading in `sv-panel-body`.
+- `sv-stack` has several panels on top of each other in one column.
+- `height` of a plot is what it asks for: it gets between 85 % and three times
+  that. A plot in a drawing keeps it.
+
+For text that can be read on a laptop too:
+
+- Do not use breakpoints (`lg:grid-cols-3`): they see the window, not the
+  width a page is laid out at.
+- Give a list that can grow, such as a queue, a `max-height` and let it scroll
+  by itself. Otherwise each entry makes the whole page smaller.
+- Put what still needs less than about 70 % on pages of their own.
+
+## Pages
+
+What does not fit next to a drawing is better on a page of its own than far
+below it. Give `pages` instead of `body`, and the header has a tab for each:
+
+```elixir
+def view(0) do
+  %SecantServiceWeb.SystemView{
+    required: %{"gas.flow" => ["value", "target", "status"]},
+    optional: %{"heating.temperature" => ["value", "target", "status"]},
+    pages: [
+      %{key: "overview", title: "Overview", body: &overview/1},
+      %{key: "gas", title: "Gas flow", roles: ["gas"], body: &gas/1},
+      %{key: "reactor", title: "Reactor", roles: ["heating"], body: &reactor/1}
+    ]
+  }
+end
+```
+
+Each `body` is a function component with `sys`, as the body of a view. What
+is read and run is declared for the view as a whole.
+
+`key` is the page in the address (`?page=gas`): lower case letters, digits,
+`-` and `_`. Changing it breaks links that people have kept.
+
+`roles` says what a page is about, with roles or role paths of subsystems:
+
+- The tab is marked while the `status` of a module there is a warning or an
+  error. Name each role whose status the view reads on one page, or a fault
+  of it marks nothing. Usually the overview names none, as every mark would
+  be on it twice.
+- A page is left out while the setup has none of its parts. If one of them is
+  missing (see [Setups that vary](#setups-that-vary)), the page stays and says
+  so. The first page is always there.
+
+All pages are rendered, also those not on screen: a component keeps its state
+and a field its text while another page is shown. Links between the live and
+the historical view keep the page.
 
 ## Setups that vary
 

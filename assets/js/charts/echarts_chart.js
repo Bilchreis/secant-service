@@ -18,7 +18,7 @@ import { ArrayLatest } from "./array_latest";
 import { Live } from "./live";
 import { Setpoints } from "./setpoints";
 import { Gaps, regionPatches, regionSeries, seriesSymbols, stackedSeries, timeAxes } from "./gaps.mjs";
-import { scopeVisualMap, sliderGrids } from "./layout.mjs";
+import { keepRanges, scopeVisualMap, sliderGrids, stretchGrids } from "./layout.mjs";
 import { Cursor } from "./cursor.mjs";
 import { SessionIntervalPlot } from "./interval.mjs";
 import { Readout } from "./readout";
@@ -164,11 +164,18 @@ export const EChartsChart = {
 
     requestAnimationFrame(() => {
       if (!this.el) return;
+      this._sized = this.el.clientWidth > 0;
       this._chart = this._initChart();
 
       this._resizeObserver = new ResizeObserver(() => {
-        if (!this._chart) return;
+        // out of sight (a page of a system view): it stays as it was drawn
+        if (!this._chart || !this.el.clientWidth) return;
         this._chart.resize();
+        if (!this._sized || (this._placed() && this._drawnHeight !== this.el.clientHeight)) {
+          // it was drawn out of sight, and laid out for no width, or for
+          // another height
+          this._rebuild();
+        }
         // the strip's marks are sized in pixels (./activity.mjs)
         this._refreshActivity();
       });
@@ -273,11 +280,16 @@ export const EChartsChart = {
   // Draws the chart from scratch: on a new plot, when bands appear or go,
   // the array grew, Heatmap/Lines switched, or the theme changed (`reinit`:
   // a new ECharts instance in the new theme). Unless `fresh`, the view
-  // stays: zoom, the legend's hidden series and an open time range slider.
+  // stays: zoom, the legend's hidden series, the part of a colour scale and
+  // an open time range slider.
   _rebuild({ reinit = false, fresh = false } = {}) {
     if (!this._chart || !this._lastOption) return;
+    // out of sight it is laid out for no width: again once it has one
+    this._sized = this.el.clientWidth > 0;
     const current = fresh ? {} : this._chart.getOption() || {};
     const shown = !fresh && this._windowFetch ? this._visibleWindow() : null;
+    // a live chart has all of its data: the part of it on screen
+    const part = !this._windowFetch && (current.dataZoom || [])[0];
     // a system view's plot spans its session, not only its readings
     // (in the history view too, ./interval.mjs)
     const full = (this._cursorOn() && this._cursorBounds()) || this._intervalBounds() || this._overviewExtent();
@@ -295,6 +307,7 @@ export const EChartsChart = {
     if (selected && option.legend && !Array.isArray(option.legend)) {
       option = { ...option, legend: { ...option.legend, selected } };
     }
+    if (option.visualMap) option = { ...option, visualMap: keepRanges(option.visualMap, current.visualMap) };
     this._chart.setOption(option, { notMerge: true });
     // each drawn line's own marker, for _dataPatch, and which are stacked
     // areas (./gaps.mjs)
@@ -305,6 +318,11 @@ export const EChartsChart = {
       // the same window again: nothing for the session bar to hear of
       this._ownInterval(() =>
         this._chart.dispatchAction({ type: "dataZoom", startValue: shown[0], endValue: shown[1] }),
+      );
+    }
+    if (part && (part.start > 0 || part.end < 100)) {
+      this._ownInterval(() =>
+        this._chart.dispatchAction({ type: "dataZoom", start: part.start, end: part.end }),
       );
     }
     this._bindHeatTooltip();
@@ -516,8 +534,28 @@ export const EChartsChart = {
   // regions after every other series (./gaps.mjs), the acquisition activity
   // strip (./activity.mjs), and last a system view's time cursor
   // (./cursor.mjs).
+  // Whether parts of the chart are placed in pixels (_stretched).
+  _placed() {
+    return this._panelsPlot || !!this._lastOption?.visualMap;
+  },
+
+  // The panels of a custom plot are placed for the height the server knows, and
+  // a colour scale has one of its own: a system view may have made the chart
+  // higher or lower.
+  _stretched(option) {
+    const height = (this._drawnHeight = this.el.clientHeight);
+    const grid = this._panelsPlot && stretchGrids(option.grid, height);
+    if (grid) return { ...option, grid };
+    const scale = option.visualMap;
+    // with its two labels; 140 px is ECharts' own
+    if (height && height < 200 && scale && !Array.isArray(scale)) {
+      return { ...option, visualMap: { ...scale, itemHeight: Math.min(scale.itemHeight ?? 140, Math.max(height - 70, 40)) } };
+    }
+    return option;
+  },
+
   _composeOption(option) {
-    const composed = this._withBands(this._composeBase(option));
+    const composed = this._withBands(this._composeBase(this._stretched(option)));
     // where the pointer finds a gap (./arrays.js) or the strip
     this._timeAxes = timeAxes(composed);
     if (!this._gapsOn && !this._activityOn) return this._withInterval(this._withCursor(composed));

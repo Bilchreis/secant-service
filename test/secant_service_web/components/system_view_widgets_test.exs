@@ -359,6 +359,53 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert text_of(d, "option[selected]") == "—"
     end
 
+    test "a coloured choice has the colour of its member, and each option its own" do
+      assigns = %{sys: sys(), role: "manifold", param: "mode"}
+      colour = fn code -> SecantServiceWeb.ValueFormat.enum_class(code) end
+      class = fn d, query -> d |> LazyHTML.query(query) |> LazyHTML.attribute("class") end
+
+      d = doc(&Widgets.sv_choice/1, Map.put(assigns, :coloured, true))
+      [current] = d |> LazyHTML.query("option[selected]") |> LazyHTML.attribute("value")
+      assert [badge] = class.(d, ".sv-coloured")
+      assert badge =~ colour.(String.to_integer(current))
+
+      codes = d |> LazyHTML.query("option") |> LazyHTML.attribute("value")
+      assert class.(d, "option") == Enum.map(codes, &colour.(String.to_integer(&1)))
+
+      assert [plain] = class.(doc(&Widgets.sv_choice/1, assigns), "select")
+      assert String.trim(plain) == "select select-sm"
+
+      # no colour without a member that is chosen
+      for value <- [7, nil] do
+        values =
+          Map.put(stored_values(), {"manifold", "mode"}, %{
+            data_report: [value, %{t: 1.0}],
+            datainfo: @mode_info
+          })
+
+        d =
+          doc(
+            &Widgets.sv_choice/1,
+            %{assigns | sys: sys(values: values)} |> Map.put(:coloured, true)
+          )
+
+        assert text_of(d, "option[selected]") == "—"
+        assert [badge] = class.(d, ".sv-coloured")
+        refute badge =~ "bg-"
+      end
+    end
+
+    test "a choice asks before it writes when it is given a question" do
+      assigns = %{sys: sys(), role: "manifold", param: "mode"}
+
+      d = doc(&Widgets.sv_choice/1, Map.put(assigns, :confirm, "Set to %{option}?"))
+      asks = ~s(select[id][phx-hook="ConfirmChoice"][data-question="Set to %{option}?"])
+      assert d |> LazyHTML.query(asks) |> Enum.count() == 1
+
+      d = doc(&Widgets.sv_choice/1, assigns)
+      assert d |> LazyHTML.query("[phx-hook], [data-question]") |> Enum.count() == 0
+    end
+
     test "a choice given options offers only those, in their order and under their labels" do
       texts = fn d ->
         d |> LazyHTML.query("option") |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))

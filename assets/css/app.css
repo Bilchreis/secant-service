@@ -293,6 +293,13 @@ main:has(> .sv-page) {
 .sv-page-history {
   --sv-bars: var(--sv-bars-h, 15rem);
 }
+/* tabs are a row more; until the script has measured, so that nothing jumps */
+.sv-page:has(.sv-tabs) {
+  --sv-bars: var(--sv-bars-h, 4.5rem);
+}
+.sv-page-history:has(.sv-tabs) {
+  --sv-bars: var(--sv-bars-h, 17.25rem);
+}
 /* min-width: a drawing at its natural size scrolls in its frame */
 .sv-column {
   display: flex;
@@ -333,12 +340,114 @@ main:has(> .sv-page) {
   border: 0;
   background: none;
 }
-.sv-page:not(:has(.sv-fit)) .sv-scale,
+/* nothing to choose: no drawing on the page on screen, and all of it fits */
+html:not([data-sv-tall]) .sv-page:not(:has(.sv-body:not([hidden]) .sv-fit)) .sv-scale,
 [data-no-fullscreen] .sv-fullscreen {
   display: none;
 }
 html:fullscreen:has(.sv-page) #app-top-bar {
   display: none;
+}
+
+/* The pages of a view and their tabs, in the header. A page takes what the
+   bars leave, as a fitted drawing with its frame does. One that is higher is
+   shown smaller (assets/js/fit_page.mjs sets --sv-shrink and --sv-shrink-gap,
+   the height that saves, on <html>), at 100 % it scrolls by itself. On phones
+   the document scrolls. */
+@media (min-width: 48rem) {
+  .sv-body {
+    max-height: max(346px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 1.5rem));
+    overflow-y: auto;
+  }
+  /* plots take the height that is left; those in a drawing have their place */
+  .sv-page-content {
+    --plot-grow: var(--sv-grow, 1);
+  }
+  .sv-page-content .sv-fit {
+    --plot-grow: 1;
+  }
+  [data-sv-fitted] .sv-body {
+    overflow: clip;
+  }
+  /* laid out as much wider as it is shown smaller, so panels move side by side */
+  [data-sv-shrunk] .sv-page-content {
+    width: calc(100% / var(--sv-shrink));
+    margin-bottom: var(--sv-shrink-gap, 0);
+    transform: scale(var(--sv-shrink));
+    transform-origin: 0 0;
+  }
+}
+/* Panels in columns of at least --sv-grid-min. While there is height for it
+   the page takes fewer and wider ones (--sv-col, assets/js/fit_page.mjs).
+   Those of a row end at the same height: a panel (.sv-panel with its content
+   in .sv-panel-body) that has less in it stays empty at the bottom, so that
+   its plots are as high as those beside it and can be compared. Of several on
+   top of each other (.sv-stack) the last one takes the rest. */
+.sv-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(var(--sv-grid-min, 26rem), var(--sv-col, 0px))), 1fr)
+  );
+}
+/* one panel left over in the last row takes all of it */
+[data-sv-columns="2"] .sv-grid > :last-child:nth-child(2n + 3),
+[data-sv-columns="3"] .sv-grid > :last-child:nth-child(3n + 4) {
+  grid-column: 1 / -1;
+}
+/* a choice in the colour of its member, also while it is disabled */
+.sv-coloured > select,
+.sv-coloured > select:disabled {
+  background-color: transparent;
+  border-color: inherit;
+  color: inherit;
+}
+.sv-stack,
+.sv-panel,
+.sv-panel-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sv-stack {
+  gap: 0.75rem;
+}
+.sv-stack > :last-child {
+  flex-grow: 1;
+}
+.sv-tabs {
+  display: flex;
+  gap: 0.25rem;
+  min-width: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.sv-tab {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.125rem 0.625rem;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  white-space: nowrap;
+}
+.sv-tab:hover {
+  background: var(--color-base-200);
+}
+.sv-tab:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: -2px;
+}
+.sv-tab[aria-current="page"] {
+  border-color: color-mix(in oklab, var(--color-primary) 50%, transparent);
+  background: color-mix(in oklab, var(--color-primary) 12%, transparent);
+  color: var(--color-base-content);
+  font-weight: 600;
 }
 
 /* The rail of systems. On phones it is a popover over the page. */
@@ -532,6 +641,16 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+}
+/* in a table, which cuts off what leaves it where it scrolls sideways: above
+   the field in the last row, and to the right of a coloured choice */
+.sv-float-feedback tr:last-child .sv-feedback {
+  top: auto;
+  bottom: calc(100% + 2px);
+}
+.sv-float-feedback td .sv-coloured ~ .sv-feedback {
+  right: auto;
+  left: 0;
 }
 .sv-float-feedback .sv-accepted {
   animation: sv-fade 4s forwards;

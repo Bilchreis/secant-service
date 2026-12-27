@@ -68,7 +68,7 @@ defmodule SecantServiceWeb.SystemView.History.Session do
              readings: last,
              view: %{
                match: match,
-               body: Systems.view_body(match),
+               pages: Systems.view_pages(match),
                reason: nil,
                sys: sys,
                slots: slots,
