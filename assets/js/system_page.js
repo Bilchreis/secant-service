@@ -46,17 +46,25 @@ const ViewChoice = {
 // is an `input` and a `change` event, which LiveView hears on the window.
 const ConfirmChoice = {
   mounted() {
+    let asked = false;
     let refused = false;
-    const choose = (event) => {
-      if (event.type === "input") {
+    this.choose = (event) => {
+      // LiveView takes a `change` without an `input` before it too
+      if (event.type === "input" || !asked) {
         const chosen = this.el.selectedOptions[0]?.text.trim() ?? "";
         refused = !window.confirm(this.el.dataset.question.replace("%{option}", () => chosen));
         if (refused) for (const option of this.el.options) option.selected = option.defaultSelected;
       }
+      asked = event.type === "input";
       if (refused) event.stopPropagation();
     };
-    this.el.addEventListener("input", choose);
-    this.el.addEventListener("change", choose);
+    this.el.addEventListener("input", this.choose);
+    this.el.addEventListener("change", this.choose);
+  },
+  // the select stays when a definition no longer has the question
+  destroyed() {
+    this.el.removeEventListener("input", this.choose);
+    this.el.removeEventListener("change", this.choose);
   },
 };
 
