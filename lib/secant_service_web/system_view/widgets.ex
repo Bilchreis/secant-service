@@ -929,6 +929,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     doc:
       "the members to offer, in this order, each a name or `{name, label}`; default: all, by number"
 
+  attr :coloured, :boolean,
+    default: false,
+    doc: "in the colour the member has on cards and in plots, and so each option"
+
   attr :class, :any, default: nil
 
   @doc """
@@ -993,14 +997,22 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         name="value"
         id={@id <> "-select"}
         aria-label={name(@label, @role_path, @path, @param)}
-        class="select select-sm"
+        class={[
+          "select select-sm",
+          @coloured && ["font-mono font-medium", ValueFormat.enum_class(@current)]
+        ]}
         title={@blocked}
         data-offline={@offline}
         disabled={not @enabled or match?({:pending, _}, @write)}
       >
         <option :if={@missing} value="">{part_word(@part.part)}</option>
         <option :if={@other} value="" disabled selected>{@other}</option>
-        <option :for={{label, code} <- @options} value={code} selected={code == @current}>
+        <option
+          :for={{label, code} <- @options}
+          value={code}
+          selected={code == @current}
+          class={@coloured && ValueFormat.enum_class(code)}
+        >
           {label}
         </option>
       </select>

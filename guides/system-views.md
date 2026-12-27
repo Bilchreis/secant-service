@@ -196,7 +196,9 @@ should follow the same rules. Ask per role:
 
 `sv_choice` takes `options` to offer only some of an enum's members, or to
 name them otherwise: a list of member names, or of `{name, label}`. A
-current value that is not offered still shows as chosen, by its name.
+current value that is not offered still shows as chosen, by its name. With
+`coloured`, it looks like a badge, in the colour the member has on dashboard
+cards and in plots.
 
 To show the same target twice on one page, give the second widget a
 `key="…"`: widget ids are built from the role, parameter and path.
