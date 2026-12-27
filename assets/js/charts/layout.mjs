@@ -49,6 +49,18 @@ export function sharedExtent(buffers, pointTs, now) {
   return first === Infinity ? null : [first, Math.max(last, now)];
 }
 
+// Colour scales with the part that was chosen with their handles on the chart
+// `shown` before. One with all of its scale follows the readings.
+export function keepRanges(visualMap, shown) {
+  if (!visualMap || !Array.isArray(shown)) return visualMap;
+  const keep = (vm, i) => {
+    const { range, min, max } = shown[i] || {};
+    const part = Array.isArray(range) && (range[0] > min || range[1] < max);
+    return part ? { ...vm, range: [...range] } : vm;
+  };
+  return Array.isArray(visualMap) ? visualMap.map(keep) : keep(visualMap, 0);
+}
+
 // Restricts an unscoped heatmap visualMap to series 0 so appended gap or
 // cursor series are not coloured by it.
 export function scopeVisualMap(visualMap) {

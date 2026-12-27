@@ -18,7 +18,7 @@ import { ArrayLatest } from "./array_latest";
 import { Live } from "./live";
 import { Setpoints } from "./setpoints";
 import { Gaps, regionPatches, regionSeries, seriesSymbols, stackedSeries, timeAxes } from "./gaps.mjs";
-import { scopeVisualMap, sliderGrids, stretchGrids } from "./layout.mjs";
+import { keepRanges, scopeVisualMap, sliderGrids, stretchGrids } from "./layout.mjs";
 import { Cursor } from "./cursor.mjs";
 import { SessionIntervalPlot } from "./interval.mjs";
 import { Readout } from "./readout";
@@ -280,7 +280,8 @@ export const EChartsChart = {
   // Draws the chart from scratch: on a new plot, when bands appear or go,
   // the array grew, Heatmap/Lines switched, or the theme changed (`reinit`:
   // a new ECharts instance in the new theme). Unless `fresh`, the view
-  // stays: zoom, the legend's hidden series and an open time range slider.
+  // stays: zoom, the legend's hidden series, the part of a colour scale and
+  // an open time range slider.
   _rebuild({ reinit = false, fresh = false } = {}) {
     if (!this._chart || !this._lastOption) return;
     // out of sight it is laid out for no width: again once it has one
@@ -306,6 +307,7 @@ export const EChartsChart = {
     if (selected && option.legend && !Array.isArray(option.legend)) {
       option = { ...option, legend: { ...option.legend, selected } };
     }
+    if (option.visualMap) option = { ...option, visualMap: keepRanges(option.visualMap, current.visualMap) };
     this._chart.setOption(option, { notMerge: true });
     // each drawn line's own marker, for _dataPatch, and which are stacked
     // areas (./gaps.mjs)

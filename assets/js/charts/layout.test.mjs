@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { sharedExtent, sliderGrids, stretchGrids } from "./layout.mjs";
+import { keepRanges, sharedExtent, sliderGrids, stretchGrids } from "./layout.mjs";
 
 test("sliderGrids: panels in pixels move up together, keeping their shares", () => {
   // two panels of a 340 px chart: 44..142 and 174..272 (bottom margin 68)
@@ -61,4 +61,16 @@ test("sharedExtent: from the first reading of any buffer to now", () => {
   // a node clock ahead of the browser: to its latest reading
   assert.deepEqual(sharedExtent([[[500, 1], [1500, 2]], [[200, 1]]], ts, 1000), [200, 1500]);
   assert.equal(sharedExtent([[], undefined], ts, 1000), null);
+});
+
+test("keepRanges: the part chosen on a colour scale stays, all of it is not a choice", () => {
+  const scale = { min: 0, max: 100 };
+  assert.deepEqual(keepRanges(scale, [{ min: 0, max: 100, range: [20, 50] }]), { ...scale, range: [20, 50] });
+  assert.equal(keepRanges(scale, [{ min: 0, max: 100, range: [0, 100] }]), scale);
+  assert.equal(keepRanges(scale, undefined), scale);
+  assert.deepEqual(keepRanges([scale, scale], [{ min: 0, max: 9 }, { min: 0, max: 9, range: [1, 9] }]), [
+    scale,
+    { ...scale, range: [1, 9] },
+  ]);
+  assert.equal(keepRanges(undefined, []), undefined);
 });

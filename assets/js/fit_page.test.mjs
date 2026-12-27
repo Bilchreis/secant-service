@@ -23,6 +23,17 @@ test("not smaller than can be read: it scrolls", () => {
   assert.deepEqual(bestScale(fixed(5000), 800), { scale: LEAST, tall: true, fits: false });
 });
 
+test("every percent is tried before a page scrolls, and not at each value after that", () => {
+  assert.equal(bestScale(fixed(1550), 800).scale, 0.51);
+  let layouts = 0;
+  const tooHigh = (scale) => (layouts++, 5000 * scale);
+  bestScale(tooHigh, 800);
+  assert.ok(layouts > 50);
+  layouts = 0;
+  assert.deepEqual(bestScale(tooHigh, 800, true, LEAST, true), { scale: LEAST, tall: true, fits: false });
+  assert.ok(layouts < 15);
+});
+
 test("at 100 % it is only said to be too high", () => {
   assert.deepEqual(bestScale(fixed(1000), 800, false), { scale: 1, tall: true, fits: false });
 });
@@ -54,7 +65,12 @@ test("plots take the height that is left, up to a limit", () => {
   // two rows of 100 + 200 × 1.5
   assert.equal(bestLayout(panels(4, 5), 800).grow, 1.5);
   assert.equal(bestLayout(panels(4, 5), 5000).grow, 3);
-  assert.equal(bestLayout(() => 300, 800).grow, 1);
+  // beside a panel that is higher anyway, too, and whatever that does
+  let was = null;
+  for (const height of [690, 710, 690, 710]) {
+    was = bestLayout(({ grow }) => Math.max(height, 100 + 200 * grow), 800, true, was);
+    assert.equal(was.grow, 3);
+  }
 });
 
 test("plots are a little lower where that saves a column", () => {
