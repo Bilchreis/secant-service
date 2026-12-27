@@ -51,16 +51,20 @@ defmodule SecantServiceWeb.SystemViewLayoutTest do
     assert count(doc, ".sv-panel-body button") == 0
   end
 
-  test "what scrolls has a greatest height, and with a label a name and the keyboard" do
+  test "what scrolls has a greatest height, with a label a name and the keyboard, and own styles are kept" do
     assigns = %{}
 
     doc =
       doc(~H"""
       <.sv_scroll id="plain">a</.sv_scroll>
       <.sv_scroll id="named" height="16rem" label="Concentrations" divided>b</.sv_scroll>
+      <.sv_scroll id="thin" style="scrollbar-width: thin">c</.sv_scroll>
+      <.sv_grid id="wide" style="gap: 2rem">d</.sv_grid>
       """)
 
     assert attrs(doc, "#plain", "style") == ["--sv-scroll-h: 24rem;"]
+    assert attrs(doc, "#thin", "style") == ["--sv-scroll-h: 24rem;scrollbar-width: thin"]
+    assert attrs(doc, "#wide", "style") == ["--sv-grid-min: 26rem;gap: 2rem"]
     assert count(doc, "#plain[tabindex], #plain[role], #plain[aria-label]") == 0
     assert attrs(doc, "#named", "style") == ["--sv-scroll-h: 16rem;"]
 

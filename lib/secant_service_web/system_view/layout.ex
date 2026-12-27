@@ -54,6 +54,7 @@ defmodule SecantServiceWeb.SystemView.Layout do
 
   attr :min, :string, default: "26rem", doc: "the least width of a column, a CSS length"
   attr :class, :any, default: nil
+  attr :style, :string, default: nil
   attr :rest, :global
   slot :inner_block, required: true
 
@@ -63,7 +64,7 @@ defmodule SecantServiceWeb.SystemView.Layout do
   """
   def sv_grid(assigns) do
     ~H"""
-    <div class={["sv-grid", @class]} style={"--sv-grid-min: #{@min};"} {@rest}>
+    <div class={["sv-grid", @class]} style={"--sv-grid-min: #{@min};#{@style}"} {@rest}>
       {render_slot(@inner_block)}
     </div>
     """
@@ -96,6 +97,7 @@ defmodule SecantServiceWeb.SystemView.Layout do
     doc: "a line above and below, for a form whose buttons follow"
 
   attr :class, :any, default: nil
+  attr :style, :string, default: nil
   attr :rest, :global
   slot :inner_block, required: true
 
@@ -108,7 +110,7 @@ defmodule SecantServiceWeb.SystemView.Layout do
     ~H"""
     <div
       class={["sv-scroll", @divided && "sv-scroll-divided", @class]}
-      style={"--sv-scroll-h: #{@height};"}
+      style={"--sv-scroll-h: #{@height};#{@style}"}
       role={@label && "region"}
       aria-label={@label}
       tabindex={@label && "0"}
