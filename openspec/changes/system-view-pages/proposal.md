@@ -31,6 +31,7 @@ Views without pages work as before, and fit the window as well.
 
 ### Modified Capabilities
 
+- `system-view-widgets`: a choice in the colours of its members.
 - `system-views`: a view gives either a body or pages.
 - `system-view-fit`: what follows a drawing is fitted with it, and the switch is there for anything too high.
 

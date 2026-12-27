@@ -133,6 +133,13 @@ The panels of a row SHALL end at the same height. All plots of a page SHALL grow
 - **WHEN** MFC groups with different numbers of gases are beside each other
 - **THEN** their plots are equally high, and the panels with fewer gases have the space at the bottom
 
+### Requirement: Content that scrolls by itself
+A definition MAY give a list or a form that can grow a greatest height, within which it scrolls. The page SHALL then keep its scale and its columns however long the content gets, and SHALL keep how far it was scrolled while values update.
+
+#### Scenario: Technique with many parameters
+- **WHEN** a potentiostat offers a technique with 60 parameters, and the user chooses it
+- **THEN** the parameters scroll within the queue's panel, the buttons of the form stay in sight, and the page keeps its scale
+
 ### Requirement: Least scale of a page
 A page SHALL NOT be shown at less than 50 %: one that needs less SHALL scroll below the header, which stays in place. The space of a page SHALL NOT be taken as less than 346 pixels, the least a drawing takes with its frame.
 
