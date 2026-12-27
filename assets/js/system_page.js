@@ -1,5 +1,6 @@
 // The page of a system view: how its drawings fit the screen, its rail of
 // systems, and fullscreen (see "Drawings" in guides/system-views.md).
+import { bestScale } from "./fit_page.mjs";
 import { createPrefs, VIEW_CHOICE_EVENT } from "./view_prefs.mjs";
 
 const root = document.documentElement;
@@ -68,7 +69,9 @@ const ViewBars = {
   mounted() {
     // not once the page is left: it is out of the document before `destroyed()`
     const measure = () => {
-      if (this.el.isConnected) root.style.setProperty("--sv-bars-h", `${this.el.offsetHeight}px`);
+      if (!this.el.isConnected) return;
+      root.style.setProperty("--sv-bars-h", `${this.el.offsetHeight}px`);
+      fitPage();
     };
     measure();
     this.observer = new ResizeObserver(measure);
@@ -78,6 +81,78 @@ const ViewBars = {
     this.observer.disconnect();
   },
 };
+
+// The page on screen is fitted into the room that the bars leave: one that is
+// higher is laid out wider and shown smaller, by as little as it takes. The
+// result is on <html>, outside the LiveView DOM, as one page is shown at a time.
+const wide = window.matchMedia("(min-width: 48rem)");
+let fitted = null;
+
+function showScale(scale, height) {
+  root.toggleAttribute("data-sv-shrunk", scale < 1);
+  root.style.setProperty("--sv-shrink", scale);
+  root.style.setProperty("--sv-shrink-gap", `${Math.floor(height * (scale - 1))}px`);
+}
+
+function fitPage() {
+  const page = document.querySelector(".sv-body:not([hidden])");
+  const content = page?.querySelector(":scope > .sv-page-content");
+  if (!content) return;
+
+  const style = getComputedStyle(page);
+  const room =
+    parseFloat(style.maxHeight) -
+    ["paddingTop", "paddingBottom", "borderTopWidth", "borderBottomWidth"].reduce(
+      (sum, side) => sum + parseFloat(style[side]),
+      0,
+    );
+  // what the last result depended on, and what it left
+  const state = () =>
+    [page.id, room, wide.matches, prefs.get("scale"), content.offsetWidth, content.offsetHeight].join();
+  if (fitted === state()) return;
+
+  const heightAt = (scale) => {
+    showScale(scale, 0);
+    return content.offsetHeight * scale;
+  };
+  const was = root.hasAttribute("data-sv-shrunk") ? parseFloat(root.style.getPropertyValue("--sv-shrink")) : 1;
+  const { scale, tall, fits } = wide.matches
+    ? bestScale(heightAt, room, prefs.get("scale") === "fit", was)
+    : { scale: 1, tall: false, fits: false };
+
+  showScale(scale, 0);
+  showScale(scale, content.offsetHeight);
+  root.toggleAttribute("data-sv-tall", tall);
+  root.toggleAttribute("data-sv-fitted", fits);
+  fitted = state();
+}
+
+const FitPage = {
+  mounted() {
+    // its size changes with values and folded parts; next frame, as fitting
+    // changes the size again
+    this.observer = new ResizeObserver(() => {
+      cancelAnimationFrame(this.frame);
+      this.frame = requestAnimationFrame(fitPage);
+    });
+    this.observer.observe(this.el);
+    this.observer.observe(this.el.querySelector(":scope > .sv-page-content"));
+    this.hidden = this.el.hidden;
+    if (!this.hidden) fitPage();
+  },
+  // a page that comes on screen, before it is painted
+  updated() {
+    if (this.hidden === this.el.hidden) return;
+    this.hidden = this.el.hidden;
+    if (!this.hidden) fitPage();
+  },
+  destroyed() {
+    cancelAnimationFrame(this.frame);
+    this.observer.disconnect();
+  },
+};
+window.addEventListener("resize", () => fitPage());
+window.addEventListener(VIEW_CHOICE_EVENT, () => fitPage());
 
 // The list of the rail keeps its scroll position from one system to the next.
 // It is noted while scrolling: the list is out of the page by the time of
@@ -114,4 +189,4 @@ const SystemRail = {
   },
 };
 
-export const systemPageHooks = { ViewChoice, Fullscreen, ViewBars, SystemRail };
+export const systemPageHooks = { ViewChoice, Fullscreen, ViewBars, FitPage, SystemRail };

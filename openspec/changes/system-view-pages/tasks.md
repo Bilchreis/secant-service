@@ -25,3 +25,9 @@ Tests run with `mix test`. Nothing here starts the app against the development d
 - [x] 4.1 In secant-systems, branch `view-pages`: pages for the abstraction layer, the hardware layer and the battery hotel slot, with a test that every role whose status a view with pages reads is named by a page, and the helpers of the tests that take a view's body adapted; `mix precommit` with this service
 - [x] 4.2 In a browser against a copy of the service with its own database and node discovery off, at 2560 × 1305, 1536 × 730 and 375 × 700: the drawing's page does not scroll, long pages scroll below the header, scroll position (not on the phone), typed text and queue draft are kept, charts on a page opened later have the right size and cursor, also when the address opened another page first, the Fit switch only on pages with a drawing, back and forward, phone; compare the size of the first load with before
 - [x] 4.3 Run `mix precommit` and fix what it reports
+
+## 5. No scrolling
+
+- [x] 5.1 Fit pages and bodies to the window, with the Fit switch for them; verify the choice of the scale with unit tests
+- [x] 5.2 In secant-systems, lay out panels by the width there is, and give the queue of the potentiostat a height of its own
+- [x] 5.3 In a browser, live and historical, at 2560 × 1305, 1920 × 950 and 1536 × 730: no page scrolls, all are at 100 % on the largest, the scale is stable while values update, the tooltip of a chart is beside the pointer, typed text is kept, 100 % and back, phone; in Chrome and Firefox

@@ -340,8 +340,8 @@ main:has(> .sv-page) {
   border: 0;
   background: none;
 }
-/* the drawing of a page that is not on screen does not count */
-.sv-page:not(:has(.sv-body:not([hidden]) .sv-fit)) .sv-scale,
+/* nothing to choose: no drawing on the page on screen, and all of it fits */
+html:not([data-sv-tall]) .sv-page:not(:has(.sv-body:not([hidden]) .sv-fit)) .sv-scale,
 [data-no-fullscreen] .sv-fullscreen {
   display: none;
 }
@@ -350,12 +350,24 @@ html:fullscreen:has(.sv-page) #app-top-bar {
 }
 
 /* The pages of a view and their tabs, in the header. A page takes what the
-   bars leave, as a fitted drawing with its frame does, and scrolls by itself;
-   on phones the document scrolls. */
+   bars leave, as a fitted drawing with its frame does. One that is higher is
+   shown smaller (assets/js/fit_page.mjs sets --sv-shrink and --sv-shrink-gap,
+   the height that saves, on <html>), at 100 % it scrolls by itself. On phones
+   the document scrolls. */
 @media (min-width: 48rem) {
-  .sv-view-page {
+  .sv-body {
     max-height: max(346px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 1.5rem));
     overflow-y: auto;
+  }
+  [data-sv-fitted] .sv-body {
+    overflow: clip;
+  }
+  /* laid out as much wider as it is shown smaller, so panels move side by side */
+  [data-sv-shrunk] .sv-page-content {
+    width: calc(100% / var(--sv-shrink));
+    margin-bottom: var(--sv-shrink-gap, 0);
+    transform: scale(var(--sv-shrink));
+    transform-origin: 0 0;
   }
 }
 .sv-tabs {

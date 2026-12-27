@@ -342,10 +342,27 @@ fitted. If the view box depends on the setup, so must the width.
   drawing fills the window there; smaller screens show it smaller.
 - Text of 12 units is about 8 px high on a laptop. Do not go below that.
 - The height allows for 26 px of padding and border around the drawing
-  (12 px and 1 px on each side). A frame with more needs a little scrolling.
-- What follows the drawing in the body is below the fold.
+  (12 px and 1 px on each side). A frame with more makes the page a little smaller.
+- What follows the drawing in the body makes both smaller. Put it on another
+  page.
 
-A view without such a frame keeps its size.
+## Fitting the window
+
+A view, or a page of it (see [Pages](#pages)), does not scroll: what is higher
+than the window is laid out wider and shown smaller until it fits, down to
+50 %. Below that it scrolls. **100 %** in the header shows it at its natural
+size. On a phone the document scrolls.
+
+A definition needs to do nothing for that, but decides how small its text
+gets:
+
+- Let panels move side by side where there is room, with a grid such as
+  `grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr))`. Do
+  not use breakpoints (`lg:grid-cols-3`): they see the window, not the width a
+  page is laid out at.
+- Give a list that can grow, such as a queue, a `max-height` and let it scroll
+  by itself. Otherwise each entry makes the whole page smaller.
+- Put what still needs less than about 70 % on pages of their own.
 
 ## Pages
 
@@ -382,11 +399,9 @@ is read and run is declared for the view as a whole.
   missing (see [Setups that vary](#setups-that-vary)), the page stays and says
   so. The first page is always there.
 
-A page higher than the window scrolls below the header, which stays. A page
-with nothing but a fitted drawing does not scroll. All pages are rendered,
-also those not on screen: a component keeps its state and a field its text
-while another page is shown. Links between the live and the historical view
-keep the page.
+All pages are rendered, also those not on screen: a component keeps its state
+and a field its text while another page is shown. Links between the live and
+the historical view keep the page.
 
 ## Setups that vary
 

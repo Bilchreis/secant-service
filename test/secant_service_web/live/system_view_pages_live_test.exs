@@ -77,6 +77,8 @@ defmodule SecantServiceWeb.SystemViewPagesLiveTest do
     start(ctx.node_id)
     view = open(ctx, "?page=current")
     assert has_element?(view, "#view-page-only:not([hidden]):not(.sv-view-page) #sv-body")
+    # it is fitted to the window as a page is
+    assert has_element?(view, "#view-page-only[phx-hook=FitPage] > .sv-page-content #sv-body")
     refute has_element?(view, "#view-tabs")
   end
 

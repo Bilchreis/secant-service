@@ -15,7 +15,7 @@ A view MAY give an ordered list of pages, each with a key, a title and a body, a
 
 #### Scenario: View with a body
 - **WHEN** a view that gives a body is opened
-- **THEN** there are no tabs, and the page scrolls as a whole
+- **THEN** there are no tabs, and the body fits the window as a page does (Pages fit the window)
 
 ### Requirement: Checks of pages at a load
 Definitions with an empty list of pages, or with a page without a title or a body, with a key that is used twice or is not made of lower case letters, digits, `-` and `_`, SHALL be refused when they are loaded.
@@ -25,7 +25,7 @@ Definitions with an empty list of pages, or with a page without a title or a bod
 - **THEN** the load is refused with a message that names the definition
 
 ### Requirement: Switching pages
-A click on a tab SHALL show its page without loading the view again. What was typed or edited in a page and not yet sent SHALL be kept while another page is on screen, also while values update, as SHALL the scroll position of a page that scrolls by itself. A plot on a page opened later SHALL fill its place as on a page opened first.
+A click on a tab SHALL show its page without loading the view again. What was typed or edited in a page and not yet sent SHALL be kept while another page is on screen, also while values update, as SHALL the scroll position of a page shown at 100 %. A plot on a page opened later SHALL fill its place as on a page opened first.
 
 #### Scenario: Queue being edited
 - **WHEN** the user changes a technique in the queue editor of a slot, looks at another page and comes back
@@ -92,13 +92,35 @@ A page other than the first that names roles SHALL have no tab while none of the
 - **WHEN** a part that the view expects is missing
 - **THEN** its page has a tab, and says that the part is missing
 
-### Requirement: Pages scroll by themselves
-In windows from 768 pixels, a page that is higher than the space below the header SHALL scroll in itself, and the header with the tabs SHALL stay in place. A page SHALL NOT be limited to less than 346 pixels, the least a drawing takes with its frame. A fitted drawing alone on a page SHALL NOT need scrolling. In narrower windows the document SHALL scroll.
+### Requirement: Pages fit the window
+In windows from 768 pixels, whatever a definition puts on a page, or in a body, SHALL be shown without scrolling: what is higher than the space below the header SHALL be laid out wider and shown smaller, by as little as it takes, in the live and in the historical view. The scale SHALL follow the window, the header and the content, and SHALL NOT change back and forth with values. In narrower windows pages SHALL be at 100 %, and the document SHALL scroll.
 
-#### Scenario: Long table
-- **WHEN** a page with a table of 40 rows is on screen in a window of 1536 × 730
-- **THEN** the table is scrolled below the header, and the tabs stay visible
+#### Scenario: Page higher than the window
+- **WHEN** a page with four plots over four tables is on screen in a window of 1536 × 730
+- **THEN** all of it is visible at a smaller scale, and nothing scrolls
+
+#### Scenario: Page that fits
+- **WHEN** the same page is on screen in a window of 2560 × 1305, where its panels are side by side
+- **THEN** it is shown at 100 %
+
+#### Scenario: Pointing at a plot
+- **WHEN** the pointer is over a plot of a page that is shown smaller
+- **THEN** the readout is that of the time under the pointer, beside it
 
 #### Scenario: Drawing on a page of its own
 - **WHEN** the page Overview consists of a fitted drawing in a window of 2560 × 1305 or 1536 × 730
 - **THEN** the whole drawing is visible, and nothing scrolls
+
+### Requirement: Least scale of a page
+A page SHALL NOT be shown at less than 50 %: one that needs less SHALL scroll below the header, which stays in place. The space of a page SHALL NOT be taken as less than 346 pixels, the least a drawing takes with its frame.
+
+#### Scenario: Very long page
+- **WHEN** a page would have to be shown at 30 % to fit
+- **THEN** it is shown at 50 % and scrolls
+
+### Requirement: Natural size of a page
+While a page is higher than its space, the header SHALL offer the choice between Fit and 100 %, which is that of the drawings. At 100 % the page SHALL scroll below the header.
+
+#### Scenario: Reading a small page
+- **WHEN** the user chooses 100 % on a page that is shown smaller
+- **THEN** it is shown at its natural size and scrolls below the header, and the tabs stay visible

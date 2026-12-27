@@ -7,6 +7,9 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
   in a page is still there after a look at another. What an update sends is
   what changed: the pages are iterated over what the view declares, and the
   page on screen, the faults and the missing parts are derived apart from it.
+
+  A page never needs more than the window: `FitPage` (`assets/js/fit_page.mjs`)
+  shows one that is higher at a smaller scale.
   """
   use Phoenix.Component
 
@@ -123,11 +126,14 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
       ]}
       aria-label={page.title}
       hidden={page.key != @current}
+      phx-hook="FitPage"
     >
-      <p :if={page.key in @missing} data-page-missing class="mb-3 text-sm text-muted">
-        This part of the system is missing: no module provides it.
-      </p>
-      <.page_body body={page.body} sys={@sys} />
+      <div class="sv-page-content">
+        <p :if={page.key in @missing} data-page-missing class="mb-3 text-sm text-muted">
+          This part of the system is missing: no module provides it.
+        </p>
+        <.page_body body={page.body} sys={@sys} />
+      </div>
     </section>
     """
   end
