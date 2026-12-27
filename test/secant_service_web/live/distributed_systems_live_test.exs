@@ -185,7 +185,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
 
     # node A disconnects: B keeps the view partly connected
     disconnect(a, @systems_a, %{"dev" => ~w(value status target)}, :disconnected)
-    eventually(fn -> has_element?(view, "#system-connection", "partly connected") end)
+    eventually(fn -> has_element?(view, "#system-connection", "Partly connected") end)
     assert has_element?(view, contributor(a) <> "[data-connected=false]")
     assert has_element?(view, "#sv-current [data-offline]", "1.0")
     refute has_element?(view, "#sv-voltage [data-offline]")

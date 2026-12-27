@@ -49,7 +49,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
                 style={place(start, stop, session.start, session.stop)}
               ></span>
             </.link>
-            <span class="pointer-events-none absolute inset-y-0 left-1.5 z-20 max-w-full truncate font-mono text-[10px] leading-4">
+            <span class="pointer-events-none absolute inset-y-0 left-1.5 z-20 max-w-full truncate font-mono text-[11px] leading-4">
               {lane.name}
             </span>
           </div>
@@ -61,7 +61,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
           </div>
         </div>
       </div>
-      <p class="text-[11px] text-muted">
+      <p class="text-xs text-muted">
         A bar is a recording of its node, and a line where the next one begins.
       </p>
     </div>
@@ -117,7 +117,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
         <ul
           tabindex="-1"
           role="menu"
-          class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-96 max-w-[90vw] flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
+          class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-96 max-w-[90vw] flex-nowrap overflow-y-auto sc-panel p-2 shadow-xl"
         >
           <li :for={run <- @listed} role="none">
             <.link
@@ -135,7 +135,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
                 <.local_time id={"run-#{run.start}-start"} at={run.start} />
                 · {duration(run.end - run.start)}
               </span>
-              <span class="max-w-full truncate font-mono text-[11px] opacity-70">
+              <span class="max-w-full truncate font-mono text-xs opacity-70">
                 {Enum.join(run.nodes, ", ")}
               </span>
             </.link>
@@ -210,7 +210,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
           else: "This node was first recorded later in this run"
         )
       }
-      class="inline-flex items-center gap-1.5 rounded-full border border-dashed border-line px-2.5 py-0.5 text-[11px] text-muted"
+      class="inline-flex items-center gap-1.5 rounded-full border border-dashed border-line px-2.5 py-0.5 text-xs text-muted"
     >
       <.icon name="hero-signal-slash-micro" class="sv-offline-icon size-3 shrink-0" />
       <span class="font-mono">{name}</span>

@@ -297,7 +297,7 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
       assert hero_html =~ ~s(data-value-stale="true")
       assert hero_html =~ ~s(data-threshold-ms="20000")
       assert hero_html =~ "updated 1 min ago"
-      assert hero_html =~ "sc-dev-detail"
+      assert hero_html =~ "sc-adv"
       assert hero_html =~ "± 0.05 K"
 
       # Writable :target past threshold -> never stale, no inline age line, hover details present
@@ -370,7 +370,7 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
       refute status_insp_html =~ "data-freshness-age"
       assert status_insp_html =~ "updated 1 min ago"
       assert status_insp_html =~ "14.11.2023 22:13:20 UTC"
-      assert status_insp_html =~ "sc-dev-detail"
+      assert status_insp_html =~ "sc-adv"
     end
   end
 
@@ -406,7 +406,7 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
         render_component(&ModuleIndicator.render/1, Map.put(base, :node_state, :disconnected))
 
       refute offline_html =~ "data-value-stale"
-      assert offline_html =~ "offline"
+      assert offline_html =~ "Offline"
       assert offline_html =~ "last known: idle · updated 1 min ago · 14.11.2023 22:13:20 UTC"
     end
   end

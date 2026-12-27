@@ -13,24 +13,34 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
   attr :mode, :atom, default: :live
   attr :node_state, :atom, default: :initialized
 
+  attr :status_map, :map, default: %{}, doc: "module name → status, live"
   attr :class, :any, default: nil
 
   def module_rail(assigns) do
     assigns =
       assigns
       |> assign(:groups, group_modules(assigns.node.modules))
+      |> assign(
+        :folded,
+        for(
+          module <- assigns.node.modules,
+          folded?(module, assigns.status_map[module.name], module.name == assigns.selected),
+          into: MapSet.new(),
+          do: module.name
+        )
+      )
       |> assign(:node_id_str, node_id_str(assigns.node))
 
     ~H"""
     <aside
       id="module-rail"
       class={[
-        "w-full rounded-box border border-line bg-base-100 p-2 max-lg:columns-2 max-lg:gap-x-4 sm:max-lg:columns-3 lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:z-[1] lg:max-h-[calc(100vh-5.5rem)] lg:w-60 lg:shrink-0 lg:overflow-y-auto",
+        "w-full sc-panel p-2 max-lg:columns-2 max-lg:gap-x-4 sm:max-lg:columns-3 lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:z-[1] lg:max-h-[calc(100vh-5.5rem)] lg:w-60 lg:shrink-0 lg:overflow-y-auto",
         @class
       ]}
       aria-label="Modules"
     >
-      <div class="px-1.5 pt-1 pb-1 text-[11px] font-semibold tracking-wider text-muted uppercase [column-span:all]">
+      <div class="px-1.5 pt-1 pb-1 sc-label [column-span:all]">
         Modules · {length(@node.modules)}
       </div>
       <div :for={{label, modules} <- @groups} class="mt-2">
@@ -43,9 +53,10 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
           phx-value-module={module.name}
           aria-current={if(module.name == @selected, do: "true")}
           class={[
-            "flex min-h-8 w-full break-inside-avoid items-center gap-2 rounded-md px-1.5 py-1 text-left transition-colors",
+            "flex min-h-8 w-full cursor-pointer break-inside-avoid items-center gap-2 rounded-md px-2 py-1 text-left transition-colors",
+            MapSet.member?(@folded, module.name) && "sc-adv",
             if(module.name == @selected,
-              do: "bg-base-300 font-semibold",
+              do: "bg-primary/10 font-semibold",
               else: "hover:bg-base-200"
             )
           ]}
@@ -64,12 +75,13 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
             />
           <% else %>
             <span class="min-w-0 flex-1 truncate">{Util.display_name(module.name)}</span>
-            <span class="shrink-0 font-mono text-[11px] text-muted">
+            <span class="sc-adv shrink-0 font-mono text-xs text-muted">
               {class_label(module.highest_interface_class)}
             </span>
           <% end %>
         </button>
       </div>
+      <.folded_note id="rail-folded" count={MapSet.size(@folded)} what="module" />
     </aside>
     """
   end

@@ -5,6 +5,8 @@ defmodule SecantServiceWeb.Components.DashParameter do
   """
   use Phoenix.LiveComponent
 
+  alias SecantService.Util
+  alias SecantService.Visibility
   alias SecantServiceWeb.Components.ParameterValueDisplay
   alias SecantServiceWeb.ValueFormat
   import SecantServiceWeb.CoreComponents
@@ -25,16 +27,23 @@ defmodule SecantServiceWeb.Components.DashParameter do
       |> assign_new(:plotted, fn -> false end)
 
     ~H"""
-    <div class="border-t border-line py-2.5 first:border-t-0" id={"param-row:" <> @id}>
+    <div
+      class={[
+        "border-t border-line py-2.5 first:border-t-0",
+        (Visibility.advanced?(@parameter) or @parameter.name == "status") && "sc-adv"
+      ]}
+      id={"param-row:" <> @id}
+    >
       <div class="flex items-baseline gap-2">
-        <span class="min-w-0 flex-1 font-mono text-[13px] font-semibold break-all">
-          {@parameter.name}
+        <span class="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">
+          {Util.display_name(@parameter.name)}
+          <span class="sc-adv ml-1 font-mono text-xs font-normal text-muted">{@parameter.name}</span>
         </span>
-        <span class="font-mono text-xs text-muted" title={Jason.encode!(@parameter.datainfo)}>
+        <span class="sc-adv font-mono text-xs text-muted" title={Jason.encode!(@parameter.datainfo)}>
           {@type_label}
         </span>
         <span
-          class="rounded border border-line px-1 font-mono text-[11px] text-muted"
+          class="sc-adv rounded border border-line px-1 font-mono text-xs text-muted"
           title={if @parameter.readonly, do: "Read only", else: "Can be read and set"}
         >
           {if @parameter.readonly, do: "r", else: "r/w"}
@@ -42,7 +51,7 @@ defmodule SecantServiceWeb.Components.DashParameter do
         <button
           type="button"
           class={[
-            "rounded p-0.5 transition-colors hover:bg-base-300",
+            "cursor-pointer rounded-md p-1 transition-colors hover:bg-base-300",
             if(@plotted, do: "text-ink", else: "text-muted")
           ]}
           phx-click={JS.push("show_graph", target: @myself)}

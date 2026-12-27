@@ -35,13 +35,15 @@ defmodule SecantServiceWeb.SystemView.Layout do
   """
   def sv_panel(assigns) do
     ~H"""
-    <section class={["sv-panel rounded-box border bg-base-100 p-3 min-w-0", @class]} {@rest}>
-      <div class="flex items-center justify-between gap-2 mb-2">
-        <div class="min-w-0">
-          <h3 class="text-sm font-semibold uppercase tracking-wide">{@title}</h3>
-          <p :if={@subtitle} class="text-xs opacity-70 truncate">{@subtitle}</p>
+    <section class={["sv-panel p-3 min-w-0", @class]} {@rest}>
+      <%!-- one line however narrow, so that the panels of a row start alike: what
+           the title leaves is for the actions, whose status is cut off first --%>
+      <div class="sv-panel-head">
+        <div class="sv-panel-title">
+          <h3 class="truncate text-[15px] leading-6 font-bold" title={@title}>{@title}</h3>
+          <p :if={@subtitle} class="truncate text-xs text-muted" title={@subtitle}>{@subtitle}</p>
         </div>
-        <div :if={@actions != []} class="flex items-center gap-2 whitespace-nowrap">
+        <div :if={@actions != []} class="sv-panel-actions">
           {render_slot(@actions)}
         </div>
       </div>

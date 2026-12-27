@@ -362,7 +362,7 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
       <div class="flex flex-col gap-1.5">
         <div class="flex flex-wrap items-center gap-2">
           <label class="input input-sm w-auto gap-1.5 font-mono text-xs">
-            <span class="label text-[11px]">from</span>
+            <span class="label text-xs">from</span>
             <input
               id={"#{@id}-from"}
               data-role="from"
@@ -372,7 +372,7 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
             />
           </label>
           <label class="input input-sm w-auto gap-1.5 font-mono text-xs">
-            <span class="label text-[11px]">to</span>
+            <span class="label text-xs">to</span>
             <input
               id={"#{@id}-to"}
               data-role="to"
@@ -426,7 +426,7 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           >
           </div>
         </div>
-        <div class="flex justify-between font-mono text-[11px] text-muted">
+        <div class="flex justify-between font-mono text-xs text-muted">
           <span data-role="start"></span>
           <span data-role="end"></span>
         </div>

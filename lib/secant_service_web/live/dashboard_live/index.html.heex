@@ -1,62 +1,67 @@
 <Layouts.app flash={@flash} active={:dashboard}>
-  <:actions>
-    <button
-      id="scan-btn"
-      type="button"
-      phx-click="trigger-node-scan"
-      disabled={@scanning != nil}
-      class="btn btn-sm border-line bg-transparent font-normal"
-      title="Look for SEC nodes on the local network (SECoP discovery broadcast)"
-    >
-      <%= if @scanning do %>
-        <span class="loading loading-spinner loading-xs"></span> Searching…
-      <% else %>
-        <.icon name="hero-signal-micro" class="size-4" /> Find nodes
-      <% end %>
-    </button>
-    <button
-      id="connect-btn"
-      type="button"
-      phx-click="open_connect_modal"
-      class="btn btn-sm btn-primary"
-    >
-      <.icon name="hero-link-micro" class="size-4" /> Connect node
-    </button>
-  </:actions>
+  <%= if @active_nodes != %{} do %>
+    <%!-- the equipment beside what is chosen of it from xl, above it before --%>
+    <div class="flex flex-col gap-4 xl:flex-row xl:items-start">
+      <div class="sc-equipment flex flex-col gap-3 xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:w-72 xl:shrink-0 xl:overflow-y-auto">
+        <div class="flex items-center gap-2">
+          <h1 class="sc-title flex-1">Equipment</h1>
+          <button
+            id="scan-btn"
+            type="button"
+            phx-click="trigger-node-scan"
+            disabled={@scanning != nil}
+            class="btn btn-sm btn-square sc-btn"
+            aria-label={if(@scanning, do: "Searching for nodes…", else: "Find nodes")}
+            title="Find nodes: ask the local network which SEC nodes there are"
+          >
+            <span :if={@scanning} class="loading loading-spinner loading-xs"></span>
+            <span :if={@scanning} class="sr-only">Searching…</span>
+            <.icon :if={!@scanning} name="hero-magnifying-glass-micro" class="size-4" />
+          </button>
+          <button
+            id="connect-btn"
+            type="button"
+            phx-click="open_connect_modal"
+            class="btn btn-sm sc-btn gap-1 px-2.5"
+            title="Connect a node by its address"
+          >
+            <.icon name="hero-plus-micro" class="size-4" /> Connect
+          </button>
+        </div>
+        <.node_tabs
+          active_nodes={@active_nodes}
+          hidden_groups={@hidden_groups}
+          current_node_id={if(@current_node, do: @current_node.node_id, else: @selected_node_id)}
+        />
+        <.module_rail
+          :if={@current_node}
+          node={@current_node}
+          selected={@selected_module}
+          mode={:live}
+          node_state={conn_state(@active_nodes[@current_node.node_id])}
+          status_map={@status_map}
+          class="lg:max-xl:hidden xl:static xl:max-h-none xl:w-full"
+        />
+      </div>
 
-  <%= if @active_nodes != %{} and @current_node == nil do %>
-    <%!-- the selected node has no data (yet): keep the tabs so the others
-         stay reachable --%>
-    <div class="flex flex-col gap-3">
-      <.node_tabs
-        active_nodes={@active_nodes}
-        hidden_groups={@hidden_groups}
-        current_node_id={@selected_node_id}
-      />
-      <.node_unavailable node={@active_nodes[@selected_node_id]}>
-        <:action><.close_button node={@active_nodes[@selected_node_id]} /></:action>
-      </.node_unavailable>
-    </div>
-  <% end %>
+      <%!-- the selected node has no data (yet) --%>
+      <div :if={@current_node == nil} class="min-w-0 flex-1">
+        <.node_unavailable node={@active_nodes[@selected_node_id]}>
+          <:action><.close_button node={@active_nodes[@selected_node_id]} /></:action>
+        </.node_unavailable>
+      </div>
 
-  <%= if @active_nodes != %{} and @current_node != nil do %>
-    <div class="flex flex-col gap-3">
-      <.node_tabs
-        active_nodes={@active_nodes}
-        hidden_groups={@hidden_groups}
-        current_node_id={@current_node.node_id}
-      />
-
-      <%!-- header, rail and cards on the left; the module panel sits on the
-           right from lg, level with the header. Between lg and xl the rail is
-           hidden (the cards show the same names and statuses); below lg the
-           panel follows the cards. --%>
-      <.stale_banner conn_state={conn_state(@active_nodes[@current_node.node_id])}>
-        <:action><.close_button node={@active_nodes[@current_node.node_id]} /></:action>
-      </.stale_banner>
-
-      <div class="flex flex-col gap-3 lg:flex-row lg:items-start">
-        <div class="flex min-w-0 flex-1 flex-col gap-3">
+      <%!-- the module panel sits on the right from lg; before, it follows the
+           cards. Between lg and xl the rail is hidden: the cards show the same
+           names and statuses. --%>
+      <div
+        :if={@current_node}
+        class="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-start lg:gap-4"
+      >
+        <div class="flex min-w-0 flex-1 flex-col gap-4">
+          <.stale_banner conn_state={conn_state(@active_nodes[@current_node.node_id])}>
+            <:action><.close_button node={@active_nodes[@current_node.node_id]} /></:action>
+          </.stale_banner>
           <.node_header
             node={@current_node}
             state_map={@active_nodes[@current_node.node_id]}
@@ -67,36 +72,24 @@
             distributed={@systems.distributed}
             schemata={@schemata}
           >
-            <:extra>
+            <:actions>
               <.link
                 navigate={~p"/browse/node/#{@current_node.uuid}?#{%{module: @selected_module}}"}
-                class="inline-flex h-6 items-center gap-1 rounded-full border border-line px-2.5 text-[11px] text-muted hover:bg-base-200 hover:text-base-content"
+                class="btn btn-sm sc-btn"
                 id="open-history"
+                title="What was recorded for this node"
               >
-                <.icon name="hero-clock-micro" class="size-3.5" /> History
+                <.icon name="hero-clock-micro" class="size-4" /> History
               </.link>
-            </:extra>
+            </:actions>
           </.node_header>
-
-          <div class="flex flex-col gap-3 xl:flex-row xl:items-start">
-            <.module_rail
-              node={@current_node}
-              selected={@selected_module}
-              mode={:live}
-              node_state={conn_state(@active_nodes[@current_node.node_id])}
-              class="lg:max-xl:hidden"
-            />
-
-            <div class="min-w-0 flex-1">
-              <.module_grid
-                node={@current_node}
-                selected={@selected_module}
-                node_state={conn_state(@active_nodes[@current_node.node_id])}
-                status_map={@status_map}
-                matches={@systems.matches}
-              />
-            </div>
-          </div>
+          <.module_grid
+            node={@current_node}
+            selected={@selected_module}
+            node_state={conn_state(@active_nodes[@current_node.node_id])}
+            status_map={@status_map}
+            matches={@systems.matches}
+          />
         </div>
 
         <.inspector_panel :if={@selected_module} id="inspector">
@@ -106,7 +99,7 @@
             mode={:live}
             plot_param={@plot_param}
             plot_id={plot_id(@current_node, @selected_module, @plot_param)}
-            chart_height={380}
+            chart_height={340}
             node_state={conn_state(@active_nodes[@current_node.node_id])}
             bindings={@systems.bindings}
             matches={@systems.matches}
@@ -119,10 +112,25 @@
   <% end %>
 
   <%= if @active_nodes == %{} do %>
-    <div class="mx-auto mt-16 flex max-w-2xl flex-col gap-4">
-      <div class="flex items-center gap-3 text-muted">
-        <span class="loading loading-ring loading-sm"></span>
-        Waiting for SEC nodes. Nodes on the local network are discovered automatically.
+    <div class="mx-auto mt-[8vh] flex max-w-2xl flex-col gap-6">
+      <div class="flex flex-col items-center gap-3 text-center">
+        <Layouts.logo class="size-16" />
+        <h1 class="text-2xl font-bold">No equipment yet</h1>
+        <p class="flex items-center gap-2 text-muted">
+          <span class="loading loading-ring loading-sm"></span>
+          Listening for SEC nodes. Those on the local network appear here by themselves.
+        </p>
+        <button
+          id="scan-btn"
+          type="button"
+          phx-click="trigger-node-scan"
+          disabled={@scanning != nil}
+          class="btn btn-sm sc-btn"
+        >
+          <span :if={@scanning} class="loading loading-spinner loading-xs"></span>
+          <.icon :if={!@scanning} name="hero-magnifying-glass-micro" class="size-4" />
+          {if @scanning, do: "Searching…", else: "Search the network now"}
+        </button>
       </div>
       <.connect_node
         id="connect-node-empty"

@@ -58,10 +58,10 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
       <div id="system-tabs" phx-hook="SystemRail" class="sv-rail-list">
         <section :for={group <- @groups} data-rail-group class="sv-rail-group">
           <h2 :if={group.heading} class="sv-rail-text px-2 pt-1 leading-tight">
-            <span class="block truncate text-[11px] font-semibold text-muted" title={group.heading}>
+            <span class="block truncate text-xs font-semibold text-muted" title={group.heading}>
               {group.heading}
             </span>
-            <span :if={group.address} class="block truncate font-mono text-[10px] text-muted">
+            <span :if={group.address} class="sc-adv block truncate font-mono text-[11px] text-muted">
               {group.address}
             </span>
           </h2>
@@ -92,7 +92,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
       class={[
         "relative rounded-lg border transition-colors",
         if(@entry.key == @current,
-          do: "border-primary bg-base-100",
+          do: "border-primary/30 bg-base-100 shadow-(--sc-shadow)",
           else: "border-transparent hover:border-line hover:bg-base-100"
         )
       ]}
@@ -109,12 +109,12 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
           "size-2 shrink-0 rounded-full",
           if(@entry.online?, do: "bg-st-idle-fill", else: "bg-st-off")
         ]}></span>
-        <span class="sv-rail-short font-mono text-[11px]" aria-hidden="true">
+        <span class="sv-rail-short font-mono text-xs" aria-hidden="true">
           {SystemNav.short_name(@entry.local_name)}
         </span>
         <span class="sv-rail-text flex min-w-0 flex-1 flex-col items-start leading-tight">
-          <span class="max-w-full truncate font-mono font-medium">{@entry.local_name}</span>
-          <span :if={@subtitle} class="max-w-full truncate font-mono text-[10px] text-muted">
+          <span class="max-w-full truncate font-medium"><.tech_name name={@entry.local_name} /></span>
+          <span :if={@subtitle} class="max-w-full truncate font-mono text-[11px] text-muted">
             {@subtitle}
           </span>
           <span class="sr-only">
@@ -231,16 +231,16 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         role="button"
         aria-haspopup="menu"
         aria-label={"Switch subsystem of #{@entry.local_name}#{@nodes && ", spread over " <> nodes(@nodes)}"}
-        class="btn btn-xs border-line bg-transparent font-mono font-normal"
+        class="btn btn-xs sc-btn"
       >
         <.system_icon nodes={@nodes} class="size-3.5 text-muted" />
-        {label(@entry.address, @local_name)}
+        <.tech_name name={label(@entry.address, @local_name)} />
         <.icon name="hero-chevron-down-micro" class="size-3.5 text-muted" />
       </div>
       <ul
         tabindex="-1"
         role="menu"
-        class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-64 flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
+        class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-64 flex-nowrap overflow-y-auto sc-panel p-2 shadow-xl"
       >
         <li :for={member <- @entry.members} role="none">
           <%= if member.view? do %>
@@ -280,7 +280,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   """
   def contributors(assigns) do
     ~H"""
-    <ul class="flex flex-wrap items-center gap-1.5 text-[11px]" aria-label="Nodes" data-contributors>
+    <ul class="flex flex-wrap items-center gap-1.5 text-xs" aria-label="Nodes" data-contributors>
       <li :for={node <- @listed.contributors} class="inline-flex items-center">
         <.link
           navigate={~p"/dashboard?#{%{node: node.address}}"}
@@ -426,7 +426,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
       id="system-missing-parts"
       data-count={length(@roles)}
       title={Enum.join(@roles, ", ")}
-      class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2.5 py-0.5 text-[11px]"
+      class="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2.5 py-0.5 text-xs"
     >
       <.icon name="hero-exclamation-triangle-micro" class="size-3 shrink-0 text-warning" />
       <span class="shrink-0">

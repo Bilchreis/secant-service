@@ -81,7 +81,7 @@ defmodule SecantServiceWeb.Components.AcquisitionGoal do
       title={if @enabled, do: "Acquisition stops at this goal", else: "Goal disabled (goal_enable)"}
     >
       <div class="flex items-baseline gap-1.5 text-muted">
-        <span class="font-semibold tracking-wider uppercase text-[10px]">Goal</span>
+        <span class="font-semibold tracking-wider uppercase text-[11px]">Goal</span>
         <span class="min-w-0 flex-1 truncate text-right font-mono">
           <span :if={@progress}>{@value_text} / </span>{@goal_text}
           <span :if={not @enabled}> · off</span>

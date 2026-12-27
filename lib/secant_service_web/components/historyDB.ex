@@ -881,15 +881,12 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   defp micros(%{microsecond: {us, _precision}}), do: us
 
-  defp tab_class(true), do: "bg-base-300 text-base-content font-semibold"
-  defp tab_class(false), do: "text-muted hover:text-base-content hover:bg-base-200"
-
   @impl true
   def render(assigns) do
     ~H"""
     <div id={"history-#{@id}"} class={["flex min-w-0 flex-1 flex-col", assigns[:class]]}>
-      <div :if={@display_mode != :empty} class="mb-1.5 flex flex-wrap items-center gap-1">
-        <div role="tablist" aria-label="View" class="flex gap-1">
+      <div :if={@display_mode != :empty} class="mb-2 flex flex-wrap items-center gap-1.5">
+        <div role="tablist" aria-label="View" class="sc-seg sc-seg-sm">
           <button
             :for={
               {mode, label, shown} <- [
@@ -903,7 +900,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             type="button"
             role="tab"
             aria-selected={to_string(@display_mode == mode)}
-            class={["rounded px-2 py-1 text-xs transition-colors", tab_class(@display_mode == mode)]}
             phx-click={JS.push("set-display-mode", value: %{mode: mode}, target: @myself)}
           >
             {label}
@@ -915,7 +911,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           id={"data-source-#{@id}"}
           role="group"
           aria-label="Data source"
-          class="ml-2 flex rounded border border-line p-0.5"
+          class="sc-seg sc-seg-sm"
         >
           <button
             :for={{source, label, tip} <- SecantServiceWeb.Components.XYPlot.data_sources()}
@@ -923,10 +919,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             title={tip}
             type="button"
             aria-pressed={to_string(@data_source == source)}
-            class={[
-              "rounded px-1.5 py-0.5 text-[11px] transition-colors",
-              tab_class(@data_source == source)
-            ]}
             phx-click={JS.push("set-data-source", value: %{source: source}, target: @myself)}
           >
             {label}
@@ -939,7 +931,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           phx-update="ignore"
           role="group"
           aria-label="Array plot style"
-          class="ml-2 flex rounded border border-line p-0.5 empty:hidden"
+          class="sc-seg sc-seg-sm empty:hidden"
         >
         </div>
         <%!-- min/mean/max envelope on or off, filled by the chart hook for historical line plots --%>
@@ -957,13 +949,13 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           :if={@display_mode == :graph}
           id={"resolution-#{@id}"}
           phx-update="ignore"
-          class="mr-1 font-mono text-[11px] text-muted empty:hidden"
+          class="mr-1 font-mono text-xs text-muted empty:hidden"
         ></span>
         <div
           :if={@display_mode == :graph}
           id={"range-buttons-#{@id}"}
           phx-update="ignore"
-          class="flex gap-0.5"
+          class="sc-seg sc-seg-sm"
         >
         </div>
         <a
@@ -971,7 +963,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           id={"csv-export-#{@id}"}
           href={~p"/export/parameter/#{@parameter.id}"}
           download
-          class="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted hover:bg-base-200 hover:text-base-content"
+          class="inline-flex min-h-6.5 items-center gap-1 rounded-lg border border-line px-2 text-xs text-muted hover:bg-base-200 hover:text-base-content"
           title={"Download all recorded values of #{@parameter.name} as CSV"}
         >
           <.icon name="hero-arrow-down-tray-micro" class="size-3.5" /> CSV
@@ -981,7 +973,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           :if={@range_slider and @display_mode == :graph and not latest_reading_plot?(@plot)}
           id={"rangeslider-btn-#{@id}"}
           type="button"
-          class="rounded border border-line px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-base-200 aria-pressed:bg-base-300 aria-pressed:text-base-content"
+          class="inline-flex min-h-6.5 cursor-pointer items-center rounded-lg border border-line px-2 text-xs text-muted transition-colors hover:bg-base-200 aria-pressed:bg-base-300 aria-pressed:text-base-content"
           data-chart-id={@id}
           title="Show or hide the time range slider"
           aria-label="Time range slider"
@@ -1014,7 +1006,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
               </:failed>
 
               <div
-                class="rounded-box border border-line bg-base-100 p-1"
+                class="rounded-lg border border-line p-1"
                 style={"height: calc(#{@chart_height}px * var(--plot-grow, 1))"}
               >
                 <div id={@id} class="h-full" phx-hook="EChartsChart" phx-update="ignore"></div>
@@ -1111,7 +1103,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
                 Could not compute the calibration curves.
               </div>
             </:failed>
-            <div class="rounded-box border border-line bg-base-100 p-1">
+            <div class="rounded-lg border border-line p-1">
               <div id={"#{@id}-calib"} class="h-[640px]" phx-hook="EChartsChart" phx-update="ignore">
               </div>
             </div>

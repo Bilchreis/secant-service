@@ -334,16 +334,13 @@ export const Arrays = {
       i.className = `${icon} size-3.5`;
       b.append(i, label);
       b.setAttribute("aria-pressed", String(this._arrayMode === mode));
-      b.className = "inline-flex items-center gap-1 rounded px-2 py-0.5 text-xs transition-colors";
       b.title = mode === "lines" ? "One line per array element" : "Time × index, colour = value";
-      this._styleRangeButton(b, this._arrayMode === mode);
       b.addEventListener("click", () => {
         if (this._arrayMode === mode) return;
         this._arrayMode = mode;
         try { localStorage.setItem(ARRAY_MODE_KEY, mode); } catch (_e) {}
         el.querySelectorAll("button").forEach((x, i) => {
           const on = i === (mode === "heatmap" ? 0 : 1);
-          this._styleRangeButton(x, on);
           x.setAttribute("aria-pressed", String(on));
         });
         this._rebuild();

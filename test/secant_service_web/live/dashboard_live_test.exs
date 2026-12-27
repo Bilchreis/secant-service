@@ -96,6 +96,34 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute has_element?(view, ~s(a[href^="javascript:"]))
   end
 
+  test "folds away what the node means for advanced users, unless it is on screen",
+       %{conn: conn, node_id: node_id, path: path} do
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(@desc_a)
+      |> put_in([:modules, :press, :visibility], "expert")
+      |> put_in([:modules, :temp, :accessibles, :value, :visibility], "ww-")
+
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+
+    view = open_dashboard(conn, path <> "&module=temp")
+
+    # the class hides it in the browser, which knows the switch
+    assert has_element?(view, "#rail-press.sc-adv")
+    assert has_element?(view, "#card-press.sc-adv")
+    refute has_element?(view, "#card-temp.sc-adv")
+    assert has_element?(view, "#rail-folded.sc-plain", "1 advanced module hidden")
+    assert has_element?(view, ~s(#inspector [id^="param-row:"][id$=":temp:value"].sc-adv))
+    refute has_element?(view, ~s(#inspector [id^="param-row:"][id$=":temp:target"].sc-adv))
+    assert has_element?(view, ~s(#advanced-switch[role="switch"][data-choice="advanced"]))
+
+    render_patch(view, path <> "&module=press")
+    render_async(view)
+    refute has_element?(view, "#rail-press.sc-adv")
+    refute has_element?(view, "#rail-folded")
+  end
+
   test "follows a reconnect with a changed description and keeps receiving live values",
        %{conn: conn, node_id: node_id, path: path} do
     old = connect_and_wait(node_id, @desc_a)
@@ -701,10 +729,10 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
       # stop first, go second, then remaining commands with description tooltips
       quick_html = view |> element("#inspector #quick-commands") |> render()
-      {stop_pos, _} = :binary.match(quick_html, "stop")
-      {go_pos, _} = :binary.match(quick_html, "go")
-      {cal_pos, _} = :binary.match(quick_html, "calibrate…")
-      {reset_pos, _} = :binary.match(quick_html, "reset")
+      {stop_pos, _} = :binary.match(quick_html, "Stop\n")
+      {go_pos, _} = :binary.match(quick_html, "Go\n")
+      {cal_pos, _} = :binary.match(quick_html, "Calibrate…")
+      {reset_pos, _} = :binary.match(quick_html, "Reset\n")
       assert stop_pos < go_pos
       assert go_pos < cal_pos
       assert go_pos < reset_pos
@@ -713,11 +741,11 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
       # Generic module card keeps only stop and go and counts the 2 custom commands
       card_html = view |> element("#card-temp") |> render()
-      assert card_html =~ "stop"
-      assert card_html =~ "go"
-      refute card_html =~ "calibrate"
-      refute card_html =~ "reset"
-      assert card_html =~ "2 cmds"
+      assert card_html =~ "Stop"
+      assert card_html =~ "Go"
+      refute card_html =~ "Calibrate"
+      refute card_html =~ "Reset"
+      assert card_html =~ "2 commands"
 
       # A module with no commands renders no quick command bar
       render_patch(view, path <> "&module=press")
@@ -773,7 +801,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       # Hero exposes inline age and hidden dev details (including e)
       hero_html = view |> element(hero_id) |> render()
       assert hero_html =~ "data-freshness-age"
-      assert hero_html =~ "sc-dev-detail"
+      assert hero_html =~ "sc-adv"
       assert hero_html =~ "± 0.05"
 
       # Status indicator is never marked stale, while hover still shows last update time

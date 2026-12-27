@@ -335,6 +335,18 @@ defmodule SecantServiceWeb.CoreComponents do
   end
 
   @doc """
+  A name from a node's description (`gas_dosing`): in words, and as the node
+  spells it with the advanced details.
+  """
+  attr :name, :string, required: true
+
+  def tech_name(assigns) do
+    ~H"""
+    <span class="sc-plain">{SecantService.Util.display_name(@name)}</span><span class="sc-adv font-mono">{@name}</span>
+    """
+  end
+
+  @doc """
   Renders a [Heroicon](https://heroicons.com).
 
   ## Examples
@@ -366,7 +378,7 @@ defmodule SecantServiceWeb.CoreComponents do
         :if={@nodes}
         data-nodes={@nodes}
         title={"Spread over #{nodes(@nodes)}"}
-        class="rounded-full border border-current px-1 text-[10px] leading-3 font-semibold tabular-nums"
+        class="rounded-full border border-current px-1 text-[11px] leading-3 font-semibold tabular-nums"
       >
         {@nodes}<span class="sr-only">{if @nodes == 1, do: " node", else: " nodes"}</span>
       </span>
@@ -426,8 +438,7 @@ defmodule SecantServiceWeb.CoreComponents do
         class: "w-full table-fixed border-collapse"
       ],
       thead_th_attrs: [
-        class:
-          "border-b border-line px-3 py-2 text-left text-[11px] font-semibold tracking-wider text-muted uppercase"
+        class: "border-b border-line px-3 py-2 text-left sc-label"
       ],
       tbody_td_attrs: [
         class: "border-b border-line px-3 py-2 align-middle"

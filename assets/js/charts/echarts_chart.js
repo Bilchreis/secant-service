@@ -435,7 +435,7 @@ export const EChartsChart = {
     const yAxis = Array.isArray(option.yAxis)
       ? option.yAxis.map((ax, i) => tint(intLabels(ax, i)))
       : option.yAxis && tint(intLabels(option.yAxis, 0));
-    const inactive = isDarkTheme() ? "#6b6b70" : "#9a9aa0";
+    const inactive = isDarkTheme() ? "#5b7280" : "#93a4af";
     const live = Array.isArray(this._rangeButtons);
     this._targetIdx = new Set();
     const series = (option.series || []).map((s, i) => {
@@ -479,7 +479,7 @@ export const EChartsChart = {
       // no tweening: on every update the points would slide into place
       animation: false,
       backgroundColor: "transparent",
-      textStyle: { fontFamily: "JetBrains Mono, ui-monospace, monospace", color: muted, ...(option.textStyle || {}) },
+      textStyle: { fontFamily: "Atkinson Hyperlegible Mono, ui-monospace, monospace", color: muted, ...(option.textStyle || {}) },
     };
   },
 

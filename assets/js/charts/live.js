@@ -102,10 +102,8 @@ export const Live = {
       const el = document.createElement("button");
       el.textContent = btn.label;
       el.type = "button";
-      el.className = "rounded px-1.5 py-0.5 font-mono text-[11px] transition-colors";
       el.title = btn.step === "all" ? "Every reading" : `The last ${btn.label}`;
       el.setAttribute("aria-pressed", String(index === this._activeButton));
-      this._styleRangeButton(el, index === this._activeButton);
       el.addEventListener("click", () => {
         // the range shown already (a thinned one would be fetched again),
         // unless fetching its readings failed: then this is the retry
@@ -113,7 +111,6 @@ export const Live = {
         this._rangeFailed = false;
         this._activeButton = index;
         buttonsEl.querySelectorAll("button").forEach((b, i) => {
-          this._styleRangeButton(b, i === index);
           b.setAttribute("aria-pressed", String(i === index));
         });
 
@@ -148,11 +145,6 @@ export const Live = {
       });
       buttonsEl.appendChild(el);
     });
-  },
-
-  _styleRangeButton(el, active) {
-    ["bg-base-300", "text-base-content", "font-semibold"].forEach((c) => el.classList.toggle(c, active));
-    ["text-muted", "hover:bg-base-200"].forEach((c) => el.classList.toggle(c, !active));
   },
 
   // drop readings left of the window; a setpoint keeps the one still in force

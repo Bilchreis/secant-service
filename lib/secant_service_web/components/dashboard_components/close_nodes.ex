@@ -111,7 +111,7 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
       id="close-node-btn"
       phx-click="ask_close"
       phx-value-node={@node.pubsub_topic}
-      class="btn btn-sm border-line bg-transparent font-normal"
+      class="btn btn-sm sc-btn"
       title="Stop trying to reconnect to this node and remove it from the list"
     >
       <.icon name="hero-x-mark-micro" class="size-4" /> Close node

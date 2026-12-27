@@ -311,7 +311,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} active={:browse}>
-      <div class="flex flex-col gap-3">
+      <div class="flex flex-col gap-4">
         <.recordings_header by={:systems} />
 
         <div
@@ -339,7 +339,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
           :if={@systems == nil and not @list_failed?}
           id="recorded-systems-loading"
           role="status"
-          class="flex items-center gap-3 rounded-box border border-line bg-base-100 px-4 py-6 text-sm text-muted"
+          class="flex items-center gap-3 sc-panel px-4 py-6 text-sm text-muted"
         >
           <span class="loading loading-spinner loading-sm"></span> Reading the recorded systems…
         </div>
@@ -347,7 +347,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
         <div
           :if={@systems == []}
           id="recorded-systems-empty"
-          class="rounded-box border border-dashed border-line px-6 py-10 text-center"
+          class="sc-empty"
         >
           <.icon name="hero-squares-2x2" class="size-8 text-muted" />
           <p class="mt-2 font-semibold">No system was recorded</p>
@@ -360,7 +360,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
           </.link>
         </div>
 
-        <div :if={@systems not in [nil, []]} class="rounded-box border border-line bg-base-100">
+        <div :if={@systems not in [nil, []]} class="sc-panel">
           <ul id="recorded-systems" class="divide-y divide-line">
             <.system
               :for={system <- Enum.take(@systems, @limit)}
@@ -444,11 +444,14 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
           <.icon name="hero-chevron-right-micro" class="size-4" />
         </span>
         <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <span class={["min-w-0 break-all font-mono font-semibold", @view? == false && "text-muted"]}>
-            {@system.name}
+          <span class={[
+            "min-w-0 break-all text-[15px] font-semibold",
+            @view? == false && "text-muted"
+          ]}>
+            <.tech_name name={@system.name} />
           </span>
           <span class={[
-            "max-w-full truncate rounded bg-base-300 px-1.5 py-px font-mono text-[11px]",
+            "sc-adv max-w-full truncate rounded bg-base-300 px-1.5 py-px font-mono text-xs",
             @view? == false && "text-muted"
           ]}>
             {@system.reference}
@@ -482,7 +485,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
       </.link>
       <div :if={@distributed?} class="px-4 pb-2.5 pl-10">
         <Nav.contributors :if={@listed} listed={@listed} />
-        <p :if={!@listed} class="break-all font-mono text-[11px] text-muted" data-contributors>
+        <p :if={!@listed} class="break-all font-mono text-xs text-muted" data-contributors>
           {Enum.join(@system.nodes, ", ")}
         </p>
       </div>
@@ -559,7 +562,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
         <% true -> %>
       <% end %>
     </span>
-    <span :if={@recording[:nodes]} class="min-w-0 break-words font-mono text-[11px] text-muted">
+    <span :if={@recording[:nodes]} class="min-w-0 break-words font-mono text-xs text-muted">
       {Enum.join(@recording.nodes, ", ")}
     </span>
     <span :if={!@view?} class="text-xs" data-mark>no view</span>

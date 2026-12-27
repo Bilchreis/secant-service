@@ -848,9 +848,6 @@ defmodule SecantServiceWeb.Components.XYPlot do
 
   def handle_event("set-data-source", _params, socket), do: {:noreply, socket}
 
-  defp source_btn_class(true), do: "bg-base-300 text-base-content font-semibold"
-  defp source_btn_class(false), do: "text-muted hover:text-base-content hover:bg-base-200"
-
   # the points go out once; they are not kept after
   # The chosen time may have moved on within the points since they were loaded,
   # before the browser listened: they are shown for the time it is by now.
@@ -890,7 +887,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
         id={"data-source-#{@id}"}
         role="group"
         aria-label="Data source"
-        class="absolute top-1 right-1 z-10 flex rounded border border-line bg-base-100/90 p-0.5 backdrop-blur-xs"
+        class="sc-seg sc-seg-sm absolute! top-1 right-1 z-10"
       >
         <button
           :for={{source, label, tip} <- data_sources()}
@@ -898,10 +895,6 @@ defmodule SecantServiceWeb.Components.XYPlot do
           title={tip}
           type="button"
           aria-pressed={to_string(@data_source == source)}
-          class={[
-            "rounded px-1.5 py-0.5 text-[11px] transition-colors",
-            source_btn_class(@data_source == source)
-          ]}
           phx-click={JS.push("set-data-source", value: %{source: source}, target: @myself)}
         >
           {label}

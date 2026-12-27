@@ -937,3 +937,13 @@ without a running service, e.g. in the CI of a repository of definitions:
 
 A body that raises while rendering breaks only the pages showing that
 view, until the file is fixed.
+
+## Everyday and advanced
+
+What only developers or sample environment staff need in a view gets the class
+`sc-adv`: it is shown with the Advanced switch of the navigation on, and
+costs nothing without it. `sc-plain` is the reverse. Never put a control that
+is needed to operate the system behind it. The [design guide](design.md) has
+the other classes a view can use, e.g. `sc-label` for the heading of a group.
+The cell with a stop button, in a table that may scroll sideways, gets `sv-keep`:
+it stays in view.

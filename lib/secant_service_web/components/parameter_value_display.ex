@@ -8,6 +8,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   alias Phoenix.LiveView.JS
   alias SecantClient.NodeTable
   alias SecantService.NodeControl
+  alias SecantService.Util
   alias SecantServiceWeb.InFlight
   import SecantServiceWeb.CoreComponents
 
@@ -349,7 +350,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     <div class={["min-w-0", @class]}>
       <%= if @variant == :target do %>
         <div class="flex items-baseline justify-between gap-2 text-xs text-muted">
-          <span>target</span>
+          <span class="text-sm">Target</span>
           <.freshness_wrap
             id={"freshness:" <> @id_str}
             freshness={@freshness}
@@ -358,11 +359,11 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             threshold_ms={@threshold_ms}
             mode={:live}
             show_age={false}
-            show_dev={true}
+            show_dev={false}
             inline={true}
             base_title="current target"
             now_ms={@now_ms}
-            class="truncate font-mono"
+            class="truncate text-sm font-semibold text-base-content tabular-nums"
           >
             {ValueFormat.short(@parameter_value, @parameter.datainfo)}
           </.freshness_wrap>
@@ -490,7 +491,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
       <.modal
         :if={@writable and @is_composite and @variant != :hero}
         id={"modal_" <> to_string(@parameter.id) <> @location}
-        title={"Set #{@module_name}:#{@parameter.name}"}
+        title={"Set " <> Util.display_name(@parameter.name) <> " of " <> Util.display_name(@module_name)}
         show={@show_parameter_value_modal}
         on_cancel={JS.push("close_parameter_value_modal", target: @myself)}
       >
@@ -529,7 +530,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
           </div>
 
           <input type="hidden" name="parameter" value={@parameter.name} />
-          <div class="mt-2 text-xs text-muted">JSON preview</div>
+          <div class="sc-adv mt-2 text-xs text-muted">JSON preview</div>
           <div class="[&>.fieldset]:mb-0">
             <.input
               id={to_string(@parameter.id) <> @location <> "_preview"}

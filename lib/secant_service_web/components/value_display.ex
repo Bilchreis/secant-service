@@ -27,15 +27,15 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
         <span class="text-muted italic">waiting for data…</span>
       <% @type in ["double", "int", "scaled"] -> %>
         <span class={[
-          "font-mono",
+          "tabular-nums",
           if(@size == :lg,
-            do: "text-[32px] leading-tight font-medium tracking-tight",
-            else: "text-sm"
+            do: "text-[2.125rem] leading-tight font-semibold tracking-tight",
+            else: "text-base font-semibold"
           )
         ]}>
           {ValueFormat.number(@value)}<span
             :if={@unit != ""}
-            class={["ml-1.5 text-muted", "text-xs"]}
+            class="ml-1.5 text-sm font-normal text-muted"
           >{@unit}</span>
         </span>
       <% @type == "enum" -> %>
@@ -76,7 +76,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
         case @size do
           :lg -> "px-2.5 py-1 text-base font-semibold"
           :md -> "px-2 py-0.5 text-sm"
-          _ -> "px-1.5 py-px text-[11px]"
+          _ -> "px-1.5 py-px text-xs"
         end
       ]}
       title={ValueFormat.enum_name(@value, @datainfo)}
@@ -85,7 +85,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
         {ValueFormat.breakable(ValueFormat.enum_name(@value, @datainfo))}
       </span>
       <span :if={@size != :sm} class="truncate">{ValueFormat.enum_name(@value, @datainfo)}</span>
-      <span class="shrink-0 rounded-full bg-white/70 px-1.5 text-[11px] font-normal dark:bg-black/30">
+      <span class="shrink-0 rounded-full bg-white/70 px-1.5 text-xs font-normal dark:bg-black/30">
         {@value}
       </span>
     </span>
@@ -178,7 +178,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
           >
             <div data-role="chart" class="absolute inset-0"></div>
           </div>
-          <div class="flex justify-between gap-2 font-mono text-[11px] text-muted">
+          <div class="flex justify-between gap-2 font-mono text-xs text-muted">
             <span>{@count} pts</span>
             <span>{ValueFormat.number(@lo)} … {ValueFormat.number(@hi)} {@unit}</span>
           </div>
@@ -189,7 +189,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
           <span
             :for={v <- @value}
             class={[
-              "rounded border px-1.5 py-0.5 font-mono text-[11px]",
+              "rounded border px-1.5 py-0.5 font-mono text-xs",
               if(ValueFormat.enum?(@members),
                 do: ValueFormat.enum_class(v),
                 else: "border-line bg-base-200"

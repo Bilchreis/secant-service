@@ -2,7 +2,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
   @moduledoc """
   Wraps live and historical SECoP value displays with freshness metadata,
   client-side relative age ticking, stale styling for read-only parameters,
-  hover/focus timestamp and uncertainty details, and the `html[data-dev]`
+  hover/focus timestamp and uncertainty details, and the `html[data-advanced]`
   inline detail seam.
 
   All mounted live instances share a single 1-second `setInterval` in the
@@ -85,7 +85,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
   @doc """
   Renders an HTML wrapper (`<div>` by default, or `<span>` when `inline={true}`)
   with freshness attributes, optional inline age (`"updated X s ago"`), and
-  optional hidden-by-default `.sc-dev-detail` metadata.
+  optional hidden-by-default `.sc-adv inline-flex` metadata.
   """
   def freshness_wrap(assigns) do
     assigns = prepare_assigns(assigns)
@@ -114,7 +114,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
           :if={@live? and @show_age and @age_text != nil}
           data-freshness-age
           class={[
-            "ml-1.5 font-sans text-[11px] font-normal text-muted tabular-nums whitespace-nowrap",
+            "ml-1.5 font-sans text-xs font-normal text-muted tabular-nums whitespace-nowrap",
             not @age_visible? && "hidden"
           ]}
         >
@@ -122,7 +122,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         </span>
         <span
           :if={@show_dev and (@abs_text != nil or @e_text != nil)}
-          class="sc-dev-detail ml-1.5 items-center gap-1.5 font-mono text-[11px] font-normal text-muted"
+          class="sc-adv inline-flex ml-1.5 items-center gap-1.5 font-mono text-xs font-normal text-muted"
         >
           <span :if={@abs_text} data-freshness-abs>{@abs_text}</span>
           <span :if={@e_text} data-freshness-e>{@e_text}</span>
@@ -149,7 +149,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         {render_slot(@inner_block)}
         <div
           :if={(@live? and @show_age) or (@show_dev and (@abs_text != nil or @e_text != nil))}
-          class="mt-0.5 flex min-h-4 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[11px] leading-4 text-muted"
+          class="mt-0.5 flex min-h-4 flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs leading-4 text-muted"
         >
           <span
             :if={@live? and @show_age and @age_text != nil}
@@ -160,7 +160,7 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
           </span>
           <span
             :if={@show_dev and (@abs_text != nil or @e_text != nil)}
-            class="sc-dev-detail items-center gap-1.5 font-mono"
+            class="sc-adv inline-flex items-center gap-1.5 font-mono"
           >
             <span :if={@abs_text} data-freshness-abs>{@abs_text}</span>
             <span :if={@e_text} data-freshness-e>{@e_text}</span>

@@ -134,7 +134,7 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           this.track.appendChild(this.cursor);
 
           const labels = document.createElement("div");
-          labels.className = "flex justify-between font-mono text-[11px] text-muted";
+          labels.className = "flex justify-between font-mono text-xs text-muted";
           this.startLabel = document.createElement("span");
           this.atLabel = document.createElement("span");
           this.atLabel.className = "font-semibold text-base-content";

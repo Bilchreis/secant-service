@@ -182,7 +182,7 @@ export const Bands = {
       b = document.createElement("button");
       b.type = "button";
       b.id = `envelope-btn-${this.el.id}`;
-      b.className = "ml-1 inline-flex items-center gap-1 rounded border border-line px-2 py-0.5 text-xs transition-colors";
+      b.className = "inline-flex min-h-6.5 cursor-pointer items-center gap-1 rounded-lg border border-line px-2 text-xs text-muted transition-colors hover:bg-base-200 aria-pressed:bg-base-200 aria-pressed:font-semibold aria-pressed:text-base-content";
       const i = document.createElement("span");
       i.className = "hero-chart-bar-square-micro size-3.5";
       b.append(i, "Band");
@@ -196,7 +196,6 @@ export const Bands = {
     b.title = on
       ? "Showing each interval's min–max band and mean. Click for the thinned readings."
       : "Show each interval's min–max band and mean";
-    this._styleRangeButton(b, on);
   },
 
   // The wanted band mode changed: back to the loaded overview's mode at

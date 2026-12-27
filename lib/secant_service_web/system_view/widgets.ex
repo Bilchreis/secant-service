@@ -478,12 +478,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         :if={@age_text != nil}
         data-freshness-age
         class={[
-          "ml-1.5 font-sans text-[11px] font-normal text-muted tabular-nums whitespace-nowrap",
+          "ml-1.5 font-sans text-xs font-normal text-muted tabular-nums whitespace-nowrap",
           not @age_visible? && "hidden"
         ]}
       >{@age_text}</span><span
         :if={@freshness and (@abs_text != nil or @e_text != nil)}
-        class="sc-dev-detail ml-1.5 items-center gap-1.5 font-mono text-[11px] font-normal text-muted"
+        class="sc-adv inline-flex ml-1.5 items-center gap-1.5 font-mono text-xs font-normal text-muted"
       ><span :if={@abs_text} data-freshness-abs>{@abs_text}</span><span
         :if={@e_text}
         data-freshness-e
@@ -1102,7 +1102,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           class={["btn btn-sm btn-outline join-item", command_tone(@command)]}
         >
           <span :if={match?({:pending, _}, @write)} class="loading loading-spinner loading-xs"></span>
-          {@label || if(@found or @part.part, do: @command, else: "#{@command} (missing)")}
+          {@label || command_label(@command)}{if !(@found or @part.part), do: " (missing)"}
         </button>
       </div>
       <.feedback id={@id <> "-feedback"} draft={@draft} write={@write} />
@@ -1110,9 +1110,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
+  defp command_label(command), do: SecantService.Util.display_name(command)
+
   defp command_tone("stop"), do: "btn-error"
   defp command_tone("go"), do: "btn-success"
-  defp command_tone(_), do: "btn-primary"
+  defp command_tone(_), do: "btn-primary not-hover:text-ink"
 
   attr :sys, :map, required: true
   attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"

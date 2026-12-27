@@ -43,7 +43,11 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
       )
 
     ~H"""
-    <nav id="node-tabs" class="relative flex flex-wrap items-center gap-2" aria-label="Nodes">
+    <nav
+      id="node-tabs"
+      class="relative flex flex-wrap items-center gap-2 xl:gap-1 xl:rounded-box xl:border xl:border-line xl:bg-base-100 xl:p-1.5 xl:shadow-(--sc-shadow)"
+      aria-label="Nodes"
+    >
       <.node_group :for={group <- @visible} group={group} current={@current} />
 
       <div :if={@hidden != []} class="dropdown">
@@ -51,13 +55,13 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
           type="button"
           tabindex="0"
           id="hidden-nodes-btn"
-          class="flex min-h-11 items-center gap-2 rounded-lg border border-dashed border-line px-3 text-muted hover:bg-base-100"
+          class="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-dashed xl:min-h-9 xl:w-full xl:border-transparent xl:text-sm border-line px-3 text-muted hover:bg-base-100"
         >
           <.icon name="hero-eye-slash-micro" class="size-4" /> {length(@hidden)} hidden
         </button>
         <div
           tabindex="0"
-          class="dropdown-content z-40 mt-2 flex max-h-[60vh] w-64 flex-col gap-1 overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
+          class="dropdown-content z-40 mt-2 flex max-h-[60vh] w-64 flex-col gap-1 overflow-y-auto sc-panel p-2 shadow-xl"
         >
           <div
             :for={group <- @hidden}
@@ -91,7 +95,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
         id="close-disconnected-btn"
         phx-click="ask_close"
         phx-value-all="true"
-        class="flex min-h-11 items-center gap-2 rounded-lg border border-dashed border-line px-3 text-muted transition-colors hover:bg-base-100 hover:text-base-content"
+        class="flex min-h-11 cursor-pointer items-center gap-2 rounded-lg border border-dashed xl:min-h-9 xl:w-full xl:border-transparent xl:text-sm border-line px-3 text-muted transition-colors hover:bg-base-100 hover:text-base-content"
         title="Stop trying to reconnect to the disconnected nodes and remove them from the list"
       >
         <.icon name="hero-x-mark-micro" class="size-4" /> Close all disconnected ({@closable})
@@ -118,9 +122,12 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
     <div
       id={"node-group-" <> @id}
       class={[
-        "group flex max-w-full items-stretch rounded-lg border transition-colors sm:relative",
-        length(@group.members) > 1 && "sm:min-w-84",
-        if(@current?, do: "border-primary bg-base-100", else: "border-line hover:bg-base-100")
+        "group flex max-w-full items-stretch rounded-lg border transition-colors sm:relative xl:w-full xl:flex-wrap",
+        length(@group.members) > 1 && "sm:min-w-84 xl:min-w-0",
+        if(@current?,
+          do: "border-primary bg-base-100 xl:border-primary/25 xl:bg-primary/8",
+          else: "border-line bg-base-100 hover:bg-base-200 xl:border-transparent"
+        )
       ]}
     >
       <button
@@ -130,7 +137,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
         phx-value-pstopic={@group.primary.address}
         aria-current={@current? && "true"}
         title={tab_title(@group)}
-        class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-l-lg py-1.5 pl-3 text-left"
+        class="flex min-h-11 min-w-0 flex-1 cursor-pointer xl:min-h-9 xl:py-1 items-center gap-2.5 rounded-l-lg py-1.5 pl-3 text-left"
       >
         <span class={[
           "size-2.5 shrink-0 rounded-full",
@@ -138,7 +145,14 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
         ]}></span>
         <span class="flex min-w-0 flex-col leading-tight">
           <span class="truncate font-semibold">{@name}</span>
-          <span class="truncate font-mono text-[11px] text-muted">{@group.shown.address}</span>
+          <span class="sc-adv truncate font-mono text-xs text-muted">{@group.shown.address}</span>
+          <%!-- one that is fine needs no word --%>
+          <span
+            :if={@group.shown.state != :initialized or @group.shown.active == false}
+            class="sc-plain truncate text-xs text-muted"
+          >
+            {node_state_word(@group.shown.state, @group.shown.active)}
+          </span>
         </span>
         <.online_hint group={@group} />
       </button>
@@ -231,7 +245,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
     <div
       id="node-unavailable"
       role="status"
-      class="flex flex-col gap-5 rounded-box border border-line bg-base-100 px-5 py-5 text-sm"
+      class="flex flex-col gap-5 sc-panel px-5 py-5 text-sm"
     >
       <div class="flex flex-wrap items-start justify-between gap-3">
         <div class="flex flex-col gap-1">
