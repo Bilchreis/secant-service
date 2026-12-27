@@ -26,12 +26,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   ## Navigation
 
-  Tabs above the header lead to the top-level systems of the nodes with
+  Tabs in a rail at the left lead to the top-level systems of the nodes with
   running services, most modules first, and a menu in the header to the
   subsystems of the system on screen (`SecantServiceWeb.SystemNav`). Nodes
   with the same equipment id share a tab per system. It shows the node on
   screen if that is one of them, and opens the node on screen while that is
-  connected, else a connected one, else the last to disconnect; a dropdown
+  connected, else a connected one, else the last to disconnect; a list
   opens the system on any of them. Nodes coming and going change the tabs,
   never the system and node on screen. The
   page's own node is built from the description it loads, and the other nodes
@@ -74,6 +74,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   use SecantServiceWeb, :live_view
 
   on_mount SecantServiceWeb.SystemsLive.Forget
+
+  import SecantServiceWeb.SystemViewComponents.Screen
 
   require Logger
 
@@ -1830,123 +1832,141 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         </.link>
       </:actions>
 
-      <%= if @status == :ok and @body do %>
-        <div class="flex flex-col gap-4" id="system-view">
-          <Nav.system_tabs
-            tabs={@nav}
-            current={@nav_current && @nav_current.key}
-            address={@nav_address}
-          />
-          <%!-- kept in view below the top bar, however far the body scrolls --%>
-          <header
-            id="system-header"
-            class="sticky top-[var(--app-bar-h,0px)] z-20 flex flex-wrap items-center gap-x-3 gap-y-1 rounded-box border border-line bg-base-100 px-4 py-3 shadow-sm"
-          >
-            <h1 class="text-lg font-bold tracking-tight">{@match.local_name}</h1>
-            <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]">
-              {@match.system}:{@match.version}
-            </span>
-            <Nav.subsystem_menu
-              entry={@nav_current}
-              local_name={@local_name}
-              nodes={if(@distributed?, do: nodes(@distributed, DistributedSystems.root(@local_name)))}
-            />
-            <span :if={@match.description} class="text-sm text-muted">{@match.description}</span>
-            <Nav.missing_parts sys={@sys} />
-            <span class="flex-1"></span>
-            <.link
-              :if={@assembled}
-              id="open-assembled"
-              navigate={SystemNav.view_path(DistributedSystems.address(), @assembled)}
-              class="btn btn-xs btn-primary btn-outline"
-              title="Other nodes provide parts of this system: open it with all of them"
-            >
-              <.system_icon nodes={nodes(@distributed, DistributedSystems.root(@assembled))} />
-              All nodes of {DistributedSystems.root(@assembled)}
-            </.link>
-            <span :if={!@distributed?} class="font-mono text-xs text-muted">
-              {@node.equipment_id} · {@address}
-            </span>
-            <span
-              id="system-connection"
-              data-connected={to_string(@connected)}
-              class={[
-                "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px]",
-                if(@connected, do: "border-st-idle/40 text-st-idle", else: "border-line text-muted")
-              ]}
-            >
-              <span class={[
-                "size-2 rounded-full",
-                if(@connected, do: "bg-st-idle-fill", else: "bg-st-off")
-              ]}></span>
-              {connection_text(@connected, @sys)}
-            </span>
-            <%!-- the node's generic dashboard: every module, not only the view's --%>
-            <.link
-              :if={!@distributed?}
-              id="open-dashboard"
-              navigate={~p"/dashboard?#{%{node: @address}}"}
-              class="btn btn-xs btn-ghost"
-            >
-              <.icon name="hero-chart-bar-square-micro" class="size-4" /> Dashboard
-            </.link>
-            <.link
-              :if={path = history_path(assigns)}
-              id="open-history"
-              navigate={path}
-              class="btn btn-xs btn-ghost"
-            >
-              <.icon name="hero-clock-micro" class="size-4" /> History
-            </.link>
-            <Nav.contributors :if={@listed} listed={@listed} />
-            <Nav.conflict :if={@conflict} conflict={@conflict} root={conflict_root(assigns)} />
-          </header>
-          <section class="rounded-box border border-line bg-base-100 p-4">
-            <.view_body body={@body} sys={@sys} />
-          </section>
-        </div>
-      <% else %>
-        <Nav.system_tabs
+      <div class="sv-page" id="system-view">
+        <Nav.system_rail
           tabs={@nav}
           current={@nav_current && @nav_current.key}
           address={@nav_address}
         />
-        <div
-          id="system-unavailable"
-          class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"
-        >
-          <Nav.conflict :if={@conflict} conflict={@conflict} root={conflict_root(assigns)} />
-          <p class="font-semibold">{unavailable_title(@status, @local_name, @distributed?)}</p>
-          <%= if @status == :no_view and @lacking do %>
-            <Nav.lacking
-              lacking={@lacking}
-              left={left_roles(@listed, @local_name)}
-              nobody={
-                if(@distributed?,
-                  do: "which no connected node provides",
-                  else: "which the node does not provide"
-                )
-              }
-            />
-            <p class="mt-2 text-sm text-muted">It opens by itself once they are there.</p>
-          <% else %>
-            <p class="mt-1 text-sm text-muted">{unavailable_text(@status, @distributed?)}</p>
-          <% end %>
-          <Nav.problems :if={@status == :invalid and !@conflict} problems={@listed.problems} />
-          <div :if={@listed} class="mt-3 flex justify-center">
-            <Nav.contributors listed={@listed} />
-          </div>
-          <.link navigate={~p"/systems"} class="btn btn-sm btn-ghost mt-3">All systems</.link>
-          <.link
-            :if={path = @distributed? && history_path(assigns)}
-            id="open-history"
-            navigate={path}
-            class="btn btn-sm btn-ghost mt-3"
+        <div :if={@status == :ok and @body} class="sv-column">
+          <%!-- kept in view below the top bar, however far the body scrolls --%>
+          <header
+            id="system-header"
+            phx-hook="ViewBars"
+            class="sticky top-[var(--app-bar-h,0px)] z-20 flex flex-col gap-1.5 rounded-box border border-line bg-base-100 px-3 py-1.5 shadow-sm"
           >
-            <.icon name="hero-clock-micro" class="size-4" /> History
-          </.link>
+            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
+              <Nav.rail_button tabs={@nav} />
+              <h1
+                class="min-w-24 truncate text-base font-bold tracking-tight"
+                title={@match.local_name}
+              >
+                {@match.local_name}
+              </h1>
+              <span
+                class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                title={"#{@match.system}:#{@match.version}"}
+              >
+                {@match.system}:{@match.version}
+              </span>
+              <Nav.subsystem_menu
+                entry={@nav_current}
+                local_name={@local_name}
+                nodes={
+                  if(@distributed?, do: nodes(@distributed, DistributedSystems.root(@local_name)))
+                }
+              />
+              <.header_description text={@match.description} />
+              <.link
+                :if={@assembled}
+                id="open-assembled"
+                navigate={SystemNav.view_path(DistributedSystems.address(), @assembled)}
+                class="btn btn-xs btn-primary btn-outline shrink-0"
+                title="Other nodes provide parts of this system: open it with all of them"
+              >
+                <.system_icon nodes={nodes(@distributed, DistributedSystems.root(@assembled))} />
+                All nodes of {DistributedSystems.root(@assembled)}
+              </.link>
+              <span
+                :if={!@distributed?}
+                class="min-w-0 truncate font-mono text-xs text-muted"
+                title={"#{@node.equipment_id} · #{@address}"}
+              >
+                {@node.equipment_id} · {@address}
+              </span>
+              <span
+                id="system-connection"
+                data-connected={to_string(@connected)}
+                class={[
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px]",
+                  if(@connected, do: "border-st-idle/40 text-st-idle", else: "border-line text-muted")
+                ]}
+              >
+                <span class={[
+                  "size-2 rounded-full",
+                  if(@connected, do: "bg-st-idle-fill", else: "bg-st-off")
+                ]}></span>
+                {connection_text(@connected, @sys)}
+              </span>
+              <%!-- the node's generic dashboard: every module, not only the view's --%>
+              <.link
+                :if={!@distributed?}
+                id="open-dashboard"
+                navigate={~p"/dashboard?#{%{node: @address}}"}
+                class="btn btn-xs btn-ghost shrink-0"
+              >
+                <.icon name="hero-chart-bar-square-micro" class="size-4" /> Dashboard
+              </.link>
+              <.link
+                :if={path = history_path(assigns)}
+                id="open-history"
+                navigate={path}
+                class="btn btn-xs btn-ghost shrink-0"
+              >
+                <.icon name="hero-clock-micro" class="size-4" /> History
+              </.link>
+              <.screen_buttons />
+            </div>
+            <%!-- only there when one of them has something to say --%>
+            <div class="hidden flex-wrap items-center gap-x-3 gap-y-1 has-[*]:flex">
+              <Nav.missing_parts sys={@sys} />
+              <Nav.contributors :if={@listed} listed={@listed} />
+              <Nav.conflict :if={@conflict} conflict={@conflict} root={conflict_root(assigns)} />
+            </div>
+          </header>
+          <section class="sv-body rounded-box border border-line bg-base-100 p-4">
+            <.view_body body={@body} sys={@sys} />
+          </section>
         </div>
-      <% end %>
+        <div :if={!(@status == :ok and @body)} class="sv-column">
+          <div class="md:hidden"><Nav.rail_button tabs={@nav} /></div>
+          <div
+            id="system-unavailable"
+            class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"
+          >
+            <Nav.conflict :if={@conflict} conflict={@conflict} root={conflict_root(assigns)} />
+            <p class="font-semibold">{unavailable_title(@status, @local_name, @distributed?)}</p>
+            <%= if @status == :no_view and @lacking do %>
+              <Nav.lacking
+                lacking={@lacking}
+                left={left_roles(@listed, @local_name)}
+                nobody={
+                  if(@distributed?,
+                    do: "which no connected node provides",
+                    else: "which the node does not provide"
+                  )
+                }
+              />
+              <p class="mt-2 text-sm text-muted">It opens by itself once they are there.</p>
+            <% else %>
+              <p class="mt-1 text-sm text-muted">{unavailable_text(@status, @distributed?)}</p>
+            <% end %>
+            <Nav.problems :if={@status == :invalid and !@conflict} problems={@listed.problems} />
+            <div :if={@listed} class="mt-3 flex justify-center">
+              <Nav.contributors listed={@listed} />
+            </div>
+            <.link navigate={~p"/systems"} class="btn btn-sm btn-ghost mt-3">All systems</.link>
+            <.link
+              :if={path = @distributed? && history_path(assigns)}
+              id="open-history"
+              navigate={path}
+              class="btn btn-sm btn-ghost mt-3"
+            >
+              <.icon name="hero-clock-micro" class="size-4" /> History
+            </.link>
+          </div>
+        </div>
+      </div>
     </Layouts.app>
     """
   end

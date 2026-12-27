@@ -14,6 +14,7 @@ defmodule SecantServiceWeb.SystemNav do
 
   alias SecantService.NodeGroups
   alias SecantService.Systems
+  alias SecantService.Util
   alias SecantServiceWeb.DistributedSystems
 
   @doc """
@@ -153,6 +154,55 @@ defmodule SecantServiceWeb.SystemNav do
     |> Enum.sort_by(fn %{key: {{_kind, name}, local_name}, shown: entry} ->
       {-entry.module_count, name, Systems.natural_key(local_name)}
     end)
+  end
+
+  @doc """
+  The tabs of `tabs/2` in the groups of the rail, in the order of each group's
+  first tab: `%{key:, heading:, address:, tabs:}`. The systems of one equipment
+  id are a group, whose `address` is that of its nodes shown, or nil when they
+  differ. A node without an equipment id is headed by its address. A
+  distributed system is a group of its own, without a heading.
+  """
+  def groups(tabs) do
+    by_key = Enum.group_by(tabs, &rail_key/1)
+
+    for key <- tabs |> Enum.map(&rail_key/1) |> Enum.uniq() do
+      tabs = by_key[key]
+      Map.merge(%{key: key, tabs: tabs}, heading(key, tabs))
+    end
+  end
+
+  # all distributed systems share the first part of their keys
+  defp rail_key(%{key: {node, _local_name} = key}) do
+    if node == {:node, DistributedSystems.address()}, do: {:distributed, key}, else: node
+  end
+
+  defp heading({:equipment, id}, tabs) do
+    case Enum.uniq_by(tabs, & &1.shown.address) do
+      [tab] -> %{heading: Util.display_name(id), address: tab.shown.address}
+      _ -> %{heading: Util.display_name(id), address: nil}
+    end
+  end
+
+  defp heading({:node, address}, _tabs), do: %{heading: address, address: nil}
+  defp heading({:distributed, _key}, _tabs), do: %{heading: nil, address: nil}
+
+  @doc """
+  A few letters for a system in the collapsed rail: the first of each word and
+  the numbers after them (`"potentiostat_channel1"` → `"pc1"`), of a single
+  word the first three (`"hotel1"` → `"hot1"`). Two systems can have the same.
+  """
+  def short_name(local_name) do
+    case String.split(local_name, ~r/[^\p{L}\p{N}]+/u, trim: true) do
+      [] -> String.slice(local_name, 0, 3)
+      [word] -> shorten(word, 3)
+      words -> words |> Enum.map_join(&shorten(&1, 1)) |> String.slice(0, 5)
+    end
+  end
+
+  defp shorten(word, letters) do
+    [_, name, number] = Regex.run(~r/^(.*?)(\p{N}*)$/u, word)
+    String.slice(name, 0, letters) <> String.slice(number, 0, 3)
   end
 
   # the equipment id of a distributed system's entry is the number of its nodes

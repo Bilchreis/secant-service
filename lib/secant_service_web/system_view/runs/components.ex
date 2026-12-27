@@ -100,7 +100,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
       )
 
     ~H"""
-    <div id="history-runs" class="join">
+    <div id="history-runs" class="join shrink-0">
       <.run_step id="run-previous" run={@older} source={@source} query={@query} label="Previous run">
         <.icon name="hero-chevron-left-micro" class="size-4" />
       </.run_step>

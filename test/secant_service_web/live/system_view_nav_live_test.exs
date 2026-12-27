@@ -218,7 +218,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
       {old, new} = two_nodes()
       disconnect_node(start_lab(old))
       {:ok, view, _html} = live(conn, view_path(old, "solo"))
-      refute has_element?(view, "#system-tabs .dropdown")
+      refute has_element?(view, "#system-tabs details")
 
       start_lab(new)
       eventually(fn -> has_element?(view, tab(old, "solo") <> " [data-online-hint]") end)
@@ -235,7 +235,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
 
       close(old)
       eventually(fn -> not has_element?(view, node_entry(old, "solo")) end)
-      refute has_element?(view, "#system-tabs .dropdown")
+      refute has_element?(view, "#system-tabs details")
 
       disconnect_node(state)
       close(new)
@@ -257,6 +257,23 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     assert has_element?(view, tab(a, "solo") <> "[aria-current=page]")
   end
 
+  test "the header: one row with the whole description, and the screen buttons", %{conn: conn} do
+    a = unique_node_id()
+    text = "The power supply of the solo magnet, " <> String.duplicate("a long story ", 20)
+    start(a, put_in(@systems_a, [:solo, :description], text), @modules_a)
+
+    {:ok, view, _html} = live(conn, view_path(a, "solo"))
+    header = "#system-header[phx-hook=ViewBars]"
+    assert has_element?(view, "#{header} [data-description]", String.trim(text))
+    assert has_element?(view, header, topic(a))
+    assert has_element?(view, "#{header} #open-rail[popovertarget=system-rail]")
+    assert has_element?(view, "#system-rail[popover] #system-tabs")
+
+    assert has_element?(view, "#{header} #view-scale-fit[phx-hook=ViewChoice]", "Fit")
+    assert has_element?(view, "#{header} #view-scale-full[phx-hook=ViewChoice]", "100 %")
+    assert has_element?(view, "#{header} #view-fullscreen[phx-hook=Fullscreen][aria-label]")
+  end
+
   test "a page without a view still shows the tabs", %{conn: conn} do
     {a, b} = two_nodes()
     start(a, @systems_a, @modules_a)
@@ -268,6 +285,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     assert has_element?(view, "#system-unavailable")
     assert has_element?(view, tab(b, "huge"))
     assert has_element?(view, tab(a, "solo"))
+    assert has_element?(view, "#open-rail[popovertarget=system-rail]")
     refute has_element?(view, "#system-tabs [aria-current=page]")
     refute has_element?(view, "#subsystem-menu")
   end
