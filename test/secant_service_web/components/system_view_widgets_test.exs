@@ -395,6 +395,17 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       end
     end
 
+    test "a choice asks before it writes when it is given a question" do
+      assigns = %{sys: sys(), role: "manifold", param: "mode"}
+
+      d = doc(&Widgets.sv_choice/1, Map.put(assigns, :confirm, "Set to %{option}?"))
+      asks = ~s(select[id][phx-hook="ConfirmChoice"][data-confirm="Set to %{option}?"])
+      assert d |> LazyHTML.query(asks) |> Enum.count() == 1
+
+      d = doc(&Widgets.sv_choice/1, assigns)
+      assert d |> LazyHTML.query("[phx-hook], [data-confirm]") |> Enum.count() == 0
+    end
+
     test "a choice given options offers only those, in their order and under their labels" do
       texts = fn d ->
         d |> LazyHTML.query("option") |> Enum.map(&(&1 |> LazyHTML.text() |> String.trim()))
