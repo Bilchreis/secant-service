@@ -208,7 +208,8 @@ should follow the same rules. Ask per role:
 name them otherwise: a list of member names, or of `{name, label}`. A
 current value that is not offered still shows as chosen, by its name. With
 `coloured`, it looks like a badge, in the colour the member has on dashboard
-cards and in plots.
+cards and in plots. With `confirm="Set the gas to %{option}?"` the browser asks
+before it writes, for a choice that must not be made by accident.
 
 To show the same target twice on one page, give the second widget a
 `key="…"`: widget ids are built from the role, parameter and path.

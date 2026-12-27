@@ -41,6 +41,25 @@ const ViewChoice = {
   },
 };
 
+// A select that asks before its choice is written (`data-confirm`): LiveView
+// asks only for clicks. A choice is an `input` and a `change` event, which
+// LiveView hears on the window.
+const ConfirmChoice = {
+  mounted() {
+    let refused = false;
+    const choose = (event) => {
+      if (event.type === "input") {
+        const chosen = this.el.selectedOptions[0]?.text.trim() ?? "";
+        refused = !window.confirm(this.el.dataset.confirm.replace("%{option}", () => chosen));
+        if (refused) for (const option of this.el.options) option.selected = option.defaultSelected;
+      }
+      if (refused) event.stopPropagation();
+    };
+    this.el.addEventListener("input", choose);
+    this.el.addEventListener("change", choose);
+  },
+};
+
 // The whole document goes to fullscreen, so messages still show and moving to
 // another system keeps it. CSS hides the top bar.
 const Fullscreen = {
@@ -227,4 +246,4 @@ const SystemRail = {
   },
 };
 
-export const systemPageHooks = { ViewChoice, Fullscreen, ViewBars, FitPage, SystemRail };
+export const systemPageHooks = { ViewChoice, ConfirmChoice, Fullscreen, ViewBars, FitPage, SystemRail };

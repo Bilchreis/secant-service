@@ -933,6 +933,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     default: false,
     doc: "in the colour the member has on cards and in plots, and so each option"
 
+  attr :confirm, :string,
+    default: nil,
+    doc: "a question to ask before writing; `%{option}` in it is what was chosen"
+
   attr :class, :any, default: nil
 
   @doc """
@@ -942,6 +946,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   member names, or of `{name, label}` to show `label` for the member. Names
   the enum lacks are left out. A current value that is not offered shows as
   chosen, by its name, but cannot be chosen again.
+
+  With `confirm`, for example `confirm="Set the gas to %{option}?"`, the browser
+  asks first. Without a yes nothing is written, and the choice goes back.
   """
   def sv_choice(assigns) do
     assigns =
@@ -1001,6 +1008,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id <> "-select"}
           aria-label={name(@label, @role_path, @path, @param)}
           class={["select select-sm", @coloured && "font-mono font-medium"]}
+          phx-hook={@confirm && "ConfirmChoice"}
+          data-confirm={@confirm}
           title={@blocked}
           data-offline={@offline}
           disabled={not @enabled or match?({:pending, _}, @write)}
