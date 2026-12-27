@@ -66,6 +66,10 @@ Each page is a section with the frame that a body has today, and in it one eleme
 
 Content that is higher is scaled (`transform`), and laid out as much wider as it is shown smaller. That is why grids gain columns, and a page needs less shrinking than its height says. `FitPage` looks for the largest scale that fits, from the top, since a page can fit at one scale and not at a smaller one, where its columns differ. It does so when the size of the content, the window or the header changes, and for a page that comes on screen before it is painted. A scale is kept while a larger one would gain less than 3 %, so that values do not make the page pulse. The result is on `<html>`, outside of what LiveView patches.
 
+Before that it tries the natural size with 2, 3, … columns and takes the first number that fits, so that panels are wide and fill the height. `--sv-col`, the share of a column, is what the grid class `sv-grid` takes as the least width. Then plots grow (`--sv-grow`, which `sv_plot` and `sv_xy_plot` multiply their height with) until the page is full. Panels of a row are equally high by CSS alone, and one with less content stays empty at the bottom. Its plot does not take that room: all plots grow by the same factor, so that those beside each other can be compared. Grids directly in a grid are part of it (`display: contents`): a panel that is a grid itself, as that of the FTIR, is then laid out with the others.
+
+Both steps have some slack, so that a line more or less moves nothing.
+
 Below 50 % text cannot be read any more. Such a page stays at 50 % and scrolls. The historical view reaches that on a laptop, where its timeline takes 200 px. On phones the document scrolls, as today, and has one position for all.
 
 *Alternatives:* CSS `zoom`, which browsers standardised only lately; the drawings already have charts under a `transform`. Letting every definition fit itself: the service could not promise anything. Refusing definitions that are too high: the height depends on the setup, the values and the window.

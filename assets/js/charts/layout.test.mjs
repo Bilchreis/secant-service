@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { sharedExtent, sliderGrids } from "./layout.mjs";
+import { sharedExtent, sliderGrids, stretchGrids } from "./layout.mjs";
 
 test("sliderGrids: panels in pixels move up together, keeping their shares", () => {
   // two panels of a 340 px chart: 44..142 and 174..272 (bottom margin 68)
@@ -35,6 +35,18 @@ test("sliderGrids: grids placed otherwise, or too little room, are left alone", 
   assert.equal(sliderGrids([{ bottom: 40 }], 300, 40), null);
   assert.equal(sliderGrids([{ top: 10, height: 30 }], 300, 40), null);
   assert.equal(sliderGrids([], 300, 40), null);
+});
+
+test("stretchGrids: panels fill a higher chart, down to the time axis", () => {
+  // placed for 340 px: 44..156 and 188..300
+  const grids = [{ top: 44, height: 112, left: 60 }, { top: 188, height: 112 }];
+  const out = stretchGrids(grids, 600);
+  assert.deepEqual([out[0].top, out[0].left], [44, 60]);
+  assert.ok(Math.abs(out[1].top + out[1].height - 560) <= 1);
+  assert.equal(stretchGrids(grids, 340), null);
+  assert.equal(stretchGrids(grids, 0), null);
+  assert.equal(stretchGrids([{ top: "10%", height: "30%" }], 600), null);
+  assert.equal(stretchGrids(undefined, 600), null);
 });
 
 test("sharedExtent: from the first reading of any buffer to now", () => {

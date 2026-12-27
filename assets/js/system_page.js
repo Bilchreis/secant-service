@@ -1,6 +1,6 @@
 // The page of a system view: how its drawings fit the screen, its rail of
 // systems, and fullscreen (see "Drawings" in guides/system-views.md).
-import { bestScale } from "./fit_page.mjs";
+import { bestLayout } from "./fit_page.mjs";
 import { createPrefs, VIEW_CHOICE_EVENT } from "./view_prefs.mjs";
 
 const root = document.documentElement;
@@ -82,16 +82,24 @@ const ViewBars = {
   },
 };
 
-// The page on screen is fitted into the room that the bars leave: one that is
-// higher is laid out wider and shown smaller, by as little as it takes. The
-// result is on <html>, outside the LiveView DOM, as one page is shown at a time.
+// The page on screen is fitted into the room that the bars leave: its panels
+// in as few columns and its plots as high as fit; one that is too high in any
+// case is laid out wider and shown smaller (./fit_page.mjs). The result is on
+// <html>, outside the LiveView DOM, as one page is shown at a time.
 const wide = window.matchMedia("(min-width: 48rem)");
+const PLAIN = { columns: null, scale: 1, grow: 1, tall: false, fits: false };
 let fitted = null;
+let layout = PLAIN;
+let shownPage = null;
 
-function showScale(scale, height) {
+function showLayout({ columns, scale, grow }, height = 0) {
   root.toggleAttribute("data-sv-shrunk", scale < 1);
   root.style.setProperty("--sv-shrink", scale);
   root.style.setProperty("--sv-shrink-gap", `${Math.floor(height * (scale - 1))}px`);
+  root.style.setProperty("--sv-grow", grow);
+  root.setAttribute("data-sv-columns", columns ?? "");
+  // a little less than its share, for the gaps: of the grid that uses it
+  root.style.setProperty("--sv-col", columns ? `calc(${100 / columns}% - 1rem)` : "0px");
 }
 
 function fitPage() {
@@ -111,19 +119,18 @@ function fitPage() {
     [page.id, room, wide.matches, prefs.get("scale"), content.offsetWidth, content.offsetHeight].join();
   if (fitted === state()) return;
 
-  const heightAt = (scale) => {
-    showScale(scale, 0);
-    return content.offsetHeight * scale;
+  const heightAt = (tried) => {
+    showLayout(tried);
+    return content.offsetHeight * tried.scale;
   };
-  const was = root.hasAttribute("data-sv-shrunk") ? parseFloat(root.style.getPropertyValue("--sv-shrink")) : 1;
-  const { scale, tall, fits } = wide.matches
-    ? bestScale(heightAt, room, prefs.get("scale") === "fit", was)
-    : { scale: 1, tall: false, fits: false };
+  const was = page.id === shownPage ? layout : null;
+  shownPage = page.id;
+  layout = wide.matches ? bestLayout(heightAt, room, prefs.get("scale") === "fit", was) : PLAIN;
 
-  showScale(scale, 0);
-  showScale(scale, content.offsetHeight);
-  root.toggleAttribute("data-sv-tall", tall);
-  root.toggleAttribute("data-sv-fitted", fits);
+  showLayout(layout);
+  showLayout(layout, content.offsetHeight);
+  root.toggleAttribute("data-sv-tall", layout.tall);
+  root.toggleAttribute("data-sv-fitted", layout.fits);
   fitted = state();
 }
 

@@ -111,6 +111,28 @@ In windows from 768 pixels, whatever a definition puts on a page, or in a body, 
 - **WHEN** the page Overview consists of a fitted drawing in a window of 2560 × 1305 or 1536 × 730
 - **THEN** the whole drawing is visible, and nothing scrolls
 
+### Requirement: Pages fill the window
+A page at its natural size SHALL have the panels in the service's grid in as few columns as fit the height, two at least where there is width for them. The height that is left SHALL go to its plots, up to three times the height they ask for. Plots MAY be up to 15 % lower than that where it saves a column.
+
+#### Scenario: Room for two rows
+- **WHEN** the view of `gas_analysis`, with four panels, is open in a window of 2560 × 1305
+- **THEN** its panels are in two rows of two, and fill the height
+
+#### Scenario: Fewer columns do not fit
+- **WHEN** the page MFC groups, whose four groups and calibration need more height in two or three columns than there is, is open in the same window
+- **THEN** the four groups are in one row, with the calibration below them
+
+#### Scenario: Values change
+- **WHEN** a value takes a line more and less in a panel
+- **THEN** the number of columns stays
+
+### Requirement: Even rows of panels
+The panels of a row SHALL end at the same height. All plots of a page SHALL grow by the same factor, and a panel with less content than those beside it SHALL stay empty at the bottom. One panel left over in the last of two or more rows of two or three SHALL take the whole row.
+
+#### Scenario: Mixtures of two and of five gases
+- **WHEN** MFC groups with different numbers of gases are beside each other
+- **THEN** their plots are equally high, and the panels with fewer gases have the space at the bottom
+
 ### Requirement: Least scale of a page
 A page SHALL NOT be shown at less than 50 %: one that needs less SHALL scroll below the header, which stays in place. The space of a page SHALL NOT be taken as less than 346 pixels, the least a drawing takes with its frame.
 

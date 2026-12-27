@@ -880,7 +880,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
       data-y-unit={@units.y}
       data-y-scale={@scales.y}
       class="relative"
-      style={"height: #{@height}px"}
+      style={"height: calc(#{@height}px * var(--plot-grow, 1))"}
       role="img"
       aria-label={"#{@names.y} against #{@names.x}"}
     >

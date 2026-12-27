@@ -1,4 +1,4 @@
-// How much smaller a page of a system view is shown to fit the window.
+// How a page of a system view is laid out to fill the window, and not more.
 
 // smaller cannot be read: such a page scrolls
 export const LEAST = 0.5;
@@ -34,4 +34,56 @@ export function bestScale(heightAt, room, shrink = true, was = 1) {
   const scale = percent / 100;
   const keep = was < scale && scale - was < KEEP && fitsAt(was);
   return { scale: keep ? was : scale, tall: true, fits: true };
+}
+
+// columns of the panels, fewer first, and how high plots are: up to three
+// times what they ask for, and a little less where that saves a column
+const COLUMNS = [2, 3, 4, 5, 6];
+const LOWEST = 0.85;
+const GROW = 3;
+const GROW_STEP = 0.05;
+// fewer columns than so far, or higher plots, only with room to spare: values
+// must not move the panels back and forth
+const SPARE = 12;
+const GROW_KEEP = 0.1;
+
+/**
+ * The layout of a page in `room` pixels: `{columns, scale, grow, tall, fits}`.
+ * `heightAt({columns, scale, grow})` is its height as shown. `columns` is the
+ * most that panels are put side by side, null for as many as there is width
+ * for.
+ *
+ * At its natural size it has as few columns as fit, so that the panels fill
+ * the height; one that is too high for that has as many as there is width for
+ * and is shown smaller (`bestScale`). What height is left goes to the plots.
+ * `was` is the layout so far.
+ */
+export function bestLayout(heightAt, room, shrink = true, was = null) {
+  const at = (layout) => heightAt({ columns: null, scale: 1, grow: 1, ...layout });
+  const spare = (columns) => (was && was.scale === 1 && (was.columns ?? Infinity) > columns ? SPARE : -TOLERANCE);
+  const columns = COLUMNS.find((n) => at({ columns: n, grow: LOWEST }) <= room - spare(n)) ?? null;
+
+  const { scale, tall, fits } = columns
+    ? { scale: 1, tall: false, fits: true }
+    : bestScale((s) => at({ scale: s }), room, shrink, was?.scale);
+  const least = columns ? LOWEST : 1;
+  const layout = { columns, scale, grow: least, tall, fits };
+  if (!fits) return layout;
+
+  // without plots nothing grows
+  const highest = at({ ...layout, grow: GROW });
+  if (highest <= at(layout)) return { ...layout, grow: 1 };
+  if (highest <= room) return { ...layout, grow: GROW };
+  let low = 0;
+  let high = Math.round((GROW - least) / GROW_STEP);
+  const grown = (steps) => Math.round((least + steps * GROW_STEP) * 100) / 100;
+  while (high - low > 1) {
+    const middle = Math.floor((low + high) / 2);
+    if (at({ ...layout, grow: grown(middle) }) <= room) low = middle;
+    else high = middle;
+  }
+  const grow = grown(low);
+  const same = was && was.columns === columns && was.scale === scale;
+  const keep = same && was.grow < grow && grow - was.grow < GROW_KEEP;
+  return { ...layout, grow: keep ? was.grow : grow };
 }

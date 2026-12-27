@@ -359,6 +359,13 @@ html:fullscreen:has(.sv-page) #app-top-bar {
     max-height: max(346px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 1.5rem));
     overflow-y: auto;
   }
+  /* plots take the height that is left; those in a drawing have their place */
+  .sv-page-content {
+    --plot-grow: var(--sv-grow, 1);
+  }
+  .sv-page-content .sv-fit {
+    --plot-grow: 1;
+  }
   [data-sv-fitted] .sv-body {
     overflow: clip;
   }
@@ -369,6 +376,42 @@ html:fullscreen:has(.sv-page) #app-top-bar {
     transform: scale(var(--sv-shrink));
     transform-origin: 0 0;
   }
+}
+/* Panels in columns of at least --sv-grid-min. While there is height for it
+   the page takes fewer and wider ones (--sv-col, assets/js/fit_page.mjs).
+   Those of a row end at the same height: a panel (.sv-panel with its content
+   in .sv-panel-body) that has less in it stays empty at the bottom, so that
+   its plots are as high as those beside it and can be compared. Of several on
+   top of each other (.sv-stack) the last one takes the rest. */
+.sv-grid {
+  display: grid;
+  gap: 0.75rem;
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(var(--sv-grid-min, 26rem), var(--sv-col, 0px))), 1fr)
+  );
+}
+/* a grid directly in another is part of it: its panels are placed with the rest */
+.sv-grid > .sv-grid {
+  display: contents;
+}
+/* one panel left over in the last row takes all of it */
+[data-sv-columns="2"] .sv-grid > :last-child:nth-child(2n + 3),
+[data-sv-columns="3"] .sv-grid > :last-child:nth-child(3n + 4) {
+  grid-column: 1 / -1;
+}
+.sv-stack,
+.sv-panel,
+.sv-panel-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+.sv-stack {
+  gap: 0.75rem;
+}
+.sv-stack > :last-child {
+  flex-grow: 1;
 }
 .sv-tabs {
   display: flex;

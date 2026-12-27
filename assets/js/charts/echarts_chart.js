@@ -18,7 +18,7 @@ import { ArrayLatest } from "./array_latest";
 import { Live } from "./live";
 import { Setpoints } from "./setpoints";
 import { Gaps, regionPatches, regionSeries, seriesSymbols, stackedSeries, timeAxes } from "./gaps.mjs";
-import { scopeVisualMap, sliderGrids } from "./layout.mjs";
+import { scopeVisualMap, sliderGrids, stretchGrids } from "./layout.mjs";
 import { Cursor } from "./cursor.mjs";
 import { SessionIntervalPlot } from "./interval.mjs";
 import { Readout } from "./readout";
@@ -171,8 +171,9 @@ export const EChartsChart = {
         // out of sight (a page of a system view): it stays as it was drawn
         if (!this._chart || !this.el.clientWidth) return;
         this._chart.resize();
-        if (!this._sized) {
-          // it was drawn out of sight, and laid out for no width
+        if (!this._sized || (this._placed() && this._drawnHeight !== this.el.clientHeight)) {
+          // it was drawn out of sight, and laid out for no width, or for
+          // another height
           this._rebuild();
         }
         // the strip's marks are sized in pixels (./activity.mjs)
@@ -524,8 +525,28 @@ export const EChartsChart = {
   // regions after every other series (./gaps.mjs), the acquisition activity
   // strip (./activity.mjs), and last a system view's time cursor
   // (./cursor.mjs).
+  // Whether parts of the chart are placed in pixels (_stretched).
+  _placed() {
+    return this._panelsPlot || !!this._lastOption?.visualMap;
+  },
+
+  // The panels of a custom plot are placed for the height the server knows, and
+  // a colour scale has one of its own: a system view may have made the chart
+  // higher or lower.
+  _stretched(option) {
+    const height = (this._drawnHeight = this.el.clientHeight);
+    const grid = this._panelsPlot && stretchGrids(option.grid, height);
+    if (grid) return { ...option, grid };
+    const scale = option.visualMap;
+    // with its two labels; 140 px is ECharts' own
+    if (height && height < 200 && scale && !Array.isArray(scale)) {
+      return { ...option, visualMap: { ...scale, itemHeight: Math.min(scale.itemHeight ?? 140, Math.max(height - 70, 40)) } };
+    }
+    return option;
+  },
+
   _composeOption(option) {
-    const composed = this._withBands(this._composeBase(option));
+    const composed = this._withBands(this._composeBase(this._stretched(option)));
     // where the pointer finds a gap (./arrays.js) or the strip
     this._timeAxes = timeAxes(composed);
     if (!this._gapsOn && !this._activityOn) return this._withInterval(this._withCursor(composed));

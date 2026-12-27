@@ -353,13 +353,34 @@ than the window is laid out wider and shown smaller until it fits, down to
 50 %. Below that it scrolls. **100 %** in the header shows it at its natural
 size. On a phone the document scrolls.
 
-A definition needs to do nothing for that, but decides how small its text
-gets:
+A page that has room to spare fills it: its panels are in as few columns as
+fit, and the height that is left goes to the plots, by the same factor for all.
+The panels of a row are equally high; one with less in it is empty at the bottom.
+A definition has to use the service's classes for that:
 
-- Let panels move side by side where there is room, with a grid such as
-  `grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr))`. Do
-  not use breakpoints (`lg:grid-cols-3`): they see the window, not the width a
-  page is laid out at.
+```elixir
+<div class="sv-grid" style="--sv-grid-min: 26rem">
+  <section class="sv-panel">
+    <h3>Heating</h3>
+    <div class="sv-panel-body">
+      <.sv_plot sys={@sys} role="heating.temperature" height={200} />
+    </div>
+  </section>
+  <div class="sv-stack">…</div>
+</div>
+```
+
+- `sv-grid` places its children in columns of at least `--sv-grid-min`. A grid
+  directly in a grid is part of the outer one.
+- `sv-panel` is a panel, with what follows its heading in `sv-panel-body`.
+- `sv-stack` has several panels on top of each other in one column.
+- `height` of a plot is what it asks for: it gets between 85 % and three times
+  that. A plot in a drawing keeps it.
+
+For text that can be read on a laptop too:
+
+- Do not use breakpoints (`lg:grid-cols-3`): they see the window, not the
+  width a page is laid out at.
 - Give a list that can grow, such as a queue, a `max-height` and let it scroll
   by itself. Otherwise each entry makes the whole page smaller.
 - Put what still needs less than about 70 % on pages of their own.

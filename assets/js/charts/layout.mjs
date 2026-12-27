@@ -18,6 +18,16 @@ export function sliderGrids(grids, height, room) {
   }));
 }
 
+// Panels in pixels, `bottom` above the end of the chart they were placed for,
+// spread over one that is `height` high; null where there is nothing to add.
+export function stretchGrids(grids, height, bottom = 40) {
+  if (!Array.isArray(grids) || !grids.length) return null;
+  const last = grids[grids.length - 1];
+  if (typeof last.top !== "number" || typeof last.height !== "number") return null;
+  const extra = height - bottom - (last.top + last.height);
+  return extra > 0 ? sliderGrids(grids, height, -extra) : null;
+}
+
 // Shared [first, max(last, now)] extent across a live multi-grid plot's buffers.
 export function sharedExtent(buffers, pointTs, now) {
   let first = Infinity;

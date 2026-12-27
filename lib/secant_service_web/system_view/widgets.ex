@@ -1433,7 +1433,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       id={@id}
       title={@part.part_title}
       data-part={@part.part}
-      style={@part.part && "min-height: #{@height}px"}
+      style={@part.part && "min-height: calc(#{@height}px * var(--plot-grow, 1))"}
       class={[
         "rounded-box border border-dashed border-line px-3 py-6 text-center text-sm text-muted",
         @part.part && "grid min-w-0 flex-1 place-content-center"

@@ -30,4 +30,5 @@ Tests run with `mix test`. Nothing here starts the app against the development d
 
 - [x] 5.1 Fit pages and bodies to the window, with the Fit switch for them; verify the choice of the scale with unit tests
 - [x] 5.2 In secant-systems, lay out panels by the width there is, and give the queue of the potentiostat a height of its own
-- [x] 5.3 In a browser, live and historical, at 2560 × 1305, 1920 × 950 and 1536 × 730: no page scrolls, all are at 100 % on the largest, the scale is stable while values update, the tooltip of a chart is beside the pointer, typed text is kept, 100 % and back, phone; in Chrome and Firefox
+- [x] 5.3 Fill the window: as few columns as fit, plots that take the height that is left, rows of equally high panels; verify the choice with unit tests, and that no row is ragged in 5.4
+- [x] 5.4 In a browser, live and historical, at 2560 × 1305, 1920 × 950 and 1536 × 730: no page scrolls, all are at 100 % on the largest, the scale is stable while values update, the tooltip of a chart is beside the pointer, typed text is kept, 100 % and back, phone; in Chrome and Firefox
