@@ -41,16 +41,16 @@ const ViewChoice = {
   },
 };
 
-// A select that asks before its choice is written (`data-confirm`): LiveView
-// asks only for clicks. A choice is an `input` and a `change` event, which
-// LiveView hears on the window.
+// A select that asks before its choice is written (`data-question`; with
+// `data-confirm`, phoenix_html would ask at the click that opens it). A choice
+// is an `input` and a `change` event, which LiveView hears on the window.
 const ConfirmChoice = {
   mounted() {
     let refused = false;
     const choose = (event) => {
       if (event.type === "input") {
         const chosen = this.el.selectedOptions[0]?.text.trim() ?? "";
-        refused = !window.confirm(this.el.dataset.confirm.replace("%{option}", () => chosen));
+        refused = !window.confirm(this.el.dataset.question.replace("%{option}", () => chosen));
         if (refused) for (const option of this.el.options) option.selected = option.defaultSelected;
       }
       if (refused) event.stopPropagation();

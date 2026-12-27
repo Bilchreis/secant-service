@@ -399,11 +399,11 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assigns = %{sys: sys(), role: "manifold", param: "mode"}
 
       d = doc(&Widgets.sv_choice/1, Map.put(assigns, :confirm, "Set to %{option}?"))
-      asks = ~s(select[id][phx-hook="ConfirmChoice"][data-confirm="Set to %{option}?"])
+      asks = ~s(select[id][phx-hook="ConfirmChoice"][data-question="Set to %{option}?"])
       assert d |> LazyHTML.query(asks) |> Enum.count() == 1
 
       d = doc(&Widgets.sv_choice/1, assigns)
-      assert d |> LazyHTML.query("[phx-hook], [data-confirm]") |> Enum.count() == 0
+      assert d |> LazyHTML.query("[phx-hook], [data-question]") |> Enum.count() == 0
     end
 
     test "a choice given options offers only those, in their order and under their labels" do
