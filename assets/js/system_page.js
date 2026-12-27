@@ -92,14 +92,33 @@ let fitted = null;
 let layout = PLAIN;
 let shownPage = null;
 
-function showLayout({ columns, scale, grow }, height = 0) {
+// How many columns the page's grid has at a layout: fewer than it was given
+// where the window is too narrow for them. Without one, nothing.
+function columnsOf(content) {
+  const grid = content.querySelector(".sv-grid");
+  if (!grid) return "";
+  const tracks = getComputedStyle(grid).gridTemplateColumns.split(" ");
+  return tracks.filter((track) => parseFloat(track) > 0).length;
+}
+
+function showLayout(content, { columns, scale, grow }, height = 0) {
   root.toggleAttribute("data-sv-shrunk", scale < 1);
   root.style.setProperty("--sv-shrink", scale);
   root.style.setProperty("--sv-shrink-gap", `${Math.floor(height * (scale - 1))}px`);
   root.style.setProperty("--sv-grow", grow);
-  root.setAttribute("data-sv-columns", columns ?? "");
   // a little less than its share, for the gaps: of the grid that uses it
   root.style.setProperty("--sv-col", columns ? `calc(${100 / columns}% - 1rem)` : "0px");
+  // for the panel left over in the last row, which would hold columns open
+  root.removeAttribute("data-sv-columns");
+  root.setAttribute("data-sv-columns", columnsOf(content));
+}
+
+// What is left on <html> once the page is gone.
+function resetLayout() {
+  layout = PLAIN;
+  fitted = shownPage = null;
+  for (const name of ["shrunk", "columns", "tall", "fitted"]) root.removeAttribute(`data-sv-${name}`);
+  for (const name of ["shrink", "shrink-gap", "grow", "col"]) root.style.removeProperty(`--sv-${name}`);
 }
 
 function fitPage() {
@@ -116,21 +135,24 @@ function fitPage() {
     );
   // what the last result depended on, and what it left
   const state = () =>
-    [page.id, room, wide.matches, prefs.get("scale"), content.offsetWidth, content.offsetHeight].join();
-  if (fitted === state()) return;
+    [room, wide.matches, prefs.get("scale"), content.offsetWidth, content.offsetHeight].join();
+  if (page === shownPage && fitted === state()) return;
 
+  // trying lower plots would move a page that scrolls
+  const { scrollTop } = page;
   const heightAt = (tried) => {
-    showLayout(tried);
+    showLayout(content, tried);
     return content.offsetHeight * tried.scale;
   };
-  const was = page.id === shownPage ? layout : null;
-  shownPage = page.id;
+  const was = page === shownPage ? layout : null;
+  shownPage = page;
   layout = wide.matches ? bestLayout(heightAt, room, prefs.get("scale") === "fit", was) : PLAIN;
 
-  showLayout(layout);
-  showLayout(layout, content.offsetHeight);
+  showLayout(content, layout);
+  showLayout(content, layout, content.offsetHeight);
   root.toggleAttribute("data-sv-tall", layout.tall);
   root.toggleAttribute("data-sv-fitted", layout.fits);
+  if (page.scrollTop !== scrollTop) page.scrollTop = scrollTop;
   fitted = state();
 }
 
@@ -144,6 +166,9 @@ const FitPage = {
     });
     this.observer.observe(this.el);
     this.observer.observe(this.el.querySelector(":scope > .sv-page-content"));
+    // the bar goes in fullscreen, which gives a page room but no other size
+    const bar = document.getElementById("app-top-bar");
+    if (bar) this.observer.observe(bar);
     this.hidden = this.el.hidden;
     if (!this.hidden) fitPage();
   },
@@ -156,6 +181,7 @@ const FitPage = {
   destroyed() {
     cancelAnimationFrame(this.frame);
     this.observer.disconnect();
+    if (this.el === shownPage) resetLayout();
   },
 };
 window.addEventListener("resize", () => fitPage());

@@ -8,6 +8,10 @@ const COARSE = 5;
 const KEEP = 0.03;
 // a drawing fitted by CSS is a rounded pixel off
 const TOLERANCE = 2;
+// back to the natural size, to fewer columns than so far or to higher plots
+// only with room for a line to spare: values must not move the page back and
+// forth
+const SPARE = 24;
 
 /**
  * The largest scale, of 1 at most, at which a page fits into `room` pixels.
@@ -19,15 +23,21 @@ const TOLERANCE = 2;
  */
 export function bestScale(heightAt, room, shrink = true, was = 1) {
   const fitsAt = (scale) => heightAt(scale) <= room + TOLERANCE;
-  if (fitsAt(1)) return { scale: 1, tall: false, fits: true };
+  if (heightAt(1) <= room + (shrink && was < 1 ? -SPARE : TOLERANCE)) return { scale: 1, tall: false, fits: true };
   if (!shrink) return { scale: 1, tall: true, fits: false };
 
   // from the top, as one that fits may have some below it that do not: coarse,
-  // then the steps that were passed over; whole percents, as sums are not exact
+  // then the steps that were passed over, all of them before a page scrolls;
+  // whole percents, as sums are not exact
   let percent = 100;
   do percent -= COARSE;
   while (percent > LEAST * 100 && !fitsAt(percent / 100));
-  if (percent === LEAST * 100 && !fitsAt(LEAST)) return { scale: LEAST, tall: true, fits: false };
+  if (percent === LEAST * 100 && !fitsAt(LEAST)) {
+    percent = 99;
+    while (percent > LEAST * 100 && !fitsAt(percent / 100)) percent -= 1;
+    const scale = percent / 100;
+    return { scale, tall: true, fits: scale > LEAST };
+  }
   const passed = percent + COARSE;
   while (percent + 1 < passed && fitsAt((percent + 1) / 100)) percent += 1;
 
@@ -42,9 +52,6 @@ const COLUMNS = [2, 3, 4, 5, 6];
 const LOWEST = 0.85;
 const GROW = 3;
 const GROW_STEP = 0.05;
-// fewer columns than so far, or higher plots, only with room to spare: values
-// must not move the panels back and forth
-const SPARE = 12;
 const GROW_KEEP = 0.1;
 
 /**
@@ -60,7 +67,7 @@ const GROW_KEEP = 0.1;
  */
 export function bestLayout(heightAt, room, shrink = true, was = null) {
   const at = (layout) => heightAt({ columns: null, scale: 1, grow: 1, ...layout });
-  const spare = (columns) => (was && was.scale === 1 && (was.columns ?? Infinity) > columns ? SPARE : -TOLERANCE);
+  const spare = (columns) => (was && (was.columns ?? Infinity) > columns ? SPARE : -TOLERANCE);
   const columns = COLUMNS.find((n) => at({ columns: n, grow: LOWEST }) <= room - spare(n)) ?? null;
 
   const { scale, tall, fits } = columns

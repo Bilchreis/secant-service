@@ -372,8 +372,8 @@ A definition has to use the service's classes for that:
 </div>
 ```
 
-- `sv-grid` places its children in columns of at least `--sv-grid-min`. A grid
-  directly in a grid is part of the outer one.
+- `sv-grid` places its children in columns of at least `--sv-grid-min`. Put
+  all panels of a page directly in one grid, so that they share its rows.
 - `sv-panel` is a panel, with what follows its heading in `sv-panel-body`.
 - `sv-stack` has several panels on top of each other in one column.
 - `height` of a plot is what it asks for: it gets between 85 % and three times

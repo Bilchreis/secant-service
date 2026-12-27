@@ -366,14 +366,33 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       d = doc(&Widgets.sv_choice/1, Map.put(assigns, :coloured, true))
       [current] = d |> LazyHTML.query("option[selected]") |> LazyHTML.attribute("value")
-      assert [select] = class.(d, "select")
-      assert select =~ colour.(String.to_integer(current))
+      assert [badge] = class.(d, ".sv-coloured")
+      assert badge =~ colour.(String.to_integer(current))
 
       codes = d |> LazyHTML.query("option") |> LazyHTML.attribute("value")
       assert class.(d, "option") == Enum.map(codes, &colour.(String.to_integer(&1)))
 
       assert [plain] = class.(doc(&Widgets.sv_choice/1, assigns), "select")
       assert String.trim(plain) == "select select-sm"
+
+      # no colour without a member that is chosen
+      for value <- [7, nil] do
+        values =
+          Map.put(stored_values(), {"manifold", "mode"}, %{
+            data_report: [value, %{t: 1.0}],
+            datainfo: @mode_info
+          })
+
+        d =
+          doc(
+            &Widgets.sv_choice/1,
+            %{assigns | sys: sys(values: values)} |> Map.put(:coloured, true)
+          )
+
+        assert text_of(d, "option[selected]") == "—"
+        assert [badge] = class.(d, ".sv-coloured")
+        refute badge =~ "bg-"
+      end
     end
 
     test "a choice given options offers only those, in their order and under their labels" do

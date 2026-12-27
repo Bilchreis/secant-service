@@ -43,6 +43,12 @@ test("stretchGrids: panels fill a higher chart, down to the time axis", () => {
   const out = stretchGrids(grids, 600);
   assert.deepEqual([out[0].top, out[0].left], [44, 60]);
   assert.ok(Math.abs(out[1].top + out[1].height - 560) <= 1);
+  // the names between the panels keep their space
+  assert.ok(Math.abs(out[1].top - (out[0].top + out[0].height) - 32) <= 1);
+  // in a lower one the time axis stays in sight as well
+  const low = stretchGrids(grids, 279);
+  assert.ok(Math.abs(low[1].top + low[1].height - 239) <= 1);
+  assert.equal(low[0].height, low[1].height);
   assert.equal(stretchGrids(grids, 340), null);
   assert.equal(stretchGrids(grids, 0), null);
   assert.equal(stretchGrids([{ top: "10%", height: "30%" }], 600), null);

@@ -961,6 +961,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           part: part(a.sys, role),
           options: options,
           current: current,
+          # nothing for a code that the enum lacks
+          colour: List.keymember?(members, current, 1) && ValueFormat.enum_class(current),
           # shown as chosen when no option is: a member that is not offered
           # by its name, else (no value yet, one the enum lacks) a dash
           other:
@@ -993,29 +995,28 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       <input type="hidden" name="session" value={@session} />
       <input type="hidden" name="param" value={@param} />
       <input type="hidden" name="path" value={@path || ""} />
-      <select
-        name="value"
-        id={@id <> "-select"}
-        aria-label={name(@label, @role_path, @path, @param)}
-        class={[
-          "select select-sm",
-          @coloured && ["font-mono font-medium", ValueFormat.enum_class(@current)]
-        ]}
-        title={@blocked}
-        data-offline={@offline}
-        disabled={not @enabled or match?({:pending, _}, @write)}
-      >
-        <option :if={@missing} value="">{part_word(@part.part)}</option>
-        <option :if={@other} value="" disabled selected>{@other}</option>
-        <option
-          :for={{label, code} <- @options}
-          value={code}
-          selected={code == @current}
-          class={@coloured && ValueFormat.enum_class(code)}
+      <span class={["flex", @coloured && ["sv-coloured rounded-field", @colour]]}>
+        <select
+          name="value"
+          id={@id <> "-select"}
+          aria-label={name(@label, @role_path, @path, @param)}
+          class={["select select-sm", @coloured && "font-mono font-medium"]}
+          title={@blocked}
+          data-offline={@offline}
+          disabled={not @enabled or match?({:pending, _}, @write)}
         >
-          {label}
-        </option>
-      </select>
+          <option :if={@missing} value="">{part_word(@part.part)}</option>
+          <option :if={@other} value="" disabled selected>{@other}</option>
+          <option
+            :for={{label, code} <- @options}
+            value={code}
+            selected={code == @current}
+            class={@coloured && ValueFormat.enum_class(code)}
+          >
+            {label}
+          </option>
+        </select>
+      </span>
       <.feedback id={@id <> "-feedback"} draft={%{error: nil}} write={@write} />
     </form>
     """

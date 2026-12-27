@@ -391,14 +391,17 @@ html:fullscreen:has(.sv-page) #app-top-bar {
     minmax(min(100%, max(var(--sv-grid-min, 26rem), var(--sv-col, 0px))), 1fr)
   );
 }
-/* a grid directly in another is part of it: its panels are placed with the rest */
-.sv-grid > .sv-grid {
-  display: contents;
-}
 /* one panel left over in the last row takes all of it */
 [data-sv-columns="2"] .sv-grid > :last-child:nth-child(2n + 3),
 [data-sv-columns="3"] .sv-grid > :last-child:nth-child(3n + 4) {
   grid-column: 1 / -1;
+}
+/* a choice in the colour of its member, also while it is disabled */
+.sv-coloured > select,
+.sv-coloured > select:disabled {
+  background-color: transparent;
+  border-color: inherit;
+  color: inherit;
 }
 .sv-stack,
 .sv-panel,

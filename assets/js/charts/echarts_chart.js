@@ -287,6 +287,8 @@ export const EChartsChart = {
     this._sized = this.el.clientWidth > 0;
     const current = fresh ? {} : this._chart.getOption() || {};
     const shown = !fresh && this._windowFetch ? this._visibleWindow() : null;
+    // a live chart has all of its data: the part of it on screen
+    const part = !this._windowFetch && (current.dataZoom || [])[0];
     // a system view's plot spans its session, not only its readings
     // (in the history view too, ./interval.mjs)
     const full = (this._cursorOn() && this._cursorBounds()) || this._intervalBounds() || this._overviewExtent();
@@ -314,6 +316,11 @@ export const EChartsChart = {
       // the same window again: nothing for the session bar to hear of
       this._ownInterval(() =>
         this._chart.dispatchAction({ type: "dataZoom", startValue: shown[0], endValue: shown[1] }),
+      );
+    }
+    if (part && (part.start > 0 || part.end < 100)) {
+      this._ownInterval(() =>
+        this._chart.dispatchAction({ type: "dataZoom", start: part.start, end: part.end }),
       );
     }
     this._bindHeatTooltip();

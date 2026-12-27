@@ -72,6 +72,42 @@ test("a page that is too high in any number of columns is shown smaller", () => 
 test("values that take a line more and less do not move the panels", () => {
   const was = { columns: 3, scale: 1, grow: 1 };
   assert.equal(bestLayout(panels(4, 5), 545, true, was).columns, 3);
-  assert.equal(bestLayout(panels(4, 5), 560, true, was).columns, 2);
+  assert.equal(bestLayout(panels(4, 5), 565, true, was).columns, 2);
   assert.equal(bestLayout(panels(4, 5), 545).columns, 2);
+});
+
+test("a scale that fits between the coarse steps is found before a page scrolls", () => {
+  // panels of 26rem in a window of 915 px: at some scales one row less
+  const heights = [150, 150, 150, 500, 500, 150];
+  const heightAt = (scale) => {
+    const columns = Math.max(1, Math.floor((915 / scale + 12) / (416 + 12)));
+    let sum = -12;
+    for (let i = 0; i < heights.length; i += columns) sum += Math.max(...heights.slice(i, i + columns)) + 12;
+    return sum * scale;
+  };
+  const found = bestScale(heightAt, 360);
+  assert.equal(found.fits, true);
+  assert.ok(heightAt(found.scale) <= 362);
+});
+
+test("a value that takes a line more and less does not move the page", () => {
+  // between the natural size and a smaller one
+  let was = null;
+  const scales = [600, 612, 600, 612, 600].map((height) => {
+    was = bestLayout(({ scale, columns }) => (columns ? 900 : height) * scale, 600, true, was);
+    return was.scale;
+  });
+  assert.deepEqual(scales.slice(1), Array(4).fill(scales[1]));
+
+  // and between two and three columns
+  was = null;
+  const columns = [585, 605, 585, 605, 585].map((height) => {
+    was = bestLayout(({ columns }) => (columns === 2 ? height : 400), 600, true, was);
+    return was.columns;
+  });
+  assert.deepEqual(columns.slice(1), Array(4).fill(3));
+
+  // with room for more than a line it goes back
+  was = bestLayout(({ columns }) => (columns === 2 ? 560 : 400), 600, true, was);
+  assert.equal(was.columns, 2);
 });
