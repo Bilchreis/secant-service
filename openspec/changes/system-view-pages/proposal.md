@@ -6,7 +6,7 @@ With `fit-system-views` the drawing of a setup fills the screen, and everything 
 
 ## What Changes
 
-- A view MAY be split into **pages**, for example *Overview | Gas routing | MFC groups | Reactor | Sample changer*. The header shows them as tabs, and one is on screen at a time.
+- A view MAY be split into **pages**, for example *Overview | MFC groups | Reactor | Sample changer*. The header shows them as tabs, and one is on screen at a time.
 - A tab has a **warning mark** while a module the page is about reports a warning or an error, so a fault is seen from any page.
 - **No page scrolls**, nor does a view without pages. The service lays out what is higher than the window wider and shows it smaller until it fits, down to 50 %; below that it scrolls below the header. The switch between Fit and 100 % is there for it too. Panels in secant-systems use the width first, so that on a WQHD screen all of them have their natural size.
 - The page is in the **address**, so it can be linked, and back and forward go through the pages. It works the same in the historical view, and the links between the two keep the page.

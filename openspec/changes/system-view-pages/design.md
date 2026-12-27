@@ -78,7 +78,7 @@ The rule that shows the Fit switch asks about the page on screen.
 
 ### Definitions
 
-- Abstraction layer: *Overview* (drawing, and the mark for the gas analysis, whose plots are in it), *Gas routing*, *MFC groups* (with the calibration, which calibrates their MFCs), *Reactor*, *Sample changer*.
+- Abstraction layer: *Overview* (drawing, in which the modes of the gas operation are set, and the marks for them and for the gas analysis, whose plots are in it), *MFC groups* (with the calibration, which calibrates their MFCs), *Reactor*, *Sample changer*.
 - Hardware layer: *Overview*, *Gas analysis*, *Reactor*, *Gas dosing*, *Sample changer*.
 - Battery hotel slot: *Cell* (queue, drawing, voltammogram), *Pressure and temperature*.
 

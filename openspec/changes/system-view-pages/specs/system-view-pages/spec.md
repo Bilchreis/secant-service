@@ -10,7 +10,7 @@ Splits a system view into pages, so that what does not fit next to the drawing i
 A view MAY give an ordered list of pages, each with a key, a title and a body, and MAY name for each the roles it is about. One page SHALL be on screen at a time, the first by default, in the live and in the historical view. Where one page is left (Pages of absent parts), there SHALL be no tabs. A view that gives a body SHALL look and work as before.
 
 #### Scenario: Opening a view with pages
-- **WHEN** the live view of `abstraction_layer` opens, whose view gives the pages Overview, Gas routing and MFC groups
+- **WHEN** the live view of `abstraction_layer` opens, whose view gives the pages Overview, MFC groups and Reactor
 - **THEN** Overview is on screen, and the header has a tab for each of the three, with Overview marked as current
 
 #### Scenario: View with a body
