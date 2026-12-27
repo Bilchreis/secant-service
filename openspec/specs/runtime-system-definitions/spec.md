@@ -54,6 +54,14 @@ While the service runs, a change to the directory (a file added, changed or remo
 - **WHEN** a file defining a new system definition is added to the directory
 - **THEN** after the load that follows, modules bound to that system match it
 
+#### Scenario: Function added to a shared module
+- **WHEN** a module of the directory gains a function, and another file is changed to import it, in one change
+- **THEN** the load that follows succeeds and both changes are in effect
+
+#### Scenario: Shared macro changed
+- **WHEN** only the file defining a macro changes, and a card in another file uses that macro
+- **THEN** after the load that follows the card uses the new macro
+
 #### Scenario: Recording during a reload
 - **WHEN** the directory is reloaded while a node is being recorded
 - **THEN** the node stays connected and no reading is lost

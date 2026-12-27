@@ -106,6 +106,12 @@ is available on request:
 
     bin/secant_service rpc 'IO.inspect(SecantServiceWeb.Systems.Loader.status())'
 
+The files are compiled one after the other where one refers to another's
+modules, so a function, macro or struct added to a shared module can be used
+by other files in the same change. References that the source does not name,
+such as a computed module name, are not seen: a file using one while it
+compiles may get the previous version until the next load.
+
 A card body that raises while rendering breaks the dashboard of the nodes
 bound to that system until the file is fixed or removed; that is picked up
 within seconds like any change.
