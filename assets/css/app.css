@@ -416,6 +416,22 @@ html:fullscreen:has(.sv-page) #app-top-bar {
 .sv-stack > :last-child {
   flex-grow: 1;
 }
+/* content that can grow and scrolls by itself (SystemView.Layout.sv_scroll) */
+.sv-scroll {
+  max-height: var(--sv-scroll-h, 24rem);
+  overflow: auto;
+}
+/* inside, as the edge would cut it off */
+.sv-scroll:focus-visible,
+.sv-scroll:not(.sv-scroll-divided) :focus-visible {
+  outline-offset: -2px;
+}
+/* between lines, with room for the outlines of its fields */
+.sv-scroll-divided {
+  margin-inline: -0.25rem;
+  padding: 0.5rem 0.25rem;
+  border-block: 1px solid var(--color-line);
+}
 .sv-tabs {
   display: flex;
   gap: 0.25rem;

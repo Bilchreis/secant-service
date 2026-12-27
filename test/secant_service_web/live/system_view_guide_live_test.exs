@@ -3,7 +3,8 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
   The complete examples of `guides/system-views.md` for setups that vary,
   compiled from the guide's text and shown on the pages: a hotel whose slot
   needs a potentiostat, expects a temperature control and may have a pressure
-  sensor, spread over the nodes that provide them.
+  sensor, spread over the nodes that provide them. The first example is
+  rendered by itself.
   """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
@@ -22,7 +23,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
     # the fenced blocks that are whole definitions
     modules =
       for [_, code] <- Regex.scan(~r/^```elixir\n(defmodule .*?)^```$/ms, File.read!(@guide)),
-          code =~ ~r/^defmodule HZB\.Systems\.(BatterySlot|BatteryHotel) do/,
+          code =~ ~r/^defmodule HZB\.Systems\.(PowerSupply|BatterySlot|BatteryHotel) do/,
           {module, _bytecode} <-
             code |> String.replace("HZB.Systems.", @namespace <> ".") |> Code.compile_string(),
           do: module
@@ -34,7 +35,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
       end
     end)
 
-    assert length(modules) == 2
+    assert length(modules) == 3
     {:ok, modules: modules}
   end
 

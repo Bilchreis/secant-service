@@ -16,7 +16,8 @@ defmodule SecantServiceWeb.SystemView do
     * `commands`: `%{role_path => [command]}`, the commands the body may run.
     * `body`: a 1-arity function component. Its only assign is `sys`, a
       `SecantServiceWeb.SystemView.Context`; build it from the widgets in
-      `SecantServiceWeb.SystemView.Widgets`.
+      `SecantServiceWeb.SystemView.Widgets` and lay it out with
+      `SecantServiceWeb.SystemView.Layout`.
     * `pages`: instead of a body, a list of pages that the header has tabs
       for, one of them on screen.
 
