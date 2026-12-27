@@ -1009,7 +1009,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           aria-label={name(@label, @role_path, @path, @param)}
           class={["select select-sm", @coloured && "font-mono font-medium"]}
           phx-hook={@confirm && "ConfirmChoice"}
-          data-confirm={@confirm}
+          data-question={@confirm}
           title={@blocked}
           data-offline={@offline}
           disabled={not @enabled or match?({:pending, _}, @write)}
