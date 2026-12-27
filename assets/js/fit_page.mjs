@@ -3,14 +3,10 @@
 // smaller cannot be read: such a page scrolls
 export const LEAST = 0.5;
 const COARSE = 5;
-// a scale is kept while the largest possible one is hardly larger, so that a
-// value that takes a line more and less does not make the page pulse
-const KEEP = 0.03;
 // a drawing fitted by CSS is a rounded pixel off
 const TOLERANCE = 2;
-// back to the natural size, to fewer columns than so far or to higher plots
-// only with room for a line to spare: values must not move the page back and
-// forth
+// larger, in fewer columns or with higher plots than so far only with room for
+// a line to spare: values must not move the page back and forth
 const SPARE = 24;
 
 /**
@@ -22,28 +18,28 @@ const SPARE = 24;
  * whether it fits at `scale`. Without `shrink` the scale is 1.
  */
 export function bestScale(heightAt, room, shrink = true, was = 1) {
-  const fitsAt = (scale) => heightAt(scale) <= room + TOLERANCE;
-  if (heightAt(1) <= room + (shrink && was < 1 ? -SPARE : TOLERANCE)) return { scale: 1, tall: false, fits: true };
+  const fitsAt = (scale, spare = -TOLERANCE) => heightAt(scale) <= room - spare;
+  const kept = shrink && was < 1 && fitsAt(was);
+  const spare = kept ? SPARE : -TOLERANCE;
+  if (fitsAt(1, spare)) return { scale: 1, tall: false, fits: true };
   if (!shrink) return { scale: 1, tall: true, fits: false };
 
-  // from the top, as one that fits may have some below it that do not: coarse,
-  // then the steps that were passed over, all of them before a page scrolls;
   // whole percents, as sums are not exact
-  let percent = 100;
-  do percent -= COARSE;
-  while (percent > LEAST * 100 && !fitsAt(percent / 100));
-  if (percent === LEAST * 100 && !fitsAt(LEAST)) {
+  const least = Math.round((kept ? was : LEAST) * 100);
+  const fits = (percent) => fitsAt(percent / 100, spare);
+  // from the top, as one that fits may have some below it that do not: coarse,
+  // then the steps that were passed over, all of them before a page scrolls
+  let percent = 100 - COARSE;
+  while (percent > least && !fits(percent)) percent -= COARSE;
+  if (percent <= least) {
     percent = 99;
-    while (percent > LEAST * 100 && !fitsAt(percent / 100)) percent -= 1;
-    const scale = percent / 100;
-    return { scale, tall: true, fits: scale > LEAST };
+    while (percent > least && !fits(percent)) percent -= 1;
+  } else {
+    const passed = percent + COARSE;
+    while (percent + 1 < passed && fits(percent + 1)) percent += 1;
   }
-  const passed = percent + COARSE;
-  while (percent + 1 < passed && fitsAt((percent + 1) / 100)) percent += 1;
-
-  const scale = percent / 100;
-  const keep = was < scale && scale - was < KEEP && fitsAt(was);
-  return { scale: keep ? was : scale, tall: true, fits: true };
+  if (percent <= least) return { scale: least / 100, tall: true, fits: kept || fitsAt(LEAST) };
+  return { scale: percent / 100, tall: true, fits: true };
 }
 
 // columns of the panels, fewer first, and how high plots are: up to three
@@ -52,7 +48,6 @@ const COLUMNS = [2, 3, 4, 5, 6];
 const LOWEST = 0.85;
 const GROW = 3;
 const GROW_STEP = 0.05;
-const GROW_KEEP = 0.1;
 
 /**
  * The layout of a page in `room` pixels: `{columns, scale, grow, tall, fits}`.
@@ -80,17 +75,16 @@ export function bestLayout(heightAt, room, shrink = true, was = null) {
   // without plots nothing grows
   const highest = at({ ...layout, grow: GROW });
   if (highest <= at(layout)) return { ...layout, grow: 1 };
-  if (highest <= room) return { ...layout, grow: GROW };
+  const kept = was && was.columns === columns && was.scale === scale && at({ ...layout, grow: was.grow }) <= room;
+  const limit = kept ? room - SPARE : room;
+  if (highest <= limit) return { ...layout, grow: GROW };
   let low = 0;
   let high = Math.round((GROW - least) / GROW_STEP);
   const grown = (steps) => Math.round((least + steps * GROW_STEP) * 100) / 100;
   while (high - low > 1) {
     const middle = Math.floor((low + high) / 2);
-    if (at({ ...layout, grow: grown(middle) }) <= room) low = middle;
+    if (at({ ...layout, grow: grown(middle) }) <= limit) low = middle;
     else high = middle;
   }
-  const grow = grown(low);
-  const same = was && was.columns === columns && was.scale === scale;
-  const keep = same && was.grow < grow && grow - was.grow < GROW_KEEP;
-  return { ...layout, grow: keep ? was.grow : grow };
+  return { ...layout, grow: kept ? Math.max(was.grow, grown(low)) : grown(low) };
 }

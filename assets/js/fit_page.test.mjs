@@ -29,7 +29,8 @@ test("at 100 % it is only said to be too high", () => {
 
 test("a scale is kept while a larger one gains little, and left when it does not fit", () => {
   assert.equal(bestScale(fixed(1000), 800, true, 0.78).scale, 0.78);
-  assert.equal(bestScale(fixed(1000), 800, true, 0.7).scale, 0.8);
+  // with a line to spare
+  assert.equal(bestScale(fixed(1000), 800, true, 0.7).scale, 0.77);
   assert.equal(bestScale(fixed(1000), 800, true, 0.82).scale, 0.8);
 });
 
@@ -98,6 +99,17 @@ test("a value that takes a line more and less does not move the page", () => {
     return was.scale;
   });
   assert.deepEqual(scales.slice(1), Array(4).fill(scales[1]));
+
+  // between two smaller ones
+  const settles = (heights, layoutAt, key) => {
+    let last = null;
+    const found = heights.map((height) => (last = bestLayout(layoutAt(height), 600, true, last))[key]);
+    assert.deepEqual(found.slice(1), Array(found.length - 1).fill(found[1]));
+  };
+  settles([620, 640, 620, 640, 620], (height) => ({ scale, columns }) => (columns ? 900 : height) * scale, "scale");
+  settles([1190, 1210, 1190, 1210], (height) => ({ scale, columns }) => (columns ? 9000 : height) * scale, "scale");
+  // and between two heights of a plot
+  settles([380, 400, 380, 400, 380], (height) => ({ grow }) => height + 200 * grow, "grow");
 
   // and between two and three columns
   was = null;
