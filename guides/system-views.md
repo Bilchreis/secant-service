@@ -41,6 +41,7 @@ defmodule HZB.Systems.PowerSupply do
   @behaviour SecantServiceWeb.SystemDefinition
   use Phoenix.Component
 
+  import SecantServiceWeb.SystemView.Layout
   import SecantServiceWeb.SystemView.Widgets
 
   def system, do: "PowerSupply"
@@ -58,16 +59,20 @@ defmodule HZB.Systems.PowerSupply do
 
   def body(assigns) do
     ~H"""
-    <div class="grid gap-4 md:grid-cols-2">
-      <div class="flex flex-col gap-2">
-        <.sv_status sys={@sys} role="current" />
+    <.sv_grid>
+      <.sv_panel title="Current">
+        <:actions>
+          <.sv_status sys={@sys} role="current" />
+          <.sv_command sys={@sys} role="current" command="stop" />
+        </:actions>
         <span class="text-2xl"><.sv_value sys={@sys} role="current" param="value" /></span>
         <.sv_input sys={@sys} role="current" param="target" label="Set current" />
         <span>Voltage: <.sv_value sys={@sys} role="voltage" param="value" /></span>
-        <.sv_command sys={@sys} role="current" command="stop" />
-      </div>
-      <.sv_plot sys={@sys} role="current" />
-    </div>
+      </.sv_panel>
+      <.sv_panel title="Last readings">
+        <.sv_plot sys={@sys} role="current" />
+      </.sv_panel>
+    </.sv_grid>
     """
   end
 end
@@ -77,6 +82,11 @@ Put the file in the definitions directory (`SECANT_SYSTEMS_DIR`); within a
 few seconds every `PowerSupply:0` system opens in this view, and open pages
 pick up later edits by themselves. `test/fixtures/systems_sample` in the
 repository holds complete examples.
+
+The widgets show and set values. `SecantServiceWeb.SystemView.Layout` lays them
+out, so that the page fits the window: see
+[Fitting the window](#fitting-the-window) and the
+[checklist](#designing-a-view) for a view that looks like the others.
 
 ### What the declarations mean
 
@@ -358,34 +368,59 @@ size. On a phone the document scrolls.
 A page that has room to spare fills it: its panels are in as few columns as
 fit, and the height that is left goes to the plots, by the same factor for all.
 The panels of a row are equally high; one with less in it is empty at the bottom.
-A definition has to use the service's classes for that:
+A definition uses the components of `SecantServiceWeb.SystemView.Layout` for
+that:
 
 ```elixir
-<div class="sv-grid" style="--sv-grid-min: 26rem">
-  <section class="sv-panel">
-    <h3>Heating</h3>
-    <div class="sv-panel-body">
-      <.sv_plot sys={@sys} role="heating.temperature" height={200} />
-    </div>
-  </section>
-  <div class="sv-stack">…</div>
-</div>
+<.sv_grid min="26rem">
+  <.sv_panel title="Heating">
+    <:actions><.sv_status sys={@sys} role="heating.temperature" /></:actions>
+    <.sv_plot sys={@sys} role="heating.temperature" height={200} />
+  </.sv_panel>
+  <.sv_stack>
+    <.sv_panel title="Inlet">…</.sv_panel>
+    <.sv_panel title="Concentrations">
+      <.sv_scroll height="16rem" label="Concentrations">
+        <table class="table">…</table>
+      </.sv_scroll>
+    </.sv_panel>
+  </.sv_stack>
+</.sv_grid>
 ```
 
-- `sv-grid` places its children in columns of at least `--sv-grid-min`. Put
-  all panels of a page directly in one grid, so that they share its rows.
-- `sv-panel` is a panel, with what follows its heading in `sv-panel-body`.
-- `sv-stack` has several panels on top of each other in one column.
+- `sv_grid` places its children in columns of at least `min`. Put all panels of
+  a page directly in one grid, so that they share its rows.
+- `sv_panel` is a titled panel, with `actions` beside the title.
+- `sv_stack` has several panels on top of each other in one column.
+- `sv_scroll` is for what can grow, such as a queue, a table or a form that the
+  node describes: above `height` it scrolls by itself, where it would make the
+  whole page smaller. Give it a `label` if there is no field or button in it, so
+  that it can be scrolled with the keyboard, and `divided` for a form, with the
+  buttons after it.
 - `height` of a plot is what it asks for: it gets between 85 % and three times
   that. A plot in a drawing keeps it.
 
-For text that can be read on a laptop too:
+A definition with a panel of its own can use the classes the components have:
+`sv-grid` with the style `--sv-grid-min`, `sv-panel` with what follows its
+heading in `sv-panel-body`, and `sv-stack`.
 
-- Do not use breakpoints (`lg:grid-cols-3`): they see the window, not the
-  width a page is laid out at.
-- Give a list that can grow, such as a queue, a `max-height` and let it scroll
-  by itself. Otherwise each entry makes the whole page smaller.
-- Put what still needs less than about 70 % on pages of their own.
+### Designing a view
+
+So that a view works like the others, on a laptop too:
+
+1. Put what one looks at first on the overview, a drawing where there is one.
+   Give the parts of the setup [pages](#pages) of their own, and also what still
+   needs less than about 70 % to fit.
+2. Put what can grow into `sv_scroll`, and buttons that must stay in sight
+   outside of it.
+3. Give plots that are to be compared the same `height`, and rows above them that
+   stay on one line. They are then drawn equally high, side by side.
+4. Use `coloured` on an `sv_choice` where colour helps to recognise a value, for
+   example a gas.
+5. Reuse the [panel of a part](#panels-of-subsystems) in every system that
+   contains it, so that it looks the same everywhere.
+6. Do not use breakpoints (`lg:grid-cols-3`): they see the window, not the width
+   a page is laid out at.
 
 ## Pages
 
