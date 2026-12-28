@@ -88,6 +88,121 @@ defmodule SecantServiceWeb.Systems.BuildTest do
       assert module.f() == 2
     end
 
+    test "a reload compiles a file against the new version of the modules it uses",
+         %{tmp_dir: dir} do
+      shared = unique_module("Shared")
+      user = unique_module("User")
+
+      # the shared file compiles slower than the one that uses it
+      shared_source = fn value, more ->
+        """
+        defmodule #{inspect(shared)} do
+          Process.sleep(200)
+          defstruct [:v#{value}]
+          defmacro m, do: #{value}
+          #{more}
+        end
+        """
+      end
+
+      user_source = fn value, import, call ->
+        """
+        defmodule #{inspect(user)} do
+          require #{inspect(shared)}, as: S
+          import S, only: #{inspect(import)}
+          def f, do: {S.m(), #{call}}
+          def struct, do: %S{v#{value}: 1}
+        end
+        """
+      end
+
+      write(dir, "a_user.ex", user_source.(1, [m: 0], "m()"))
+      write(dir, "shared.ex", shared_source.(1, ""))
+      assert {:ok, _} = load(dir)
+      assert user.f() == {1, 1}
+
+      write(dir, "a_user.ex", user_source.(2, [added: 0], "added()"))
+      write(dir, "shared.ex", shared_source.(2, "def added, do: :added"))
+      assert {:ok, %{warnings: []}} = load(dir)
+      assert user.f() == {2, :added}
+      assert Map.has_key?(user.struct(), :v2)
+
+      # only the macro changes: the file using it does not
+      write(
+        dir,
+        "shared.ex",
+        String.replace(shared_source.(2, "def added, do: :added"), "m, do: 2", "m, do: 3")
+      )
+
+      assert {:ok, %{warnings: []}} = load(dir)
+      assert user.f() == {3, :added}
+    end
+
+    test "a reload expands macros anew, however the file names their module", %{tmp_dir: dir} do
+      root = unique_module("Root")
+      helpers = Module.concat(root, Helpers)
+
+      # slower than the file that uses it, which it names too
+      helpers_source = fn value ->
+        """
+        defmodule #{inspect(helpers)} do
+          Process.sleep(200)
+          @spec f(#{inspect(root)}.t()) :: #{inspect(root)}.t()
+          @users [#{inspect(root)}]
+          def users, do: @users
+          def f(t), do: t
+          defmacro m, do: #{value}
+        end
+        """
+      end
+
+      for directives <- [
+            "require #{inspect(helpers)}, as: H",
+            "alias __MODULE__, as: Root\nrequire Root.Helpers, as: H",
+            "alias __MODULE__.{Helpers}\nrequire Helpers, as: H",
+            "require Elixir.#{inspect(helpers)}, as: H"
+          ] do
+        write(dir, "a_root.ex", """
+        defmodule #{inspect(root)} do
+          @type t :: integer()
+          #{directives}
+          def value, do: H.m()
+        end
+        """)
+
+        for value <- [1, 2] do
+          write(dir, "helpers.ex", helpers_source.(value))
+          assert {:ok, _} = load(dir)
+          assert root.value() == value, directives
+        end
+      end
+    end
+
+    test "a reload runs the new version of a compile hook", %{tmp_dir: dir} do
+      card = unique_module("ACard")
+      shared = unique_module("Shared")
+
+      write(dir, "a_card.ex", """
+      defmodule #{inspect(card)} do
+        @before_compile #{inspect(shared)}
+      end
+      """)
+
+      for value <- [1, 2] do
+        write(dir, "shared.ex", """
+        defmodule #{inspect(shared)} do
+          Process.sleep(200)
+          @cards [#{inspect(card)}]
+          def cards, do: @cards
+          defmacro __before_compile__(_env), do: quote(do: def(value, do: #{value}))
+        end
+        """)
+
+        assert {:ok, _} = load(dir)
+        assert card.value() == value
+      end
+    end
+
     test "a missing directory is an error, an empty one a build of nothing", %{tmp_dir: dir} do
       assert {:error, [%{message: message}]} = load(Path.join(dir, "missing"))
       assert message =~ "does not exist"
