@@ -117,10 +117,20 @@ defmodule SecantServiceWeb.Systems.CompileOrderTest do
              source
     end
 
-    assert groups([
-             {"a.ex", [A], "defmodule A do\nrequire Z\ndef a, do: Z.m()\nend"},
-             {"z.ex", [Z], "defmodule Z do\n@cards [A]\ndef cards, do: @cards\nend"}
-           ]) == [["z.ex"], ["a.ex"]]
+    for source <- [
+          "require Z\ndef a, do: Z.m()",
+          "@before_compile Z",
+          "@before_compile {Z, :m}",
+          "@after_compile Z",
+          "@on_definition Z",
+          "@derive {Z, only: [:a]}\ndefstruct [:a]"
+        ] do
+      assert groups([
+               {"a.ex", [A], "defmodule A do\n#{source}\nend"},
+               {"z.ex", [Z], "defmodule Z do\n@cards [A]\ndef cards, do: @cards\nend"}
+             ]) == [["z.ex"], ["a.ex"]],
+             source
+    end
   end
 
   test "a circle of references for running only is compiled together" do

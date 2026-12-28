@@ -14,14 +14,17 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   The references are read from the sources: module names, with the file's
   aliases expanded, and those in `~H` templates. Files that refer to each
   other in a circle are ordered by the references that matter while compiling
-  (outside function bodies, or in an `import`, `require`, `use` or struct),
-  then by the latter alone: a module in an attribute may be nothing but a name.
+  (outside function bodies, or in an `import`, `require`, `use`, struct or a hook
+  like `@before_compile`), then by the latter alone: a module in an attribute may be nothing but a name.
   Where these form a circle too, the files are compiled together. References no
   source shows, such as computed module names, are not seen.
   """
 
   # what these name is not called to compile them
   @type_attributes [:spec, :type, :typep, :opaque, :callback, :macrocallback]
+
+  # the compiler calls what these name
+  @hook_attributes [:before_compile, :after_compile, :on_definition, :derive]
 
   @type source :: {file :: Path.t(), Macro.t(), [module()]}
 
@@ -227,12 +230,15 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
     end)
   end
 
-  # the directives and structs in `body`, which name modules it cannot do without
+  # the directives, compile hooks and structs in `body`, which name modules it cannot do without
   defp needed(body) do
     {_body, needed} =
       Macro.prewalk(body, [], fn
         {kind, _, [_ | _]} = node, needed when kind in [:import, :require, :use] ->
           {node, [node | needed]}
+
+        {:@, _, [{kind, _, [_ | _] = args}]} = node, needed when kind in @hook_attributes ->
+          {node, [args | needed]}
 
         {:%, _, [struct, _fields]} = node, needed ->
           {node, [struct | needed]}

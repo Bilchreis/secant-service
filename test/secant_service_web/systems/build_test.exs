@@ -178,6 +178,31 @@ defmodule SecantServiceWeb.Systems.BuildTest do
       end
     end
 
+    test "a reload runs the new version of a compile hook", %{tmp_dir: dir} do
+      card = unique_module("ACard")
+      shared = unique_module("Shared")
+
+      write(dir, "a_card.ex", """
+      defmodule #{inspect(card)} do
+        @before_compile #{inspect(shared)}
+      end
+      """)
+
+      for value <- [1, 2] do
+        write(dir, "shared.ex", """
+        defmodule #{inspect(shared)} do
+          Process.sleep(200)
+          @cards [#{inspect(card)}]
+          def cards, do: @cards
+          defmacro __before_compile__(_env), do: quote(do: def(value, do: #{value}))
+        end
+        """)
+
+        assert {:ok, _} = load(dir)
+        assert card.value() == value
+      end
+    end
+
     test "a missing directory is an error, an empty one a build of nothing", %{tmp_dir: dir} do
       assert {:error, [%{message: message}]} = load(Path.join(dir, "missing"))
       assert message =~ "does not exist"
