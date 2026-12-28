@@ -17,6 +17,7 @@ defmodule SecantServiceWeb.DashboardComponents do
   """
   use Phoenix.Component
 
+  alias SecantService.SecNodes.Module
   alias SecantService.Util
   alias SecantService.Visibility
 
@@ -100,6 +101,15 @@ defmodule SecantServiceWeb.DashboardComponents do
   """
   def folded?(module, status, selected?),
     do: Visibility.advanced?(module) and status not in [:warning, :error] and not selected?
+
+  @doc """
+  The `target` that the plot of a card shows beside the value, nil without one.
+  The plot is for everyone, so a target that is not is left out.
+  """
+  def plotted_target(module) do
+    target = Module.get_parameter(module, "target")
+    if target && not Visibility.advanced?(target), do: target
+  end
 
   @doc "A status code in words: `NOT_READY` is \"Not ready\"."
   def status_word(code) when code in [nil, ""], do: code

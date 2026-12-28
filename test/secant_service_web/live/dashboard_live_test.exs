@@ -865,4 +865,13 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   end
 
   defp escape(id), do: String.replace(id, ~r/([.:])/, "\\\\\\1")
+
+  test "the plot of a card leaves out a target that is for experts" do
+    module = fn visibility -> %{parameters: [%{name: "target", visibility: visibility}]} end
+    plotted = &SecantServiceWeb.DashboardComponents.plotted_target(module.(&1))
+
+    assert %{name: "target"} = plotted.(nil)
+    assert plotted.("expert") == nil
+    assert SecantServiceWeb.DashboardComponents.plotted_target(%{parameters: []}) == nil
+  end
 end
