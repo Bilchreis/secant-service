@@ -2043,17 +2043,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp value_title(shown, _text, offline, sys), do: title(shown, offline, sys)
 
   defp exact_title(value, info, text) when is_number(value) and is_binary(text) do
-    if parsed(text) != parsed(ValueFormat.number(value)), do: format(value, info)
+    exact = format(value, info)
+    if ValueFormat.closer?(exact, text, value), do: exact
   end
 
   defp exact_title(_value, _info, _text), do: nil
-
-  defp parsed(text) do
-    case Float.parse(text) do
-      {number, _unit} -> number
-      :error -> nil
-    end
-  end
 
   defp widget_freshness(sys, role, param, shown) do
     reads? = param in Map.get(sys.reads, role, [])

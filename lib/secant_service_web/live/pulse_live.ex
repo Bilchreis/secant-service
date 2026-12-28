@@ -21,7 +21,7 @@ defmodule SecantServiceWeb.PulseLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
-      for topic <- ~w(state_change secop_conn_state new_node),
+      for topic <- ~w(state_change secop_conn_state new_node descriptive_data_change),
           do: Phoenix.PubSub.subscribe(:secant_client_pubsub, topic)
 
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
@@ -54,10 +54,10 @@ defmodule SecantServiceWeb.PulseLive do
 
   def handle_info(_change, socket), do: {:noreply, socket}
 
-  # a connected node is recorded by its services, which can still be starting or
-  # have gone down; `Topics.node_services/0` says when they are there
+  # a connected node is recorded by the services of its session, which can still
+  # be starting or have gone down; `Topics.node_services/0` says when they are there
   defp recorded(%{state: :initialized, active: true} = node) do
-    if NodeSupervisor.services_running?(node.node_id),
+    if NodeSupervisor.running_uuid(node.node_id) == node.uuid,
       do: node,
       else: %{node | state: :connecting}
   end
@@ -80,7 +80,7 @@ defmodule SecantServiceWeb.PulseLive do
   @doc """
   What to say of the nodes with these client states:
   `%{level:, title:, text:, nodes:}`, with the nodes that need a look. Of
-  several nodes with the same equipment id it is enough that one is connected:
+  several nodes with the same equipment id it is enough that one is recorded:
   the others are earlier addresses of the same equipment.
   """
   @spec pulse([map()]) :: map()
@@ -90,7 +90,7 @@ defmodule SecantServiceWeb.PulseLive do
       |> Map.new(&{&1.node_id, &1})
       |> NodeGroups.from_nodes()
       |> NodeGroups.group(nil)
-      |> Enum.map(& &1.shown)
+      |> Enum.map(&(Enum.find(&1.members, fn node -> recording?(node) end) || &1.shown))
       |> Enum.sort_by(&NodeGroups.sort_name/1)
 
     away = Enum.filter(shown, &(&1.state in [:disconnected, :could_not_initialize]))
@@ -124,6 +124,8 @@ defmodule SecantServiceWeb.PulseLive do
         %{level: :steady, title: "All steady", text: "#{length(shown)} recording", nodes: []}
     end
   end
+
+  defp recording?(node), do: node.state == :initialized and node.active != false
 
   @impl true
   def render(assigns) do

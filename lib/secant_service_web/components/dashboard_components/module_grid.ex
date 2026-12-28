@@ -10,6 +10,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   alias SecantService.SecNodes.Module
   alias SecantService.Systems.Binding
   alias SecantService.Util
+  alias SecantService.Visibility
   alias SecantServiceWeb.Components.AcquisitionGoal
   alias SecantServiceWeb.Components.CommandDisplay
   alias SecantServiceWeb.Components.ModuleIndicator
@@ -404,7 +405,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         :if={@target_param}
         module={ParameterValueDisplay}
         id={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":target"}
-        class=""
+        class={if(Visibility.advanced?(@target_param), do: "sc-adv", else: "")}
         host={@node.host}
         port={@node.port}
         location="module_dash"

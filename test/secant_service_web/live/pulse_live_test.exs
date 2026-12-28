@@ -43,6 +43,17 @@ defmodule SecantServiceWeb.PulseLiveTest do
     assert %{level: :steady} = PulseLive.pulse([old, state_of(2, %{equipment_id: "cryo"})])
   end
 
+  test "one address that records is enough, whatever the others do" do
+    for {a, b} <- [{1, 2}, {2, 1}] do
+      nodes = [
+        state_of(a, %{active: false, equipment_id: "cryo"}),
+        state_of(b, %{equipment_id: "cryo"})
+      ]
+
+      assert %{level: :steady} = PulseLive.pulse(nodes)
+    end
+  end
+
   test "is on every page and follows the nodes", %{conn: conn} do
     assert html_response(get(conn, ~p"/browse"), 200) =~ "sc-pulse-dock"
 
@@ -62,7 +73,7 @@ defmodule SecantServiceWeb.PulseLiveTest do
     connect_node(node_id, raw_description("eq-pulse", %{"temp" => ["value"]}))
 
     {:ok, view, _html} = live_isolated(conn, PulseLive)
-    eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "1 recording") end)
+    eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "1 recording") end, 5_000)
 
     # its client goes on without them, and they are not started again soon
     interval = Application.fetch_env!(:secant_service, :node_retry_interval)
@@ -73,6 +84,18 @@ defmodule SecantServiceWeb.PulseLiveTest do
     eventually(fn -> has_element?(view, "#pulse[data-level=joining]", "1 of 1") end)
   end
 
+  test "is not steady while only the last session's services run", %{conn: conn} do
+    node_id = unique_node_id()
+    state = connect_node(node_id, raw_description("eq-pulse", %{"temp" => ["value"]}))
+
+    {:ok, view, _html} = live_isolated(conn, PulseLive)
+    eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "1 recording") end, 5_000)
+
+    SecantService.FakeNodeStatem.put_state(node_id, %{state | uuid: Ecto.UUID.generate()})
+    send(view.pid, :description_change)
+    eventually(fn -> has_element?(view, "#pulse[data-level=joining]", "1 of 1") end)
+  end
+
   test "is not steady while a node does not answer", %{conn: conn} do
     [answers, stalls] = for _ <- 1..2, do: unique_node_id()
 
@@ -80,7 +103,7 @@ defmodule SecantServiceWeb.PulseLiveTest do
         do: connect_node(node_id, raw_description("eq-#{n}", %{"temp" => ["value"]}))
 
     {:ok, view, _html} = live_isolated(conn, PulseLive)
-    eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "2 recording") end)
+    eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "2 recording") end, 5_000)
 
     SecantService.FakeNodeStatem.set_delay(stalls, 800)
     send(view.pid, :state_change)

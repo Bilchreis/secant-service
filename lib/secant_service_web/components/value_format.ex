@@ -96,11 +96,27 @@ defmodule SecantServiceWeb.ValueFormat do
   """
   def exact_title(raw, datainfo, shown) do
     text = short(raw, datainfo, :exact)
-    if without_zeros(text) != without_zeros(shown), do: text
+    if text != shown, do: text
   end
 
-  # "1.00 K" says no less than "1.0 K"
-  defp without_zeros(text), do: String.replace(text, ~r/\.0+(?!\d)|(\.\d*[1-9])0+(?!\d)/, "\\1")
+  # the reading as it is when no digits are missing there: "1.00 K" says no
+  # less than "1.0 K", and a node can ask for more decimals than `number/1` has
+  defp exact(val, datainfo) do
+    reading = reading(val, datainfo)
+    number = number(val)
+    if closer?(number, reading, val), do: number, else: reading
+  end
+
+  @doc "Whether the number at the start of `text` is closer to `val` than that of `other`."
+  def closer?(text, other, val) when is_number(val) do
+    case {Float.parse(text), Float.parse(other)} do
+      {{number, _}, {other, _}} -> abs(number - val) < abs(other - val)
+      {_, :error} -> true
+      _ -> false
+    end
+  end
+
+  def closer?(_text, _other, _val), do: false
 
   # Rotating colours for enum members, indexed by rem(code, 20). Neutral hues
   # come first and the status-like ones (green, yellow, orange, red) last, so
@@ -177,7 +193,7 @@ defmodule SecantServiceWeb.ValueFormat do
   def short(nil, _datainfo, _digits), do: "—"
 
   def short(raw, %{"type" => type} = datainfo, digits) when type in @numeric do
-    text = if digits == :exact, do: number(raw), else: reading(raw, datainfo)
+    text = if digits == :exact, do: exact(raw, datainfo), else: reading(raw, datainfo)
     String.trim("#{text} #{unit(datainfo)}")
   end
 

@@ -19,6 +19,13 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
   attr :class, :any, default: nil
 
   def module_rail(assigns) do
+    # these are always on screen, as an acquisition's card and its tiles
+    acquisition =
+      for module <- assigns.node.modules,
+          Acquisition.controller?(module),
+          into: Acquisition.channel_names(assigns.node.modules),
+          do: module.name
+
     assigns =
       assigns
       |> assign(:groups, group_modules(assigns.node.modules))
@@ -26,8 +33,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
         :folded,
         for(
           module <- assigns.node.modules,
-          # its card is always there
-          not Acquisition.controller?(module),
+          not MapSet.member?(acquisition, module.name),
           folded?(module, assigns.status_map[module.name], module.name == assigns.selected),
           into: MapSet.new(),
           do: module.name
@@ -53,6 +59,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
         id={"module-filter-#{@node.uuid}"}
         phx-hook=".ModuleFilter"
         phx-update="ignore"
+        data-folded={Enum.join(@folded, " ")}
         class="px-0.5 [column-span:all]"
       >
         <label class="input input-sm w-full border-line">
@@ -112,7 +119,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
                 .forEach((el) => show(el, true));
             window.addEventListener("secant:view-choice", this.filter);
           },
-          // a module that has an alarm now is no longer folded
+          // `data-folded` changed: a module that has an alarm now is shown
           updated() {
             this.filter();
           },
