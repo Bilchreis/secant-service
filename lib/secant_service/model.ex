@@ -38,7 +38,7 @@ defmodule SecantService.Model do
     |> assign(:values, model.values)
   end
 
-  @initial_state_timeout 500
+  @initial_state_timeout Application.compile_env(:secant_service, :client_state_timeout, 500)
   # Only waiting: nodes stuck in a handshake time out together, not in turns
   @state_concurrency 100
 

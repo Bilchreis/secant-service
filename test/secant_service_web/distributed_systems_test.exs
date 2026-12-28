@@ -186,7 +186,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     contributed_by([ctx.a, ctx.b])
 
     # longer than it waits
-    SecantService.FakeNodeStatem.set_delay(ctx.b, 700)
+    SecantService.FakeNodeStatem.set_delay(ctx.b, 400)
     restart()
     listed = contributed_by([ctx.a, ctx.b])
     assert Enum.map(listed.contributors, & &1.connected?) |> Enum.sort() == [false, true]

@@ -367,7 +367,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     |> assign_connections()
   end
 
-  @snapshot_timeout_ms 1_000
+  @snapshot_timeout_ms Application.compile_env(:secant_service, :snapshot_timeout, 1_000)
 
   # The values of the contributing sessions, `%{module_key => %{parameter =>
   # value}}`, and the uuids of those that did not answer in time: they are

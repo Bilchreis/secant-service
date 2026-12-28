@@ -208,7 +208,7 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     # once
     data_event = "xy-data-" <> id
     %{proxy: {ref, _topic, _}} = view
-    refute_receive {^ref, {:push_event, ^data_event, _}}, 600
+    refute_receive {^ref, {:push_event, ^data_event, _}}, 300
   end
 
   test "a thinned run gives the last point before the time once it stays" do
@@ -240,7 +240,7 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     # once for a time
     event = "xy-exact-" <> id
     %{proxy: {ref, _topic, _}} = view
-    refute_receive {^ref, {:push_event, ^event, _}}, 600
+    refute_receive {^ref, {:push_event, ^event, _}}, 300
   end
 
   test "a thinned window gives the last point before the time once it stays" do

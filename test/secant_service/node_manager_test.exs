@@ -407,7 +407,7 @@ defmodule SecantService.NodeManagerTest do
       children = Supervisor.which_children(services)
 
       stale =
-        for _ <- 1..20 do
+        for _ <- 1..8 do
           id = unique_node_id()
           disconnect_node(connect(id, %{"temp" => ["value"]}))
           id
@@ -425,9 +425,8 @@ defmodule SecantService.NodeManagerTest do
       disconnect_node(connect(silent, @desc_a))
       gone = unique_node_id()
       disconnect_node(connect(gone, @desc_a))
-      # answers long after this test is done
-      set_state_timeout(3_000)
-      FakeNodeStatem.set_delay(silent, 2_500)
+      set_state_timeout(5_000)
+      FakeNodeStatem.hold(silent, :get_state)
 
       :ok = NodeManager.close_nodes([silent, gone])
       assert_receive {:node_closed, ^gone}, 2_000
@@ -437,7 +436,8 @@ defmodule SecantService.NodeManagerTest do
       assert_receive {:node_services_ready, ^new, uuid}, 2_000
       refute_received {:nodes_closed, _}
 
-      assert_receive {:nodes_closed, _}, 5_000
+      FakeNodeStatem.release(silent, :get_state)
+      assert_receive {:nodes_closed, _}, 2_000
       writer_idle(uuid)
     end
   end

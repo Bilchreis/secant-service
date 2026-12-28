@@ -15,7 +15,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
   @moduletag timeout: 180_000
 
   @host ~c"127.0.0.1"
-  # The socket retries a lost connection every 500 ms
+  # The socket retries a lost connection every 100 ms
   @reconnect_timeout 60_000
 
   setup %{tmp_dir: tmp_dir} do
@@ -39,7 +39,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
         host: @host,
         port: tcp_port,
         manual: true,
-        reconnect_backoff: 500
+        reconnect_backoff: 100
       })
 
     uuid = wait_for_running_uuid(node_id, fn uuid -> uuid != nil end)
@@ -114,9 +114,9 @@ defmodule SecantService.E2E.NodeReconnectTest do
     refute Ash.get!(SecNode, ctx.uuid).state == :active
 
     # nothing connects to the address any more, though it answers again: the
-    # client tried every 500 ms before
+    # client tried every 100 ms before
     {:ok, listener} = :gen_tcp.listen(ctx.tcp_port, ip: {127, 0, 0, 1}, reuseaddr: true)
-    assert {:error, :timeout} = :gen_tcp.accept(listener, 3_000)
+    assert {:error, :timeout} = :gen_tcp.accept(listener, 1_000)
     :gen_tcp.close(listener)
 
     frappy = FrappyServer.start(ctx.tmp_dir, ctx.tcp_port, equipment_id: "cryo_before")
@@ -127,7 +127,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
         host: @host,
         port: ctx.tcp_port,
         manual: true,
-        reconnect_backoff: 500
+        reconnect_backoff: 100
       })
 
     uuid = wait_for_running_uuid(node_id, fn uuid -> uuid not in [nil, ctx.uuid] end)
@@ -145,7 +145,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
       SecantClient.NodeSupervisor.start_child(%{
         host: @host,
         port: dead_port,
-        reconnect_backoff: 500
+        reconnect_backoff: 100
       })
 
     on_exit(fn -> stop_client(dead_id) end)

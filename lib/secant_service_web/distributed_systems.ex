@@ -54,11 +54,11 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   @table __MODULE__
   @address "distributed"
-  @client_state_timeout_ms 500
+  @client_state_timeout_ms Application.compile_env(:secant_service, :client_state_timeout, 500)
   @db_retry_ms 5_000
   # for what is being stored when the service stops
   @db_stop_ms 2_000
-  @retry_ms 1_000
+  @retry_ms Application.compile_env(:secant_service, :distributed_system_read_retry, 1_000)
 
   @typedoc """
   A distributed system as listed: `rows` as `SystemNav.rows/2`, and `entry`

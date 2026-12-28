@@ -105,7 +105,7 @@ defmodule SecantServiceWeb.PulseLiveTest do
     {:ok, view, _html} = live_isolated(conn, PulseLive)
     eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "2 recording") end, 5_000)
 
-    SecantService.FakeNodeStatem.set_delay(stalls, 800)
+    SecantService.FakeNodeStatem.set_delay(stalls, 400)
     send(view.pid, :state_change)
     eventually(fn -> has_element?(view, "#pulse[data-level=joining]", "1 of 2") end)
 

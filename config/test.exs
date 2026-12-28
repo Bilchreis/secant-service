@@ -56,6 +56,20 @@ config :phoenix_live_view,
 # NodeValues batches changed values; publish quickly so tests need not wait
 config :secant_service, values_publish_interval: 10
 
+# How long pages and services wait for nodes that do not answer, and how soon
+# they ask again: tests stall nodes on purpose, and need not wait as long
+config :secant_service,
+  snapshot_timeout: 200,
+  client_state_timeout: 250,
+  distributed_system_read_retry: 100,
+  pulse_refresh_after: 30,
+  pulse_ask_again_after: 100,
+  xy_plot_settled: 150
+
+# Generating the ophyd class runs Python for every connected node; the test of
+# the transformer turns it on
+config :secant_service, generate_ophyd_class: false
+
 # Tests drive the loader of runtime system definitions directly: no scanning
 config :secant_service, systems_poll_ms: false
 

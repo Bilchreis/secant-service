@@ -14,8 +14,8 @@ defmodule SecantServiceWeb.PulseLive do
   alias SecantService.NodeSupervisor
   alias SecantService.Topics
 
-  @refresh_after_ms 300
-  @ask_again_after_ms 1_000
+  @refresh_after_ms Application.compile_env(:secant_service, :pulse_refresh_after, 300)
+  @ask_again_after_ms Application.compile_env(:secant_service, :pulse_ask_again_after, 1_000)
   @listed 4
 
   @impl true
