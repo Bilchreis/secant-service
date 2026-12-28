@@ -250,7 +250,9 @@ defmodule SecantService.MixProject do
         "credo --strict",
         "ash.codegen --check",
         "dialyzer",
-        "test"
+        "cmd node --test assets/js/*.test.mjs assets/js/charts/*.test.mjs",
+        # the tests, in parallel
+        "cmd test/partitions.sh"
       ],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["tailwind secant_service", "esbuild secant_service"],

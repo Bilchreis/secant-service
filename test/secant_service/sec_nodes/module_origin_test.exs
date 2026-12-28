@@ -18,12 +18,6 @@ defmodule SecantService.SecNodes.ModuleOriginTest do
     assert Module.origin(module) == %{equipment_id: "rack1", module: "cryo"}
   end
 
-  test "a frappy proxy without the property is not a proxy module" do
-    module = %{implementation: "frappy.proxy.Cryostat_", custom_properties: %{}}
-
-    assert Module.origin(module) == nil
-  end
-
   test "a malformed origin is not a proxy module" do
     for origin <- [
           "rack1:cryo",
@@ -37,6 +31,7 @@ defmodule SecantService.SecNodes.ModuleOriginTest do
     end
 
     assert Module.origin(module(nil)) == nil
+    assert Module.origin(module(%{})) == nil
   end
 
   test "the described property reaches the module's custom properties" do

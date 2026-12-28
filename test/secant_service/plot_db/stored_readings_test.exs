@@ -4,7 +4,7 @@ defmodule SecantService.PlotDB.StoredReadingsTest do
   reading, reading at a time and slider times, and the live plot's held
   setpoint and "any data" check.
   """
-  use SecantService.DataCase, async: true, group: :readings
+  use SecantService.DataCase, async: false
 
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.DTypes.ArrayLatest

@@ -1,6 +1,6 @@
 defmodule SecantService.SecNodes.SecopCheckTriggerTest do
   @moduledoc "The SECoP check runs in the background, after the node is stored."
-  use SecantService.DataCase, async: true
+  use SecantService.DataCase, async: false
   use Oban.Testing, repo: SecantService.Repo
 
   alias SecantService.{DescribeMessageTransformer, NodeFixtures, SecNodes}
@@ -51,13 +51,13 @@ defmodule SecantService.SecNodes.SecopCheckTriggerTest do
     end
 
     assert check_result(node) == nil
-    uuid = node.uuid
-    refute_received {:secop_check, ^uuid, _result}
+    refute_received {:secop_check, _uuid, _result}
 
     perform_job(RunSecopCheck, args(node), attempt: 5, max_attempts: 5)
 
     assert %{"result" => diags} = check_result(node)
     assert Enum.any?(diags, &(&1["message"] =~ "could not load repository YAML from http://"))
+    uuid = node.uuid
     assert_receive {:secop_check, ^uuid, %{"result" => _}}
   end
 end

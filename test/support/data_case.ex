@@ -6,10 +6,6 @@ defmodule SecantService.DataCase do
   It uses shared sandbox mode so that spawned processes
   (e.g. from Ash managed relationships or Oban) can
   access the same database connection.
-
-  Async tests that insert readings share `group: :readings`, so they do not
-  run at the same time: two of them creating chunks of the hypertable in
-  their open transactions deadlock.
   """
 
   use ExUnit.CaseTemplate

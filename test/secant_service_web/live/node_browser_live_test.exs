@@ -618,6 +618,8 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
       view |> element("#rail-potentiostat") |> render_click()
       assert_patch(view, page(node, [module: "potentiostat"] ++ query))
       assert attr(view, "#history-panel", "data-session-interval") == host
+      # its plot's query is not cut off by the next one
+      render_async(view, 2_000)
 
       render_click(view, "plot_parameter", %{"param" => "pollinterval"})
       assert attr(view, "#history-panel", "data-session-interval") == host

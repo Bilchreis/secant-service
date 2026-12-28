@@ -3,7 +3,8 @@ defmodule SecantService.PlotDB.TrendsTest do
   The thinned readings of several parameters over one stretch: the extremes
   of each bucket, the reading in force at its start, and what is left out.
   """
-  use SecantService.DataCase, async: true, group: :readings
+  # not async: creates chunks of the readings hypertable
+  use SecantService.DataCase, async: false
 
   alias SecantService.PlotDB.Trends
 

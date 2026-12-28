@@ -1,5 +1,7 @@
 defmodule SecantService.PlotDB.GapsTest do
-  use SecantService.DataCase, async: true, group: :readings
+  # inserts readings: hypertable chunk creation deadlocks with other tests
+  # inserting readings concurrently
+  use SecantService.DataCase, async: false
 
   alias SecantService.PlotDB
   alias SecantService.PlotDB.Gaps

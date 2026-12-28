@@ -104,15 +104,13 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     test "another node stuck in its handshake does not delay the mount", ctx do
       stuck = unique_node_id()
 
-      start_supervised!(%{
-        id: :stuck,
-        start:
-          {FakeNodeStatem, :start_link,
-           [{stuck, node_state(stuck, description(stuck)), [delay: 2_000]}]}
-      })
+      pid =
+        start_supervised!({FakeNodeStatem, {stuck, node_state(stuck, description(stuck)), []}})
 
-      {time, _view} = :timer.tc(fn -> open(ctx) end)
-      assert time < 1_500_000
+      :ok = :sys.suspend(pid)
+      open(ctx)
+      # it was not even asked
+      assert Process.info(pid, :message_queue_len) == {:message_queue_len, 0}
     end
   end
 
@@ -745,15 +743,14 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       view = open_gas(ctx)
       stuck = unique_node_id()
 
-      start_supervised!(%{
-        id: :stuck_writer,
-        start:
-          {FakeNodeStatem, :start_link,
-           [{stuck, node_state(stuck, description(stuck)), [delay: 2_000]}]}
-      })
+      pid =
+        start_supervised!({FakeNodeStatem, {stuck, node_state(stuck, description(stuck)), []}})
 
+      :ok = :sys.suspend(pid)
       write(view, "setpoint", "", "5")
       assert_receive {:fake_request, _, {:change, _, "setpoint", "5"}}, 2_000
+      # it was not even asked
+      assert Process.info(pid, :message_queue_len) == {:message_queue_len, 0}
     end
   end
 

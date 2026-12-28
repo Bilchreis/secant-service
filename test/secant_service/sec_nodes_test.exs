@@ -3,7 +3,7 @@ defmodule SecantService.SecNodesTest do
   The domain interface: browsing, favourites, trash and purge, and the
   storage counts of the archive lifecycle.
   """
-  use SecantService.DataCase, async: true, group: :readings
+  use SecantService.DataCase, async: false
 
   require Ash.Query
 
@@ -123,7 +123,7 @@ defmodule SecantService.SecNodesTest do
     :telemetry.attach(
       {__MODULE__, ref},
       [:secant_service, :repo, :query],
-      fn _event, _measurements, %{query: sql}, _ -> if self() == me, do: send(me, {ref, sql}) end,
+      fn _event, _measurements, %{query: sql}, _ -> send(me, {ref, sql}) end,
       nil
     )
 

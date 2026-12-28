@@ -7,7 +7,7 @@
 #
 # The output of a partition is shown when it is done.
 set -uo pipefail
-cd "$(dirname "$0")/.."
+cd "$(dirname "$0")/.." || exit 1
 
 partitions=4
 if [[ "${1:-}" =~ ^[1-9][0-9]*$ ]]; then partitions=$1; shift; fi

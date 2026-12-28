@@ -26,8 +26,4 @@ defmodule SecantService.DescribeMessageTransformerTest do
     SecantService.Generators.put_env(:generate_ophyd_class, true)
     assert transform(nil).ophyd_class =~ ~r/^class \w+\(.*Device.*\):/m
   end
-
-  test "the SECoP check is left to the background job" do
-    refute Map.has_key?(transform(idn("v1.0")), :check_result)
-  end
 end

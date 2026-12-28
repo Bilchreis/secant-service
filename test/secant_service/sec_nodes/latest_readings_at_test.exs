@@ -4,7 +4,9 @@ defmodule SecantService.SecNodes.LatestReadingsAtTest do
   or before it, with no lower bound, across chunk boundaries; and the
   sessions' spans and first readings the timeline is built from.
   """
-  use SecantService.DataCase, async: true, group: :readings
+  # not async: these readings create chunks of the readings hypertable,
+  # which deadlocks with another async test creating chunks at the same time
+  use SecantService.DataCase, async: false
 
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
@@ -94,9 +96,7 @@ defmodule SecantService.SecNodes.LatestReadingsAtTest do
       :telemetry.attach(
         handler,
         [:secant_service, :repo, :query],
-        fn _event, _measurements, _meta, _ ->
-          if self() == test_pid, do: send(test_pid, {ref, :query})
-        end,
+        fn _event, _measurements, _meta, _ -> send(test_pid, {ref, :query}) end,
         nil
       )
 

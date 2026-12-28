@@ -197,7 +197,7 @@ defmodule SecantService.NodeFixtures do
         if System.monotonic_time(:millisecond) > deadline do
           flunk("condition not met in time")
         else
-          Process.sleep(20)
+          Process.sleep(5)
           do_eventually(fun, deadline)
         end
     end

@@ -103,20 +103,16 @@ defmodule SecantService.Generators do
 
   @doc """
   Runs `fun` and returns `{result, query_count}` where `query_count` is the
-  number of Ecto repo queries executed during `fun`, by any process. With
-  `own: true` only those of the calling process count, as async tests need.
+  number of Ecto repo queries executed during `fun`.
   """
-  def count_queries(fun, opts \\ []) when is_function(fun, 0) do
-    only = if opts[:own], do: self()
+  def count_queries(fun) when is_function(fun, 0) do
     ref = make_ref()
     counter = :counters.new(1, [])
 
     :telemetry.attach(
       {__MODULE__, ref},
       [:secant_service, :repo, :query],
-      fn _event, _measurements, _metadata, _ ->
-        if only in [nil, self()], do: :counters.add(counter, 1, 1)
-      end,
+      fn _event, _measurements, _metadata, _ -> :counters.add(counter, 1, 1) end,
       nil
     )
 
