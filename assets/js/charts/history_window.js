@@ -260,6 +260,7 @@ export const HistoryWindow = {
         this._fetchWindow();
       };
       el.onkeydown = (e) => {
+        if (e.ctrlKey || e.metaKey || e.altKey) return;
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
         if (e.repeat) return;

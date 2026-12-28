@@ -1385,6 +1385,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
+  # there is no room for a text beside what is drawn: it goes into the name
+  defp rejection({:error, text}), do: ", not set: #{text}"
+  defp rejection(_write), do: ""
+
   defp outcome(%{error: error}, _write) when error not in [nil, ""], do: error
   defp outcome(_draft, {tag, text}) when tag in [:ok, :error], do: text
   defp outcome(_draft, _write), do: nil
@@ -1906,7 +1910,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-write={write_state(@write)}
       role={@enabled && "button"}
       tabindex={@enabled && "0"}
-      aria-label={@enabled && name(@label, @role_path, @path, @param)}
+      aria-label={@enabled && name(@label, @role_path, @path, @param) <> rejection(@write)}
       aria-pressed={@enabled && @on}
       aria-busy={match?({:pending, _}, @write) && "true"}
       class={["sv-svg-state group transition-colors", @enabled && "cursor-pointer", @class]}

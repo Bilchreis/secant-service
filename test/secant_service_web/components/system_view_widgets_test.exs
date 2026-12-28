@@ -1103,6 +1103,8 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       g = svg_state(sys(writes: %{target => {:error, "Rejected by node: nope"}}))
       assert LazyHTML.attribute(g, "data-write") == ["error"]
       assert g |> LazyHTML.query("title") |> LazyHTML.text() == "Rejected by node: nope"
+      assert [label] = LazyHTML.attribute(g, "aria-label")
+      assert label =~ "not set: Rejected by node: nope"
     end
   end
 
