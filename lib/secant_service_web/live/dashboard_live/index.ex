@@ -584,8 +584,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   def handle_info({:connect_timeout, _ref}, socket), do: {:noreply, socket}
 
+  # an error stays until it is closed: a failed command may have been missed
   def handle_info(:clear_flash, socket) do
-    {:noreply, socket |> assign(:flash_timer, nil) |> clear_flash()}
+    {:noreply, socket |> assign(:flash_timer, nil) |> clear_flash(:info)}
   end
 
   # The system definitions directory was loaded again: a node with systems
@@ -1106,6 +1107,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       value_update: data_report
     )
   end
+
+  defp put_timed_flash(socket, :error, message), do: put_flash(socket, :error, message)
 
   defp put_timed_flash(socket, type, message) do
     if ref = socket.assigns.flash_timer, do: Process.cancel_timer(ref)

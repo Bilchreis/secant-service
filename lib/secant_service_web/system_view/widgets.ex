@@ -58,6 +58,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   alias SecantService.Systems
   alias SecantService.ValuePath
   alias SecantServiceWeb.Components.ValueFreshness, as: ValueFreshnessComponent
+  alias SecantServiceWeb.DashboardComponents
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.History
   alias SecantServiceWeb.ValueFormat
@@ -730,6 +731,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     if state != nil and not offline?(sys, role), do: state
   end
 
+  # a status without a text has its code in words: never only a colour
+  defp status_text(status) do
+    case node_text(Map.get(status, :stat_string) || "") do
+      "" -> DashboardComponents.status_word(Map.get(status, :stat_code)) || ""
+      text -> text
+    end
+  end
+
   defp status_of(sys, role, param) do
     status = Map.get(sys.values, {role, param})
 
@@ -742,7 +751,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         {:error, node_text(cls) <> ": " <> node_text(msg)}
 
       match?(%{stat_color: _}, status) ->
-        {status.stat_color, node_text(Map.get(status, :stat_string) || "")}
+        {status.stat_color, status_text(status)}
 
       true ->
         {nil, "—"}
@@ -1088,6 +1097,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id <> "-arg"}
           value={@draft.text}
           placeholder="argument"
+          aria-label={"Argument of " <> (@label || command_label(@command))}
           title={@blocked}
           data-offline={@offline}
           disabled={not @enabled}
@@ -1359,6 +1369,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     <span
       :if={match?({tag, _} when tag in [:ok, :error], @write)}
       id={@id}
+      role="status"
       title={elem(@write, 1)}
       class={[
         "sv-feedback text-xs",

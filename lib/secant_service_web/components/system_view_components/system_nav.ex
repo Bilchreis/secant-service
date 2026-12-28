@@ -308,7 +308,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
           title={"#{node.address}, #{if(node.connected?, do: "connected", else: "disconnected")}"}
           data-contributor={node.equipment_id}
           data-connected={to_string(node.connected?)}
-          class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 font-mono transition-colors hover:bg-base-300"
+          class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 transition-colors hover:bg-base-300"
         >
           <span :if={node.connected?} class="size-2 rounded-full bg-st-idle-fill"></span>
           <%!-- the icon that marks this node's values in the view --%>
@@ -317,7 +317,8 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
             name="hero-signal-slash-micro"
             class="sv-offline-icon size-3"
           />
-          {node.equipment_id || node.address}
+          <.tech_name :if={node.equipment_id} name={node.equipment_id} />
+          <span :if={!node.equipment_id} class="font-mono">{node.address}</span>
         </.link>
         <.forget_node
           :if={@listed.known? and not node.connected?}

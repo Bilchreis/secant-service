@@ -407,6 +407,13 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
   end
 
+  test "an error stays until it is closed, a notice does not" do
+    socket = connecting_socket(%{flash: %{"error" => "stop failed", "info" => "go done"}})
+
+    {:noreply, socket} = Index.handle_info(:clear_flash, socket)
+    assert socket.assigns.flash == %{"error" => "stop failed"}
+  end
+
   test "a failed connect with no form on screen is reported in a flash" do
     socket = connecting_socket(%{show_connect_modal: false})
 

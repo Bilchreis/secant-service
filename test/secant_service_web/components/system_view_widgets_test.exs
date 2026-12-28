@@ -359,6 +359,19 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     assert text_of(d, "span span:last-child") == "ramping"
   end
 
+  test "a status without a text has its code in words" do
+    s = sys()
+    status = %{s.values[{"manifold", "status"}] | stat_string: "", stat_code: "NOT_READY"}
+
+    d =
+      doc(&Widgets.sv_status/1, %{
+        sys: put_in(s.values[{"manifold", "status"}], status),
+        role: "manifold"
+      })
+
+    assert text_of(d, "span span:last-child") == "Not ready"
+  end
+
   describe "writing widgets" do
     test "a choice offers the enum's members, the current one selected" do
       d = doc(&Widgets.sv_choice/1, %{sys: sys(), role: "manifold", param: "mode"})

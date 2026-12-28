@@ -350,6 +350,19 @@
   right: 0.75rem;
   bottom: 0.75rem;
 }
+/* what it said last may no longer be so: the page has lost the service */
+.sc-pulse-dock :is(.phx-client-error, .phx-server-error) {
+  .sc-pulse-text {
+    display: none;
+  }
+  .sc-pulse-lost {
+    display: block;
+  }
+  .sc-pulse-dot {
+    background: var(--color-spine-muted);
+    animation: none;
+  }
+}
 @media (max-width: 47.99rem) {
   /* so that it covers nothing at the end of the page */
   .sc-stage {
@@ -569,6 +582,10 @@ button.sc-chip:hover {
   .sc-beat,
   .loading {
     animation: none !important;
+  }
+  /* it times how long "Accepted" stays; the change itself is one step */
+  .sv-float-feedback .sv-accepted {
+    animation: sv-fade 4s step-end forwards !important;
   }
 }
 

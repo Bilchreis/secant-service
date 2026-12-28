@@ -235,8 +235,10 @@ export const HistoryWindow = {
     const el = document.getElementById(`resolution-${this.el.id}`);
     if (!el) return;
     el.onclick = null;
+    el.onkeydown = null;
     el.classList.remove("cursor-pointer", "text-st-error");
     el.removeAttribute("role");
+    el.removeAttribute("tabindex");
     if (!this._windowFetch || !this._resolution) {
       el.textContent = "";
       el.removeAttribute("title");
@@ -251,10 +253,16 @@ export const HistoryWindow = {
       el.textContent = "detail failed · retry";
       el.title = "The readings of the zoomed window could not be loaded. Click to try again.";
       el.setAttribute("role", "button");
+      el.setAttribute("tabindex", "0");
       el.classList.add("cursor-pointer", "text-st-error");
       el.onclick = () => {
         this._detailState = null;
         this._fetchWindow();
+      };
+      el.onkeydown = (e) => {
+        if (e.key !== "Enter" && e.key !== " ") return;
+        e.preventDefault();
+        el.onclick();
       };
       return;
     }

@@ -139,10 +139,14 @@ defmodule SecantServiceWeb.PulseLive do
         aria-label={"All equipment: " <> describe(@pulse)}
         class="flex items-center gap-2 rounded-xl bg-spine px-2.5 py-1.5 text-spine-content shadow-lg md:w-full md:flex-col md:gap-1.5 md:bg-white/8 md:px-1 md:py-2 md:text-center md:shadow-none"
       >
-        <span class={["size-2.5 shrink-0 rounded-full", dot(@pulse.level)]}></span>
+        <span class={["sc-pulse-dot size-2.5 shrink-0 rounded-full", dot(@pulse.level)]}></span>
         <span role="status" class="sc-pulse-text flex flex-col text-xs leading-tight">
           <span class="font-semibold">{@pulse.title}</span>
           <span class="text-[11px] text-spine-muted">{@pulse.text}</span>
+        </span>
+        <%!-- instead of the last state, while the page has lost the service --%>
+        <span role="status" class="sc-pulse-lost hidden text-xs leading-tight font-semibold">
+          Not connected
         </span>
       </.link>
       <div

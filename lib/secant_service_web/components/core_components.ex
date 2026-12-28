@@ -84,6 +84,7 @@ defmodule SecantServiceWeb.CoreComponents do
       id={@id}
       class="modal items-start justify-items-center overflow-y-auto pt-12 pb-8 sm:pt-16"
       data-show={to_string(@show)}
+      aria-labelledby={@title not in [nil, ""] && "#{@id}-title"}
       phx-mounted={JS.ignore_attributes("open")}
       phx-hook=".Modal"
     >
@@ -98,7 +99,7 @@ defmodule SecantServiceWeb.CoreComponents do
           <.icon name="hero-x-mark" class="size-4" />
         </button>
         <div :if={@title not in [nil, ""]} class="modal-header mb-4 pr-8">
-          <h3 class="text-lg font-bold">{@title}</h3>
+          <h3 id={"#{@id}-title"} class="text-lg font-bold">{@title}</h3>
         </div>
         {render_slot(@inner_block, @show)}
       </div>
@@ -137,7 +138,7 @@ defmodule SecantServiceWeb.CoreComponents do
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
       class={[
-        "fixed top-[calc(var(--app-bar-h,3.25rem)+0.5rem)] right-3 z-50 w-80 sm:w-96 rounded-box border bg-base-100 p-3.5 pr-9 text-base-content shadow-lg",
+        "pointer-events-auto relative rounded-box border bg-base-100 p-3.5 pr-9 text-base-content shadow-lg",
         @kind == :info && "border-st-idle/50",
         @kind == :error && "border-st-error/60"
       ]}
@@ -423,13 +424,6 @@ defmodule SecantServiceWeb.CoreComponents do
     else
       Gettext.dgettext(SecantServiceWeb.Gettext, "errors", msg, opts)
     end
-  end
-
-  @doc """
-  Translates the errors for a field from a keyword list of errors.
-  """
-  def translate_errors(errors, field) when is_list(errors) do
-    for {^field, {msg, opts}} <- errors, do: translate_error({msg, opts})
   end
 
   def table_opts do
