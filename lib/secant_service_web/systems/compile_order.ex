@@ -115,8 +115,8 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   defp names(ast) do
     {_ast, names} =
       Macro.prewalk(ast, [], fn
-        {{:., _, [{:__aliases__, _, base}, :{}]}, _, children} = node, names ->
-          {node, for({:__aliases__, _, parts} <- children, do: base ++ parts) ++ names}
+        {{:., _, [base, :{}]}, _, children} = node, names ->
+          {node, for({:__aliases__, _, parts} <- children, do: base(base) ++ parts) ++ names}
 
         {:__aliases__, _, parts} = node, names ->
           {node, [parts | names]}
@@ -144,6 +144,9 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   # Every full name `name` can stand for. Where in the file an alias holds is
   # not considered: one reference too many only costs a little waiting.
   defp expand(atom, _aliases) when is_atom(atom), do: [full(atom)]
+
+  # `Elixir.Org.A` is the full name, whatever `Org` is an alias of
+  defp expand([:"Elixir" | [_ | _] = parts], _aliases), do: [full(parts)]
 
   defp expand([first | rest] = parts, aliases) do
     {targets, others} = Enum.split_with(aliases, fn {as, _target} -> as == key(first) end)
@@ -180,8 +183,9 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
     Enum.uniq(own ++ aliases)
   end
 
-  defp targets({{:., _, [{:__aliases__, _, base}, :{}]}, _, children}, _options),
-    do: for({:__aliases__, _, parts} <- children, do: {key(List.last(parts)), base ++ parts})
+  defp targets({{:., _, [base, :{}]}, _, children}, _options),
+    do:
+      for({:__aliases__, _, parts} <- children, do: {key(List.last(parts)), base(base) ++ parts})
 
   defp targets({:__aliases__, _, parts}, options) do
     case options do
@@ -191,6 +195,10 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   end
 
   defp targets(_target, _options), do: []
+
+  # what comes before the braces of `alias Org.{A, B}`: a name or `__MODULE__`
+  defp base({:__aliases__, _, parts}), do: parts
+  defp base(module), do: [module]
 
   defp as({:__aliases__, _, [as]}), do: key(as)
   defp as(_none), do: nil

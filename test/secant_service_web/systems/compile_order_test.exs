@@ -50,6 +50,21 @@ defmodule SecantServiceWeb.Systems.CompileOrderTest do
            ]) == [["a/role.ex"], ["a.ex"]]
   end
 
+  test "a module of a group named relative to the file's own, or by its full name" do
+    for source <- [
+          "alias __MODULE__.{Z, Other}\nrequire Z",
+          "alias __MODULE__.{Z, Other}\ndef f, do: Z.f()",
+          "require Elixir.Org.A.Z, as: Z",
+          "alias Other.Org\nimport Elixir.Org.A.Z"
+        ] do
+      assert groups([
+               {"a.ex", [Org.A], "defmodule Org.A do\n#{source}\nend"},
+               {"z.ex", [Org.A.Z], "defmodule Org.A.Z do\nend"}
+             ]) == [["z.ex"], ["a.ex"]],
+             source
+    end
+  end
+
   test "an alias that expands to itself ends" do
     assert with_z("alias Z.Z\ndef f, do: Z.f()") == [["a.ex", "z.ex"]]
   end
