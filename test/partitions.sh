@@ -20,7 +20,7 @@ for arg in "$@"; do
   case "$arg" in
     --partitions | --partitions=*)
       echo "give the number of partitions as the first argument" >&2; exit 2 ;;
-    --only | --only=* | --failed | --stale | test/* | *.exs | *.exs:*)
+    --only | --only=* | --failed | --stale | test | test/* | ./* | /* | *.exs | *.exs:*)
       echo "$arg selects tests: use mix test" >&2; exit 2 ;;
   esac
 done

@@ -33,36 +33,39 @@ defmodule SecantService.AggregateHelpers do
   the test module is done.
   """
   def setup_aggregates(_context) do
-    jobs =
-      unboxed(fn ->
-        %{rows: rows} =
-          Repo.query!("""
-          SELECT j.job_id FROM timescaledb_information.jobs j
-          JOIN timescaledb_information.continuous_aggregates c
-            ON c.view_schema = j.hypertable_schema AND c.view_name = j.hypertable_name
-          WHERE j.scheduled
-          """)
+    # first, so that they run again whatever fails below; also those that a
+    # killed run left paused
+    jobs = unboxed(&policy_jobs/0)
+    on_exit(fn -> unboxed(fn -> schedule!(jobs, true) end) end)
 
-        jobs = List.flatten(rows)
-        Enum.each(jobs, &Repo.query!("SELECT (alter_job($1, scheduled => false)).job_id", [&1]))
-
-        Repo.query!("DELETE FROM sec_nodes WHERE equipment_id LIKE 'aggregates\\_%'")
-        Enum.each(AggregateViews.views(), &refresh!/1)
-        drop_chunks!()
-        jobs
-      end)
-
-    on_exit(fn ->
-      unboxed(fn ->
-        try do
-          drop_chunks!()
-        after
-          Enum.each(jobs, &Repo.query!("SELECT (alter_job($1, scheduled => true)).job_id", [&1]))
-        end
-      end)
+    unboxed(fn ->
+      schedule!(jobs, false)
+      Repo.query!("DELETE FROM sec_nodes WHERE equipment_id LIKE 'aggregates\\_%'")
+      Enum.each(AggregateViews.views(), &refresh!/1)
+      drop_chunks!()
     end)
 
+    # runs before the one above
+    on_exit(fn -> unboxed(&drop_chunks!/0) end)
     :ok
+  end
+
+  defp policy_jobs do
+    %{rows: rows} =
+      Repo.query!("""
+      SELECT j.job_id FROM timescaledb_information.jobs j
+      JOIN timescaledb_information.continuous_aggregates c
+        ON c.view_schema = j.hypertable_schema AND c.view_name = j.hypertable_name
+      """)
+
+    List.flatten(rows)
+  end
+
+  defp schedule!(jobs, scheduled?) do
+    Enum.each(
+      jobs,
+      &Repo.query!("SELECT (alter_job($1, scheduled => $2)).job_id", [&1, scheduled?])
+    )
   end
 
   # The chunks these tests filled are empty but stay, and each run starts where
@@ -70,9 +73,11 @@ defmodule SecantService.AggregateHelpers do
   defp drop_chunks! do
     from = ~N[2028-01-01 00:00:00]
 
-    # they belong to something else than these tests
-    %{rows: [[false]]} =
+    %{rows: [[foreign?]]} =
       Repo.query!(~s|SELECT EXISTS (SELECT 1 FROM readings WHERE "timestamp" >= $1)|, [from])
+
+    if foreign?,
+      do: raise("readings from 2028 on that these tests did not write; drop the test database")
 
     for relation <- ["readings" | AggregateViews.views()] do
       Repo.query!(
