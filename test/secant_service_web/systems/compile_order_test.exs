@@ -108,6 +108,21 @@ defmodule SecantServiceWeb.Systems.CompileOrderTest do
     end
   end
 
+  test "in a circle, a struct in a type counts, and a name in an attribute gives way" do
+    for source <- ["@spec m(%Z{}) :: :ok", "@type t :: %Z{}"] do
+      assert groups([
+               {"a.ex", [A], "defmodule A do\n#{source}\nend"},
+               {"z.ex", [Z], "defmodule Z do\ndef a, do: A.b()\nend"}
+             ]) == [["z.ex"], ["a.ex"]],
+             source
+    end
+
+    assert groups([
+             {"a.ex", [A], "defmodule A do\nrequire Z\ndef a, do: Z.m()\nend"},
+             {"z.ex", [Z], "defmodule Z do\n@cards [A]\ndef cards, do: @cards\nend"}
+           ]) == [["z.ex"], ["a.ex"]]
+  end
+
   test "a circle of references for running only is compiled together" do
     assert groups([
              {"a.ex", [A], "defmodule A do\ndef f, do: B.f()\nend"},

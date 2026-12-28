@@ -15,8 +15,9 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   aliases expanded, and those in `~H` templates. Files that refer to each
   other in a circle are ordered by the references that matter while compiling
   (outside function bodies, or in an `import`, `require`, `use` or struct),
-  and compiled together where these form a circle too. References no source
-  shows, such as computed module names, are not seen.
+  then by the latter alone: a module in an attribute may be nothing but a name.
+  Where these form a circle too, the files are compiled together. References no
+  source shows, such as computed module names, are not seen.
   """
 
   # what these name is not called to compile them
@@ -39,11 +40,12 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
         {file,
          %{
            all: ast |> files_named(aliases, files) |> List.delete(file),
-           compile: ast |> compile_time() |> files_named(aliases, files) |> List.delete(file)
+           compile: ast |> compile_time() |> files_named(aliases, files) |> List.delete(file),
+           needed: ast |> needed() |> files_named(aliases, files) |> List.delete(file)
          }}
       end)
 
-    order(Enum.map(sources, &elem(&1, 0)), references, [:all, :compile])
+    order(Enum.map(sources, &elem(&1, 0)), references, [:all, :compile, :needed])
   end
 
   ## Ordering
@@ -215,16 +217,17 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   defp as(_none), do: nil
 
   # `ast` without what only matters when the code runs: `alias` lines, types
-  # and specs, and function bodies except for the directives and structs in them
+  # and specs, and function bodies, except for the directives and structs in them
   defp compile_time(ast) do
     Macro.prewalk(ast, fn
       {:alias, _, [_ | _]} -> nil
-      {:@, _, [{kind, _, [_ | _]}]} when kind in @type_attributes -> nil
+      {:@, _, [{kind, _, [_ | _] = args}]} when kind in @type_attributes -> needed(args)
       {kind, meta, [head, body]} when kind in [:def, :defp] -> {kind, meta, [head, needed(body)]}
       node -> node
     end)
   end
 
+  # the directives and structs in `body`, which name modules it cannot do without
   defp needed(body) do
     {_body, needed} =
       Macro.prewalk(body, [], fn
