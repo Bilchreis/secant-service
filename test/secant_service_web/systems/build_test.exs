@@ -138,6 +138,44 @@ defmodule SecantServiceWeb.Systems.BuildTest do
       assert user.f() == {3, :added}
     end
 
+    test "a reload expands macros anew, however the file names their module", %{tmp_dir: dir} do
+      root = unique_module("Root")
+      helpers = Module.concat(root, Helpers)
+
+      # slower than the file that uses it, whose types it names
+      helpers_source = fn value ->
+        """
+        defmodule #{inspect(helpers)} do
+          Process.sleep(200)
+          @spec f(#{inspect(root)}.t()) :: #{inspect(root)}.t()
+          def f(t), do: t
+          defmacro m, do: #{value}
+        end
+        """
+      end
+
+      for directives <- [
+            "require #{inspect(helpers)}, as: H",
+            "alias __MODULE__, as: Root\nrequire Root.Helpers, as: H",
+            "alias __MODULE__.{Helpers, Other}\nrequire Helpers, as: H",
+            "require Elixir.#{inspect(helpers)}, as: H"
+          ] do
+        write(dir, "a_root.ex", """
+        defmodule #{inspect(root)} do
+          @type t :: integer()
+          #{directives}
+          def value, do: H.m()
+        end
+        """)
+
+        for value <- [1, 2] do
+          write(dir, "helpers.ex", helpers_source.(value))
+          assert {:ok, _} = load(dir)
+          assert root.value() == value, directives
+        end
+      end
+    end
+
     test "a missing directory is an error, an empty one a build of nothing", %{tmp_dir: dir} do
       assert {:error, [%{message: message}]} = load(Path.join(dir, "missing"))
       assert message =~ "does not exist"

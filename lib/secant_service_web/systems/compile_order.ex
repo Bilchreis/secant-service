@@ -19,6 +19,9 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   shows, such as computed module names, are not seen.
   """
 
+  # what these name is not called to compile them
+  @type_attributes [:spec, :type, :typep, :opaque, :callback, :macrocallback]
+
   @type source :: {file :: Path.t(), Macro.t(), [module()]}
 
   @doc """
@@ -194,6 +197,14 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
     end
   end
 
+  # `alias __MODULE__, as: Root`
+  defp targets({:__MODULE__, _, _} = module, [[_ | _] = options]) do
+    case as(options[:as]) do
+      nil -> []
+      as -> [{as, [module]}]
+    end
+  end
+
   defp targets(_target, _options), do: []
 
   # what comes before the braces of `alias Org.{A, B}`: a name or `__MODULE__`
@@ -203,11 +214,12 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   defp as({:__aliases__, _, [as]}), do: key(as)
   defp as(_none), do: nil
 
-  # `ast` without what only matters when the code runs: `alias` lines, and
-  # function bodies except for the directives and structs in them
+  # `ast` without what only matters when the code runs: `alias` lines, types
+  # and specs, and function bodies except for the directives and structs in them
   defp compile_time(ast) do
     Macro.prewalk(ast, fn
       {:alias, _, [_ | _]} -> nil
+      {:@, _, [{kind, _, [_ | _]}]} when kind in @type_attributes -> nil
       {kind, meta, [head, body]} when kind in [:def, :defp] -> {kind, meta, [head, needed(body)]}
       node -> node
     end)

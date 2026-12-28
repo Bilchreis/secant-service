@@ -53,6 +53,8 @@ defmodule SecantServiceWeb.Systems.CompileOrderTest do
   test "a module of a group named relative to the file's own, or by its full name" do
     for source <- [
           "alias __MODULE__.{Z, Other}\nrequire Z",
+          "alias __MODULE__, as: Root\nrequire Root.Z",
+          "alias __MODULE__, as: Root\nalias Root.Z, as: Y\nimport Y",
           "alias __MODULE__.{Z, Other}\ndef f, do: Z.f()",
           "require Elixir.Org.A.Z, as: Z",
           "alias Other.Org\nimport Elixir.Org.A.Z"
@@ -86,6 +88,23 @@ defmodule SecantServiceWeb.Systems.CompileOrderTest do
                {"card.ex", [Card1], "defmodule Card1 do\n#{use}\nend"},
                {"list.ex", [List1], list}
              ]) == [["list.ex"], ["card.ex"]]
+    end
+  end
+
+  test "in a circle, types do not count as needed while compiling" do
+    for type <- [
+          "@spec m(A.t()) :: A.t()",
+          "@type t :: A.t()",
+          "@typep p :: A.t()",
+          "@opaque o :: A.t()",
+          "@callback c(A.t()) :: :ok",
+          "@macrocallback c(A.t()) :: Macro.t()"
+        ] do
+      assert groups([
+               {"a.ex", [A], "defmodule A do\nrequire Z\nend"},
+               {"z.ex", [Z], "defmodule Z do\n#{type}\nend"}
+             ]) == [["z.ex"], ["a.ex"]],
+             type
     end
   end
 
