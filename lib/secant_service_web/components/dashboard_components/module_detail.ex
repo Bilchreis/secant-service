@@ -6,6 +6,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   use Phoenix.Component
   use SecantServiceWeb, :verified_routes
 
+  alias Phoenix.LiveView.JS
   alias SecantService.Acquisition
   alias SecantService.SecNodes.Module
   alias SecantService.Util
@@ -82,16 +83,21 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       |> assign(:origin, Module.origin(module))
       |> assign(:origin_node, origin_node(Module.origin(module), assigns.nodes))
       |> assign(:implementation_link, List.first(source_links(module, :_implementation_url)))
+      |> assign(:advanced_param_count, Enum.count(module.parameters, &advanced_parameter?/1))
 
     ~H"""
     <div class="flex flex-col gap-4" id={"module-detail-" <> @module.name}>
-      <header>
+      <header class="border-b border-line/70 pb-3">
         <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h2 class="text-lg font-bold tracking-tight">{Util.display_name(@module.name)}</h2>
-          <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px] text-muted">
+          <h2 class="text-lg font-bold tracking-tight text-base-content">
+            {Util.display_name(@module.name)}
+          </h2>
+          <span class="sc-dev-inline rounded-field border border-line bg-base-200 px-1.5 py-0.5 font-mono text-[10px] text-muted">
             {class_label(@module.highest_interface_class)}
           </span>
-          <.proxy_badge id="proxy-badge" module={@module} />
+          <span class="sc-dev-inline-flex">
+            <.proxy_badge id="proxy-badge" module={@module} />
+          </span>
           <span class="flex-1"></span>
           <.live_component
             :if={@mode == :live and Module.has_status?(@module)}
@@ -106,11 +112,13 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             indicator_select={:compact}
           />
         </div>
-        <div class="font-mono text-xs text-muted">{@node_id_str} · {@module.name}</div>
+        <div class="sc-dev-block mt-0.5 font-mono text-[11px] text-muted">
+          {@node_id_str} · {@module.name}
+        </div>
         <div
           :if={@module.implementation || @implementation_link}
           id="module-implementation"
-          class="mt-0.5 font-mono text-xs break-all text-muted"
+          class="sc-dev-block mt-0.5 font-mono text-[11px] break-all text-muted"
           title="The class that implements the module (SECoP implementation)"
         >
           <.external_link
@@ -125,17 +133,21 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <span :if={!@implementation_link}>{@module.implementation}</span>
           <.source_state :if={@implementation_link} state={@implementation_link.state} />
         </div>
-        <p :if={@module.description} class="mt-1 whitespace-pre-line text-muted">
+        <p
+          :if={@module.description}
+          class="mt-1.5 whitespace-pre-line text-[13px] leading-relaxed text-muted"
+        >
           {String.trim(@module.description)}
         </p>
-        <p :if={@acq_controller} id="acq-controller-link" class="mt-1 text-xs text-muted">
-          Channel <span class="font-mono font-semibold">{elem(@acq_controller, 1)}</span>
+        <p :if={@acq_controller} id="acq-controller-link" class="mt-1.5 text-xs text-muted">
+          Channel
+          <span class="font-mono font-semibold text-base-content">{elem(@acq_controller, 1)}</span>
           of acquisition
           <button
             type="button"
             phx-click="select_module"
             phx-value-module={elem(@acq_controller, 0).name}
-            class="font-semibold text-base-content hover:underline"
+            class="cursor-pointer font-semibold text-ink hover:underline"
           >
             {Util.display_name(elem(@acq_controller, 0).name)}
           </button>
@@ -146,7 +158,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         <section
           :if={@module_bindings != []}
           id="system-membership"
-          class="mt-2.5 rounded-box border border-line bg-base-200/50 px-2.5 py-2 text-xs text-muted"
+          class="sc-dev-block sc-well mt-2.5 rounded-field border px-3 py-2 text-xs text-muted"
           aria-labelledby="system-membership-title"
         >
           <h3
@@ -278,10 +290,10 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         </div>
       </section>
 
-      <section :for={{group, params} <- @param_groups} aria-label="Parameters">
-        <h3 class="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+      <section :for={{group, params} <- @param_groups} aria-label="Parameters" class="sc-param-group">
+        <h3 class="mb-1.5 text-[11px] font-semibold tracking-wider text-muted uppercase">
           {if group, do: Util.display_name(group), else: "Parameters"}
-          <span class="font-normal">· {length(params)}</span>
+          <span class="sc-dev-inline font-normal">· {length(params)}</span>
         </h3>
         <%= if @mode == :live do %>
           <.live_component
@@ -294,15 +306,32 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             module_name={@module.name}
             parameter={parameter}
             plotted={@plot_param == parameter.name}
+            advanced={advanced_parameter?(parameter)}
           />
         <% else %>
           <.history_parameter
             :for={parameter <- params}
             parameter={parameter}
             plotted={@plot_param == parameter.name}
+            advanced={advanced_parameter?(parameter)}
           />
         <% end %>
       </section>
+
+      <div :if={@advanced_param_count > 0} class="sc-std-only">
+        <button
+          type="button"
+          phx-click={JS.dispatch("phx:toggle-dev")}
+          class="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-field border border-dashed border-line bg-base-200/50 px-3 py-1.5 text-xs text-muted transition-colors hover:border-primary/50 hover:bg-base-200 hover:text-base-content"
+        >
+          <.icon name="hero-adjustments-horizontal-micro" class="size-3.5" />
+          <span>
+            {@advanced_param_count} {if @advanced_param_count == 1,
+              do: "advanced parameter",
+              else: "advanced parameters"} hidden · Show in Advanced mode
+          </span>
+        </button>
+      </div>
 
       <section :for={{group, commands} <- @command_groups} aria-label="Commands">
         <h3 class="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
@@ -336,8 +365,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         <% end %>
       </section>
 
-      <section aria-label="Module properties">
-        <h3 class="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+      <section aria-label="Module properties" class="sc-dev-block border-t border-line/70 pt-3">
+        <h3 class="mb-1.5 text-[11px] font-semibold tracking-wider text-muted uppercase">
           Module properties
         </h3>
         <dl class="text-xs">
@@ -382,6 +411,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
 
   attr :parameter, :map, required: true
   attr :plotted, :boolean, default: false
+  attr :advanced, :boolean, default: false
 
   # Parameter row in the data browser: metadata only, no live value.
   defp history_parameter(assigns) do
@@ -401,15 +431,21 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       |> assign(:enum_members, enum_members)
 
     ~H"""
-    <div class="border-t border-line py-2.5 first:border-t-0" id={"param-row-" <> @parameter.name}>
+    <div
+      class={[
+        "border-t border-line/70 py-2.5 first:border-t-0",
+        @advanced && "sc-dev-block"
+      ]}
+      id={"param-row-" <> @parameter.name}
+    >
       <div class="flex items-baseline gap-2">
         <span class="min-w-0 flex-1 font-mono text-[13px] font-semibold break-all">
           {@parameter.name}
         </span>
-        <span class="font-mono text-xs text-muted">{@type_label}</span>
+        <span class="sc-dev-inline font-mono text-xs text-muted">{@type_label}</span>
         <span :if={@unit != ""} class="font-mono text-xs text-muted">[{@unit}]</span>
         <span
-          class="rounded border border-line px-1 font-mono text-[11px] text-muted"
+          class="sc-dev-inline rounded border border-line px-1 font-mono text-[10px] text-muted"
           title={if @parameter.readonly, do: "Read only", else: "Can be read and set"}
         >
           {if @parameter.readonly, do: "r", else: "r/w"}
@@ -419,7 +455,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           phx-click="plot_parameter"
           phx-value-param={@parameter.name}
           class={[
-            "rounded p-0.5 transition-colors hover:bg-base-300",
+            "cursor-pointer rounded p-0.5 transition-colors hover:bg-base-300",
             if(@plotted, do: "text-ink", else: "text-muted")
           ]}
           aria-label={"Plot history of #{@parameter.name}"}
@@ -460,7 +496,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
     ~H"""
     <aside
       id={@id}
-      class="flex max-h-[calc(100vh-5.5rem)] w-full shrink-0 scroll-mt-[calc(var(--app-bar-h,3.25rem)+1rem)] overflow-hidden rounded-box border border-line bg-base-100 lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:w-(--inspector-w) lg:max-w-[calc(100vw-18rem)] xl:max-w-[calc(100vw-34rem)]"
+      class="sc-panel-elevated flex max-h-[calc(100vh-5.5rem)] w-full shrink-0 scroll-mt-[calc(var(--app-bar-h,3.25rem)+1rem)] overflow-hidden rounded-box border lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:w-(--inspector-w) lg:max-w-[calc(100vw-18rem)] xl:max-w-[calc(100vw-34rem)]"
       aria-label="Selected module"
     >
       <div
@@ -471,9 +507,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         aria-orientation="vertical"
         aria-label="Drag to resize the module panel, double-click to reset"
         tabindex="0"
-        class="hidden w-2.5 shrink-0 cursor-col-resize touch-none items-center justify-center border-r border-line bg-base-200 transition-colors hover:bg-base-300 xl:flex"
+        class="hidden w-2.5 shrink-0 cursor-col-resize touch-none items-center justify-center border-r border-line bg-base-200/80 transition-colors hover:bg-base-300 xl:flex"
       >
-        <span class="h-8 w-0.5 rounded bg-muted/60"></span>
+        <span class="h-10 w-0.5 rounded-full bg-muted/50"></span>
       </div>
       <div class="min-w-0 flex-1 overflow-y-auto p-4">
         {render_slot(@inner_block)}

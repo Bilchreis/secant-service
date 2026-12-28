@@ -135,7 +135,7 @@ defmodule SecantServiceWeb.SECoPComponents do
       </button>
       <div
         tabindex="0"
-        class="dropdown-content z-40 mt-2 max-h-96 w-[44rem] max-w-[85vw] overflow-y-auto rounded-box border border-line bg-base-100 p-3 shadow-xl"
+        class="sc-popover dropdown-content z-40 mt-2 max-h-96 w-[44rem] max-w-[85vw] overflow-y-auto rounded-box border border-line bg-base-100 p-3"
       >
         <div class="mb-2 text-xs text-muted">
           Checked against SECoP v{@check_result["version"]}
@@ -387,7 +387,7 @@ defmodule SecantServiceWeb.SECoPComponents do
 
   def connect_node(assigns) do
     ~H"""
-    <div class={if(@in_modal, do: "", else: "rounded-box border border-line bg-base-100 p-5")}>
+    <div class={if(@in_modal, do: "", else: "sc-surface rounded-box border p-5")}>
       <h3 :if={not @in_modal} class="text-base font-semibold">Connect to a SEC node</h3>
       <p class={["text-muted", if(@in_modal, do: "text-sm", else: "mt-1")]}>
         Nodes on the local network are found automatically. Enter host and port to connect to any other node.

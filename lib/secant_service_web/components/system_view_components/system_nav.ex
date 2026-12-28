@@ -57,11 +57,11 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
       </button>
       <div id="system-tabs" phx-hook="SystemRail" class="sv-rail-list">
         <section :for={group <- @groups} data-rail-group class="sv-rail-group">
-          <h2 :if={group.heading} class="sv-rail-text px-2 pt-1 leading-tight">
+          <h2 :if={group.heading} class="sv-rail-text px-2 pt-1.5 pb-0.5 leading-tight">
             <span class="block truncate text-[11px] font-semibold text-muted" title={group.heading}>
               {group.heading}
             </span>
-            <span :if={group.address} class="block truncate font-mono text-[10px] text-muted">
+            <span :if={group.address} class="sc-dev-block truncate font-mono text-[10px] text-muted">
               {group.address}
             </span>
           </h2>
@@ -90,10 +90,10 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
     <div
       id={"system-group-" <> NodeGroups.dom_id(@tab.key)}
       class={[
-        "relative rounded-lg border transition-colors",
+        "relative rounded-box border transition-all",
         if(@entry.key == @current,
-          do: "border-primary bg-base-100",
-          else: "border-transparent hover:border-line hover:bg-base-100"
+          do: "sc-surface border-primary ring-1 ring-primary/20",
+          else: "border-transparent hover:border-line hover:bg-base-100/80"
         )
       ]}
     >
@@ -231,16 +231,16 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         role="button"
         aria-haspopup="menu"
         aria-label={"Switch subsystem of #{@entry.local_name}#{@nodes && ", spread over " <> nodes(@nodes)}"}
-        class="btn btn-xs border-line bg-transparent font-mono font-normal"
+        class="btn btn-xs border-line bg-base-200/70 font-mono font-medium text-base-content hover:border-[var(--sc-line-strong)] hover:bg-base-200"
       >
-        <.system_icon nodes={@nodes} class="size-3.5 text-muted" />
+        <.system_icon nodes={@nodes} class="size-3.5 text-primary" />
         {label(@entry.address, @local_name)}
         <.icon name="hero-chevron-down-micro" class="size-3.5 text-muted" />
       </div>
       <ul
         tabindex="-1"
         role="menu"
-        class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-64 flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
+        class="sc-popover menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-64 flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2"
       >
         <li :for={member <- @entry.members} role="none">
           <%= if member.view? do %>
@@ -287,7 +287,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
           title={"#{node.address}, #{if(node.connected?, do: "connected", else: "disconnected")}"}
           data-contributor={node.equipment_id}
           data-connected={to_string(node.connected?)}
-          class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 font-mono transition-colors hover:bg-base-300"
+          class="inline-flex items-center gap-1.5 rounded-full border border-line bg-base-100 px-2.5 py-0.5 font-mono text-[11px] transition-colors hover:border-[var(--sc-line-strong)] hover:bg-base-200"
         >
           <span :if={node.connected?} class="size-2 rounded-full bg-st-idle-fill"></span>
           <%!-- the icon that marks this node's values in the view --%>

@@ -51,7 +51,7 @@ defmodule SecantServiceWeb.NodeGroupComponents do
       <div
         tabindex="-1"
         class={[
-          "dropdown-content top-full z-40 mt-2 flex max-h-[60vh] flex-col overflow-hidden rounded-box border border-line bg-base-100 shadow-xl",
+          "sc-popover dropdown-content top-full z-40 mt-2 flex max-h-[60vh] flex-col overflow-hidden rounded-box border border-line bg-base-100",
           @panel_class
         ]}
       >

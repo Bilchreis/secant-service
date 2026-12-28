@@ -475,17 +475,17 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
         <.link
           :if={@live_action == :show}
           navigate={~p"/browse/node/#{@params["uuid"]}?#{SessionInterval.query(@interval)}"}
-          class="btn btn-sm border-line bg-transparent font-normal"
+          class="btn btn-sm sc-surface border font-medium text-base-content hover:border-[var(--sc-line-strong)]"
           id="back-to-session"
         >
-          <.icon name="hero-arrow-left-micro" class="size-4" /> Recording
+          <.icon name="hero-arrow-left-micro" class="size-4 text-muted" /> Recording
         </.link>
         <.link
           navigate={RecordedSystems.path(@back)}
-          class="btn btn-sm border-line bg-transparent font-normal"
+          class="btn btn-sm sc-surface border font-medium text-base-content hover:border-[var(--sc-line-strong)]"
           id="back-to-systems"
         >
-          <.icon name="hero-arrow-left-micro" class="size-4" /> Recorded systems
+          <.icon name="hero-arrow-left-micro" class="size-4 text-muted" /> Recorded systems
         </.link>
       </:actions>
 
@@ -499,17 +499,17 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               phx-hook="ViewBars"
               class="sticky top-[var(--app-bar-h,0px)] z-20 -mt-2 flex flex-col gap-2 bg-base-200 pt-2"
             >
-              <header class="flex flex-col gap-1.5 rounded-box border border-line bg-base-100 px-3 py-1.5">
-                <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
+              <header class="sc-panel-elevated flex flex-col gap-1.5 rounded-box border px-3.5 py-2">
+                <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 xl:flex-nowrap">
                   <h1
-                    class="min-w-24 truncate text-base font-bold tracking-tight"
+                    class="min-w-24 truncate text-[15px] font-bold tracking-tight text-base-content"
                     title={@params["local_name"] || @params["path"]}
                   >
                     {@params["local_name"] || @params["path"]}
                   </h1>
                   <span
                     :if={@match}
-                    class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                    class="sc-dev-inline min-w-0 truncate rounded-field border border-line bg-base-200 px-1.5 py-0.5 font-mono text-[10px] text-muted"
                     title={"#{@match.system}:#{@match.version}"}
                   >
                     {@match.system}:{@match.version}
@@ -547,9 +547,9 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                     :if={@live}
                     id="open-live"
                     navigate={live_path(@live, @wanted_page)}
-                    class="btn btn-xs btn-ghost shrink-0"
+                    class="btn btn-xs btn-ghost shrink-0 font-medium text-muted hover:text-base-content"
                   >
-                    <.icon name="hero-signal-micro" class="size-4" /> Live
+                    <.icon name="hero-signal-micro" class="size-3.5 text-st-idle" /> Live
                   </.link>
                   <.screen_buttons />
                 </div>
@@ -563,7 +563,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                 />
               </header>
 
-              <section class="flex flex-col gap-2 rounded-box border border-line bg-base-100 px-3 py-2">
+              <section class="sc-surface flex flex-col gap-2 rounded-box border px-3.5 py-2.5">
                 <div class="flex flex-wrap items-center gap-2">
                   <button
                     :if={!@playing}

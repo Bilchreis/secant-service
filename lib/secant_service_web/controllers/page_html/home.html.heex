@@ -1,49 +1,81 @@
 <Layouts.app flash={@flash}>
   <%!-- full width sections: undo the padding of the layout's <main> --%>
-  <div class="-mx-4 -my-4 bg-base-100">
-    <section id="hero" class="relative overflow-hidden border-b border-line">
-      <%!-- the secant mark, large and faint, behind the text --%>
+  <div class="-mx-4 -my-4 bg-base-200">
+    <section
+      id="hero"
+      class="sc-grid-bg relative overflow-hidden border-b border-line bg-base-100"
+    >
+      <%!-- geometric instrument arc and secant mark --%>
       <svg
         viewBox="0 0 100 100"
-        class="pointer-events-none absolute top-1/2 right-[2%] w-[clamp(220px,30%,400px)] -translate-y-1/2 overflow-visible"
+        class="pointer-events-none absolute top-1/2 right-[3%] w-[clamp(240px,32%,430px)] -translate-y-1/2 overflow-visible"
         aria-hidden="true"
       >
+        <circle
+          cx="50"
+          cy="50"
+          r="46"
+          fill="none"
+          class="stroke-line"
+          stroke-width="0.45"
+          stroke-dasharray="2 3"
+        />
         <g transform="rotate(-30 50 50)">
-          <path class="fill-accent/15" d="M15.77 33.5A38 38 0 0 1 84.23 33.5Z" />
-          <path class="fill-primary/20" d="M87.25 42.5A38 38 0 1 1 12.75 42.5Z" />
-          <path class="stroke-line" stroke-width="1.1" stroke-linecap="round" d="M-14 38H114" />
+          <path class="fill-accent/18" d="M15.77 33.5A38 38 0 0 1 84.23 33.5Z" />
+          <path class="fill-primary/18" d="M87.25 42.5A38 38 0 1 1 12.75 42.5Z" />
+          <path
+            class="stroke-primary/45"
+            stroke-width="1.35"
+            stroke-linecap="round"
+            d="M-16 38H116"
+          />
         </g>
       </svg>
 
-      <div class="relative mx-auto max-w-[1200px] px-6 py-14">
-        <div class="flex max-w-[640px] flex-col gap-4">
-          <p class="font-mono text-[13px] font-medium tracking-wide text-ink">
-            secant-service
-          </p>
-          <h1 class="text-[clamp(1.8rem,3.2vw,2.5rem)] leading-tight font-bold tracking-tight text-balance">
-            A web interface for SECoP sample environment nodes.
+      <div class="relative mx-auto max-w-[1200px] px-6 py-16 lg:py-20">
+        <div class="flex max-w-[660px] flex-col gap-5">
+          <div class="inline-flex w-fit items-center gap-2 rounded-full border border-line bg-base-200/90 px-3 py-1 text-xs font-medium text-muted shadow-[var(--sc-inset-well)]">
+            <span class={[
+              "size-2 rounded-full",
+              if(@counts.recording > 0,
+                do: "sc-live-dot bg-st-idle-fill text-st-idle-fill",
+                else: "bg-st-off"
+              )
+            ]}></span>
+            <span class="font-mono text-[11px] tracking-wide text-ink">secant-service</span>
+            <span aria-hidden="true" class="text-line">·</span>
+            <span>SECoP Sample Environment Console</span>
+          </div>
+
+          <h1 class="text-[clamp(2rem,3.6vw,2.85rem)] leading-[1.12] font-bold tracking-tight text-balance">
+            Clear, steady control for SECoP sample environment nodes.
           </h1>
-          <p class="max-w-[580px] text-[1.05rem] text-muted text-pretty">
-            It connects to SEC nodes, builds their controls from each node's own description,
-            shows values as they change, and stores every reading in TimescaleDB for plotting and export.
+          <p class="max-w-[590px] text-[1.0625rem] leading-relaxed text-muted text-pretty">
+            Connects to SEC nodes, builds live controls from each node's self-description,
+            renders composite system synoptics, and records every reading in TimescaleDB for
+            replay and scientific export.
           </p>
-          <div class="flex flex-wrap gap-3 pt-2">
-            <.link id="hero-dashboard" navigate={~p"/dashboard"} class="btn btn-primary">
-              Dashboard
+          <div class="flex flex-wrap items-center gap-3 pt-2">
+            <.link
+              id="hero-systems"
+              navigate={~p"/systems"}
+              class="btn btn-primary gap-2 px-5 shadow-[var(--sc-shadow-card)]"
+            >
+              <.icon name="hero-squares-2x2-micro" class="size-4" /> Open Systems
+            </.link>
+            <.link
+              id="hero-dashboard"
+              navigate={~p"/dashboard"}
+              class="btn sc-surface border text-base-content hover:border-primary/60"
+            >
+              <.icon name="hero-signal-micro" class="size-4 text-primary" /> Live Dashboard
             </.link>
             <.link
               id="hero-browse"
               navigate={~p"/browse"}
-              class="btn border-line bg-base-100 hover:border-base-content"
+              class="btn sc-surface border text-base-content hover:border-primary/60"
             >
-              Recordings
-            </.link>
-            <.link
-              id="hero-systems"
-              navigate={~p"/systems"}
-              class="btn border-line bg-base-100 hover:border-base-content"
-            >
-              Systems
+              <.icon name="hero-clock-micro" class="size-4 text-primary" /> Recordings
             </.link>
           </div>
         </div>
@@ -53,37 +85,53 @@
     <section
       id="overview"
       aria-labelledby="overview-label"
-      class="border-b border-line bg-base-200"
+      class="border-b border-line bg-base-200/80"
     >
-      <div class="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-x-8 gap-y-4 px-6 py-5 sm:grid-cols-2 lg:grid-cols-4">
-        <h2 id="overview-label" class="flex items-center gap-2.5 font-mono text-[13px] text-muted">
+      <div class="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-4 px-6 py-5 sm:grid-cols-2 lg:grid-cols-4">
+        <h2
+          id="overview-label"
+          class="flex items-center gap-2.5 text-xs font-semibold tracking-wider text-muted uppercase"
+        >
           <span class={[
-            "size-2 shrink-0 rounded-full",
-            if(@counts.recording > 0, do: "bg-success", else: "bg-base-content/30")
-          ]} /> Right now on this server
+            "size-2.5 shrink-0 rounded-full",
+            if(@counts.recording > 0,
+              do: "sc-live-dot bg-st-idle-fill text-st-idle-fill",
+              else: "bg-st-off"
+            )
+          ]} />
+          <span>{if @counts.recording > 0, do: "Server active", else: "Server idle"}</span>
         </h2>
         <dl class="contents">
-          <div class="flex flex-row-reverse items-baseline justify-end gap-2.5">
-            <dt class="text-[15px] text-muted">
+          <div class="sc-surface flex items-center justify-between gap-3 rounded-box border px-4 py-2.5">
+            <dt class="text-xs font-medium text-muted first-letter:uppercase">
               {ngettext("node recording", "nodes recording", @counts.recording)}
             </dt>
-            <dd id="count-recording" class="font-mono text-[22px] font-semibold">
+            <dd
+              id="count-recording"
+              class="font-mono text-2xl font-bold tabular-nums text-base-content"
+            >
               {@counts.recording}
             </dd>
           </div>
-          <div class="flex flex-row-reverse items-baseline justify-end gap-2.5">
-            <dt class="text-[15px] text-muted">
+          <div class="sc-surface flex items-center justify-between gap-3 rounded-box border px-4 py-2.5">
+            <dt class="text-xs font-medium text-muted first-letter:uppercase">
               {ngettext("module live", "modules live", @counts.modules)}
             </dt>
-            <dd id="count-modules" class="font-mono text-[22px] font-semibold">
+            <dd
+              id="count-modules"
+              class="font-mono text-2xl font-bold tabular-nums text-base-content"
+            >
               {@counts.modules}
             </dd>
           </div>
-          <div class="flex flex-row-reverse items-baseline justify-end gap-2.5">
-            <dt class="text-[15px] text-muted">
-              {ngettext("recording", "recordings", @counts.sessions)}
+          <div class="sc-surface flex items-center justify-between gap-3 rounded-box border px-4 py-2.5">
+            <dt class="text-xs font-medium text-muted first-letter:uppercase">
+              {ngettext("recording stored", "recordings stored", @counts.sessions)}
             </dt>
-            <dd id="count-sessions" class="font-mono text-[22px] font-semibold">
+            <dd
+              id="count-sessions"
+              class="font-mono text-2xl font-bold tabular-nums text-base-content"
+            >
               {@counts.sessions}
             </dd>
           </div>
@@ -92,67 +140,102 @@
     </section>
 
     <section id="features" class="mx-auto max-w-[1200px] px-6 pt-14">
-      <h2 class="mb-6 text-[1.35rem] font-bold">What's on this server</h2>
-      <div class="grid grid-cols-1 gap-6 md:grid-cols-2 lg:grid-cols-4">
+      <div class="mb-6 flex flex-wrap items-end justify-between gap-2">
+        <div>
+          <p class="font-mono text-[11px] font-semibold tracking-wider text-ink uppercase">
+            Workspaces
+          </p>
+          <h2 class="mt-0.5 text-2xl font-bold tracking-tight">What's on this server</h2>
+        </div>
+        <p class="text-sm text-muted">
+          Toggle <span class="font-semibold text-base-content">Advanced</span>
+          in the top bar for developer &amp; SECoP diagnostics.
+        </p>
+      </div>
+      <div class="grid grid-cols-1 gap-4 md:grid-cols-2 lg:grid-cols-4">
+        <.link
+          id="feature-systems"
+          navigate={~p"/systems"}
+          class="sc-surface group flex flex-col gap-3 rounded-box border p-5 transition-all hover:-translate-y-0.5 hover:border-primary/60"
+        >
+          <span class="flex size-10 items-center justify-center rounded-field border border-line bg-base-200 text-primary transition-colors group-hover:border-primary/40 group-hover:bg-primary/10">
+            <.icon name="hero-squares-2x2" class="size-5" />
+          </span>
+          <h3 class="text-base font-bold tracking-tight">System views</h3>
+          <p class="text-sm leading-relaxed text-muted text-pretty">
+            Synoptic views of composite SECoP systems across all their modules — operate live
+            setups or scrub through recordings on a synchronized timeline.
+          </p>
+          <span class="mt-auto inline-flex items-center gap-1 pt-2 font-mono text-xs font-medium text-ink">
+            /systems
+            <.icon
+              name="hero-arrow-right-micro"
+              class="size-3.5 transition-transform group-hover:translate-x-0.5"
+            />
+          </span>
+        </.link>
+
         <.link
           id="feature-dashboard"
           navigate={~p"/dashboard"}
-          class="flex flex-col gap-3 rounded-box border border-line bg-base-200 p-6 transition-colors hover:border-accent"
+          class="sc-surface group flex flex-col gap-3 rounded-box border p-5 transition-all hover:-translate-y-0.5 hover:border-primary/60"
         >
-          <.icon name="hero-signal" class="size-6 text-ink" />
-          <h3 class="text-lg font-bold">Live dashboard</h3>
-          <p class="text-[15px] text-muted text-pretty">
-            One tab per node, one card per module. Values and status update as the node reports them.
-            Targets, parameters and commands are set from the same card, and new nodes are connected
-            here by host and port.
+          <span class="flex size-10 items-center justify-center rounded-field border border-line bg-base-200 text-primary transition-colors group-hover:border-primary/40 group-hover:bg-primary/10">
+            <.icon name="hero-signal" class="size-5" />
+          </span>
+          <h3 class="text-base font-bold tracking-tight">Live dashboard</h3>
+          <p class="text-sm leading-relaxed text-muted text-pretty">
+            One tab per node, one card per module. Live values, trends, targets, parameters,
+            and commands built automatically from every connected node.
           </p>
-          <span class="mt-auto pt-1 font-mono text-sm font-medium text-ink">/dashboard</span>
+          <span class="mt-auto inline-flex items-center gap-1 pt-2 font-mono text-xs font-medium text-ink">
+            /dashboard
+            <.icon
+              name="hero-arrow-right-micro"
+              class="size-3.5 transition-transform group-hover:translate-x-0.5"
+            />
+          </span>
         </.link>
 
         <.link
           id="feature-browse"
           navigate={~p"/browse"}
-          class="flex flex-col gap-3 rounded-box border border-line bg-base-200 p-6 transition-colors hover:border-accent"
+          class="sc-surface group flex flex-col gap-3 rounded-box border p-5 transition-all hover:-translate-y-0.5 hover:border-primary/60"
         >
-          <.icon name="hero-chart-bar" class="size-6 text-ink" />
-          <h3 class="text-lg font-bold">Recordings</h3>
-          <p class="text-[15px] text-muted text-pretty">
-            Everything each connected node reported, one recording per connection. Plot any
-            parameter over time, with setpoints alongside the measured value. A node that
-            reconnects with a changed description starts a new recording.
+          <span class="flex size-10 items-center justify-center rounded-field border border-line bg-base-200 text-primary transition-colors group-hover:border-primary/40 group-hover:bg-primary/10">
+            <.icon name="hero-chart-bar" class="size-5" />
+          </span>
+          <h3 class="text-base font-bold tracking-tight">Recordings</h3>
+          <p class="text-sm leading-relaxed text-muted text-pretty">
+            Every reading archived per connection. Inspect any parameter over time with setpoints
+            and min/max bands, or browse recordings grouped by system.
           </p>
-          <span class="mt-auto pt-1 font-mono text-sm font-medium text-ink">/browse</span>
-        </.link>
-
-        <.link
-          id="feature-systems"
-          navigate={~p"/systems"}
-          class="flex flex-col gap-3 rounded-box border border-line bg-base-200 p-6 transition-colors hover:border-accent"
-        >
-          <.icon name="hero-squares-2x2" class="size-6 text-ink" />
-          <h3 class="text-lg font-bold">System views</h3>
-          <p class="text-[15px] text-muted text-pretty">
-            Custom synoptic views of composite SECoP systems across all their modules — operate live
-            setups or scrub through recordings on a timeline.
-          </p>
-          <span class="mt-auto pt-1 font-mono text-sm font-medium text-ink">/systems</span>
+          <span class="mt-auto inline-flex items-center gap-1 pt-2 font-mono text-xs font-medium text-ink">
+            /browse
+            <.icon
+              name="hero-arrow-right-micro"
+              class="size-3.5 transition-transform group-hover:translate-x-0.5"
+            />
+          </span>
         </.link>
 
         <div
           id="feature-export"
-          class="flex flex-col gap-3 rounded-box border border-line bg-base-200 p-6"
+          class="sc-surface flex flex-col gap-3 rounded-box border p-5"
         >
-          <.icon name="hero-arrow-down-tray" class="size-6 text-ink" />
-          <h3 class="text-lg font-bold">Export</h3>
-          <p class="text-[15px] text-muted text-pretty">
-            One parameter's readings as CSV, or a whole node's recording as a NeXus file. Both
-            downloads are under Recordings, next to the plot.
+          <span class="flex size-10 items-center justify-center rounded-field border border-line bg-base-200 text-primary">
+            <.icon name="hero-arrow-down-tray" class="size-5" />
+          </span>
+          <h3 class="text-base font-bold tracking-tight">Scientific export</h3>
+          <p class="text-sm leading-relaxed text-muted text-pretty">
+            Download a single parameter's series as CSV or export an entire node session as a
+            structured NeXus (HDF5) file for beamline analysis pipelines.
           </p>
-          <div class="mt-auto flex flex-wrap gap-2 pt-1 font-mono text-[13px]">
-            <span class="rounded-field border border-line bg-base-100 px-2.5 py-1">
+          <div class="mt-auto flex flex-wrap gap-2 pt-2 font-mono text-xs">
+            <span class="rounded-field border border-line bg-base-200 px-2.5 py-1 text-base-content">
               .csv per parameter
             </span>
-            <span class="rounded-field border border-line bg-base-100 px-2.5 py-1">
+            <span class="rounded-field border border-line bg-base-200 px-2.5 py-1 text-base-content">
               .nxs per node
             </span>
           </div>
@@ -162,95 +245,110 @@
 
     <section
       id="secop"
-      class="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-x-16 gap-y-12 px-6 py-24 lg:grid-cols-2"
+      class="mx-auto grid max-w-[1200px] grid-cols-1 items-center gap-x-14 gap-y-10 px-6 py-20 lg:grid-cols-2"
     >
       <div class="flex flex-col gap-4">
-        <p class="font-mono text-[13px] tracking-wide text-muted">New to SECoP?</p>
-        <h2 class="text-[clamp(1.8rem,3.2vw,2.5rem)] leading-tight font-bold tracking-tight">
+        <p class="font-mono text-[11px] font-semibold tracking-wider text-ink uppercase">
+          Protocol foundation
+        </p>
+        <h2 class="text-[clamp(1.6rem,2.8vw,2.2rem)] leading-tight font-bold tracking-tight">
           The node tells us what it is.
         </h2>
-        <p class="text-[1.05rem] text-muted text-pretty">
-          SECoP, the Sample Environment Communication Protocol, is a common language for cryostats,
-          magnets, furnaces and other sample environment equipment. A SEC node describes its own
-          modules, each with parameters to read or set and commands to run.
+        <p class="text-[15px] leading-relaxed text-muted text-pretty">
+          SECoP — the Sample Environment Communication Protocol — gives cryostats, magnets,
+          furnaces, gas rigs, and potentiostats one common language. Every SEC node describes
+          its own modules, parameters, limits, units, and commands.
         </p>
-        <p class="text-[1.05rem] text-muted text-pretty">
-          That description is all secant-service needs. Equipment from different groups and
-          facilities shows up in the same dashboard, with units, limits and status handled the same way.
+        <p class="text-[15px] leading-relaxed text-muted text-pretty">
+          That self-description is all secant-service needs. Equipment from different groups
+          and facilities appears in the same calm, consistent console.
         </p>
         <a
           href="https://sampleenvironment.github.io/secop-site/"
-          class="inline-flex min-h-11 items-center self-start text-base font-semibold text-ink hover:underline"
+          class="inline-flex min-h-10 items-center gap-1.5 self-start text-sm font-semibold text-ink hover:underline"
         >
           Read the SECoP specification
+          <.icon name="hero-arrow-top-right-on-square-micro" class="size-4" />
         </a>
       </div>
       <figure class="flex flex-col gap-2.5">
-        <pre
-          tabindex="0"
-          role="region"
-          aria-label="Example node description"
-          class="overflow-x-auto rounded-box border border-line bg-base-100 p-6 font-mono text-sm leading-7"
-        ><span class="text-muted">node</span>    cryo_1
-<span class="text-muted">├ module</span>  T_sample   <span class="text-ink">Drivable</span>
-<span class="text-muted">│   value</span>     4.213 K
+        <div class="sc-panel-elevated overflow-hidden rounded-box border">
+          <div class="flex items-center justify-between border-b border-line bg-base-200/80 px-4 py-2 font-mono text-[11px] text-muted">
+            <span class="inline-flex items-center gap-2">
+              <span class="size-2 rounded-full bg-st-idle-fill"></span>
+              <span class="font-semibold text-base-content">cryo_1</span>
+            </span>
+            <span>SECoP self-description</span>
+          </div>
+          <pre
+            tabindex="0"
+            role="region"
+            aria-label="Example node description"
+            class="overflow-x-auto bg-base-100 p-5 font-mono text-[13px] leading-7"
+          ><span class="text-muted">node</span>    <span class="font-semibold">cryo_1</span>
+<span class="text-muted">├ module</span>  <span class="font-semibold">T_sample</span>   <span class="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] text-ink">Drivable</span>
+<span class="text-muted">│   value</span>     <span class="font-semibold">4.213 K</span>
 <span class="text-muted">│   target</span>    4.200 K
-<span class="text-muted">│   status</span>    IDLE
+<span class="text-muted">│   status</span>    <span class="font-semibold text-st-idle">IDLE</span>
 <span class="text-muted">│   command</span>   stop
-<span class="text-muted">└ module</span>  heater     <span class="text-ink">Writable</span>
-<span class="text-muted">    value</span>     0.35 W
+<span class="text-muted">└ module</span>  <span class="font-semibold">heater</span>     <span class="rounded bg-primary/10 px-1.5 py-0.5 text-[11px] text-ink">Writable</span>
+<span class="text-muted">    value</span>     <span class="font-semibold">0.35 W</span>
 <span class="text-muted">    target</span>    0.35 W</pre>
-        <figcaption class="text-sm text-muted">
-          Example: what a small node describes about itself.
+        </div>
+        <figcaption class="text-xs text-muted">
+          Example: what a small node describes about itself on connect.
         </figcaption>
       </figure>
     </section>
 
-    <section id="source" class="border-t border-line bg-base-200">
+    <section id="source" class="border-t border-line bg-base-100">
       <div class="mx-auto max-w-[1200px] px-6 py-12">
-        <h2 class="mb-6 text-[1.35rem] font-bold">Source code</h2>
-        <div class="grid grid-cols-1 gap-6 md:grid-cols-2">
+        <p class="font-mono text-[11px] font-semibold tracking-wider text-ink uppercase">
+          Open source
+        </p>
+        <h2 class="mt-0.5 mb-5 text-xl font-bold tracking-tight">Source code</h2>
+        <div class="grid grid-cols-1 gap-4 md:grid-cols-2">
           <div
             id="source-service"
-            class="flex flex-col gap-2 rounded-box border border-line bg-base-100 px-6 py-5"
+            class="sc-surface flex flex-col gap-2 rounded-box border px-5 py-4"
           >
-            <h3 class="font-mono text-[15px] font-semibold">secant-service</h3>
-            <p class="text-[15px] text-muted">
+            <h3 class="font-mono text-[14px] font-semibold">secant-service</h3>
+            <p class="text-sm leading-relaxed text-muted">
               This application. Phoenix LiveView and Ash on TimescaleDB, shipped as a Docker image.
             </p>
-            <div class="mt-auto -ml-2.5 flex flex-wrap gap-1">
+            <div class="mt-auto -ml-2.5 flex flex-wrap gap-1 pt-1">
               <.brand_link
                 id="source-service-github"
                 href="https://github.com/Bilchreis/secant-service"
                 label="secant-service source on GitHub"
               >
-                <.github_mark class="size-[22px]" />
+                <.github_mark class="size-5" />
               </.brand_link>
             </div>
           </div>
           <div
             id="source-client"
-            class="flex flex-col gap-2 rounded-box border border-line bg-base-100 px-6 py-5"
+            class="sc-surface flex flex-col gap-2 rounded-box border px-5 py-4"
           >
-            <h3 class="font-mono text-[15px] font-semibold">secant_client</h3>
-            <p class="text-[15px] text-muted">
-              The Elixir SECoP client underneath. It can be used on its own, without the web
-              interface, and is published as a package on hex.pm.
+            <h3 class="font-mono text-[14px] font-semibold">secant_client</h3>
+            <p class="text-sm leading-relaxed text-muted">
+              The Elixir SECoP client underneath. Usable standalone without the web interface,
+              published as a package on hex.pm.
             </p>
-            <div class="mt-auto -ml-2.5 flex flex-wrap gap-1">
+            <div class="mt-auto -ml-2.5 flex flex-wrap gap-1 pt-1">
               <.brand_link
                 id="source-client-github"
                 href="https://github.com/Bilchreis/secant-client"
                 label="secant_client source on GitHub"
               >
-                <.github_mark class="size-[22px]" />
+                <.github_mark class="size-5" />
               </.brand_link>
               <.brand_link
                 id="source-client-hex"
                 href="https://hex.pm/packages/secant_client"
                 label="secant_client package on hex.pm"
               >
-                <.hex_mark class="h-5 w-[23px]" />
+                <.hex_mark class="h-[18px] w-[21px]" />
               </.brand_link>
             </div>
           </div>
@@ -258,33 +356,33 @@
       </div>
     </section>
 
-    <footer class="border-t border-line">
-      <div class="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 py-5 text-sm text-muted">
-        <span class="font-mono text-[13px]">
+    <footer class="border-t border-line bg-base-200">
+      <div class="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-x-6 gap-y-2 px-6 py-4 text-xs text-muted">
+        <span class="font-mono">
           secant-service v{Application.spec(:secant_service, :vsn)}
         </span>
         <nav aria-label="Footer" class="flex flex-wrap gap-x-5 gap-y-1">
           <.link
             navigate={~p"/dashboard"}
-            class="inline-flex min-h-11 items-center hover:text-base-content"
+            class="inline-flex min-h-9 items-center hover:text-base-content"
           >
             Dashboard
           </.link>
           <.link
-            navigate={~p"/browse"}
-            class="inline-flex min-h-11 items-center hover:text-base-content"
-          >
-            Recordings
-          </.link>
-          <.link
             navigate={~p"/systems"}
-            class="inline-flex min-h-11 items-center hover:text-base-content"
+            class="inline-flex min-h-9 items-center hover:text-base-content"
           >
             Systems
           </.link>
+          <.link
+            navigate={~p"/browse"}
+            class="inline-flex min-h-9 items-center hover:text-base-content"
+          >
+            Recordings
+          </.link>
           <a
             href="https://github.com/Bilchreis/secant-service"
-            class="inline-flex min-h-11 items-center hover:text-base-content"
+            class="inline-flex min-h-9 items-center hover:text-base-content"
           >
             GitHub
           </a>

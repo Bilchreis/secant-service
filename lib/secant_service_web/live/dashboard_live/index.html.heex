@@ -5,20 +5,20 @@
       type="button"
       phx-click="trigger-node-scan"
       disabled={@scanning != nil}
-      class="btn btn-sm border-line bg-transparent font-normal"
+      class="btn btn-sm sc-surface border font-medium text-base-content hover:border-[var(--sc-line-strong)]"
       title="Look for SEC nodes on the local network (SECoP discovery broadcast)"
     >
       <%= if @scanning do %>
         <span class="loading loading-spinner loading-xs"></span> Searching…
       <% else %>
-        <.icon name="hero-signal-micro" class="size-4" /> Find nodes
+        <.icon name="hero-signal-micro" class="size-4 text-primary" /> Find nodes
       <% end %>
     </button>
     <button
       id="connect-btn"
       type="button"
       phx-click="open_connect_modal"
-      class="btn btn-sm btn-primary"
+      class="btn btn-sm btn-primary font-medium shadow-[var(--sc-shadow-card)]"
     >
       <.icon name="hero-link-micro" class="size-4" /> Connect node
     </button>
@@ -70,7 +70,7 @@
             <:extra>
               <.link
                 navigate={~p"/browse/node/#{@current_node.uuid}?#{%{module: @selected_module}}"}
-                class="inline-flex h-6 items-center gap-1 rounded-full border border-line px-2.5 text-[11px] text-muted hover:bg-base-200 hover:text-base-content"
+                class="inline-flex h-6 items-center gap-1 rounded-full border border-line bg-base-200/70 px-2.5 text-[11px] font-medium text-muted transition-colors hover:border-[var(--sc-line-strong)] hover:bg-base-200 hover:text-base-content"
                 id="open-history"
               >
                 <.icon name="hero-clock-micro" class="size-3.5" /> History

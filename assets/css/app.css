@@ -19,9 +19,9 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Secant look in the Helmholtz-Zentrum Berlin (HZB) palette: HZB greys,
-   HZB blue (#00589c) as the one accent, status colours kept separate. Fonts are vendored in priv/static/fonts (SIL OFL 1.1) so the UI
-   works on beamline networks without internet access.
+   Secant Precision Instrument design system (Helmholtz-Zentrum Berlin).
+   Light: Porcelain & Prussian Instrument. Dark: Obsidian Control Room.
+   Fonts are vendored in priv/static/fonts (SIL OFL 1.1) for offline beamlines.
    --------------------------------------------------------------------------- */
 
 @font-face {
@@ -73,29 +73,29 @@
   default: false;
   prefersdark: true;
   color-scheme: "dark";
-  --color-base-100: #161617;
-  --color-base-200: #0e0e0f;
-  --color-base-300: #1f1f21;
-  --color-base-content: #ededed;
-  --color-primary: #0078c8;
+  --color-base-100: #141a24;
+  --color-base-200: #0d1118;
+  --color-base-300: #1d2635;
+  --color-base-content: #e8edf5;
+  --color-primary: #2b8fe0;
   --color-primary-content: #ffffff;
-  --color-secondary: #00589c;
+  --color-secondary: #1967ab;
   --color-secondary-content: #ffffff;
-  --color-accent: #009ee0;
-  --color-accent-content: #001a2b;
-  --color-neutral: #2a2a2d;
-  --color-neutral-content: #ededed;
-  --color-info: oklch(72% 0.11 240);
-  --color-info-content: #0b1320;
-  --color-success: #4cc38a;
-  --color-success-content: #04170d;
-  --color-warning: #e8b545;
-  --color-warning-content: #231800;
-  --color-error: #f26d7d;
-  --color-error-content: #2a0509;
+  --color-accent: #29b6e6;
+  --color-accent-content: #051c29;
+  --color-neutral: #253042;
+  --color-neutral-content: #e8edf5;
+  --color-info: #47a8e5;
+  --color-info-content: #071826;
+  --color-success: #38c985;
+  --color-success-content: #041c10;
+  --color-warning: #eab53a;
+  --color-warning-content: #241800;
+  --color-error: #f4687a;
+  --color-error-content: #2b060b;
   --radius-selector: 1rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.5rem;
+  --radius-field: 0.4375rem;
+  --radius-box: 0.625rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -108,29 +108,29 @@
   default: true;
   prefersdark: false;
   color-scheme: "light";
-  --color-base-100: #ffffff;
-  --color-base-200: #f0f0f1;
-  --color-base-300: #e6e6e8;
-  --color-base-content: #303030;
-  --color-primary: #00589c;
+  --color-base-100: #fafbfd;
+  --color-base-200: #eef1f5;
+  --color-base-300: #e2e7ee;
+  --color-base-content: #151c27;
+  --color-primary: #0b5fa5;
   --color-primary-content: #ffffff;
-  --color-secondary: #003560;
+  --color-secondary: #083d6e;
   --color-secondary-content: #ffffff;
-  --color-accent: #009ee0;
-  --color-accent-content: #001a2b;
-  --color-neutral: #d0d1d3;
-  --color-neutral-content: #303030;
-  --color-info: oklch(52% 0.13 240);
+  --color-accent: #008cb8;
+  --color-accent-content: #ffffff;
+  --color-neutral: #d5dde8;
+  --color-neutral-content: #151c27;
+  --color-info: #0c7bb3;
   --color-info-content: #ffffff;
-  --color-success: #0e8345;
+  --color-success: #0c7a49;
   --color-success-content: #ffffff;
-  --color-warning: #946600;
+  --color-warning: #9a6300;
   --color-warning-content: #ffffff;
-  --color-error: #c22537;
+  --color-error: #c22539;
   --color-error-content: #ffffff;
   --radius-selector: 1rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.5rem;
+  --radius-field: 0.4375rem;
+  --radius-box: 0.625rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -164,43 +164,61 @@
 
 :root,
 [data-theme="light"] {
-  --sc-line: #d0d1d3;
-  --sc-muted: #515151;
-  --sc-ink: #00589c;
-  --sc-st-idle: #0e8345;
-  --sc-st-idle-fill: #1fa35c;
-  --sc-st-warn: #b04a0b;
-  --sc-st-busy: #946600;
-  --sc-st-busy-fill: #d49a00;
-  --sc-st-error: #c22537;
-  --sc-st-off: #71717a;
+  --sc-line: #cfd7e3;
+  --sc-line-strong: #b6c3d4;
+  --sc-muted: #556275;
+  --sc-ink: #0b5fa5;
+  --sc-st-idle: #0c7a49;
+  --sc-st-idle-fill: #169c5f;
+  --sc-st-warn: #c4510c;
+  --sc-st-busy: #9a6300;
+  --sc-st-busy-fill: #d98f00;
+  --sc-st-error: #c22539;
+  --sc-st-off: #6b778a;
+  --sc-shadow-card: 0 1px 2px rgb(15 23 42 / 0.045), 0 1px 1px rgb(15 23 42 / 0.03);
+  --sc-shadow-panel: 0 2px 6px -1px rgb(15 23 42 / 0.06), 0 1px 2px -1px rgb(15 23 42 / 0.04);
+  --sc-shadow-float: 0 12px 28px -6px rgb(15 23 42 / 0.14), 0 4px 10px -4px rgb(15 23 42 / 0.08);
+  --sc-inset-well: inset 0 1px 2px rgb(15 23 42 / 0.05);
+  --sc-grid-dot: rgb(11 95 165 / 0.09);
 }
 
 [data-theme="dark"] {
-  --sc-line: #333336;
-  --sc-muted: #a3a3a8;
-  --sc-ink: #4cb8ec;
-  --sc-st-idle: #4cc38a;
-  --sc-st-idle-fill: #4cc38a;
-  --sc-st-warn: #f28f55;
-  --sc-st-busy: #e8b545;
-  --sc-st-busy-fill: #e8b545;
-  --sc-st-error: #f26d7d;
-  --sc-st-off: #8a8a90;
+  --sc-line: #283447;
+  --sc-line-strong: #374760;
+  --sc-muted: #8d9cb2;
+  --sc-ink: #59bdf0;
+  --sc-st-idle: #38c985;
+  --sc-st-idle-fill: #38c985;
+  --sc-st-warn: #f28d4b;
+  --sc-st-busy: #eab53a;
+  --sc-st-busy-fill: #eab53a;
+  --sc-st-error: #f4687a;
+  --sc-st-off: #7d8a9e;
+  --sc-shadow-card: 0 1px 3px rgb(0 0 0 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.035);
+  --sc-shadow-panel: 0 3px 10px rgb(0 0 0 / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.045);
+  --sc-shadow-float: 0 16px 36px -8px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.05);
+  --sc-inset-well: inset 0 1px 3px rgb(0 0 0 / 0.32);
+  --sc-grid-dot: rgb(89 189 240 / 0.08);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --sc-line: #333336;
-    --sc-muted: #a3a3a8;
-    --sc-ink: #4cb8ec;
-    --sc-st-idle: #4cc38a;
-    --sc-st-idle-fill: #4cc38a;
-    --sc-st-warn: #f28f55;
-    --sc-st-busy: #e8b545;
-    --sc-st-busy-fill: #e8b545;
-    --sc-st-error: #f26d7d;
-    --sc-st-off: #8a8a90;
+    --sc-line: #283447;
+    --sc-line-strong: #374760;
+    --sc-muted: #8d9cb2;
+    --sc-ink: #59bdf0;
+    --sc-st-idle: #38c985;
+    --sc-st-idle-fill: #38c985;
+    --sc-st-warn: #f28d4b;
+    --sc-st-busy: #eab53a;
+    --sc-st-busy-fill: #eab53a;
+    --sc-st-error: #f4687a;
+    --sc-st-off: #7d8a9e;
+    --sc-shadow-card: 0 1px 3px rgb(0 0 0 / 0.28), inset 0 1px 0 rgb(255 255 255 / 0.035);
+    --sc-shadow-panel: 0 3px 10px rgb(0 0 0 / 0.34), inset 0 1px 0 rgb(255 255 255 / 0.045);
+    --sc-shadow-float: 0 16px 36px -8px rgb(0 0 0 / 0.55), inset 0 1px 0 rgb(255 255 255 / 0.05);
+    --sc-inset-well: inset 0 1px 3px rgb(0 0 0 / 0.32);
+    --sc-grid-dot: rgb(89 189 240 / 0.08);
   }
 }
 
@@ -433,10 +451,15 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   border-block: 1px solid var(--color-line);
 }
 .sv-tabs {
-  display: flex;
-  gap: 0.25rem;
+  display: inline-flex;
+  gap: 0.125rem;
   min-width: 0;
   max-width: 100%;
+  padding: 0.125rem;
+  border: 1px solid color-mix(in oklab, var(--color-line) 75%, transparent);
+  border-radius: var(--radius-field);
+  background: var(--color-base-200);
+  box-shadow: var(--sc-inset-well);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -445,24 +468,28 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   flex: none;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.125rem 0.625rem;
+  padding: 0.1875rem 0.625rem;
   border: 1px solid transparent;
-  border-radius: 0.375rem;
+  border-radius: 5px;
   color: var(--color-muted);
-  font-size: 0.8125rem;
+  font-size: 0.75rem;
+  font-weight: 500;
   white-space: nowrap;
+  transition: color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
 }
 .sv-tab:hover {
-  background: var(--color-base-200);
+  background: color-mix(in oklab, var(--color-base-100) 60%, transparent);
+  color: var(--color-base-content);
 }
 .sv-tab:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
 }
 .sv-tab[aria-current="page"] {
-  border-color: color-mix(in oklab, var(--color-primary) 50%, transparent);
-  background: color-mix(in oklab, var(--color-primary) 12%, transparent);
-  color: var(--color-base-content);
+  border-color: color-mix(in oklab, var(--color-line) 80%, transparent);
+  background: var(--color-base-100);
+  box-shadow: var(--sc-shadow-card);
+  color: var(--color-ink);
   font-weight: 600;
 }
 
@@ -827,11 +854,142 @@ svg g.sv-part-mark path {
   pointer-events: none;
 }
 
-/* Developer-details seam (issue #259): hidden by default, revealed via CSS
-   when html[data-dev] is present. */
-.sc-dev-detail {
-  display: none;
+/* Precision instrument surface & elevation primitives */
+.sc-surface {
+  background-color: var(--color-base-100);
+  border-color: var(--color-line);
+  box-shadow: var(--sc-shadow-card);
+}
+.sc-panel-elevated {
+  background-color: var(--color-base-100);
+  border-color: var(--color-line);
+  box-shadow: var(--sc-shadow-panel);
+}
+.sc-well {
+  background-color: var(--color-base-200);
+  border-color: color-mix(in oklab, var(--color-line) 75%, transparent);
+  box-shadow: var(--sc-inset-well);
+}
+.sc-popover {
+  box-shadow: var(--sc-shadow-float);
+}
+.sc-grid-bg {
+  background-image: radial-gradient(var(--sc-grid-dot) 1.25px, transparent 1.25px);
+  background-size: 22px 22px;
+}
+
+/* Reassuring live telemetry beacon (subtle pulse on active indicators) */
+.sc-live-dot {
+  position: relative;
+}
+.sc-live-dot::after {
+  content: "";
+  position: absolute;
+  inset: -2px;
+  border-radius: 9999px;
+  background: currentColor;
+  opacity: 0;
+  animation: sc-beacon 2.8s cubic-bezier(0.2, 0.6, 0.4, 1) infinite;
+}
+@keyframes sc-beacon {
+  0% {
+    transform: scale(0.9);
+    opacity: 0.45;
+  }
+  70% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sc-live-dot::after {
+    animation: none;
+  }
+}
+
+/* Unify Tailwind default borders inside system view bodies (which may come
+   from secant-systems with bare `border` utility classes) so no harsh
+   currentColor borders leak through. */
+.sv-body .border,
+.sv-body .border-t,
+.sv-body .border-b,
+.sv-body .border-l,
+.sv-body .border-r,
+.sv-fit.border {
+  border-color: var(--color-line);
+}
+.sv-panel {
+  border-color: var(--color-line);
+  box-shadow: var(--sc-shadow-card);
+}
+.sv-fit {
+  border-color: var(--color-line);
+  box-shadow: var(--sc-shadow-card);
+}
+.sv-body .table th {
+  border-bottom-color: var(--color-line);
+  color: var(--color-muted);
+  font-size: 0.6875rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+}
+.sv-body .table td {
+  border-bottom-color: color-mix(in oklab, var(--color-line) 65%, transparent);
+}
+.sv-body .table tbody tr:hover {
+  background-color: color-mix(in oklab, var(--color-base-200) 65%, transparent);
+}
+
+/* Developer / Advanced mode (html[data-dev]): hidden by default for scientists,
+   revealed instantaneously when Advanced mode is active. */
+.sc-dev-detail,
+.sc-dev-inline,
+.sc-dev-block,
+.sc-dev-flex,
+.sc-dev-inline-flex,
+.sc-dev-grid,
+.sc-dev-cell {
+  display: none !important;
 }
 html[data-dev] .sc-dev-detail {
-  display: inline-flex;
+  display: inline-flex !important;
+}
+html[data-dev] .sc-dev-inline {
+  display: inline !important;
+}
+html[data-dev] .sc-dev-block {
+  display: block !important;
+}
+html[data-dev] .sc-dev-flex {
+  display: flex !important;
+}
+html[data-dev] .sc-dev-inline-flex {
+  display: inline-flex !important;
+}
+html[data-dev] .sc-dev-grid {
+  display: grid !important;
+}
+html[data-dev] .sc-dev-cell {
+  display: table-cell !important;
+}
+html[data-dev] .sc-std-only {
+  display: none !important;
+}
+html:not([data-dev]) .sc-param-group:not(:has(> :not(h3):not(.sc-dev-block))) {
+  display: none;
+}
+
+/* Subtle active indicator on the Advanced toggle button */
+html[data-dev] #advanced-mode-toggle {
+  border-color: color-mix(in oklab, var(--color-primary) 55%, transparent);
+  background-color: color-mix(in oklab, var(--color-primary) 12%, var(--color-base-100));
+  color: var(--color-ink);
+}
+html[data-dev] #advanced-mode-toggle .sc-adv-dot {
+  background-color: var(--color-primary);
 }

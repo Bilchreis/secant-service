@@ -408,7 +408,7 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           role="slider"
           tabindex="0"
           aria-label="Interval"
-          class="relative h-4 cursor-pointer touch-none select-none rounded bg-base-300 outline-none focus-visible:ring-2 focus-visible:ring-primary"
+          class="sc-well relative h-4 cursor-pointer touch-none select-none rounded-field border outline-none focus-visible:ring-2 focus-visible:ring-primary"
         >
           <div data-role="gaps" class="absolute inset-0 overflow-hidden rounded"></div>
           <div

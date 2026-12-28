@@ -88,4 +88,42 @@ defmodule SecantServiceWeb.DashboardComponents do
   def conn_state(%{state: :initialized, active: false}), do: :paused
   def conn_state(%{state: state}), do: state
   def conn_state(_), do: :disconnected
+
+  @advanced_visibilities ~w(advanced expert admin 2 3)
+  @advanced_param_names MapSet.new(~w(
+    pollinterval
+    _value_uncalibrated
+    _target_calibrated
+    _forward_calib_coeff
+    _inverse_calib_coeff
+    _forward_calibration_coefficients
+    _inverse_calibration_coefficients
+    _P_value
+    _I_value
+    _D_value
+    _update_interval
+    _looptime
+    _use_cache
+    _device_synced
+    _n_points
+  ))
+
+  @doc """
+  Whether a parameter is technical / developer-oriented (hidden in standard
+  Scientist mode and revealed in Advanced mode via `html[data-dev]`).
+  """
+  def advanced_parameter?(%{visibility: vis, name: name}) do
+    advanced_visibility?(vis) or MapSet.member?(@advanced_param_names, name)
+  end
+
+  def advanced_parameter?(_), do: false
+
+  @doc "Whether a command is marked for advanced/expert visibility."
+  def advanced_command?(%{visibility: vis}), do: advanced_visibility?(vis)
+  def advanced_command?(_), do: false
+
+  defp advanced_visibility?(vis) when is_binary(vis),
+    do: String.downcase(String.trim(vis)) in @advanced_visibilities
+
+  defp advanced_visibility?(_), do: false
 end

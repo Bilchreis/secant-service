@@ -28,6 +28,31 @@
         window.addEventListener("storage", (e) => e.key === "phx:theme" && setTheme(e.newValue || "system"));
         
         window.addEventListener("phx:set-theme", (e) => setTheme(e.target.dataset.phxTheme));
+
+        const DEV_KEY = "secant:dev-mode";
+        const setDev = (on) => {
+          const active = on === true || on === "true" || on === "on" || on === "1";
+          try {
+            if (active) localStorage.setItem(DEV_KEY, "on");
+            else localStorage.removeItem(DEV_KEY);
+          } catch (_e) {}
+          document.documentElement.toggleAttribute("data-dev", active);
+          window.dispatchEvent(new CustomEvent("secant:dev-change", { detail: { active } }));
+        };
+        try {
+          if (localStorage.getItem(DEV_KEY) === "on") {
+            document.documentElement.setAttribute("data-dev", "");
+          }
+        } catch (_e) {}
+        window.addEventListener("storage", (e) => {
+          if (e.key === DEV_KEY) setDev(e.newValue === "on");
+        });
+        window.addEventListener("phx:toggle-dev", () => {
+          setDev(!document.documentElement.hasAttribute("data-dev"));
+        });
+        window.addEventListener("phx:set-dev", (e) => {
+          setDev(e.target.dataset.phxDev === "on");
+        });
       })();
     </script>
     <script>

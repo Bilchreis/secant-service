@@ -247,8 +247,8 @@ export const XYChart = {
       axisPointer: {
         label: {
           formatter: ({ value }) => formatAxisNumber(value),
-          backgroundColor: dark ? "#333336" : "#52525b",
-          color: "#fafafa",
+          backgroundColor: dark ? "#253042" : "#151c27",
+          color: "#f8fafc",
           fontSize: 11,
         },
         lineStyle: { color: muted, type: "dashed" },

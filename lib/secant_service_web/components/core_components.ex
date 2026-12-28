@@ -87,18 +87,18 @@ defmodule SecantServiceWeb.CoreComponents do
       phx-mounted={JS.ignore_attributes("open")}
       phx-hook=".Modal"
     >
-      <div class="modal-box w-full max-w-3xl overflow-visible">
+      <div class="modal-box sc-popover w-full max-w-3xl overflow-visible border border-line bg-base-100">
         <button
           type="button"
           data-modal-close
-          class="btn btn-sm btn-circle btn-ghost absolute right-2 top-2"
+          class="btn btn-sm btn-circle btn-ghost absolute right-3 top-3 text-muted hover:text-base-content"
           aria-label="Close"
           phx-click={@on_cancel |> JS.dispatch("myapp:close-modal")}
         >
           <.icon name="hero-x-mark" class="size-4" />
         </button>
-        <div :if={@title not in [nil, ""]} class="modal-header mb-4 pr-8">
-          <h3 class="text-lg font-bold">{@title}</h3>
+        <div :if={@title not in [nil, ""]} class="modal-header mb-4 border-b border-line pb-3 pr-8">
+          <h3 class="text-base font-bold tracking-tight">{@title}</h3>
         </div>
         {render_slot(@inner_block, @show)}
       </div>
@@ -137,9 +137,9 @@ defmodule SecantServiceWeb.CoreComponents do
       phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
       role="alert"
       class={[
-        "fixed top-[calc(var(--app-bar-h,3.25rem)+0.5rem)] right-3 z-50 w-80 sm:w-96 rounded-box border bg-base-100 p-3.5 pr-9 text-base-content shadow-lg",
-        @kind == :info && "border-st-idle/50",
-        @kind == :error && "border-st-error/60"
+        "sc-popover fixed top-[calc(var(--app-bar-h,3.25rem)+0.5rem)] right-3 z-50 w-80 sm:w-96 rounded-box border border-line border-l-4 bg-base-100 p-3.5 pr-9 text-base-content",
+        @kind == :info && "border-l-st-idle-fill",
+        @kind == :error && "border-l-st-error"
       ]}
       {@rest}
     >
@@ -427,10 +427,13 @@ defmodule SecantServiceWeb.CoreComponents do
       ],
       thead_th_attrs: [
         class:
-          "border-b border-line px-3 py-2 text-left text-[11px] font-semibold tracking-wider text-muted uppercase"
+          "border-b border-line bg-base-200/70 px-3 py-2.5 text-left text-[11px] font-semibold tracking-wider text-muted uppercase"
+      ],
+      tbody_tr_attrs: [
+        class: "transition-colors hover:bg-base-200/50"
       ],
       tbody_td_attrs: [
-        class: "border-b border-line px-3 py-2 align-middle"
+        class: "border-b border-line/70 px-3 py-2.5 align-middle"
       ]
     ]
   end
@@ -439,7 +442,11 @@ defmodule SecantServiceWeb.CoreComponents do
   # narrow screens instead of letting cells overlap
   def browse_table_opts do
     Keyword.update!(table_opts(), :table_attrs, fn attrs ->
-      Keyword.update!(attrs, :class, &(&1 <> " min-w-[57rem] xl:min-w-[72rem]"))
+      Keyword.update!(
+        attrs,
+        :class,
+        &(&1 <> " min-w-[38rem] [[data-dev]_&]:min-w-[57rem] xl:[[data-dev]_&]:min-w-[72rem]")
+      )
     end)
     |> Keyword.put(
       :no_results_content,
@@ -456,13 +463,16 @@ defmodule SecantServiceWeb.CoreComponents do
     [
       page_links: {:ellipsis, 7},
       wrapper_attrs: [
-        class: "flex flex-wrap items-center justify-center gap-2 p-3 text-xs"
+        class:
+          "flex flex-wrap items-center justify-center gap-2 border-t border-line/70 p-3 text-xs"
       ],
       previous_link_attrs: [
-        class: "rounded-md border border-line px-2.5 py-1 hover:bg-base-200"
+        class:
+          "rounded-field border border-line bg-base-100 px-2.5 py-1 font-medium text-muted transition-colors hover:border-[var(--sc-line-strong)] hover:text-base-content"
       ],
       next_link_attrs: [
-        class: "rounded-md border border-line px-2.5 py-1 hover:bg-base-200"
+        class:
+          "rounded-field border border-line bg-base-100 px-2.5 py-1 font-medium text-muted transition-colors hover:border-[var(--sc-line-strong)] hover:text-base-content"
       ],
       pagination_list_attrs: [
         class: "flex flex-wrap justify-center gap-1"
@@ -470,10 +480,12 @@ defmodule SecantServiceWeb.CoreComponents do
       previous_link_content: Phoenix.HTML.raw("Prev"),
       next_link_content: Phoenix.HTML.raw("Next"),
       current_link_attrs: [
-        class: "rounded-md border border-primary bg-primary px-2.5 py-1 text-primary-content"
+        class:
+          "rounded-field border border-primary bg-primary px-2.5 py-1 font-semibold text-primary-content shadow-[var(--sc-shadow-card)]"
       ],
       pagination_link_attrs: [
-        class: "rounded-md border border-line px-2.5 py-1 hover:bg-base-200"
+        class:
+          "rounded-field border border-line bg-base-100 px-2.5 py-1 text-muted transition-colors hover:border-[var(--sc-line-strong)] hover:text-base-content"
       ]
     ]
   end

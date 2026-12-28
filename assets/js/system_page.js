@@ -217,6 +217,7 @@ const FitPage = {
   },
 };
 window.addEventListener("resize", () => fitPage());
+window.addEventListener("secant:dev-change", () => requestAnimationFrame(() => fitPage()));
 window.addEventListener(VIEW_CHOICE_EVENT, () => fitPage());
 
 // The list of the rail keeps its scroll position from one system to the next.

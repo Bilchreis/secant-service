@@ -1839,10 +1839,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       <:actions>
         <.link
           navigate={~p"/systems"}
-          class="btn btn-sm border-line bg-transparent font-normal"
+          class="btn btn-sm sc-surface border font-medium text-base-content hover:border-[var(--sc-line-strong)]"
           id="back-to-systems"
         >
-          <.icon name="hero-arrow-left-micro" class="size-4" /> Systems
+          <.icon name="hero-arrow-left-micro" class="size-4 text-muted" /> Systems
         </.link>
       </:actions>
 
@@ -1857,18 +1857,18 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           <header
             id="system-header"
             phx-hook="ViewBars"
-            class="sticky top-[var(--app-bar-h,0px)] z-20 flex flex-col gap-1.5 rounded-box border border-line bg-base-100 px-3 py-1.5 shadow-sm"
+            class="sc-panel-elevated sticky top-[var(--app-bar-h,0px)] z-20 flex flex-col gap-1.5 rounded-box border px-3.5 py-2"
           >
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
+            <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1.5 xl:flex-nowrap">
               <Nav.rail_button tabs={@nav} />
               <h1
-                class="min-w-24 truncate text-base font-bold tracking-tight"
+                class="min-w-24 truncate text-[15px] font-bold tracking-tight text-base-content"
                 title={@match.local_name}
               >
                 {@match.local_name}
               </h1>
               <span
-                class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                class="sc-dev-inline min-w-0 truncate rounded-field border border-line bg-base-200 px-1.5 py-0.5 font-mono text-[10px] text-muted"
                 title={"#{@match.system}:#{@match.version}"}
               >
                 {@match.system}:{@match.version}
@@ -1893,7 +1893,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
               </.link>
               <span
                 :if={!@distributed?}
-                class="min-w-0 truncate font-mono text-xs text-muted"
+                class="sc-dev-inline min-w-0 truncate font-mono text-[11px] text-muted"
                 title={"#{@node.equipment_id} · #{@address}"}
               >
                 {@node.equipment_id} · {@address}
@@ -1902,13 +1902,19 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 id="system-connection"
                 data-connected={to_string(@connected)}
                 class={[
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px]",
-                  if(@connected, do: "border-st-idle/40 text-st-idle", else: "border-line text-muted")
+                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+                  if(@connected,
+                    do: "border-st-idle/35 bg-st-idle/8 text-st-idle",
+                    else: "border-line bg-base-200 text-muted"
+                  )
                 ]}
               >
                 <span class={[
                   "size-2 rounded-full",
-                  if(@connected, do: "bg-st-idle-fill", else: "bg-st-off")
+                  if(@connected,
+                    do: "sc-live-dot bg-st-idle-fill text-st-idle-fill",
+                    else: "bg-st-off"
+                  )
                 ]}></span>
                 {connection_text(@connected, @sys)}
               </span>
@@ -1917,22 +1923,22 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 :if={!@distributed?}
                 id="open-dashboard"
                 navigate={~p"/dashboard?#{%{node: @address}}"}
-                class="btn btn-xs btn-ghost shrink-0"
+                class="btn btn-xs btn-ghost shrink-0 font-medium text-muted hover:text-base-content"
               >
-                <.icon name="hero-chart-bar-square-micro" class="size-4" /> Dashboard
+                <.icon name="hero-chart-bar-square-micro" class="size-3.5" /> Dashboard
               </.link>
               <.link
                 :if={path = history_path(assigns)}
                 id="open-history"
                 navigate={path}
-                class="btn btn-xs btn-ghost shrink-0"
+                class="btn btn-xs btn-ghost shrink-0 font-medium text-muted hover:text-base-content"
               >
-                <.icon name="hero-clock-micro" class="size-4" /> History
+                <.icon name="hero-clock-micro" class="size-3.5" /> History
               </.link>
               <.screen_buttons />
             </div>
             <%!-- only there when one of them has something to say --%>
-            <div class="hidden flex-wrap items-center gap-x-3 gap-y-1 has-[*]:flex">
+            <div class="hidden flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-line/60 pt-1.5 has-[*]:flex">
               <.page_tabs
                 pages={@pages}
                 sys={@sys}
@@ -1950,7 +1956,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           <div class="md:hidden"><Nav.rail_button tabs={@nav} /></div>
           <div
             id="system-unavailable"
-            class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"
+            class="sc-panel-elevated mx-auto mt-16 max-w-xl rounded-box border p-6 text-center"
           >
             <Nav.conflict :if={@conflict} conflict={@conflict} root={conflict_root(assigns)} />
             <p class="font-semibold">{unavailable_title(@status, @local_name, @distributed?)}</p>

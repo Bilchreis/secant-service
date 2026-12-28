@@ -881,15 +881,21 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   defp micros(%{microsecond: {us, _precision}}), do: us
 
-  defp tab_class(true), do: "bg-base-300 text-base-content font-semibold"
-  defp tab_class(false), do: "text-muted hover:text-base-content hover:bg-base-200"
+  defp tab_class(true),
+    do: "bg-base-100 text-base-content font-semibold shadow-[var(--sc-shadow-card)]"
+
+  defp tab_class(false), do: "text-muted hover:text-base-content hover:bg-base-100/60"
 
   @impl true
   def render(assigns) do
     ~H"""
     <div id={"history-#{@id}"} class={["flex min-w-0 flex-1 flex-col", assigns[:class]]}>
       <div :if={@display_mode != :empty} class="mb-1.5 flex flex-wrap items-center gap-1">
-        <div role="tablist" aria-label="View" class="flex gap-1">
+        <div
+          role="tablist"
+          aria-label="View"
+          class="sc-well flex items-center gap-0.5 rounded-field border p-0.5"
+        >
           <button
             :for={
               {mode, label, shown} <- [
@@ -903,7 +909,10 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             type="button"
             role="tab"
             aria-selected={to_string(@display_mode == mode)}
-            class={["rounded px-2 py-1 text-xs transition-colors", tab_class(@display_mode == mode)]}
+            class={[
+              "cursor-pointer rounded-[5px] px-2 py-0.5 text-[11px] transition-all",
+              tab_class(@display_mode == mode)
+            ]}
             phx-click={JS.push("set-display-mode", value: %{mode: mode}, target: @myself)}
           >
             {label}
@@ -915,7 +924,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           id={"data-source-#{@id}"}
           role="group"
           aria-label="Data source"
-          class="ml-2 flex rounded border border-line p-0.5"
+          class="sc-well ml-1 flex items-center gap-0.5 rounded-field border p-0.5"
         >
           <button
             :for={{source, label, tip} <- SecantServiceWeb.Components.XYPlot.data_sources()}
@@ -971,7 +980,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           id={"csv-export-#{@id}"}
           href={~p"/export/parameter/#{@parameter.id}"}
           download
-          class="inline-flex items-center gap-1 rounded border border-line px-1.5 py-0.5 text-[11px] text-muted hover:bg-base-200 hover:text-base-content"
+          class="inline-flex items-center gap-1 rounded-field border border-line bg-base-100 px-1.5 py-0.5 text-[11px] font-medium text-muted transition-colors hover:border-[var(--sc-line-strong)] hover:text-base-content"
           title={"Download all recorded values of #{@parameter.name} as CSV"}
         >
           <.icon name="hero-arrow-down-tray-micro" class="size-3.5" /> CSV
@@ -981,7 +990,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           :if={@range_slider and @display_mode == :graph and not latest_reading_plot?(@plot)}
           id={"rangeslider-btn-#{@id}"}
           type="button"
-          class="rounded border border-line px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:bg-base-200 aria-pressed:bg-base-300 aria-pressed:text-base-content"
+          class="cursor-pointer rounded-field border border-line bg-base-100 px-1.5 py-0.5 text-[11px] text-muted transition-colors hover:border-[var(--sc-line-strong)] hover:text-base-content aria-pressed:border-primary/50 aria-pressed:bg-primary/12 aria-pressed:text-ink"
           data-chart-id={@id}
           title="Show or hide the time range slider"
           aria-label="Time range slider"

@@ -55,9 +55,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     ~H"""
     <div id="module-grid" class="flex min-w-0 flex-col gap-5">
       <section :for={{label, controllers, modules} <- @groups}>
-        <h2 class="mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">
-          {label || "Modules"}
-          <span class="font-normal">· {length(controllers) + length(modules)}</span>
+        <h2 class="mb-2.5 flex items-center gap-2 text-[11px] font-semibold tracking-wider text-muted uppercase">
+          <span>{label || "Modules"}</span>
+          <span class="rounded-full border border-line bg-base-100 px-1.5 py-px font-mono text-[10px] font-medium tabular-nums">
+            {length(controllers) + length(modules)}
+          </span>
         </h2>
         <div :if={controllers != []} class="mb-2.5 flex flex-col gap-2.5">
           <.acquisition_card
@@ -129,8 +131,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     <article
       id={"acq-" <> @module.name}
       class={[
-        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-3 overflow-hidden rounded-box border p-3 transition-[color,background-color,border-color,opacity]",
-        if(@module.name == @selected, do: "border-primary", else: "border-line"),
+        "sc-surface @container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-3 overflow-hidden rounded-box border p-3.5 transition-all",
+        if(@module.name == @selected,
+          do: "border-primary ring-1 ring-primary/25",
+          else: "border-line hover:border-[var(--sc-line-strong)]"
+        ),
         card_tint(@status),
         @node_state != :initialized && "border-dashed opacity-75"
       ]}
@@ -154,13 +159,17 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             {Util.display_name(@module.name)}
           </span>
           <span class="block font-mono text-[11px] text-muted">
-            {class_label(@module.highest_interface_class)} · {length(@channels)} {if length(@channels) ==
-                                                                                       1,
-                                                                                     do: "channel",
-                                                                                     else: "channels"}
+            <span class="sc-dev-inline">{class_label(@module.highest_interface_class)} · </span>{length(
+              @channels
+            )} {if length(@channels) ==
+                     1,
+                   do: "channel",
+                   else: "channels"}
           </span>
         </button>
-        <.proxy_badge id={"acq-" <> @module.name <> "-proxy"} module={@module} compact />
+        <span class="sc-dev-inline-flex">
+          <.proxy_badge id={"acq-" <> @module.name <> "-proxy"} module={@module} compact />
+        </span>
         <div :if={Module.has_status?(@module)} class="min-w-0 flex-1 basis-40">
           <.live_component
             module={ModuleIndicator}
@@ -259,8 +268,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     <div
       id={"acq-channel-" <> @module.name}
       class={[
-        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-box border bg-base-100 p-2.5 transition-colors",
-        if(@selected, do: "border-primary", else: "border-line"),
+        "sc-well @container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-field border p-2.5 transition-all",
+        if(@selected,
+          do: "border-primary bg-base-100 ring-1 ring-primary/25",
+          else: "border-line hover:border-[var(--sc-line-strong)]"
+        ),
         card_tint(@status)
       ]}
       data-status={@status}
@@ -285,7 +297,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             {Util.display_name(@module.name)}
           </span>
         </button>
-        <.proxy_badge id={"acq-channel-" <> @module.name <> "-proxy"} module={@module} compact />
+        <span class="sc-dev-inline-flex">
+          <.proxy_badge id={"acq-channel-" <> @module.name <> "-proxy"} module={@module} compact />
+        </span>
         <.live_component
           :if={Module.has_status?(@module)}
           module={ModuleIndicator}
@@ -470,7 +484,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       <:badge>
         <span
           id={"card-" <> @module.name <> "-system"}
-          class="tooltip tooltip-left shrink-0 text-muted before:max-w-[var(--tip-max,20rem)]"
+          class="sc-dev-inline-flex tooltip tooltip-left shrink-0 text-muted before:max-w-[var(--tip-max,20rem)]"
           data-tip={@reference <> " · " <> @binding.role <> " of " <> @binding.local_name}
           aria-label={"Role " <> @binding.role <> " of " <> @binding.local_name <> " (" <> @reference <> ")"}
         >
@@ -514,8 +528,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     <article
       id={"card-" <> @module.name}
       class={[
-        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-2 overflow-hidden rounded-box border p-3 transition-[color,background-color,border-color,opacity]",
-        if(@selected, do: "border-primary", else: "border-line"),
+        "sc-surface @container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-2 overflow-hidden rounded-box border p-3.5 transition-all",
+        if(@selected,
+          do: "border-primary ring-1 ring-primary/25",
+          else: "border-line hover:border-[var(--sc-line-strong)]"
+        ),
         card_tint(@node_state == :initialized && @status),
         @node_state != :initialized && "border-dashed opacity-75"
       ]}
@@ -533,38 +550,43 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
-          class="min-w-0 flex-1 text-left"
+          class="min-w-0 flex-1 cursor-pointer text-left"
           title={@module.description}
         >
-          <span class="block truncate text-[14px] font-semibold hover:underline">
+          <span class="block truncate text-[14px] font-semibold tracking-tight text-base-content hover:text-ink">
             {Util.display_name(@module.name)}
           </span>
-          <span class="block font-mono text-[11px] text-muted">
+          <span class="sc-dev-block font-mono text-[10px] text-muted">
             {class_label(@module.highest_interface_class)}
           </span>
         </button>
-        <.proxy_badge id={"card-" <> @module.name <> "-proxy"} module={@module} compact />
+        <span class="sc-dev-inline-flex">
+          <.proxy_badge id={"card-" <> @module.name <> "-proxy"} module={@module} compact />
+        </span>
         {render_slot(@badge)}
       </header>
 
       {render_slot(@inner_block)}
 
-      <footer class="mt-auto flex flex-wrap items-center gap-1.5 border-t border-line pt-2">
+      <footer class="mt-auto flex flex-wrap items-center gap-1.5 border-t border-line/70 pt-2">
         {render_slot(@actions)}
         <span class="flex-1"></span>
         <button
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
-          class="rounded px-1 py-0.5 text-xs text-muted hover:bg-base-200 hover:text-base-content"
+          class="cursor-pointer rounded-field px-1.5 py-0.5 text-xs font-medium text-muted transition-colors hover:bg-base-200 hover:text-base-content"
         >
-          {length(@module.parameters)} params<span :if={@other_commands > 0}> · {@other_commands} {if @other_commands ==
-                                                                                                        1,
-                                                                                                      do:
-                                                                                                        "cmd",
-                                                                                                      else:
-                                                                                                        "cmds"}</span>
-          ›
+          <span class="sc-std-only items-center gap-0.5">Details ›</span>
+          <span class="sc-dev-inline">
+            {length(@module.parameters)} params<span :if={@other_commands > 0}> · {@other_commands} {if @other_commands ==
+                                                                                                          1,
+                                                                                                        do:
+                                                                                                          "cmd",
+                                                                                                        else:
+                                                                                                          "cmds"}</span>
+            ›
+          </span>
         </button>
       </footer>
     </article>

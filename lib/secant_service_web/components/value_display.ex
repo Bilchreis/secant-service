@@ -27,15 +27,18 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
         <span class="text-muted italic">waiting for data…</span>
       <% @type in ["double", "int", "scaled"] -> %>
         <span class={[
-          "font-mono",
+          "font-mono tabular-nums",
           if(@size == :lg,
-            do: "text-[32px] leading-tight font-medium tracking-tight",
-            else: "text-sm"
+            do: "text-[28px] leading-tight font-semibold tracking-tight text-base-content",
+            else: "text-sm font-medium text-base-content"
           )
         ]}>
           {ValueFormat.number(@value)}<span
             :if={@unit != ""}
-            class={["ml-1.5 text-muted", "text-xs"]}
+            class={[
+              "ml-1.5 font-normal text-muted",
+              if(@size == :lg, do: "text-[13px]", else: "text-xs")
+            ]}
           >{@unit}</span>
         </span>
       <% @type == "enum" -> %>

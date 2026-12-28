@@ -2,10 +2,10 @@
   <:actions>
     <.link
       navigate={~p"/browse"}
-      class="btn btn-sm border-line bg-transparent font-normal"
+      class="btn btn-sm sc-surface border font-medium text-base-content hover:border-[var(--sc-line-strong)]"
       id="back-to-list"
     >
-      <.icon name="hero-arrow-left-micro" class="size-4" /> All recordings
+      <.icon name="hero-arrow-left-micro" class="size-4 text-muted" /> All recordings
     </.link>
   </:actions>
 
@@ -49,7 +49,7 @@
       <section
         :if={@session_range != :none}
         id="session-interval-panel"
-        class="rounded-box border border-line bg-base-100 px-4 py-3"
+        class="sc-surface rounded-box border px-4 py-3"
       >
         <.bar id="session-interval" mode="history" range={@session_range} interval={@interval} />
       </section>
@@ -63,7 +63,7 @@
           data-session-interval={interval_host(@session_range, @interval)}
           data-session-start={@session_range != :none && @session_range.start}
           data-session-end={@session_range != :none && @session_range.end}
-          class="min-w-0 flex-1 rounded-box border border-line bg-base-100 p-4"
+          class="sc-panel-elevated min-w-0 flex-1 rounded-box border p-4"
         >
           <.module_detail
             module={selected_module(@node, @selected_module)}

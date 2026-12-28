@@ -360,7 +360,10 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
           </.link>
         </div>
 
-        <div :if={@systems not in [nil, []]} class="rounded-box border border-line bg-base-100">
+        <div
+          :if={@systems not in [nil, []]}
+          class="sc-panel-elevated overflow-hidden rounded-box border"
+        >
           <ul id="recorded-systems" class="divide-y divide-line">
             <.system
               :for={system <- Enum.take(@systems, @limit)}
@@ -448,7 +451,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
             {@system.name}
           </span>
           <span class={[
-            "max-w-full truncate rounded bg-base-300 px-1.5 py-px font-mono text-[11px]",
+            "sc-dev-inline max-w-full truncate rounded-field border border-line bg-base-200 px-1.5 py-px font-mono text-[10px]",
             @view? == false && "text-muted"
           ]}>
             {@system.reference}
@@ -568,8 +571,9 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
 
   defp recording_now(assigns) do
     ~H"""
-    <span class="inline-flex items-center gap-1.5 whitespace-nowrap text-base-content" data-now>
-      <span class="size-2 rounded-full bg-st-idle-fill"></span> recording
+    <span class="inline-flex items-center gap-1.5 whitespace-nowrap font-medium text-st-idle" data-now>
+      <span class="sc-live-dot size-2 rounded-full bg-st-idle-fill text-st-idle-fill"></span>
+      recording
     </span>
     """
   end

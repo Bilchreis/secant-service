@@ -144,9 +144,9 @@ export function isDarkTheme() {
   return prefersDark.matches;
 }
 
-// Series palette: HZB light blue first, then colours that stay apart in both
-// themes (and differ in lightness, not only hue).
-export const CHART_PALETTE = ["#009ee0", "#8b5cf6", "#f59e0b", "#10b981", "#f43f5e", "#a3a3a8", "#ec4899", "#84cc16"];
+// Series palette: instrument cobalt-cyan first, then colours that stay clearly
+// separated in both light and dark themes (distinct lightness and hue).
+export const CHART_PALETTE = ["#0b86d1", "#7c5ce6", "#d98f00", "#129e68", "#e04a62", "#6b778a", "#c94695", "#6aa829"];
 
 // Notify mounted charts when the theme changes (theme toggle or OS setting).
 export const ThemeWatch = {

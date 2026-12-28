@@ -79,7 +79,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
     <div
       :if={@tree != [] or @repository_list != []}
       id="node-systems"
-      class="flex basis-full flex-col gap-1.5 border-t border-line pt-2.5 text-xs"
+      class="sc-dev-flex basis-full flex-col gap-1.5 border-t border-line pt-2.5 text-xs"
     >
       <%!-- `open` is the viewer's: patches (schemata arriving, a check
            result) must not close it --%>
@@ -247,7 +247,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
       <ul
         tabindex="-1"
         role="menu"
-        class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-max max-w-[min(18rem,calc(100vw-4rem))] min-w-[min(16rem,calc(100vw-4rem))] flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
+        class="sc-popover menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-max max-w-[min(18rem,calc(100vw-4rem))] min-w-[min(16rem,calc(100vw-4rem))] flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2"
       >
         <%!-- the menu opens to the right of the button, and the button is at
              least the width of the action row from the header's edge: capped

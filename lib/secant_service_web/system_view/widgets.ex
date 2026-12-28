@@ -814,7 +814,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           disabled={not @enabled}
           autocomplete="off"
           class={[
-            "input input-sm join-item min-w-0 flex-1 font-mono",
+            "input input-sm join-item min-w-[4.75rem] flex-1 border-line bg-base-100 font-mono",
             @draft.error && "input-error"
           ]}
         />
@@ -823,7 +823,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id <> "-set"}
           title={@blocked}
           disabled={not @enabled or match?({:pending, _}, @write)}
-          class="btn btn-sm btn-primary join-item"
+          class="btn btn-sm btn-primary join-item font-medium"
         >
           <span :if={match?({:pending, _}, @write)} class="loading loading-spinner loading-xs"></span>
           {@label}

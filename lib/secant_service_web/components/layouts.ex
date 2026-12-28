@@ -88,63 +88,92 @@ defmodule SecantServiceWeb.Layouts do
     <header
       id="app-top-bar"
       phx-hook=".AppBarHeight"
-      class="sticky top-0 z-30 border-b border-line bg-base-100/95 backdrop-blur"
+      class="sticky top-0 z-30 border-b border-line bg-base-100/95 shadow-[var(--sc-shadow-card)] backdrop-blur-md"
     >
-      <div class="mx-auto flex max-w-[2560px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2">
-        <.link navigate={~p"/"} class="flex items-center gap-2" id="home-link">
-          <.logo class="size-[26px]" />
-          <span class="text-[15px] font-bold tracking-wide">secant</span>
-          <span class="font-mono text-[11px] text-muted">
-            v{Application.spec(:secant_service, :vsn)}
+      <div class="mx-auto flex max-w-[2560px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2">
+        <.link
+          navigate={~p"/"}
+          class="group flex items-center gap-2.5 rounded-field pr-1 transition-opacity hover:opacity-90"
+          id="home-link"
+        >
+          <span class="flex size-7 items-center justify-center rounded-field border border-line bg-base-200/80 shadow-[var(--sc-inset-well)]">
+            <.logo class="size-5 transition-transform duration-300 group-hover:rotate-[-8deg]" />
+          </span>
+          <span class="flex items-baseline gap-2">
+            <span class="text-[15px] font-bold tracking-tight text-base-content">secant</span>
+            <span class="sc-dev-inline rounded border border-line bg-base-200 px-1.5 py-px font-mono text-[10px] font-medium text-muted">
+              v{Application.spec(:secant_service, :vsn)}
+            </span>
           </span>
         </.link>
-        <nav class="flex items-center gap-1" aria-label="Main">
+
+        <nav
+          class="flex items-center gap-1 rounded-field border border-line bg-base-200/80 p-0.5 shadow-[var(--sc-inset-well)]"
+          aria-label="Main"
+        >
           <.link
             id="nav-dashboard"
             navigate={~p"/dashboard"}
             aria-current={@active == :dashboard && "page"}
             class={[
-              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+              "inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-[13px] font-medium transition-all",
               if(@active == :dashboard,
-                do: "bg-base-300 text-base-content",
-                else: "text-muted hover:text-base-content hover:bg-base-300/60"
+                do: "bg-base-100 text-base-content shadow-[var(--sc-shadow-card)] font-semibold",
+                else: "text-muted hover:text-base-content hover:bg-base-100/60"
               )
             ]}
           >
-            Dashboard
+            <.icon
+              name="hero-signal-micro"
+              class={["size-3.5", if(@active == :dashboard, do: "text-primary", else: "opacity-70")]}
+            /> Dashboard
           </.link>
           <.link
             id="nav-systems"
             navigate={~p"/systems"}
             aria-current={@active == :systems && "page"}
             class={[
-              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+              "inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-[13px] font-medium transition-all",
               if(@active == :systems,
-                do: "bg-base-300 text-base-content",
-                else: "text-muted hover:text-base-content hover:bg-base-300/60"
+                do: "bg-base-100 text-base-content shadow-[var(--sc-shadow-card)] font-semibold",
+                else: "text-muted hover:text-base-content hover:bg-base-100/60"
               )
             ]}
           >
-            Systems
+            <.icon
+              name="hero-squares-2x2-micro"
+              class={["size-3.5", if(@active == :systems, do: "text-primary", else: "opacity-70")]}
+            /> Systems
           </.link>
           <.link
             id="nav-browse"
             navigate={~p"/browse"}
             aria-current={@active == :browse && "page"}
             class={[
-              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
+              "inline-flex items-center gap-1.5 rounded-[5px] px-3 py-1 text-[13px] font-medium transition-all",
               if(@active == :browse,
-                do: "bg-base-300 text-base-content",
-                else: "text-muted hover:text-base-content hover:bg-base-300/60"
+                do: "bg-base-100 text-base-content shadow-[var(--sc-shadow-card)] font-semibold",
+                else: "text-muted hover:text-base-content hover:bg-base-100/60"
               )
             ]}
           >
-            Recordings
+            <.icon
+              name="hero-clock-micro"
+              class={["size-3.5", if(@active == :browse, do: "text-primary", else: "opacity-70")]}
+            /> Recordings
           </.link>
         </nav>
+
         <div class="flex-1"></div>
+
         <div class="flex items-center gap-2">
           {render_slot(@actions)}
+          <span
+            :if={@actions != []}
+            aria-hidden="true"
+            class="mx-0.5 hidden h-5 w-px bg-line sm:inline-block"
+          ></span>
+          <.advanced_toggle />
           <.theme_toggle />
         </div>
       </div>
@@ -155,6 +184,46 @@ defmodule SecantServiceWeb.Layouts do
     </main>
 
     <.flash_group flash={@flash} />
+    """
+  end
+
+  @doc """
+  Toggles Advanced (developer / sample-environment) mode on `<html>` via
+  `data-dev`, persisted in `localStorage`.
+  """
+  def advanced_toggle(assigns) do
+    ~H"""
+    <script :type={Phoenix.LiveView.ColocatedHook} name=".AdvancedToggle">
+      export default {
+        mounted() {
+          this.sync = () => {
+            const on = document.documentElement.hasAttribute("data-dev");
+            this.el.setAttribute("aria-pressed", String(on));
+          };
+          this.sync();
+          window.addEventListener("secant:dev-change", this.sync);
+        },
+        updated() {
+          this.sync();
+        },
+        destroyed() {
+          window.removeEventListener("secant:dev-change", this.sync);
+        }
+      }
+    </script>
+    <button
+      type="button"
+      id="advanced-mode-toggle"
+      phx-hook=".AdvancedToggle"
+      phx-click={JS.dispatch("phx:toggle-dev")}
+      aria-pressed="false"
+      title="Advanced mode: show or hide technical SECoP details (addresses, UUIDs, schemas, calibration, diagnostic parameters, and reading timestamps)"
+      class="inline-flex h-8 cursor-pointer items-center gap-1.5 rounded-field border border-line bg-base-200/80 px-2.5 text-xs font-medium text-muted shadow-[var(--sc-inset-well)] transition-all hover:border-[var(--sc-line-strong)] hover:text-base-content"
+    >
+      <span class="sc-adv-dot size-1.5 rounded-full bg-muted/45 transition-colors"></span>
+      <.icon name="hero-adjustments-horizontal-micro" class="size-3.5" />
+      <span class="hidden sm:inline">Advanced</span>
+    </button>
     """
   end
 
@@ -209,43 +278,43 @@ defmodule SecantServiceWeb.Layouts do
   def theme_toggle(assigns) do
     ~H"""
     <div
-      class="relative flex flex-row items-center rounded-md border border-line bg-base-200"
+      class="relative flex h-8 flex-row items-center rounded-field border border-line bg-base-200/80 p-0.5 shadow-[var(--sc-inset-well)]"
       role="group"
       aria-label="Colour theme"
     >
-      <div class="absolute left-0 h-full w-1/3 rounded-md border border-line bg-base-100 transition-[left] [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3" />
+      <div class="absolute top-0.5 left-0.5 h-[calc(100%-0.25rem)] w-[calc((100%-0.25rem)/3)] rounded-[5px] bg-base-100 shadow-[var(--sc-shadow-card)] transition-[left] duration-200 [[data-theme=light]_&]:left-[calc(0.125rem+(100%-0.25rem)/3)] [[data-theme=dark]_&]:left-[calc(0.125rem+2*(100%-0.25rem)/3)]" />
 
       <button
         type="button"
-        class="relative flex w-1/3 cursor-pointer p-2"
+        class="relative flex h-full w-7 cursor-pointer items-center justify-center text-muted transition-colors hover:text-base-content"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="system"
         aria-label="System theme"
         title="System theme"
       >
-        <.icon name="hero-computer-desktop-micro" class="size-4 opacity-75 hover:opacity-100" />
+        <.icon name="hero-computer-desktop-micro" class="size-3.5" />
       </button>
 
       <button
         type="button"
-        class="relative flex w-1/3 cursor-pointer p-2"
+        class="relative flex h-full w-7 cursor-pointer items-center justify-center text-muted transition-colors hover:text-base-content"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="light"
         aria-label="Light theme"
         title="Light theme"
       >
-        <.icon name="hero-sun-micro" class="size-4 opacity-75 hover:opacity-100" />
+        <.icon name="hero-sun-micro" class="size-3.5" />
       </button>
 
       <button
         type="button"
-        class="relative flex w-1/3 cursor-pointer p-2"
+        class="relative flex h-full w-7 cursor-pointer items-center justify-center text-muted transition-colors hover:text-base-content"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="dark"
         aria-label="Dark theme"
         title="Dark theme"
       >
-        <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />
+        <.icon name="hero-moon-micro" class="size-3.5" />
       </button>
     </div>
     """

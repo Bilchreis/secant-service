@@ -1,86 +1,89 @@
 <Layouts.app flash={@flash} active={:browse}>
   <div class="flex flex-col gap-3">
     <.recordings_header by={:nodes} />
-    <div class="rounded-box border border-line bg-base-100">
+    <div class="sc-panel-elevated overflow-hidden rounded-box border">
       <%!-- State filter tabs & action buttons --%>
-      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line p-2">
-        <div role="tablist" class="flex flex-wrap items-center gap-1">
+      <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line bg-base-200/50 px-3 py-2">
+        <div
+          role="tablist"
+          class="sc-well flex flex-wrap items-center gap-0.5 rounded-field border p-0.5"
+        >
           <button
             type="button"
             role="tab"
             class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-all",
               filter_tab_class(@state_filter == :active)
             ]}
             aria-selected={to_string(@state_filter == :active)}
             phx-click="filter_state"
             phx-value-state="active"
           >
-            <.icon name="hero-server" class="size-4" /> Live
+            <.icon name="hero-server-micro" class="size-3.5" /> Live
           </button>
           <button
             type="button"
             role="tab"
             class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-all",
               filter_tab_class(@state_filter == :archived)
             ]}
             aria-selected={to_string(@state_filter == :archived)}
             phx-click="filter_state"
             phx-value-state="archived"
           >
-            <.icon name="hero-archive-box" class="size-4" /> Finished
+            <.icon name="hero-archive-box-micro" class="size-3.5" /> Finished
           </button>
           <button
             type="button"
             role="tab"
             class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-all",
               filter_tab_class(@state_filter == :trashed)
             ]}
             aria-selected={to_string(@state_filter == :trashed)}
             phx-click="filter_state"
             phx-value-state="trashed"
           >
-            <.icon name="hero-trash" class="size-4" /> In trash
+            <.icon name="hero-trash-micro" class="size-3.5" /> In trash
           </button>
           <button
             type="button"
             role="tab"
             class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-all",
               filter_tab_class(@state_filter == :favourite)
             ]}
             aria-selected={to_string(@state_filter == :favourite)}
             phx-click="filter_state"
             phx-value-state="favourite"
           >
-            <.icon name="hero-star" class="size-4" /> Favourites
+            <.icon name="hero-star-micro" class="size-3.5" /> Favourites
           </button>
           <button
             type="button"
             role="tab"
             class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
+              "inline-flex cursor-pointer items-center gap-1.5 rounded-[5px] px-2.5 py-1 text-xs transition-all",
               filter_tab_class(@state_filter == :all)
             ]}
             aria-selected={to_string(@state_filter == :all)}
             phx-click="filter_state"
             phx-value-state="all"
           >
-            <.icon name="hero-list-bullet" class="size-4" /> All
+            <.icon name="hero-list-bullet-micro" class="size-3.5" /> All
           </button>
         </div>
         <div class="flex gap-2">
           <button
             type="button"
             id="cleanup-old-nodes-btn"
-            class="btn btn-ghost btn-sm border-line"
+            class="btn btn-sm border-line bg-base-100 font-medium text-muted hover:border-[var(--sc-line-strong)] hover:text-base-content"
             phx-click="trigger_cleanup"
             data-confirm={"Move finished recordings older than #{@retention_days} days to the trash? Starred recordings are kept."}
             title={"Moves finished recordings older than #{@retention_days} days to the trash. Starred recordings are kept."}
           >
-            <.icon name="hero-trash" class="w-4 h-4" /> Trash old recordings
+            <.icon name="hero-trash-micro" class="size-4" /> Trash old recordings
           </button>
           <%= if @state_filter == :trashed do %>
             <button
@@ -139,7 +142,7 @@
               class="whitespace-nowrap tabular-nums"
             />
           </:col>
-          <:col :let={sec_node} label="UUID" field={:uuid} class="w-28">
+          <:col :let={sec_node} label="UUID" field={:uuid} class="sc-dev-cell w-28">
             <div class="flex">
               <button
                 type="button"
@@ -164,13 +167,15 @@
                 <%!-- flush against the tags: pre-line would show the newlines --%>
                 <div
                   id={"description-#{sec_node.uuid}"}
-                  class="rounded-box border border-line bg-base-100 p-3 text-base-content shadow-sm whitespace-pre-line"
+                  class="sc-popover rounded-box border border-line bg-base-100 p-3 text-base-content whitespace-pre-line"
                   phx-no-format
                 >{description_text(sec_node)}</div>
               </div>
-              <div class="flex min-w-0 items-center gap-1">
+              <div class="flex min-w-0 items-center gap-1.5">
                 <.icon name="hero-information-circle" class="size-4 shrink-0 text-muted" />
-                <span class="truncate">{SecantService.Util.display_name(sec_node.equipment_id)}</span>
+                <span class="truncate font-medium text-base-content">
+                  {SecantService.Util.display_name(sec_node.equipment_id)}
+                </span>
               </div>
             </div>
           </:col>
@@ -178,7 +183,7 @@
             :let={sec_node}
             label="Disk Size"
             field={:disk_size_bytes}
-            class="w-24 text-right!"
+            class="sc-dev-cell w-24 text-right!"
           >
             <div class="whitespace-nowrap text-right font-mono text-xs">
               {SecantService.Util.format_bytes(sec_node.disk_size_bytes)}
@@ -188,19 +193,30 @@
             :let={sec_node}
             label="Datapoints"
             field={:datapoint_count}
-            class="w-24 text-right!"
+            class="sc-dev-cell w-24 text-right!"
           >
             <div class="whitespace-nowrap text-right font-mono text-xs">
               {format_count(sec_node.datapoint_count)}
             </div>
           </:col>
-          <:col :let={sec_node} label="Address" field={:node_id_str} class="w-44 max-xl:hidden">
+          <:col
+            :let={sec_node}
+            label="Address"
+            field={:node_id_str}
+            class="sc-dev-cell w-44 max-xl:hidden"
+          >
             <div class="truncate font-mono text-xs" title={sec_node.node_id_str}>
               {sec_node.node_id_str}
             </div>
           </:col>
           <:col :let={sec_node} label="State" class="w-28">
-            <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[11px]">
+            <span class={[
+              "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-0.5 text-[11px] font-medium",
+              if(sec_node.state == :active,
+                do: "border-st-idle/35 bg-st-idle/8 text-st-idle",
+                else: "border-line bg-base-200/70 text-muted"
+              )
+            ]}>
               <span class={["size-2 rounded-full", state_dot_class(sec_node.state)]}></span>
               {state_label(sec_node.state)}
             </span>
@@ -210,10 +226,10 @@
             label="Actions"
             class="w-44 bg-base-100 lg:sticky lg:right-0 lg:z-[1] lg:shadow-[inset_1px_0_0_var(--sc-line)]"
           >
-            <div class="flex items-center gap-1">
+            <div class="flex items-center gap-1.5">
               <.link
                 navigate={~p"/browse/node/#{sec_node.uuid}"}
-                class="btn btn-xs border-line bg-transparent font-normal"
+                class="btn btn-xs border-primary/40 bg-primary/8 font-medium text-ink hover:border-primary hover:bg-primary hover:text-primary-content"
                 id={"view-node-#{sec_node.uuid}"}
               >
                 View data
@@ -221,7 +237,7 @@
               <button
                 type="button"
                 id={"json-btn-#{sec_node.uuid}"}
-                class="btn btn-ghost btn-xs font-normal"
+                class="sc-dev-inline-flex btn btn-ghost btn-xs font-mono font-normal text-muted"
                 phx-click="open_json_modal"
                 phx-value-uuid={sec_node.uuid}
                 title="Show the node's SECoP description (JSON)"

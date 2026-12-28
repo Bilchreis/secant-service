@@ -254,11 +254,19 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         <section
           :for={system <- @distributed}
           id={"systems-distributed-" <> Base.encode16(system.root, case: :lower)}
-          class="rounded-box border border-line bg-base-100"
+          class="sc-panel-elevated overflow-hidden rounded-box border"
         >
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2.5">
-            <span class="font-semibold">{system.root}</span>
-            <span class="text-xs text-muted">distributed</span>
+          <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line bg-base-200/60 px-4 py-2.5">
+            <span class="inline-flex items-center gap-2 font-semibold text-base-content">
+              <.system_icon
+                nodes={length(system.contributors) + length(system.missing)}
+                class="size-4 text-primary"
+              />
+              {system.root}
+            </span>
+            <span class="rounded-full border border-primary/30 bg-primary/10 px-2 py-px text-[10px] font-semibold tracking-wide text-ink uppercase">
+              distributed
+            </span>
             <span class="flex-1"></span>
             <.history_link :if={system.known?} root={system.root} />
             <Nav.contributors listed={system} />
@@ -283,16 +291,19 @@ defmodule SecantServiceWeb.SystemsLive.Index do
           id={"systems-group-" <> NodeGroups.dom_id(group.key)}
           data-address={group.shown.address}
           tabindex="-1"
-          class="rounded-box border border-line bg-base-100 outline-none"
+          class="sc-surface overflow-hidden rounded-box border outline-none"
         >
-          <div class="relative flex items-stretch border-b border-line">
+          <div class="relative flex items-stretch border-b border-line bg-base-200/55">
             <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5">
-              <span :if={group.shown.equipment_id not in [nil, ""]} class="font-semibold">
-                {group.shown.equipment_id}
+              <span
+                :if={group.shown.equipment_id not in [nil, ""]}
+                class="font-semibold text-base-content"
+              >
+                {SecantService.Util.display_name(group.shown.equipment_id)}
               </span>
               <span class="flex items-center gap-2 text-xs text-muted">
                 <.member_dot member={group.shown} />
-                <span class="font-mono">{group.shown.address}</span>
+                <span class="sc-dev-inline font-mono">{group.shown.address}</span>
                 <span data-node-status>
                   <.member_status
                     id={"systems-since-" <> NodeGroups.dom_id(group.key)}
@@ -391,23 +402,28 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         <span :if={row.subsystems == 0} class="w-5 -ml-1 shrink-0"></span>
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-mono font-semibold">{Nav.label(@address, row.local_name)}</span>
-            <span class="rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
+            <span class="font-mono font-semibold text-base-content">
+              {Nav.label(@address, row.local_name)}
+            </span>
+            <span class="sc-dev-inline rounded-field border border-line bg-base-200 px-1.5 py-px font-mono text-[10px] text-muted">
               {row.reference}
             </span>
             <span :if={row.parent} class="text-xs text-muted" data-parent={row.parent}>
               part of <span class="font-mono">{Nav.label(@address, row.parent)}</span>
             </span>
-            <span :if={row.subsystems > 0} class="text-xs text-muted">
+            <span
+              :if={row.subsystems > 0}
+              class="rounded-full bg-base-200 px-2 py-px text-[11px] font-medium text-muted"
+            >
               {row.subsystems} {if(row.subsystems == 1, do: "subsystem", else: "subsystems")}
             </span>
           </div>
-          <p :if={row.description} class="truncate text-sm text-muted">{row.description}</p>
+          <p :if={row.description} class="mt-0.5 truncate text-xs text-muted">{row.description}</p>
         </div>
         <%= if row.view? do %>
           <.link
             navigate={SystemNav.view_path(@address, row.local_name)}
-            class="btn btn-sm btn-primary btn-outline"
+            class="btn btn-sm btn-primary btn-outline font-medium"
             data-view-link
           >
             Open view <.icon name="hero-arrow-right-micro" class="size-4" />

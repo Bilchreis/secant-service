@@ -35,17 +35,20 @@ defmodule SecantServiceWeb.SystemView.Layout do
   """
   def sv_panel(assigns) do
     ~H"""
-    <section class={["sv-panel rounded-box border bg-base-100 p-3 min-w-0", @class]} {@rest}>
-      <div class="flex items-center justify-between gap-2 mb-2">
+    <section
+      class={["sv-panel sc-surface overflow-hidden rounded-box border min-w-0", @class]}
+      {@rest}
+    >
+      <div class="flex items-center justify-between gap-2 border-b border-line/70 bg-base-200/45 px-3.5 py-2">
         <div class="min-w-0">
-          <h3 class="text-sm font-semibold uppercase tracking-wide">{@title}</h3>
-          <p :if={@subtitle} class="text-xs opacity-70 truncate">{@subtitle}</p>
+          <h3 class="text-xs font-semibold tracking-wider text-base-content uppercase">{@title}</h3>
+          <p :if={@subtitle} class="mt-0.5 truncate text-[11px] text-muted">{@subtitle}</p>
         </div>
         <div :if={@actions != []} class="flex items-center gap-2 whitespace-nowrap">
           {render_slot(@actions)}
         </div>
       </div>
-      <div class="sv-panel-body gap-2">
+      <div class="sv-panel-body gap-2.5 p-3.5">
         {render_slot(@inner_block)}
       </div>
     </section>
