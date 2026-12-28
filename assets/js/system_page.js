@@ -20,13 +20,16 @@ window.addEventListener("storage", prefs.refresh);
 
 // A button for a choice (`data-choice`): with `data-value` it chooses that
 // value and is pressed while it is in effect, without it it switches between
-// the two, and is expanded while the first is in effect.
+// the two, and is expanded while the first is in effect; a `role="switch"` is on
+// while the second is.
 const ViewChoice = {
   mounted() {
     const { choice, value } = this.el.dataset;
     this.sync = () => {
       const now = prefs.get(choice);
       if (value) this.el.setAttribute("aria-pressed", String(now === value));
+      else if (this.el.role === "switch")
+        this.el.setAttribute("aria-checked", String(now === choices[choice].values[1]));
       else this.el.setAttribute("aria-expanded", String(now === choices[choice].values[0]));
     };
     this.el.addEventListener("click", () => (value ? prefs.set(choice, value) : prefs.toggle(choice)));

@@ -31,7 +31,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
         href={@definition.url}
         target="_blank"
         rel="noopener noreferrer"
-        class="inline-flex items-center gap-0.5 rounded bg-base-300 px-1.5 py-px font-mono text-[11px] text-base-content transition-colors hover:bg-primary/15 hover:text-primary"
+        class="inline-flex items-center gap-0.5 rounded bg-base-300 px-1.5 py-px font-mono text-xs text-base-content transition-colors hover:bg-primary/15 hover:text-primary"
         title={"Schema of " <> @system <> " in " <> @definition.repository}
       >
         {@system}:{@version}<.icon
@@ -42,7 +42,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
     <% else %>
       <span
         class={[
-          "rounded bg-base-300 px-1.5 py-px font-mono text-[11px]",
+          "rounded bg-base-300 px-1.5 py-px font-mono text-xs",
           if(@definition, do: "text-base-content", else: "text-muted")
         ]}
         title={unlinked_title(@link, @definition, @schemata)}
@@ -90,7 +90,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
         phx-mounted={JS.ignore_attributes(["open"])}
       >
         <summary class="flex cursor-pointer list-none flex-wrap items-center gap-x-2 gap-y-1 [&::-webkit-details-marker]:hidden">
-          <span class="inline-flex w-[5.5rem] shrink-0 items-center gap-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+          <span class="inline-flex w-[5.5rem] shrink-0 items-center gap-1 sc-label">
             <.icon
               name="hero-chevron-right-micro"
               class="size-3.5 transition-transform group-open:rotate-90"
@@ -135,7 +135,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
         id="node-schemata"
         class="flex flex-wrap items-center gap-x-2 gap-y-1"
       >
-        <span class="w-[5.5rem] shrink-0 pl-[1.125rem] text-[11px] font-semibold tracking-wider text-muted uppercase">
+        <span class="w-[5.5rem] shrink-0 pl-[1.125rem] sc-label">
           Schemata
         </span>
         <%= for {repository, index} <- Enum.with_index(@repository_list) do %>
@@ -247,12 +247,12 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
       <ul
         tabindex="-1"
         role="menu"
-        class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-max max-w-[min(18rem,calc(100vw-4rem))] min-w-[min(16rem,calc(100vw-4rem))] flex-nowrap overflow-y-auto rounded-box border border-line bg-base-100 p-2 shadow-xl"
+        class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-max max-w-[min(18rem,calc(100vw-4rem))] min-w-[min(16rem,calc(100vw-4rem))] flex-nowrap overflow-y-auto sc-panel p-2 shadow-xl"
       >
         <%!-- the menu opens to the right of the button, and the button is at
              least the width of the action row from the header's edge: capped
              to that, so it stays on screen; a long entry wraps instead --%>
-        <li role="none" class="menu-title text-[11px] tracking-wider uppercase">
+        <li role="none" class="menu-title text-xs tracking-wider uppercase">
           Open system view
         </li>
         <li :for={system <- @tree} role="none">
@@ -265,7 +265,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
               title={system.description}
             >
               <span class="min-w-0 font-mono font-semibold break-all">{system.local_name}</span>
-              <span class="min-w-0 rounded bg-base-300 px-1.5 py-px font-mono text-[11px] break-all">
+              <span class="min-w-0 rounded bg-base-300 px-1.5 py-px font-mono text-xs break-all">
                 {system.system}:{system.version}
               </span>
             </.link>
@@ -277,7 +277,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
               class="menu-disabled flex flex-wrap justify-between gap-x-6 gap-y-0.5 text-muted"
             >
               <span class="min-w-0 font-mono break-all">{system.local_name}</span>
-              <span class="text-[11px]">no view</span>
+              <span class="text-xs">no view</span>
             </span>
           <% end %>
         </li>
@@ -352,7 +352,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
     <.link
       navigate={@path}
       id={@id}
-      class="inline-flex items-center gap-0.5 rounded border border-primary/40 px-1.5 py-px text-[11px] text-primary transition-colors hover:bg-primary/10"
+      class="inline-flex items-center gap-0.5 rounded border border-primary/40 px-1.5 py-px text-xs text-primary transition-colors hover:bg-primary/10"
       title="Open the system view"
     >
       <.system_icon nodes={@nodes} class="size-3" /> view

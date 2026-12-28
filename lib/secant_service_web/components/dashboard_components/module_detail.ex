@@ -9,6 +9,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   alias SecantService.Acquisition
   alias SecantService.SecNodes.Module
   alias SecantService.Util
+  alias SecantService.Visibility
   alias SecantServiceWeb.Components.CommandDisplay
   alias SecantServiceWeb.Components.DashParameter
   alias SecantServiceWeb.Components.HistoryDB
@@ -87,8 +88,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
     <div class="flex flex-col gap-4" id={"module-detail-" <> @module.name}>
       <header>
         <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h2 class="text-lg font-bold tracking-tight">{Util.display_name(@module.name)}</h2>
-          <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px] text-muted">
+          <h2 class="text-xl leading-tight font-bold">{Util.display_name(@module.name)}</h2>
+          <span class="sc-adv rounded bg-base-300 px-1.5 py-0.5 font-mono text-xs text-muted">
             {class_label(@module.highest_interface_class)}
           </span>
           <.proxy_badge id="proxy-badge" module={@module} />
@@ -106,11 +107,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             indicator_select={:compact}
           />
         </div>
-        <div class="font-mono text-xs text-muted">{@node_id_str} · {@module.name}</div>
+        <div class="sc-adv font-mono text-xs text-muted">{@node_id_str} · {@module.name}</div>
         <div
           :if={@module.implementation || @implementation_link}
           id="module-implementation"
-          class="mt-0.5 font-mono text-xs break-all text-muted"
+          class="sc-adv mt-0.5 font-mono text-xs break-all text-muted"
           title="The class that implements the module (SECoP implementation)"
         >
           <.external_link
@@ -125,9 +126,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <span :if={!@implementation_link}>{@module.implementation}</span>
           <.source_state :if={@implementation_link} state={@implementation_link.state} />
         </div>
-        <p :if={@module.description} class="mt-1 whitespace-pre-line text-muted">
-          {String.trim(@module.description)}
-        </p>
+        <p
+          :if={@module.description}
+          class="mt-1 whitespace-pre-line text-muted"
+          phx-no-format
+        >{String.trim(@module.description)}</p>
         <p :if={@acq_controller} id="acq-controller-link" class="mt-1 text-xs text-muted">
           Channel <span class="font-mono font-semibold">{elem(@acq_controller, 1)}</span>
           of acquisition
@@ -146,12 +149,12 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         <section
           :if={@module_bindings != []}
           id="system-membership"
-          class="mt-2.5 rounded-box border border-line bg-base-200/50 px-2.5 py-2 text-xs text-muted"
+          class="sc-adv mt-2.5 rounded-lg bg-base-200 px-3 py-2 text-xs text-muted"
           aria-labelledby="system-membership-title"
         >
           <h3
             id="system-membership-title"
-            class="mb-1 flex items-center gap-1 text-[11px] font-semibold tracking-wider uppercase"
+            class="mb-1 flex items-center gap-1 sc-label"
           >
             <.icon name="hero-squares-2x2-micro" class="size-3.5" />
             {if length(@module_bindings) == 1, do: "System role", else: "System roles"}
@@ -188,7 +191,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       </header>
 
       <section :if={@acq_channels != []} id="acq-channel-links" aria-label="Acquisition channels">
-        <h3 class="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+        <h3 class="mb-1 sc-label">
           Channels <span class="font-normal">· {length(@acq_channels)}</span>
         </h3>
         <div class="flex flex-wrap gap-1.5">
@@ -216,10 +219,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       </section>
 
       <section aria-label="Plot">
-        <div class="mb-1.5 flex items-center gap-2 text-[11px] text-muted">
-          <span class="font-semibold tracking-wider uppercase">Plot</span>
-          <span class="font-mono">
-            {if @plot_parameter, do: @plot_parameter.name, else: "main value"}
+        <div class="mb-1.5 flex items-center gap-2 text-xs text-muted">
+          <span class="sc-label">
+            {if @plot_parameter,
+              do: "Trend of " <> Util.display_name(@plot_parameter.name),
+              else: "Trend"}
           </span>
           <button
             :if={@plot_parameter}
@@ -258,7 +262,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         id="quick-commands"
         aria-label="Quick commands"
       >
-        <h3 class="mb-1.5 text-[11px] font-semibold tracking-wider text-muted uppercase">
+        <h3 class="mb-1.5 sc-label">
           Commands <span class="font-normal">· {length(@quick_commands)}</span>
         </h3>
         <div class="flex flex-wrap items-center gap-1.5">
@@ -279,7 +283,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       </section>
 
       <section :for={{group, params} <- @param_groups} aria-label="Parameters">
-        <h3 class="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+        <h3 class="mb-1 sc-label">
           {if group, do: Util.display_name(group), else: "Parameters"}
           <span class="font-normal">· {length(params)}</span>
         </h3>
@@ -302,10 +306,15 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             plotted={@plot_param == parameter.name}
           />
         <% end %>
+        <.folded_note
+          id={"params-folded-" <> @module.name <> "-" <> to_string(group)}
+          count={Enum.count(params, &Visibility.advanced?/1)}
+          what="parameter"
+        />
       </section>
 
       <section :for={{group, commands} <- @command_groups} aria-label="Commands">
-        <h3 class="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+        <h3 class="mb-1 sc-label">
           {if group, do: "Commands · " <> Util.display_name(group), else: "Commands"}
           <span class="font-normal">· {length(commands)}</span>
         </h3>
@@ -325,19 +334,19 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           />
         <% else %>
           <div :for={command <- commands} class="border-t border-line py-2 first:border-t-0">
-            <div class="font-mono text-[13px] font-semibold">{command.name}</div>
+            <div class="text-sm font-semibold">{Util.display_name(command.name)}</div>
             <div :if={command.description} class="text-xs text-muted">
               {command.description}
             </div>
-            <div :if={command.datainfo["argument"]} class="font-mono text-xs text-muted">
+            <div :if={command.datainfo["argument"]} class="sc-adv font-mono text-xs text-muted">
               argument: {ValueFormat.type_label(command.datainfo["argument"])}
             </div>
           </div>
         <% end %>
       </section>
 
-      <section aria-label="Module properties">
-        <h3 class="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
+      <section aria-label="Module properties" class="sc-adv">
+        <h3 class="mb-1 sc-label">
           Module properties
         </h3>
         <dl class="text-xs">
@@ -401,15 +410,22 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       |> assign(:enum_members, enum_members)
 
     ~H"""
-    <div class="border-t border-line py-2.5 first:border-t-0" id={"param-row-" <> @parameter.name}>
+    <div
+      class={[
+        "border-t border-line py-2.5 first:border-t-0",
+        Visibility.advanced?(@parameter) && "sc-adv"
+      ]}
+      id={"param-row-" <> @parameter.name}
+    >
       <div class="flex items-baseline gap-2">
-        <span class="min-w-0 flex-1 font-mono text-[13px] font-semibold break-all">
-          {@parameter.name}
+        <span class="min-w-0 flex-1 text-sm font-semibold wrap-anywhere">
+          {Util.display_name(@parameter.name)}
+          <span class="sc-adv ml-1 font-mono text-xs font-normal text-muted">{@parameter.name}</span>
         </span>
-        <span class="font-mono text-xs text-muted">{@type_label}</span>
+        <span class="sc-adv font-mono text-xs text-muted">{@type_label}</span>
         <span :if={@unit != ""} class="font-mono text-xs text-muted">[{@unit}]</span>
         <span
-          class="rounded border border-line px-1 font-mono text-[11px] text-muted"
+          class="sc-adv rounded border border-line px-1 font-mono text-xs text-muted"
           title={if @parameter.readonly, do: "Read only", else: "Can be read and set"}
         >
           {if @parameter.readonly, do: "r", else: "r/w"}
@@ -419,7 +435,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           phx-click="plot_parameter"
           phx-value-param={@parameter.name}
           class={[
-            "rounded p-0.5 transition-colors hover:bg-base-300",
+            "cursor-pointer rounded-md p-1 transition-colors hover:bg-base-300",
             if(@plotted, do: "text-ink", else: "text-muted")
           ]}
           aria-label={"Plot history of #{@parameter.name}"}
@@ -435,7 +451,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
       <div :if={@enum_members != []} class="mt-1 flex flex-wrap gap-1">
         <span
           :for={{name, code} <- @enum_members}
-          class={["rounded border px-1.5 font-mono text-[11px]", ValueFormat.enum_class(code)]}
+          class={["rounded border px-1.5 font-mono text-xs", ValueFormat.enum_class(code)]}
         >
           {name} <span class="opacity-70">{code}</span>
         </span>
@@ -460,7 +476,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
     ~H"""
     <aside
       id={@id}
-      class="flex max-h-[calc(100vh-5.5rem)] w-full shrink-0 scroll-mt-[calc(var(--app-bar-h,3.25rem)+1rem)] overflow-hidden rounded-box border border-line bg-base-100 lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:w-(--inspector-w) lg:max-w-[calc(100vw-18rem)] xl:max-w-[calc(100vw-34rem)]"
+      class="flex max-h-[calc(100dvh-var(--app-bar-h,3.25rem)-2rem)] w-full shrink-0 scroll-mt-[calc(var(--app-bar-h,3.25rem)+1rem)] overflow-hidden sc-panel lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:w-(--inspector-w) lg:max-w-[calc(100vw-18rem)] xl:max-w-[calc(100vw-42rem)]"
       aria-label="Selected module"
     >
       <div
@@ -471,7 +487,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         aria-orientation="vertical"
         aria-label="Drag to resize the module panel, double-click to reset"
         tabindex="0"
-        class="hidden w-2.5 shrink-0 cursor-col-resize touch-none items-center justify-center border-r border-line bg-base-200 transition-colors hover:bg-base-300 xl:flex"
+        class="hidden w-2.5 shrink-0 cursor-col-resize touch-none items-center justify-center border-r border-line bg-base-200/60 transition-colors hover:bg-base-300 xl:flex"
       >
         <span class="h-8 w-0.5 rounded bg-muted/60"></span>
       </div>

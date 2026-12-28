@@ -88,6 +88,7 @@ defmodule SecantServiceWeb.AcquisitionCardTest do
       |> LazyHTML.text()
 
     assert goal_text |> String.split() |> Enum.join(" ") == "2.5 / 10.0 s"
+    assert has_element?(view, "#acq-channel-timer [data-progress][title*='2.5 / 10.0 s']")
     refute has_element?(view, "#acq-channel-counts [data-progress]")
 
     send_value_update(node_id, "timer", "goal_enable", [false, %{t: @t}])

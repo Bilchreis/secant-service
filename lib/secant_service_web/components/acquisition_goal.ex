@@ -69,7 +69,10 @@ defmodule SecantServiceWeb.Components.AcquisitionGoal do
         enabled: enabled,
         progress: Acquisition.goal_progress(value, goal, enabled),
         value_text: ValueFormat.short(value, (assigns.params["value"] || goal_param).datainfo),
-        goal_text: ValueFormat.short(goal, goal_param.datainfo)
+        goal_text: ValueFormat.short(goal, goal_param.datainfo),
+        exact:
+          "#{ValueFormat.short(value, (assigns.params["value"] || goal_param).datainfo, :exact)} / " <>
+            ValueFormat.short(goal, goal_param.datainfo, :exact)
       )
 
     ~H"""
@@ -78,10 +81,13 @@ defmodule SecantServiceWeb.Components.AcquisitionGoal do
       class={["flex flex-col gap-1 text-xs", not @enabled && "opacity-60"]}
       data-progress={@progress && Float.round(@progress * 1.0, 3)}
       data-enabled={to_string(@enabled)}
-      title={if @enabled, do: "Acquisition stops at this goal", else: "Goal disabled (goal_enable)"}
+      title={
+        if(@enabled, do: "Acquisition stops at this goal", else: "Goal disabled (goal_enable)") <>
+          ": " <> @exact
+      }
     >
       <div class="flex items-baseline gap-1.5 text-muted">
-        <span class="font-semibold tracking-wider uppercase text-[10px]">Goal</span>
+        <span class="font-semibold tracking-wider uppercase text-[11px]">Goal</span>
         <span class="min-w-0 flex-1 truncate text-right font-mono">
           <span :if={@progress}>{@value_text} / </span>{@goal_text}
           <span :if={not @enabled}> · off</span>

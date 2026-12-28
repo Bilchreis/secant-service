@@ -222,24 +222,20 @@ defmodule SecantServiceWeb.SystemsLive.Index do
   @impl true
   def render(assigns) do
     ~H"""
-    <Layouts.app flash={@flash} active={:systems}>
-      <div class="mx-auto flex max-w-5xl flex-col gap-5">
-        <header>
-          <h1 class="text-xl font-bold tracking-tight">Systems</h1>
-          <p class="text-sm text-muted">
-            The SECoP systems of the connected nodes. A system with a view opens live. Those that
-            are off are listed with their <.link
-              navigate={~p"/browse/systems"}
-              class="link"
-              id="systems-to-recordings"
-            >recordings</.link>.
-          </p>
-        </header>
-
+    <Layouts.app flash={@flash} active={:systems} title="Systems">
+      <:subtitle>
+        What the equipment is part of. Open a view to see and operate a whole setup at once; those
+        that are off are listed with their <.link
+          navigate={~p"/browse/systems"}
+          class="link"
+          id="systems-to-recordings"
+        >recordings</.link>.
+      </:subtitle>
+      <div class="grid grid-cols-1 items-start gap-4 xl:grid-cols-2 min-[120rem]:grid-cols-3">
         <div
           :if={@groups == [] and @distributed == []}
           id="systems-empty"
-          class="rounded-box border border-dashed border-line px-6 py-10 text-center"
+          class="sc-empty col-span-full"
         >
           <.icon name="hero-squares-2x2" class="size-8 text-muted" />
           <p class="mt-2 font-semibold">No connected node declares systems</p>
@@ -254,11 +250,11 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         <section
           :for={system <- @distributed}
           id={"systems-distributed-" <> Base.encode16(system.root, case: :lower)}
-          class="rounded-box border border-line bg-base-100"
+          class="sc-panel"
         >
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2.5">
-            <span class="font-semibold">{system.root}</span>
-            <span class="text-xs text-muted">distributed</span>
+            <span class="text-base font-semibold"><.tech_name name={system.root} /></span>
+            <span class="sc-chip" title="Its parts are provided by several nodes">spread over several nodes</span>
             <span class="flex-1"></span>
             <.history_link :if={system.known?} root={system.root} />
             <Nav.contributors listed={system} />
@@ -283,16 +279,16 @@ defmodule SecantServiceWeb.SystemsLive.Index do
           id={"systems-group-" <> NodeGroups.dom_id(group.key)}
           data-address={group.shown.address}
           tabindex="-1"
-          class="rounded-box border border-line bg-base-100 outline-none"
+          class="sc-panel outline-none"
         >
           <div class="relative flex items-stretch border-b border-line">
             <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5">
-              <span :if={group.shown.equipment_id not in [nil, ""]} class="font-semibold">
-                {group.shown.equipment_id}
+              <span :if={group.shown.equipment_id not in [nil, ""]} class="text-base font-semibold">
+                <.tech_name name={group.shown.equipment_id} />
               </span>
               <span class="flex items-center gap-2 text-xs text-muted">
                 <.member_dot member={group.shown} />
-                <span class="font-mono">{group.shown.address}</span>
+                <span class="sc-adv font-mono">{group.shown.address}</span>
                 <span data-node-status>
                   <.member_status
                     id={"systems-since-" <> NodeGroups.dom_id(group.key)}
@@ -361,13 +357,13 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
   defp system_rows(assigns) do
     ~H"""
-    <ul class="divide-y divide-line">
+    <ul>
       <li
         :for={row <- @rows}
         id={"system-" <> Base.encode16(SystemNav.key(@address, row.local_name), case: :lower)}
         data-local-name={row.local_name}
         hidden={not shown?(row, @section, @expanded)}
-        class="flex items-center gap-3 py-2.5 pr-4"
+        class="flex items-center gap-3 border-t border-line py-2.5 pr-4 first:border-t-0"
         style={"padding-left: #{1 + length(row.ancestors) * 1.5}rem"}
       >
         <button
@@ -388,15 +384,16 @@ defmodule SecantServiceWeb.SystemsLive.Index do
             <.icon name="hero-chevron-right-micro" class="size-4" />
           </span>
         </button>
-        <span :if={row.subsystems == 0} class="w-5 -ml-1 shrink-0"></span>
+        <span :if={row.subsystems == 0} class="w-6 -ml-1 shrink-0"></span>
+        <Nav.thumbnail drawing={row.drawing} name={Nav.label(@address, row.local_name)} />
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-mono font-semibold">{Nav.label(@address, row.local_name)}</span>
-            <span class="rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
+            <span class="font-semibold"><.tech_name name={Nav.label(@address, row.local_name)} /></span>
+            <span class="sc-adv rounded bg-base-300 px-1.5 py-px font-mono text-xs">
               {row.reference}
             </span>
             <span :if={row.parent} class="text-xs text-muted" data-parent={row.parent}>
-              part of <span class="font-mono">{Nav.label(@address, row.parent)}</span>
+              part of <.tech_name name={Nav.label(@address, row.parent)} />
             </span>
             <span :if={row.subsystems > 0} class="text-xs text-muted">
               {row.subsystems} {if(row.subsystems == 1, do: "subsystem", else: "subsystems")}
@@ -407,7 +404,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         <%= if row.view? do %>
           <.link
             navigate={SystemNav.view_path(@address, row.local_name)}
-            class="btn btn-sm btn-primary btn-outline"
+            class={["btn btn-sm", if(row.ancestors == [], do: "btn-primary", else: "sc-btn")]}
             data-view-link
           >
             Open view <.icon name="hero-arrow-right-micro" class="size-4" />

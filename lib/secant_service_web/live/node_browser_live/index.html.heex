@@ -1,24 +1,22 @@
 <Layouts.app flash={@flash} active={:browse}>
-  <:actions>
-    <.link
-      navigate={~p"/browse"}
-      class="btn btn-sm border-line bg-transparent font-normal"
-      id="back-to-list"
-    >
-      <.icon name="hero-arrow-left-micro" class="size-4" /> All recordings
-    </.link>
-  </:actions>
-
   <%= if @node do %>
-    <div class="flex flex-col gap-3">
+    <div class="flex flex-col gap-4">
+      <.link
+        navigate={~p"/browse"}
+        class="-mb-2 inline-flex items-center gap-1 self-start rounded text-sm font-medium text-ink hover:underline"
+        id="back-to-list"
+      >
+        <.icon name="hero-arrow-left-micro" class="size-4" /> All recordings
+      </.link>
       <.node_header
+        heading="h1"
         node={@node}
         systems_tree={@systems.tree}
         view_paths={view_paths(@systems.view_paths, @interval)}
         schemata={@schemata}
       >
         <:extra>
-          <span class="rounded-full border border-line px-2.5 py-0.5 text-[11px] text-muted">
+          <span class="sc-chip">
             {DashboardComponents.recording_state_label(@node.state)}
           </span>
           <.link
@@ -27,7 +25,7 @@
             }
             data-open-distributed={root}
             navigate={path}
-            class="inline-flex h-6 items-center gap-1 rounded-full border border-line px-2.5 text-[11px] text-muted hover:bg-base-200 hover:text-base-content"
+            class="sc-chip"
             title="This node provided a part of the system: open its history with all nodes"
           >
             <.system_icon nodes={nodes} class="size-3" /> History of {root}
@@ -37,7 +35,7 @@
             navigate={
               ~p"/dashboard?#{%{node: "#{@node.host}:#{@node.port}", module: @selected_module}}"
             }
-            class="inline-flex h-6 items-center gap-1 rounded-full border border-line px-2.5 text-[11px] text-muted hover:bg-base-200 hover:text-base-content"
+            class="sc-chip"
             id="open-live"
             title="Show this node's live values on the dashboard"
           >
@@ -49,7 +47,7 @@
       <section
         :if={@session_range != :none}
         id="session-interval-panel"
-        class="rounded-box border border-line bg-base-100 px-4 py-3"
+        class="sc-panel px-4 py-3"
       >
         <.bar id="session-interval" mode="history" range={@session_range} interval={@interval} />
       </section>
@@ -63,7 +61,7 @@
           data-session-interval={interval_host(@session_range, @interval)}
           data-session-start={@session_range != :none && @session_range.start}
           data-session-end={@session_range != :none && @session_range.end}
-          class="min-w-0 flex-1 rounded-box border border-line bg-base-100 p-4"
+          class="min-w-0 flex-1 sc-panel p-4"
         >
           <.module_detail
             module={selected_module(@node, @selected_module)}
@@ -90,9 +88,12 @@
       />
     </div>
   <% else %>
-    <div class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center">
+    <div class="sc-empty mx-auto mt-16 max-w-xl">
       <p class="font-semibold">Recording not found</p>
       <p class="mt-1 text-muted">It may have been deleted from the trash.</p>
+      <.link navigate={~p"/browse"} class="btn btn-sm sc-btn mt-3" id="back-to-list">
+        All recordings
+      </.link>
     </div>
   <% end %>
 </Layouts.app>

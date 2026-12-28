@@ -75,4 +75,50 @@ defmodule SecantServiceWeb.PageHTML do
     </svg>
     """
   end
+
+  attr :id, :string, required: true
+  attr :value, :integer, required: true
+  slot :inner_block, required: true
+
+  defp count(assigns) do
+    ~H"""
+    <div class="flex flex-row-reverse items-baseline gap-1.5">
+      <dt>{render_slot(@inner_block)}</dt>
+      <dd id={@id} class="text-lg font-bold text-white tabular-nums">{@value}</dd>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :to, :string, required: true
+  attr :icon, :string, required: true
+  attr :title, :string, required: true
+  slot :inner_block, required: true
+  slot :go, required: true
+
+  # one of the three ways into the app
+  defp door(assigns) do
+    ~H"""
+    <.link
+      id={@id}
+      navigate={@to}
+      class="group sc-panel flex flex-col gap-3 p-6 transition-[translate,border-color] hover:-translate-y-0.5 hover:border-primary"
+    >
+      <span class="flex items-center gap-3">
+        <span class="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-content">
+          <.icon name={@icon} class="size-6" />
+        </span>
+        <span class="text-xl font-bold">{@title}</span>
+      </span>
+      <span class="text-[15px] text-muted text-pretty">{render_slot(@inner_block)}</span>
+      <span class="mt-auto flex items-center gap-1.5 pt-1 font-semibold text-ink">
+        {render_slot(@go)}
+        <.icon
+          name="hero-arrow-right-micro"
+          class="size-4 transition-[translate] group-hover:translate-x-0.5"
+        />
+      </span>
+    </.link>
+    """
+  end
 end

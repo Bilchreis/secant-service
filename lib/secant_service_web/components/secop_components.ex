@@ -55,6 +55,13 @@ defmodule SecantServiceWeb.SECoPComponents do
     end
   end
 
+  @doc "The connection state of a node in a word or two."
+  def node_state_word(:initialized, true), do: "Live"
+  def node_state_word(:initialized, _), do: "Paused, not recording"
+  def node_state_word(:disconnected, _), do: "Offline"
+  def node_state_word(:could_not_initialize, _), do: "Not answering"
+  def node_state_word(_state, _), do: "Connecting…"
+
   defp severity_rank(severity) do
     case severity do
       "FATAL" -> 5
@@ -84,7 +91,7 @@ defmodule SecantServiceWeb.SECoPComponents do
     <span
       id={@id}
       title="The node's self-description is being checked against the SECoP standard"
-      class="inline-flex h-6 items-center gap-1.5 rounded-full border border-line px-2.5 text-[11px] font-medium text-muted"
+      class="inline-flex h-6 items-center gap-1.5 rounded-full border border-line px-2.5 text-xs font-medium text-muted"
     >
       <span class="loading loading-spinner size-2.5"></span> Checking SECoP conformance…
     </span>
@@ -128,14 +135,14 @@ defmodule SecantServiceWeb.SECoPComponents do
         type="button"
         tabindex="0"
         title="Conformance of the node's self-description to the SECoP standard (not a hardware status)"
-        class="inline-flex h-6 items-center gap-1.5 rounded-full border border-line px-2.5 text-[11px] font-medium text-muted transition-colors hover:bg-base-300"
+        class="inline-flex h-6 items-center gap-1.5 rounded-full border border-line px-2.5 text-xs font-medium text-muted transition-colors hover:bg-base-300"
       >
         <span class={["size-1.5 rounded-full border-2", severity_class(@worst)]}></span>
         {@summary}
       </button>
       <div
         tabindex="0"
-        class="dropdown-content z-40 mt-2 max-h-96 w-[44rem] max-w-[85vw] overflow-y-auto rounded-box border border-line bg-base-100 p-3 shadow-xl"
+        class="dropdown-content z-40 mt-2 max-h-96 w-[44rem] max-w-[85vw] overflow-y-auto sc-panel p-3 shadow-xl"
       >
         <div class="mb-2 text-xs text-muted">
           Checked against SECoP v{@check_result["version"]}
@@ -145,7 +152,7 @@ defmodule SecantServiceWeb.SECoPComponents do
             :for={diag <- @result_list}
             class={["rounded-md border-l-4 bg-base-200 px-2 py-1", severity_class(diag["severity"])]}
           >
-            <span class="mr-1 font-mono text-[11px]">{diag["severity"]}</span>
+            <span class="mr-1 font-mono text-xs">{diag["severity"]}</span>
             <span class="text-base-content">{diag["text"]}</span>
           </li>
         </ul>
@@ -387,7 +394,7 @@ defmodule SecantServiceWeb.SECoPComponents do
 
   def connect_node(assigns) do
     ~H"""
-    <div class={if(@in_modal, do: "", else: "rounded-box border border-line bg-base-100 p-5")}>
+    <div class={if(@in_modal, do: "", else: "sc-panel p-5")}>
       <h3 :if={not @in_modal} class="text-base font-semibold">Connect to a SEC node</h3>
       <p class={["text-muted", if(@in_modal, do: "text-sm", else: "mt-1")]}>
         Nodes on the local network are found automatically. Enter host and port to connect to any other node.

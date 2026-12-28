@@ -471,23 +471,23 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} active={:browse}>
-      <:actions>
+      <nav class="mb-2 flex flex-wrap gap-x-4 text-sm font-medium text-ink" aria-label="Back">
         <.link
           :if={@live_action == :show}
           navigate={~p"/browse/node/#{@params["uuid"]}?#{SessionInterval.query(@interval)}"}
-          class="btn btn-sm border-line bg-transparent font-normal"
+          class="inline-flex items-center gap-1 hover:underline"
           id="back-to-session"
         >
           <.icon name="hero-arrow-left-micro" class="size-4" /> Recording
         </.link>
         <.link
           navigate={RecordedSystems.path(@back)}
-          class="btn btn-sm border-line bg-transparent font-normal"
+          class="inline-flex items-center gap-1 hover:underline"
           id="back-to-systems"
         >
           <.icon name="hero-arrow-left-micro" class="size-4" /> Recorded systems
         </.link>
-      </:actions>
+      </nav>
 
       <%= if @status == :ok do %>
         <div class="sv-page sv-page-history" id="system-history">
@@ -499,17 +499,17 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               phx-hook="ViewBars"
               class="sticky top-[var(--app-bar-h,0px)] z-20 -mt-2 flex flex-col gap-2 bg-base-200 pt-2"
             >
-              <header class="flex flex-col gap-1.5 rounded-box border border-line bg-base-100 px-3 py-1.5">
+              <header class="flex flex-col gap-1.5 sc-panel sc-panel-soft px-3 py-1.5">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
                   <h1
-                    class="min-w-24 truncate text-base font-bold tracking-tight"
+                    class="min-w-24 truncate text-lg leading-tight font-bold"
                     title={@params["local_name"] || @params["path"]}
                   >
-                    {@params["local_name"] || @params["path"]}
+                    <.tech_name name={@params["local_name"] || @params["path"]} />
                   </h1>
                   <span
                     :if={@match}
-                    class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                    class="sc-adv min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-xs"
                     title={"#{@match.system}:#{@match.version}"}
                   >
                     {@match.system}:{@match.version}
@@ -563,7 +563,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                 />
               </header>
 
-              <section class="flex flex-col gap-2 rounded-box border border-line bg-base-100 px-3 py-2">
+              <section class="flex flex-col gap-2 sc-panel sc-panel-soft px-3 py-2">
                 <div class="flex flex-wrap items-center gap-2">
                   <button
                     :if={!@playing}
@@ -583,13 +583,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   >
                     <.icon name="hero-pause-micro" class="size-4" /> Pause
                   </button>
-                  <div class="join" id="history-speeds">
+                  <div class="sc-seg" id="history-speeds" role="group" aria-label="Speed">
                     <button
                       :for={speed <- @speeds}
                       type="button"
                       id={"history-speed-#{speed}"}
                       aria-pressed={to_string(speed == @speed)}
-                      class={["btn btn-xs join-item", speed == @speed && "btn-active"]}
                       phx-click="speed"
                       phx-value-speed={speed}
                     >
@@ -653,7 +652,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                 <p
                   :if={@live_action == :distributed}
                   id="history-plots-note"
-                  class="text-[11px] text-muted"
+                  class="text-xs text-muted"
                 >
                   Plots end with the recording they are of.
                 </p>
@@ -670,7 +669,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               <%= if @pages do %>
                 <.view_pages pages={@pages} sys={@sys} wanted={@wanted_page} />
               <% else %>
-                <section class="rounded-box border border-line bg-base-100 p-4">
+                <section class="sc-panel p-4">
                   <.no_view reason={@reason} />
                 </section>
               <% end %>
@@ -680,7 +679,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       <% else %>
         <div
           id="system-unavailable"
-          class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"
+          class="mx-auto mt-16 max-w-xl sc-panel p-6 text-center"
         >
           <p class="font-semibold">
             {unavailable_title(@status, @params["local_name"] || @params["path"])}

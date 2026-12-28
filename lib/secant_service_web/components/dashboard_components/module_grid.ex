@@ -10,6 +10,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   alias SecantService.SecNodes.Module
   alias SecantService.Systems.Binding
   alias SecantService.Util
+  alias SecantService.Visibility
   alias SecantServiceWeb.Components.AcquisitionGoal
   alias SecantServiceWeb.Components.CommandDisplay
   alias SecantServiceWeb.Components.ModuleIndicator
@@ -50,16 +51,27 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         {label, controllers, others}
       end)
 
-    assigns = assign(assigns, :groups, groups)
+    folded =
+      for {_label, _controllers, modules} <- groups,
+          module <- modules,
+          folded?(module, assigns.status_map[module.name], module.name == assigns.selected),
+          do: module.name
 
+    assigns = assign(assigns, groups: groups, folded: length(folded))
+
+    # one grid for all groups, so that small ones share a row; each card names
+    # its group
     ~H"""
-    <div id="module-grid" class="flex min-w-0 flex-col gap-5">
-      <section :for={{label, controllers, modules} <- @groups}>
-        <h2 class="mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">
-          {label || "Modules"}
-          <span class="font-normal">· {length(controllers) + length(modules)}</span>
-        </h2>
-        <div :if={controllers != []} class="mb-2.5 flex flex-col gap-2.5">
+    <div
+      id="module-grid"
+      class="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,228px),1fr))] gap-3"
+    >
+      <section
+        :for={{label, controllers, modules} <- @groups}
+        class="contents"
+        aria-label={label || "Modules"}
+      >
+        <div :if={controllers != []} class="col-span-full flex flex-col gap-3">
           <.acquisition_card
             :for={controller <- controllers}
             module={controller}
@@ -69,31 +81,29 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             status_map={@status_map}
           />
         </div>
-        <div
-          :if={modules != []}
-          class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5"
-        >
-          <%= for module <- modules do %>
-            <.system_card
-              :if={Systems.card(@matches[module.name])}
-              match={@matches[module.name]}
-              module={module}
-              node={@node}
-              selected={module.name == @selected}
-              node_state={@node_state}
-              status={Map.get(@status_map, module.name)}
-            />
-            <.module_card
-              :if={!Systems.card(@matches[module.name])}
-              module={module}
-              node={@node}
-              selected={module.name == @selected}
-              node_state={@node_state}
-              status={Map.get(@status_map, module.name)}
-            />
-          <% end %>
-        </div>
+        <%= for module <- modules do %>
+          <.system_card
+            :if={Systems.card(@matches[module.name])}
+            match={@matches[module.name]}
+            module={module}
+            node={@node}
+            selected={module.name == @selected}
+            node_state={@node_state}
+            status={Map.get(@status_map, module.name)}
+          />
+          <.module_card
+            :if={!Systems.card(@matches[module.name])}
+            module={module}
+            node={@node}
+            selected={module.name == @selected}
+            node_state={@node_state}
+            status={Map.get(@status_map, module.name)}
+          />
+        <% end %>
       </section>
+      <div :if={@folded > 0} class="sc-plain col-span-full">
+        <.folded_note id="grid-folded" count={@folded} what="module" />
+      </div>
     </div>
     """
   end
@@ -129,8 +139,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     <article
       id={"acq-" <> @module.name}
       class={[
-        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-3 overflow-hidden rounded-box border p-3 transition-[color,background-color,border-color,opacity]",
-        if(@module.name == @selected, do: "border-primary", else: "border-line"),
+        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-3 overflow-hidden sc-panel p-3.5 transition-[color,background-color,border-color,opacity]",
+        if(@module.name == @selected,
+          do: "border-primary ring-2 ring-primary/20",
+          else: "hover:border-primary"
+        ),
         card_tint(@status),
         @node_state != :initialized && "border-dashed opacity-75"
       ]}
@@ -147,17 +160,15 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
-          class="min-w-0 text-left"
+          class="min-w-0 cursor-pointer text-left"
           title={@module.description}
         >
-          <span class="block truncate text-[14px] font-semibold hover:underline">
+          <span class="block truncate text-base leading-snug font-semibold hover:underline">
             {Util.display_name(@module.name)}
           </span>
-          <span class="block font-mono text-[11px] text-muted">
-            {class_label(@module.highest_interface_class)} · {length(@channels)} {if length(@channels) ==
-                                                                                       1,
-                                                                                     do: "channel",
-                                                                                     else: "channels"}
+          <span class="block text-xs text-muted">
+            <span class="sc-adv font-mono">{class_label(@module.highest_interface_class)} ·</span>
+            {length(@channels)} {if length(@channels) == 1, do: "channel", else: "channels"}
           </span>
         </button>
         <.proxy_badge id={"acq-" <> @module.name <> "-proxy"} module={@module} compact />
@@ -192,15 +203,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             type="button"
             phx-click="select_module"
             phx-value-module={@module.name}
-            class="rounded px-1 py-0.5 text-xs text-muted hover:bg-base-200 hover:text-base-content"
+            class="cursor-pointer rounded-md px-1.5 py-1 text-xs font-medium text-ink hover:bg-base-200"
           >
-            {length(@module.parameters)} params<span :if={@other_commands > 0}> · {@other_commands} {if @other_commands ==
-                                                                                                          1,
-                                                                                                        do:
-                                                                                                          "cmd",
-                                                                                                        else:
-                                                                                                          "cmds"}</span>
-            ›
+            <.more module={@module} other_commands={@other_commands} />
           </button>
         </div>
       </header>
@@ -260,7 +265,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       id={"acq-channel-" <> @module.name}
       class={[
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-box border bg-base-100 p-2.5 transition-colors",
-        if(@selected, do: "border-primary", else: "border-line"),
+        if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary"),
         card_tint(@status)
       ]}
       data-status={@status}
@@ -275,13 +280,13 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
-          class="min-w-0 flex-1 text-left"
+          class="min-w-0 flex-1 cursor-pointer text-left"
           title={@module.description}
         >
-          <span class="block truncate font-mono text-[13px] font-semibold hover:underline">
+          <span class="block truncate font-mono text-sm font-semibold hover:underline">
             {@role}
           </span>
-          <span class="block truncate text-[11px] text-muted">
+          <span class="block truncate text-xs text-muted">
             {Util.display_name(@module.name)}
           </span>
         </button>
@@ -400,7 +405,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         :if={@target_param}
         module={ParameterValueDisplay}
         id={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":target"}
-        class=""
+        class={if(Visibility.advanced?(@target_param), do: "sc-adv", else: "")}
         host={@node.host}
         port={@node.port}
         location="module_dash"
@@ -415,7 +420,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         module={Sparkline}
         id={sparkline_id(@node, @module.name)}
         value_param={@value_param}
-        target_param={Module.get_parameter(@module, "target")}
+        target_param={plotted_target(@module)}
       />
 
       <:actions>
@@ -514,9 +519,10 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     <article
       id={"card-" <> @module.name}
       class={[
-        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-2 overflow-hidden rounded-box border p-3 transition-[color,background-color,border-color,opacity]",
-        if(@selected, do: "border-primary", else: "border-line"),
+        "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-2 overflow-hidden sc-panel p-3.5 transition-[color,background-color,border-color,opacity]",
+        if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary"),
         card_tint(@node_state == :initialized && @status),
+        folded?(@module, @status, @selected) && "sc-adv",
         @node_state != :initialized && "border-dashed opacity-75"
       ]}
       data-stale={to_string(@node_state != :initialized)}
@@ -533,13 +539,17 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
-          class="min-w-0 flex-1 text-left"
+          class="min-w-0 flex-1 cursor-pointer text-left"
           title={@module.description}
         >
-          <span class="block truncate text-[14px] font-semibold hover:underline">
+          <span :if={@module.group} class="block truncate text-xs font-semibold text-muted">
+            {Util.display_name(@module.group)}
+          </span>
+          <span class="block truncate text-base leading-snug font-semibold hover:underline">
             {Util.display_name(@module.name)}
           </span>
-          <span class="block font-mono text-[11px] text-muted">
+          <span class="sc-plain block truncate text-xs text-muted">{module_subtitle(@module)}</span>
+          <span class="sc-adv block font-mono text-xs text-muted">
             {class_label(@module.highest_interface_class)}
           </span>
         </button>
@@ -549,27 +559,41 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
 
       {render_slot(@inner_block)}
 
-      <footer class="mt-auto flex flex-wrap items-center gap-1.5 border-t border-line pt-2">
+      <footer class="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
         {render_slot(@actions)}
         <span class="flex-1"></span>
         <button
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
-          class="rounded px-1 py-0.5 text-xs text-muted hover:bg-base-200 hover:text-base-content"
+          class="cursor-pointer rounded-md px-1.5 py-1 text-xs font-medium text-ink hover:bg-base-200"
         >
-          {length(@module.parameters)} params<span :if={@other_commands > 0}> · {@other_commands} {if @other_commands ==
-                                                                                                        1,
-                                                                                                      do:
-                                                                                                        "cmd",
-                                                                                                      else:
-                                                                                                        "cmds"}</span>
-          ›
+          <.more module={@module} other_commands={@other_commands} />
         </button>
       </footer>
     </article>
     """
   end
+
+  attr :module, :map, required: true
+  attr :other_commands, :integer, required: true
+
+  # what the button to the module's panel says
+  defp more(assigns) do
+    ~H"""
+    <span class="sc-plain">Details</span>
+    <span class="sc-adv">
+      {count(length(@module.parameters), "parameter")}<span :if={@other_commands > 0}> · {count(
+        @other_commands,
+        "command"
+      )}</span>
+    </span>
+    <span aria-hidden="true">›</span>
+    """
+  end
+
+  defp count(1, what), do: "1 " <> what
+  defp count(n, what), do: "#{n} #{what}s"
 
   # warn and error tint the whole card; busy only gets the edge
   defp card_tint(:error), do: "bg-st-error/8"

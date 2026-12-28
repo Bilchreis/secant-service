@@ -124,6 +124,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:nav_others, %{})
       |> assign(:nav, [])
       |> assign(:nav_current, nil)
+      |> assign(:namesakes?, false)
       |> assign(:distributed?, socket.assigns.live_action == :distributed)
       |> assign(:listed, nil)
       |> assign(:conflict, nil)
@@ -661,6 +662,16 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     |> assign(:nav_address, address)
     |> assign(:nav, SystemNav.tabs(entries, address))
     |> assign(:nav_current, nav_current(socket, entries, address))
+    |> assign_namesakes()
+  end
+
+  # whether another node that is online has the same system under the same
+  # name: only the address tells them apart
+  defp assign_namesakes(%{assigns: %{nav: tabs, nav_current: current}} = socket) do
+    tab =
+      current && Enum.find(tabs, fn tab -> Enum.any?(tab.members, &(&1.key == current.key)) end)
+
+    assign(socket, :namesakes?, tab != nil and tab.online_count > 1)
   end
 
   # the tab of a distributed system is its root's, also for a subsystem that
@@ -1818,6 +1829,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp accepted_text(_target, _value, _sys), do: "ok"
 
+  defp node_name(node, address),
+    do:
+      SecantService.NodeGroups.display_name(%{equipment_id: node.equipment_id, address: address})
+
   defp starter do
     Application.get_env(:secant_service, :system_view_task_starter, fn fun ->
       Task.Supervisor.start_child(SecantService.TaskSupervisor, fun)
@@ -1836,16 +1851,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} active={:systems}>
-      <:actions>
-        <.link
-          navigate={~p"/systems"}
-          class="btn btn-sm border-line bg-transparent font-normal"
-          id="back-to-systems"
-        >
-          <.icon name="hero-arrow-left-micro" class="size-4" /> Systems
-        </.link>
-      </:actions>
-
       <div class="sv-page" id="system-view">
         <Nav.system_rail
           tabs={@nav}
@@ -1857,18 +1862,27 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           <header
             id="system-header"
             phx-hook="ViewBars"
-            class="sticky top-[var(--app-bar-h,0px)] z-20 flex flex-col gap-1.5 rounded-box border border-line bg-base-100 px-3 py-1.5 shadow-sm"
+            class="sticky top-[var(--app-bar-h,0px)] z-20 flex flex-col gap-1.5 sc-panel sc-panel-soft px-3 py-1.5 shadow-sm"
           >
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
+              <.link
+                id="back-to-systems"
+                navigate={~p"/systems"}
+                class="btn btn-xs btn-ghost btn-square -mx-1 max-md:hidden"
+                title="All systems"
+                aria-label="All systems"
+              >
+                <.icon name="hero-arrow-left-micro" class="size-4" />
+              </.link>
               <Nav.rail_button tabs={@nav} />
               <h1
-                class="min-w-24 truncate text-base font-bold tracking-tight"
+                class="min-w-24 truncate text-lg leading-tight font-bold"
                 title={@match.local_name}
               >
-                {@match.local_name}
+                <.tech_name name={@match.local_name} />
               </h1>
               <span
-                class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                class="sc-adv min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-xs"
                 title={"#{@match.system}:#{@match.version}"}
               >
                 {@match.system}:{@match.version}
@@ -1891,9 +1905,18 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 <.system_icon nodes={nodes(@distributed, DistributedSystems.root(@assembled))} />
                 All nodes of {DistributedSystems.root(@assembled)}
               </.link>
+              <%!-- several nodes can have a system of this name --%>
               <span
                 :if={!@distributed?}
-                class="min-w-0 truncate font-mono text-xs text-muted"
+                id="system-node"
+                class="sc-plain sc-chip min-w-0 truncate"
+                title="The node this system is on"
+              >
+                {node_name(@node, @address)}{if @namesakes?, do: " · #{@address}"}
+              </span>
+              <span
+                :if={!@distributed?}
+                class="sc-adv min-w-0 truncate font-mono text-xs text-muted"
                 title={"#{@node.equipment_id} · #{@address}"}
               >
                 {@node.equipment_id} · {@address}
@@ -1902,8 +1925,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 id="system-connection"
                 data-connected={to_string(@connected)}
                 class={[
-                  "inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px]",
-                  if(@connected, do: "border-st-idle/40 text-st-idle", else: "border-line text-muted")
+                  "sc-status shrink-0",
+                  if(@connected, do: "text-st-idle", else: "text-muted")
                 ]}
               >
                 <span class={[
@@ -1950,7 +1973,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           <div class="md:hidden"><Nav.rail_button tabs={@nav} /></div>
           <div
             id="system-unavailable"
-            class="mx-auto mt-16 max-w-xl rounded-box border border-line bg-base-100 p-6 text-center"
+            class="mx-auto mt-16 max-w-xl sc-panel p-6 text-center"
           >
             <Nav.conflict :if={@conflict} conflict={@conflict} root={conflict_root(assigns)} />
             <p class="font-semibold">{unavailable_title(@status, @local_name, @distributed?)}</p>
@@ -2002,9 +2025,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp conflict_root(%{distributed: distributed, conflict: conflict}),
     do: Enum.find_value(distributed, &(&1.conflict == conflict && &1.root))
 
-  defp connection_text(true, _sys), do: "live"
-  defp connection_text(false, %{writable?: true}), do: "partly connected"
-  defp connection_text(false, _sys), do: "disconnected"
+  defp connection_text(true, _sys), do: "Live"
+  defp connection_text(false, %{writable?: true}), do: "Partly connected"
+  defp connection_text(false, _sys), do: "Disconnected"
 
   # the roles of the system at `path` that went with a node, by role path
   defp left_roles(nil, _path), do: %{}

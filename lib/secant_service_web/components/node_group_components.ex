@@ -51,7 +51,7 @@ defmodule SecantServiceWeb.NodeGroupComponents do
       <div
         tabindex="-1"
         class={[
-          "dropdown-content top-full z-40 mt-2 flex max-h-[60vh] flex-col overflow-hidden rounded-box border border-line bg-base-100 shadow-xl",
+          "dropdown-content top-full z-40 mt-2 flex max-h-[60vh] flex-col overflow-hidden sc-panel shadow-xl",
           @panel_class
         ]}
       >
@@ -79,7 +79,7 @@ defmodule SecantServiceWeb.NodeGroupComponents do
     ~H"""
     <div class="min-h-0 overflow-y-auto p-2" data-member-list>
       <section :for={{heading, members} <- @sections} class="not-first:mt-2">
-        <h3 class="px-2 py-1 text-[11px] font-semibold tracking-wide text-muted uppercase">
+        <h3 class="px-2 py-1 text-xs font-semibold tracking-wide text-muted uppercase">
           {heading} <span class="font-normal tabular-nums">{length(members)}</span>
         </h3>
         <ul>
@@ -114,7 +114,7 @@ defmodule SecantServiceWeb.NodeGroupComponents do
       <.member_dot member={@member} />
       <span class="flex min-w-0 flex-1 flex-col leading-tight">
         <span class="truncate font-mono text-xs font-medium">{@member.address}</span>
-        <span class="text-[11px] text-muted"><.member_status id={@id} member={@member} /></span>
+        <span class="text-xs text-muted"><.member_status id={@id} member={@member} /></span>
       </span>
       <span
         :if={@member.address == @current}
@@ -160,7 +160,7 @@ defmodule SecantServiceWeb.NodeGroupComponents do
     <span
       :if={not @group.shown.online? and @group.online_count > 0}
       data-online-hint
-      class="shrink-0 rounded-full border border-st-idle/40 px-2 py-px text-[11px] whitespace-nowrap text-st-idle"
+      class="shrink-0 rounded-full border border-st-idle/40 px-2 py-px text-xs whitespace-nowrap text-st-idle"
     >
       {@group.online_count} online
     </span>

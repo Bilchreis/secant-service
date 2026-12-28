@@ -69,7 +69,8 @@ defmodule SecantService.MixProject do
         "README.md": [title: "Overview"],
         "guides/getting-started.md": [title: "Getting started & operations"],
         "guides/system-definitions.md": [title: "System definitions"],
-        "guides/system-views.md": [title: "System views"]
+        "guides/system-views.md": [title: "System views"],
+        "guides/design.md": [title: "Design"]
       ],
       groups_for_extras: [Guides: ~r"guides/"],
       # built in the test environment in CI (to reuse its build): leave out

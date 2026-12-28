@@ -170,7 +170,7 @@ defmodule SecantServiceWeb.ValueFreshnessTest do
       assert html =~ "updated 1 min ago"
       assert html =~ "tabular-nums"
       assert html =~ "min-h-4"
-      assert html =~ "sc-dev-detail"
+      assert html =~ "sc-adv"
       assert html =~ "± 0.05 K"
       assert html =~ "14.11.2023 22:13:40 UTC"
     end

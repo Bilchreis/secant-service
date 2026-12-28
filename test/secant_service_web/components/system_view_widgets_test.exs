@@ -276,6 +276,41 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert out =~ "1.2 mbar"
     end
 
+    test "no more digits than are of use, and all of them in the tooltip" do
+      report = %{
+        data_report: [9.977031, %{t: 1.0}],
+        datainfo: %{"type" => "double", "unit" => "K"}
+      }
+
+      manifold = put_in(manifold().parameters, [param("value", report.datainfo)])
+
+      sys =
+        sys(
+          modules: %{"manifold" => manifold},
+          values: Map.put(stored_values(), {"manifold", "value"}, report)
+        )
+
+      for {assigns, shown} <- [
+            {%{}, "9.977 K"},
+            {%{unit: false}, "9.977"},
+            {%{digits: 1}, "10.0 K"}
+          ] do
+        d =
+          doc(
+            &Widgets.sv_value/1,
+            Map.merge(%{sys: sys, role: "manifold", param: "value"}, assigns)
+          )
+
+        assert text_of(d, "span[title]") == shown
+        assert [title] = d |> LazyHTML.query("span[title]") |> LazyHTML.attribute("title")
+        assert title =~ "9.977031 K"
+      end
+
+      d = doc(&Widgets.sv_svg_text/1, %{sys: sys, role: "manifold", param: "value"})
+      assert LazyHTML.text(d) =~ "9.977 K"
+      assert LazyHTML.to_html(d) =~ "9.977031 K"
+    end
+
     test "an error the node reported" do
       values =
         Map.put(stored_values(), {"manifold", "value"}, %{

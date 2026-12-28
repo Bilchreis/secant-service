@@ -29,6 +29,7 @@ defmodule SecantServiceWeb.Systems.Build do
   position: term()}`, the file relative to the directory.
   """
 
+  alias Phoenix.HTML.Safe
   alias SecantService.PlotDB.ArrayPlot
   alias SecantService.PlotDB.LinesPlot
   alias SecantServiceWeb.Systems.CompileOrder
@@ -400,7 +401,8 @@ defmodule SecantServiceWeb.Systems.Build do
          true <- is_list(versions) and Enum.all?(versions, &(is_integer(&1) and &1 >= 0)) do
       Enum.flat_map(versions, fn version ->
         check_version(definition, version, modules, breach) ++
-          check_view(definition, version, breach)
+          check_view(definition, version, breach) ++
+          check_thumbnail(definition, version, breach)
       end)
     else
       {:error, message} -> [breach.(message)]
@@ -451,6 +453,35 @@ defmodule SecantServiceWeb.Systems.Build do
       []
     end
   end
+
+  # drawn once here, as it has no assigns: it is on every page of the systems
+  defp check_thumbnail(definition, version, breach) do
+    with true <- function_exported?(definition, :thumbnail, 1),
+         {:ok, draw} when draw != nil <- call(definition, :thumbnail, [version]) do
+      case call(__MODULE__, :draw, [draw]) do
+        {:ok, svg} when is_binary(svg) ->
+          []
+
+        _ ->
+          [
+            breach.(
+              "thumbnail(#{version}) must return nil or a function component without assigns"
+            )
+          ]
+      end
+    else
+      {:error, message} -> [breach.(message)]
+      _none -> []
+    end
+  end
+
+  @doc false
+  def draw(component),
+    do:
+      %{__changed__: nil}
+      |> component.()
+      |> Safe.to_iodata()
+      |> IO.iodata_to_binary()
 
   defp view?(nil), do: true
 

@@ -19,9 +19,13 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Secant look in the Helmholtz-Zentrum Berlin (HZB) palette: HZB greys,
-   HZB blue (#00589c) as the one accent, status colours kept separate. Fonts are vendored in priv/static/fonts (SIL OFL 1.1) so the UI
-   works on beamline networks without internet access.
+   The secant look: an instrument panel. See guides/design.md.
+
+   A dark spine that never moves, calm surfaces with panels on them, HZB blue
+   (#00589c) as the one accent, and colour otherwise only for a status. Petrol
+   and blue-grey in the light theme, neutral greys in the dark one. A clear dark outline says what is one widget.
+   Fonts are vendored in priv/static/fonts (SIL OFL 1.1) so the UI works on
+   beamline networks without internet access.
    --------------------------------------------------------------------------- */
 
 @font-face {
@@ -94,8 +98,8 @@
   --color-error: #f26d7d;
   --color-error-content: #2a0509;
   --radius-selector: 1rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.625rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -109,28 +113,28 @@
   prefersdark: false;
   color-scheme: "light";
   --color-base-100: #ffffff;
-  --color-base-200: #f0f0f1;
-  --color-base-300: #e6e6e8;
-  --color-base-content: #303030;
+  --color-base-200: #e9eff3;
+  --color-base-300: #dbe5eb;
+  --color-base-content: #15252f;
   --color-primary: #00589c;
   --color-primary-content: #ffffff;
-  --color-secondary: #003560;
+  --color-secondary: #0a3a5a;
   --color-secondary-content: #ffffff;
   --color-accent: #009ee0;
   --color-accent-content: #001a2b;
-  --color-neutral: #d0d1d3;
-  --color-neutral-content: #303030;
+  --color-neutral: #cbd8e0;
+  --color-neutral-content: #15252f;
   --color-info: oklch(52% 0.13 240);
   --color-info-content: #ffffff;
-  --color-success: #0e8345;
+  --color-success: #0b7a3f;
   --color-success-content: #ffffff;
   --color-warning: #946600;
   --color-warning-content: #ffffff;
   --color-error: #c22537;
   --color-error-content: #ffffff;
   --radius-selector: 1rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.5rem;
+  --radius-field: 0.5rem;
+  --radius-box: 0.625rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -139,7 +143,8 @@
 }
 
 /* Extra semantic colours on top of daisyUI's set:
-   line  – hairline borders           muted – secondary text
+   line  – hairlines inside a widget  muted – secondary text
+   edge  – the outline of a widget    logo-* – the mark, never of the theme
    ink   – accent colour for text     st-*  – SECoP status ranges
    st-*-fill – the same status as a dot, bar or shape. On white a colour
    dark enough to read as text looks dull as a fill, so the light theme
@@ -151,6 +156,7 @@
   --font-sans: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --color-line: var(--sc-line);
+  --color-edge: var(--sc-edge);
   --color-muted: var(--sc-muted);
   --color-ink: var(--sc-ink);
   --color-st-idle: var(--sc-st-idle);
@@ -160,24 +166,39 @@
   --color-st-busy-fill: var(--sc-st-busy-fill);
   --color-st-error: var(--sc-st-error);
   --color-st-off: var(--sc-st-off);
+  --color-spine: var(--sc-spine);
+  --color-spine-content: var(--sc-spine-content);
+  --color-spine-muted: var(--sc-spine-muted);
 }
 
 :root,
 [data-theme="light"] {
-  --sc-line: #d0d1d3;
-  --sc-muted: #515151;
+  --sc-line: #d2dee6;
+  --sc-edge: #303030;
+  --sc-logo-light: #009ee0;
+  --sc-logo-deep: #00589c;
+  --sc-logo-line: #303030;
+  --sc-muted: #4a5f6d;
   --sc-ink: #00589c;
-  --sc-st-idle: #0e8345;
+  --sc-st-idle: #0b7a3f;
   --sc-st-idle-fill: #1fa35c;
   --sc-st-warn: #b04a0b;
   --sc-st-busy: #946600;
   --sc-st-busy-fill: #d49a00;
   --sc-st-error: #c22537;
   --sc-st-off: #71717a;
+  --sc-spine: #06283d;
+  --sc-spine-content: #eaf3f8;
+  --sc-spine-muted: #9dbccd;
+  --sc-shadow: 0 1px 2px rgb(6 40 61 / 0.05), 0 6px 18px -10px rgb(6 40 61 / 0.18);
 }
 
 [data-theme="dark"] {
   --sc-line: #333336;
+  --sc-edge: #a3a3a8;
+  --sc-logo-light: #009ee0;
+  --sc-logo-deep: #0078c8;
+  --sc-logo-line: #ededed;
   --sc-muted: #a3a3a8;
   --sc-ink: #4cb8ec;
   --sc-st-idle: #4cc38a;
@@ -187,11 +208,19 @@
   --sc-st-busy-fill: #e8b545;
   --sc-st-error: #f26d7d;
   --sc-st-off: #8a8a90;
+  --sc-spine: #161617;
+  --sc-spine-content: #ededed;
+  --sc-spine-muted: #a3a3a8;
+  --sc-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --sc-line: #333336;
+    --sc-edge: #a3a3a8;
+    --sc-logo-light: #009ee0;
+    --sc-logo-deep: #0078c8;
+    --sc-logo-line: #ededed;
     --sc-muted: #a3a3a8;
     --sc-ink: #4cb8ec;
     --sc-st-idle: #4cc38a;
@@ -201,6 +230,10 @@
     --sc-st-busy-fill: #e8b545;
     --sc-st-error: #f26d7d;
     --sc-st-off: #8a8a90;
+    --sc-spine: #161617;
+    --sc-spine-content: #ededed;
+    --sc-spine-muted: #a3a3a8;
+    --sc-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   }
 }
 
@@ -227,8 +260,337 @@
 
 /* This file is for your main application CSS */
 
-html {
-  font-feature-settings: "cv11", "ss01";
+/* a border without a colour of its own is a hairline, not the text's colour:
+   that also goes for system views loaded from SECANT_SYSTEMS_DIR */
+@layer base {
+  *,
+  ::before,
+  ::after,
+  ::backdrop {
+    border-color: var(--color-line);
+  }
+}
+
+/* ---- The shell: the spine beside the stage, a bar above it on phones ---- */
+.sc-shell {
+  min-height: 100dvh;
+}
+.sc-spine {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 0.375rem 0.5rem;
+  background: var(--color-spine);
+  color: var(--color-spine-content);
+  /* it is dark in both themes */
+  --sc-logo-deep: #0078c8;
+  --sc-logo-line: #ededed;
+}
+.sc-spine-link {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.125rem;
+  padding: 0.25rem 0.5rem;
+  border-radius: 0.625rem;
+  color: var(--color-spine-muted);
+  font-size: 0.6875rem;
+  font-weight: 500;
+  line-height: 1.2;
+  text-align: center;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+/* the bar of a small phone: closer together, and in two rows if need be */
+@media (width < 24.5rem) {
+  .sc-spine {
+    flex-wrap: wrap;
+  }
+  .sc-spine-link {
+    padding-inline: 0.125rem;
+  }
+}
+.sc-spine-link:hover {
+  background: rgb(255 255 255 / 0.08);
+  color: var(--color-spine-content);
+}
+.sc-spine-link:focus-visible,
+.sc-spine button:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+.sc-spine-link[aria-current="page"] {
+  background: rgb(255 255 255 / 0.13);
+  color: #fff;
+  font-weight: 700;
+}
+/* what is on */
+.sc-spine-link[aria-current="page"]::before {
+  content: "";
+  position: absolute;
+  bottom: 0;
+  left: 50%;
+  width: 1.5rem;
+  height: 3px;
+  translate: -50% 0;
+  border-radius: 999px;
+  background: var(--color-accent);
+}
+/* the live state of all equipment (SecantServiceWeb.PulseLive), rendered by the
+   root layout so that it stays while pages change */
+.sc-pulse-dock {
+  position: fixed;
+  z-index: 41;
+  right: 0.75rem;
+  bottom: 0.75rem;
+}
+@media (max-width: 47.99rem) {
+  /* so that it covers nothing at the end of the page */
+  .sc-stage {
+    padding-bottom: 3.5rem;
+  }
+  .sc-pulse-dock [data-level="steady"] .sc-pulse-text {
+    display: none;
+  }
+}
+@media (min-width: 48rem) {
+  :root {
+    --app-bar-h: 0px;
+  }
+  .sc-shell {
+    display: flex;
+  }
+  .sc-stage {
+    flex: 1 1 0%;
+    min-width: 0;
+  }
+  .sc-spine {
+    flex: none;
+    flex-direction: column;
+    gap: 0.375rem;
+    width: 5.5rem;
+    height: 100dvh;
+    padding: 0.875rem 0.5rem 5.25rem;
+    border-right: 1px solid rgb(255 255 255 / 0.06);
+  }
+  .sc-spine-link {
+    width: 100%;
+    gap: 0.25rem;
+    padding: 0.5rem 0.25rem;
+    font-size: 0.75rem;
+  }
+  .sc-spine-link[aria-current="page"]::before {
+    top: 50%;
+    bottom: auto;
+    left: -0.5rem;
+    width: 4px;
+    height: 1.75rem;
+    translate: 0 -50%;
+  }
+  .sc-pulse-dock {
+    right: auto;
+    bottom: 0.75rem;
+    left: 0;
+    width: 5.5rem;
+    padding-inline: 0.5rem;
+  }
+}
+
+/* The switch between what everyone needs and what only developers and sample
+   environment staff do: `data-advanced` on <html>, set by the root layout and
+   the spine's switch. `sc-adv` is shown with it, `sc-plain` without it. Plain
+   CSS, so that system views loaded from SECANT_SYSTEMS_DIR can use them. */
+html:not([data-advanced="on"]) .sc-adv,
+html[data-advanced="on"] .sc-plain {
+  display: none !important;
+}
+
+/* ---- The common pieces ---- */
+/* a panel: what belongs together. In a layer, so that a utility beside it
+   (the border of what is selected, the tint of a warning) wins. */
+@layer components {
+  .sc-panel,
+  .sv-panel {
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    box-shadow: var(--sc-shadow);
+  }
+  /* the page around widgets is none itself */
+  .sc-panel-soft {
+    border-color: var(--color-line);
+  }
+}
+/* the title of a page or of what it is about */
+.sc-title {
+  font-size: 1.5rem;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+}
+/* the heading of a group of things */
+.sc-label {
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.25rem;
+}
+.table :where(thead, tfoot) {
+  color: var(--color-muted);
+}
+/* a small fact beside a name */
+.sc-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  max-width: 100%;
+  min-height: 1.5rem;
+  padding: 0 0.625rem;
+  border: 1px solid var(--color-line);
+  border-radius: 999px;
+  color: var(--color-muted);
+  font-size: 0.75rem;
+}
+a.sc-chip,
+button.sc-chip {
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+a.sc-chip:hover,
+button.sc-chip:hover {
+  background: var(--color-base-200);
+  color: var(--color-base-content);
+}
+/* a status: a tint of its colour, and always a word */
+.sc-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.5rem;
+  padding: 0 0.625rem;
+  border-radius: 999px;
+  background: color-mix(in oklab, currentColor 11%, transparent);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+/* the second kind of button: there, but not asking for attention */
+.sc-btn {
+  border-color: var(--color-line);
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font-weight: 500;
+}
+.sc-btn:hover {
+  border-color: color-mix(in oklab, var(--color-primary) 45%, var(--color-line));
+  background: var(--color-base-200);
+}
+/* one of a few: tabs, ranges, filters */
+.sc-seg {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 0.125rem;
+  padding: 0.1875rem;
+  border-radius: 0.625rem;
+  background: var(--color-base-200);
+}
+.sc-seg > * {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-height: 1.75rem;
+  padding: 0 0.75rem;
+  border-radius: 0.4375rem;
+  color: var(--color-muted);
+  font-size: 0.8125rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    background-color 0.15s,
+    color 0.15s;
+}
+.sc-seg > :hover {
+  color: var(--color-base-content);
+}
+.sc-seg > :is([aria-current="page"], [aria-selected="true"], [aria-pressed="true"]) {
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgb(6 40 61 / 0.14);
+}
+/* filled by a script, or not at all */
+.sc-seg:not(:has(*)) {
+  display: none;
+}
+.sc-seg-sm > * {
+  min-height: 1.25rem;
+  padding: 0 0.5rem;
+  font-size: 0.75rem;
+}
+/* nothing to show, and what to do about it */
+.sc-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.25rem;
+  padding: 3rem 1.5rem;
+  border: 1.5px dashed var(--color-line);
+  border-radius: var(--radius-box);
+  text-align: center;
+}
+/* the live line of the pulse: still when all is well for whoever asks for that */
+@keyframes sc-beat {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 color-mix(in oklab, currentColor 45%, transparent);
+  }
+  60% {
+    box-shadow: 0 0 0 6px transparent;
+  }
+}
+.sc-beat {
+  animation: sc-beat 2.8s ease-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  .sc-beat,
+  .loading {
+    animation: none !important;
+  }
+}
+
+/* The equipment column of the dashboard. There a group's list of nodes opens
+   in the column, below its entry, rather than over the page. */
+@media (min-width: 80rem) {
+  .sc-equipment .dropdown {
+    display: contents;
+  }
+  .sc-equipment .dropdown > .dropdown-content {
+    position: static;
+    display: none;
+    flex: 1 0 100%;
+    width: 100%;
+    margin: 0;
+    border-width: 1px 0 0;
+    border-radius: 0 0 0.625rem 0.625rem;
+    box-shadow: none;
+  }
+  .sc-equipment .dropdown:focus-within > .dropdown-content {
+    display: flex;
+  }
 }
 
 .modal-box {
@@ -336,16 +698,21 @@ main:has(> .sv-page) {
 }
 /* the frame of the drawing is enough of a frame */
 .sv-body:has(.sv-fit) {
-  padding: 0;
+  /* further out by what its clipping would take of the outlines at its edges */
+  --sv-outline: 1px;
+  margin: calc(-1 * var(--sv-outline));
+  padding: var(--sv-outline);
   border: 0;
+  border-radius: 0;
   background: none;
+  box-shadow: none;
 }
 /* nothing to choose: no drawing on the page on screen, and all of it fits */
 html:not([data-sv-tall]) .sv-page:not(:has(.sv-body:not([hidden]) .sv-fit)) .sv-scale,
 [data-no-fullscreen] .sv-fullscreen {
   display: none;
 }
-html:fullscreen:has(.sv-page) #app-top-bar {
+html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   display: none;
 }
 
@@ -356,7 +723,9 @@ html:fullscreen:has(.sv-page) #app-top-bar {
    the document scrolls. */
 @media (min-width: 48rem) {
   .sv-body {
-    max-height: max(346px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 1.5rem));
+    max-height: calc(
+      max(346px, 100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 1.5rem) + 2 * var(--sv-outline, 0px)
+    );
     overflow-y: auto;
   }
   /* plots take the height that is left; those in a drawing have their place */
@@ -410,6 +779,38 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   flex-direction: column;
   min-width: 0;
 }
+.sv-panel-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.5rem;
+  min-height: 2rem;
+}
+.sv-panel-title {
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+}
+.sv-panel-title:not(:last-child) {
+  max-width: 60%;
+}
+.sv-panel-actions {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  min-width: 0;
+  white-space: nowrap;
+}
+.sv-panel-actions > :not([data-mode]) {
+  flex: none;
+}
+/* a status */
+.sv-panel-actions > [data-mode] {
+  min-width: 0;
+}
 .sv-stack {
   gap: 0.75rem;
 }
@@ -426,6 +827,15 @@ html:fullscreen:has(.sv-page) #app-top-bar {
 .sv-scroll:not(.sv-scroll-divided) :focus-visible {
   outline-offset: -2px;
 }
+/* a cell of a table that scrolls sideways which stays in view at its right,
+   e.g. that of the stop buttons */
+@media (min-width: 48rem) {
+  .sv-keep {
+    position: sticky;
+    right: 0;
+    background: var(--color-base-100);
+  }
+}
 /* between lines, with room for the outlines of its fields */
 .sv-scroll-divided {
   margin-inline: -0.25rem;
@@ -434,8 +844,11 @@ html:fullscreen:has(.sv-page) #app-top-bar {
 }
 .sv-tabs {
   display: flex;
-  gap: 0.25rem;
+  gap: 0.125rem;
   min-width: 0;
+  padding: 0.1875rem;
+  border-radius: 0.625rem;
+  background: var(--color-base-200);
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
@@ -445,25 +858,24 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   flex: none;
   align-items: center;
   gap: 0.25rem;
-  padding: 0.125rem 0.625rem;
-  border: 1px solid transparent;
-  border-radius: 0.375rem;
+  padding: 0.1875rem 0.75rem;
+  border-radius: 0.4375rem;
   color: var(--color-muted);
   font-size: 0.8125rem;
   white-space: nowrap;
 }
 .sv-tab:hover {
-  background: var(--color-base-200);
+  color: var(--color-base-content);
 }
 .sv-tab:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: -2px;
 }
 .sv-tab[aria-current="page"] {
-  border-color: color-mix(in oklab, var(--color-primary) 50%, transparent);
-  background: color-mix(in oklab, var(--color-primary) 12%, transparent);
+  background: var(--color-base-100);
   color: var(--color-base-content);
-  font-weight: 600;
+  font-weight: 700;
+  box-shadow: 0 1px 2px rgb(6 40 61 / 0.14);
 }
 
 /* The rail of systems. On phones it is a popover over the page. */
@@ -488,7 +900,7 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   background: rgb(0 0 0 / 0.4);
 }
 .sv-rail-toggle,
-.sv-rail-short {
+.sv-rail-mark {
   display: none;
 }
 .sv-rail-list {
@@ -506,6 +918,64 @@ html:fullscreen:has(.sv-page) #app-top-bar {
   min-height: 1.875rem;
   padding: 0.25rem 0.5rem;
   border-radius: 0.5rem;
+}
+/* The small drawing that stands for a system (SystemNav.thumbnail/1): outlines
+   in the text's colour, .sv-thumb-fill for what it is about, .sv-thumb-soft
+   for what surrounds it. Without a drawing, a few letters. */
+.sv-thumb {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 2.25rem;
+  border-radius: 0.375rem;
+  background: var(--color-base-200);
+  color: var(--color-muted);
+}
+.sv-rail-tab .sv-thumb {
+  background: none;
+}
+.sv-rail-tab[aria-current="page"] .sv-thumb {
+  color: var(--color-base-content);
+}
+.sv-thumb > svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sv-thumb-fill {
+  fill: var(--color-accent);
+  stroke: none;
+}
+.sv-thumb-soft {
+  fill: color-mix(in oklab, var(--color-accent) 22%, transparent);
+}
+/* which of several that look the same */
+.sv-rail-mark {
+  position: absolute;
+  right: -0.125rem;
+  bottom: -0.125rem;
+  padding: 0 0.1875rem;
+  border-radius: 0.25rem;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font: 600 0.625rem/1.3 var(--font-mono);
+}
+/* whether it is connected */
+.sv-thumb-dot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  outline: 2px solid var(--color-base-100);
 }
 /* room for the button that lists the nodes, in the corner of the tab */
 .sv-rail-tab-several {
@@ -568,14 +1038,12 @@ html:fullscreen:has(.sv-page) #app-top-bar {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  [data-sv-rail="collapsed"] .sv-rail-short {
+  [data-sv-rail="collapsed"] .sv-rail-mark {
     display: block;
-    min-width: 0;
-    overflow: hidden;
   }
   [data-sv-rail="collapsed"] .sv-rail-tab {
-    gap: 0.25rem;
-    padding-inline: 0.25rem;
+    justify-content: center;
+    padding: 0.25rem;
   }
   [data-sv-rail="collapsed"] .sv-rail-nodes {
     display: none;
@@ -825,13 +1293,4 @@ svg g.sv-part-mark path {
   white-space: normal;
   box-shadow: 0 2px 8px rgb(0 0 0 / 0.16);
   pointer-events: none;
-}
-
-/* Developer-details seam (issue #259): hidden by default, revealed via CSS
-   when html[data-dev] is present. */
-.sc-dev-detail {
-  display: none;
-}
-html[data-dev] .sc-dev-detail {
-  display: inline-flex;
 }

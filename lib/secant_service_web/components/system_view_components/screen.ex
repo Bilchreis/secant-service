@@ -18,7 +18,12 @@ defmodule SecantServiceWeb.SystemViewComponents.Screen do
   """
   def screen_buttons(assigns) do
     ~H"""
-    <div id="view-scale" class="sv-scale join shrink-0" role="group" aria-label="Size of the view">
+    <div
+      id="view-scale"
+      class="sv-scale sc-seg sc-seg-sm shrink-0"
+      role="group"
+      aria-label="Size of the view"
+    >
       <button
         :for={
           {value, label, title} <- [
@@ -32,7 +37,6 @@ defmodule SecantServiceWeb.SystemViewComponents.Screen do
         data-choice="scale"
         data-value={value}
         title={title}
-        class="btn btn-xs join-item border-line font-normal aria-pressed:z-1 aria-pressed:border-primary aria-pressed:bg-primary/15 aria-pressed:text-primary"
       >
         {label}
       </button>

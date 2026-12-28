@@ -64,6 +64,16 @@ test("the other of two values", () => {
   assert.equal(other(choices.scale, "full"), "fit");
 });
 
+test("the advanced details are off until switched on, in every window", () => {
+  for (const width of [375, 2560]) {
+    const { prefs, attrs, stored } = page({ width });
+    assert.equal(attrs["data-advanced"], "off");
+    prefs.toggle("advanced");
+    assert.equal(attrs["data-advanced"], "on");
+    assert.equal(stored["secant:advanced"], "on");
+  }
+});
+
 test("the first toggle acts, with either default", () => {
   for (const [width, after] of [[2560, "collapsed"], [1536, "open"]]) {
     const { prefs, attrs, stored } = page({ width });

@@ -338,9 +338,15 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   defp status_map(values) do
     Map.new(values, fn {module, params} ->
-      {module, get_in(params, ["status", :stat_color])}
+      {module, status_level(params["status"])}
     end)
   end
+
+  # A status the node cannot read is an error, whatever it was before: the
+  # last reading stays beside the error.
+  defp status_level(%{error_report: [_ | _]}), do: :error
+  defp status_level(%{stat_color: color}), do: color
+  defp status_level(_status), do: nil
 
   @status_order [
     error: "error",
@@ -1046,8 +1052,13 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     )
   end
 
-  defp put_status_color(socket, module, "status", %{stat_color: color}),
-    do: assign(socket, :status_map, Map.put(socket.assigns.status_map, module, color))
+  defp put_status_color(socket, module, "status", status),
+    do:
+      assign(
+        socket,
+        :status_map,
+        Map.put(socket.assigns.status_map, module, status_level(status))
+      )
 
   defp put_status_color(socket, _module, _accessible, _data_report), do: socket
 

@@ -8,6 +8,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   alias Phoenix.LiveView.JS
   alias SecantClient.NodeTable
   alias SecantService.NodeControl
+  alias SecantService.Util
   alias SecantServiceWeb.InFlight
   import SecantServiceWeb.CoreComponents
 
@@ -163,7 +164,11 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   defp blank?(value) when is_binary(value), do: String.trim(value) == ""
   defp blank?(_), do: false
 
-  defp set_summary(value, datainfo), do: "Accepted: " <> ValueFormat.short(value, datainfo)
+  defp exact_title(value, %{datainfo: datainfo}),
+    do: ValueFormat.exact_title(value, datainfo, ValueFormat.short(value, datainfo))
+
+  defp set_summary(value, datainfo),
+    do: "Accepted: " <> ValueFormat.short(value, datainfo, :exact)
 
   @impl true
   def handle_event("validate_parameter", unsigned_params, socket) do
@@ -349,7 +354,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     <div class={["min-w-0", @class]}>
       <%= if @variant == :target do %>
         <div class="flex items-baseline justify-between gap-2 text-xs text-muted">
-          <span>target</span>
+          <span class="text-sm">Target</span>
           <.freshness_wrap
             id={"freshness:" <> @id_str}
             freshness={@freshness}
@@ -360,9 +365,14 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             show_age={false}
             show_dev={true}
             inline={true}
-            base_title="current target"
+            base_title={
+              Enum.join(
+                ["current target" | List.wrap(exact_title(@parameter_value, @parameter))],
+                ": "
+              )
+            }
             now_ms={@now_ms}
-            class="truncate font-mono"
+            class="truncate text-sm font-semibold text-base-content tabular-nums"
           >
             {ValueFormat.short(@parameter_value, @parameter.datainfo)}
           </.freshness_wrap>
@@ -377,6 +387,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
           mode={:live}
           show_age={@show_age?}
           show_dev={@show_card_age?}
+          base_title={exact_title(@parameter_value, @parameter)}
           now_ms={@now_ms}
         >
           <.value_block
@@ -490,7 +501,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
       <.modal
         :if={@writable and @is_composite and @variant != :hero}
         id={"modal_" <> to_string(@parameter.id) <> @location}
-        title={"Set #{@module_name}:#{@parameter.name}"}
+        title={"Set " <> Util.display_name(@parameter.name) <> " of " <> Util.display_name(@module_name)}
         show={@show_parameter_value_modal}
         on_cancel={JS.push("close_parameter_value_modal", target: @myself)}
       >

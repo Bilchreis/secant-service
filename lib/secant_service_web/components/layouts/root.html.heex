@@ -32,10 +32,12 @@
     </script>
     <script>
       (() => {
-        // the choices for system views (assets/js/view_prefs.mjs): the first value is the
+        // what is chosen per browser (assets/js/view_prefs.mjs): the first value is the
         // default in a window at least `from` pixels wide, the second below
         window.secantViewChoices = {
           scale: { key: "secant:view-scale", attr: "data-sv-scale", values: ["fit", "full"], from: 768 },
+          // what only developers and sample environment staff need: off unless asked for
+          advanced: { key: "secant:advanced", attr: "data-advanced", values: ["off", "on"], from: 0 },
           rail: { key: "secant:system-rail", attr: "data-sv-rail", values: ["open", "collapsed"], from: 1800 },
         };
         for (const { key, attr, values, from } of Object.values(window.secantViewChoices)) {
@@ -48,7 +50,10 @@
       })();
     </script>
   </head>
-  <body class="min-h-screen bg-base-200 font-sans text-[13px] text-base-content antialiased">
+  <body class="min-h-screen bg-base-200 font-sans text-sm text-base-content antialiased">
     {@inner_content}
+    <div class="sc-pulse-dock">
+      {live_render(@conn, SecantServiceWeb.PulseLive, id: "pulse-live")}
+    </div>
   </body>
 </html>

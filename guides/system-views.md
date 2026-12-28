@@ -359,6 +359,31 @@ fitted. If the view box depends on the setup, so must the width.
 - What follows the drawing in the body makes both smaller. Put it on another
   page.
 
+## A small drawing for lists
+
+With the optional callback `c:SecantServiceWeb.SystemDefinition.thumbnail/1` a
+definition gives a small drawing of its system. It leads the name on the
+Systems page and in the list beside a view, and is what is left when that is
+collapsed. Without it a few letters of the name take its place.
+
+```elixir
+def thumbnail(0), do: &thumbnail_svg/1
+
+defp thumbnail_svg(assigns) do
+  ~H"""
+  <rect x="13" y="7" width="22" height="22" rx="3" class="sv-thumb-soft" />
+  <circle cx="24" cy="18" r="4" class="sv-thumb-fill" />
+  <path d="M4 18H13M35 18H44" />
+  """
+end
+```
+
+It gives the shapes only, on a view box of `0 0 48 36`, and has no assigns.
+Shapes are outlines in the colour of the text; `sv-thumb-fill` fills one in the
+accent colour, `sv-thumb-soft` tints it. It is shown about 48 pixels wide, so a
+few large shapes say more than detail. Where several systems in the list have
+the same drawing, the number at the end of their names is added.
+
 ## Fitting the window
 
 A view, or a page of it (see [Pages](#pages)), does not scroll: what is higher
@@ -929,11 +954,23 @@ good is missing from its run.
 ## Checking a view
 
 A view is checked when its directory loads: `view/1` is called for every
-listed version and must return nil or a well-formed `SystemView`, or the
-load fails and the previous definitions stay in effect. Check a directory
+listed version and must return nil or a well-formed `SystemView`, and
+`thumbnail/1`, if there is one, nil or a drawing that renders, or the load
+fails and the previous definitions stay in effect. Check a directory
 without a running service, e.g. in the CI of a repository of definitions:
 
     docker run --rm -v "$PWD/lib:/systems:ro" ghcr.io/bilchreis/secant-service:latest /app/bin/check_systems /systems
 
 A body that raises while rendering breaks only the pages showing that
 view, until the file is fixed.
+
+## Everyday and advanced
+
+What only developers or sample environment staff need in a view gets the class
+`sc-adv`: it is shown with the Advanced switch of the navigation on, and
+costs nothing without it. `sc-plain` is the reverse. Never put a control that
+is needed to operate the system behind it. The [design guide](design.md) has
+the other classes a view can use, e.g. `sc-label` for the heading of a group.
+The cell with a stop button, in a table that may scroll sideways, gets `sv-keep`:
+it stays in view at the right, except on phones, where it would cover the
+table.

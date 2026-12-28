@@ -87,7 +87,7 @@ defmodule SecantServiceWeb.Systems.Components do
       module={Sparkline}
       id={DashboardComponents.sparkline_id(@node, @module.name)}
       value_param={@value_param}
-      target_param={Module.get_parameter(@module, "target")}
+      target_param={DashboardComponents.plotted_target(@module)}
     />
     """
   end

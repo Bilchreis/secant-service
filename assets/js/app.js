@@ -18,8 +18,8 @@ const INSPECTOR_KEY = "secant:inspector-width";
 const INSPECTOR_MIN = 320;
 // Leave room for the module rail and one narrow column of cards; the panel
 // may take everything else. CSS caps it the same way on window resize.
-// From xl the rail (15rem) is shown too; between lg and xl it is hidden.
-const inspectorReserved = () => (window.innerWidth >= 1280 ? 544 : 288); // 34rem / 18rem
+// From xl the rail (18rem) is shown too; between lg and xl it is hidden.
+const inspectorReserved = () => (window.innerWidth >= 1280 ? 672 : 288); // 42rem / 18rem
 const inspectorMax = () => Math.max(INSPECTOR_MIN, window.innerWidth - inspectorReserved());
 try {
   const saved = parseInt(localStorage.getItem(INSPECTOR_KEY), 10);

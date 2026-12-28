@@ -38,7 +38,8 @@ defmodule SecantServiceWeb.SystemDefinition do
   A definition may also give a view of the whole system per version
   (`view/1`, optional; see `SecantServiceWeb.SystemView`). A system entry
   whose required roles and parameters are present then opens in the system
-  views (`/systems`). A definition without `view/1` works as before.
+  views (`/systems`). A definition without `view/1` works as before. With
+  `thumbnail/1`, optional too, it gives a small drawing for lists of systems.
   """
 
   @doc "The system schema's name, as in a node's `systems` entry (`\"PowerSupply\"`)."
@@ -53,5 +54,16 @@ defmodule SecantServiceWeb.SystemDefinition do
   @doc "The view of the whole system in `version`, or nil for none."
   @callback view(version :: non_neg_integer()) :: SecantServiceWeb.SystemView.t() | nil
 
-  @optional_callbacks view: 1
+  @doc """
+  A small drawing that stands for the system in `version`, or nil for none: a
+  function component without assigns that gives the shapes of an SVG with the
+  view box `0 0 48 36`. They are outlines in the colour of the text unless
+  they have the class `sv-thumb-fill` (what the system is about) or
+  `sv-thumb-soft` (a tint of it). It leads the system's name in lists, and is
+  all that is left of it in the collapsed list of systems.
+  """
+  @callback thumbnail(version :: non_neg_integer()) ::
+              (map() -> Phoenix.LiveView.Rendered.t()) | nil
+
+  @optional_callbacks view: 1, thumbnail: 1
 end

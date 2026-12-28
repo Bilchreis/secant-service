@@ -205,4 +205,44 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
       end
     end
   end
+
+  defmodule Drawn do
+    @moduledoc false
+    def thumbnail(0), do: fn _assigns -> {:safe, ~s(<circle class="sv-thumb-fill" />)} end
+    def thumbnail(1), do: raise("no such version")
+  end
+
+  defmodule Undrawn do
+    @moduledoc false
+    def versions, do: [0]
+  end
+
+  test "a tab has the drawing of its system, and a mark where another has the same" do
+    hotel = &%{gas() | key: "a:1/#{&1}", local_name: &1}
+    drawn = &(&1 |> hotel.() |> Map.put(:drawing, {Drawn, 0}))
+    entries = [drawn.("hotel1"), drawn.("hotel2"), hotel.("other")]
+    doc = tabs(entries, "a:1", "a:1/hotel1")
+
+    tab = &"#system-tab-#{id("a:1/" <> &1)} .sv-thumb"
+    assert doc |> LazyHTML.query(tab.("hotel2") <> " svg circle") |> Enum.count() == 1
+    assert doc |> LazyHTML.query(tab.("hotel2") <> " .sv-rail-mark") |> LazyHTML.text() == "2"
+    # without one, letters
+    assert doc |> LazyHTML.query(tab.("other") <> " svg") |> Enum.empty?()
+    assert doc |> LazyHTML.query(tab.("other")) |> LazyHTML.text() =~ "oth"
+  end
+
+  test "systems with a view but no drawing have letters, and no mark on them" do
+    hotel = &%{gas() | key: "a:1/#{&1}", local_name: &1}
+    plain = &(&1 |> hotel.() |> Map.put(:drawing, {Undrawn, 0}))
+    doc = tabs([plain.("hotel1"), plain.("hotel2")], "a:1", "a:1/hotel1")
+
+    assert doc |> LazyHTML.query(".sv-thumb") |> LazyHTML.text() =~ "hot2"
+    assert doc |> LazyHTML.query(".sv-rail-mark") |> Enum.empty?()
+  end
+
+  test "a drawing that cannot be had leaves the letters" do
+    html = render_component(&Components.thumbnail/1, drawing: {Drawn, 1}, name: "hotel1")
+    assert html =~ "hot1"
+    refute html =~ "<svg"
+  end
 end

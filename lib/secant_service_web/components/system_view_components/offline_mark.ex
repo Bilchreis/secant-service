@@ -22,7 +22,7 @@ defmodule SecantServiceWeb.SystemViewComponents.OfflineMark do
     <span
       data-offline
       title={@title}
-      class={["inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px]", @class]}
+      class={["inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs", @class]}
     >
       <.icon name="hero-signal-slash-micro" class="sv-offline-icon size-3" /> {@label}
     </span>

@@ -28,12 +28,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
     ~H"""
     <section
       id="acquisitions"
-      class="rounded-box border border-line bg-base-100 p-4"
+      class="sc-panel p-4"
       aria-labelledby="acquisitions-title"
     >
       <div class="mb-3 flex items-baseline justify-between gap-3">
         <h2 id="acquisitions-title" class="font-semibold">Acquisitions</h2>
-        <span class="text-[11px] text-muted">newest first · full data of each cycle</span>
+        <span class="text-xs text-muted">newest first · full data of each cycle</span>
       </div>
 
       <div class="overflow-x-auto">
@@ -104,7 +104,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
                 <div class="flex flex-wrap gap-1">
                   <span
                     :for={role <- cycle.channel_roles || []}
-                    class="rounded-full border border-line px-2 font-mono text-[11px]"
+                    class="rounded-full border border-line px-2 font-mono text-xs"
                   >
                     {role}
                   </span>
@@ -189,7 +189,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
           type="button"
           id="more-cycles"
           phx-click="more_cycles"
-          class="btn btn-sm border-line bg-transparent font-normal"
+          class="btn btn-sm sc-btn"
         >
           Older cycles
         </button>

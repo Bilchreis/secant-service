@@ -79,7 +79,7 @@ Read-only live parameters other than `status` (including `value` and other read-
 - **THEN** the staleness threshold for that module's read-only parameters updates from 10 seconds to 100 seconds
 
 ### Requirement: Hover, focus, and developer-mode timestamp and uncertainty details
-Hovering or focusing a live dashboard value (`:hero`, `:row`, `:target`) or module status indicator SHALL expose the reading's absolute timestamp (rendered in UTC as server fallback and formatted in the viewer's local time zone with short zone label on the client, matching the app's local-time convention) and the `e` uncertainty qualifier when present. Inline absolute timestamp and `e` details SHALL be rendered hidden by default and revealed via CSS when `html[data-dev]` is active.
+Hovering or focusing a live dashboard value (`:hero`, `:row`, `:target`) or module status indicator SHALL expose the reading's absolute timestamp (rendered in UTC as server fallback and formatted in the viewer's local time zone with short zone label on the client, matching the app's local-time convention) and the `e` uncertainty qualifier when present. Inline absolute timestamp and `e` details SHALL be rendered hidden by default and revealed via CSS when `html[data-advanced="on"]` is active.
 
 #### Scenario: Hovering a value with uncertainty shows absolute time and e
 - **WHEN** a reading has `t` and `e = 0.05` and the user hovers or focuses the value
@@ -90,5 +90,5 @@ Hovering or focusing a live dashboard value (`:hero`, `:row`, `:target`) or modu
 - **THEN** it shows no extra inline relative-age line by default while still exposing age, absolute timestamp, and `e` (if present) on hover or focus
 
 #### Scenario: Developer mode reveals inline details
-- **WHEN** `data-dev` is present on the document root (`<html>`)
+- **WHEN** the document root (`<html>`) has `data-advanced="on"`
 - **THEN** inline absolute timestamp and `e` qualifier details become visible without requiring a server round trip

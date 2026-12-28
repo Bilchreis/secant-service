@@ -8,23 +8,115 @@ defmodule SecantServiceWeb.ValueFormat do
 
   @numeric ["double", "int", "scaled"]
 
-  @doc "Formats a number the way the dashboard shows it (no unit)."
+  # the most significant digits, and decimals from 1 upwards, of a reading on
+  # screen: 9.978, 293.15, 0.01234
+  @digits 5
+  @decimals 3
+
+  # of a number with all its digits: a 32 bit float has about seven, and what
+  # follows them is noise
+  @all_digits 7
+  # from here on in exponent notation: fixed decimals get too long to print
+  @fixed_below 1.0e15
+
+  @doc """
+  A reading as it is shown (no unit): with no more than #{@digits} significant
+  digits and #{@decimals} decimals, below 1 with #{@digits - 1} significant ones; what is
+  before the decimal point is never cut, up to 100000. Larger ones, and those
+  below 0.001, are in exponent notation. In the format of the node when its
+  datainfo has one with a fixed number of decimals (`fmtstr`, `"%.3f"`).
+  `number/1` has all digits.
+  """
+  def reading(val, datainfo \\ nil)
+
+  def reading(val, datainfo) when is_float(val) do
+    magnitude = abs(val)
+
+    cond do
+      val == 0.0 and decimals(datainfo) == nil -> number(val)
+      decimals = magnitude < @fixed_below && decimals(datainfo) -> fixed(val, decimals)
+      magnitude >= 100_000 or magnitude < 0.001 -> scientific(val, @digits)
+      true -> val |> Float.round(shown_decimals(magnitude)) |> number()
+    end
+  end
+
+  def reading(val, _datainfo), do: number(val)
+
+  defp shown_decimals(magnitude) do
+    decimals = @digits - 1 - floor(:math.log10(magnitude))
+    # just below 100000 the logarithm rounds to 5
+    if magnitude < 1, do: decimals - 1, else: decimals |> min(@decimals) |> max(0)
+  end
+
+  defp decimals(%{"fmtstr" => fmtstr}) when is_binary(fmtstr) do
+    case Regex.run(~r/\A%\.(\d)f\z/, fmtstr) do
+      [_, decimals] -> String.to_integer(decimals)
+      nil -> nil
+    end
+  end
+
+  defp decimals(_datainfo), do: nil
+
+  @doc """
+  A number with all its digits (no unit): six decimals, and below 1 at least
+  seven significant digits. In exponent notation, with as many, below 0.001 and
+  from 1e15 on.
+  """
   def number(nil), do: "—"
   def number(val) when is_integer(val), do: Integer.to_string(val)
   def number(val) when val == 0.0, do: "0.0"
 
   def number(val) when is_float(val) do
-    if abs(val) >= 100_000 or abs(val) < 0.001 do
-      :io_lib.format("~.3e", [val]) |> to_string()
-    else
-      :io_lib.format("~.6f", [val])
-      |> to_string()
-      |> String.replace(~r/0+$/, "")
-      |> String.replace(~r/\.$/, ".0")
+    magnitude = abs(val)
+
+    cond do
+      magnitude >= @fixed_below or magnitude < 0.001 -> scientific(val, @all_digits)
+      magnitude < 1 -> val |> fixed(@all_digits - 1 - floor(:math.log10(magnitude))) |> trim()
+      true -> val |> fixed(@all_digits - 1) |> trim()
     end
   end
 
   def number(val), do: to_string(val)
+
+  defp fixed(val, decimals), do: :erlang.float_to_binary(val, decimals: decimals)
+
+  defp scientific(val, digits) do
+    [mantissa, exponent] =
+      :io_lib.format("~.*e", [digits, val]) |> to_string() |> String.split("e")
+
+    trim(mantissa) <> "e" <> exponent
+  end
+
+  # without the zeros at the end, but for one after the point
+  defp trim(text), do: text |> String.replace(~r/0+$/, "") |> String.replace(~r/\.$/, ".0")
+
+  @doc """
+  What the tooltip of a value adds to `shown`, its text on screen: all digits,
+  or nil when these are there already.
+  """
+  def exact_title(raw, datainfo, shown) do
+    text = short(raw, datainfo, :exact)
+    if text != shown, do: text
+  end
+
+  # the reading as it is when no digits are missing there: "1.00 K" says no
+  # less than "1.0 K", and a node can ask for more decimals than `number/1` has
+  defp exact(val, datainfo) do
+    reading = reading(val, datainfo)
+    number = number(val)
+    if closer?(number, reading, val), do: number, else: reading
+  end
+
+  @doc "Whether the number at the start of `text` is closer to `val` than that of `other`."
+  def closer?(text, other, val) when is_number(val) do
+    case {Float.parse(text), Float.parse(other)} do
+      {{number, _}, {other, _}} -> abs(number - val) < abs(other - val)
+      {{_number, _}, :error} -> true
+      _ -> false
+    end
+  end
+
+  def closer?(_text, _other, _val), do: false
 
   # Rotating colours for enum members, indexed by rem(code, 20). Neutral hues
   # come first and the status-like ones (green, yellow, orange, red) last, so
@@ -91,41 +183,48 @@ defmodule SecantServiceWeb.ValueFormat do
     |> Enum.intersperse({:safe, "_<wbr>"})
   end
 
-  @doc "One-line rendering of any value, used in compact places."
-  def short(nil, _datainfo), do: "—"
+  @doc """
+  One-line rendering of any value, used in compact places: numbers as
+  `reading/2`, or with all their digits (`:exact`), as in a tooltip or for
+  what was sent.
+  """
+  def short(raw, datainfo, digits \\ :reading)
 
-  def short(raw, %{"type" => type} = datainfo) when type in @numeric do
-    String.trim("#{number(raw)} #{unit(datainfo)}")
+  def short(nil, _datainfo, _digits), do: "—"
+
+  def short(raw, %{"type" => type} = datainfo, digits) when type in @numeric do
+    text = if digits == :exact, do: exact(raw, datainfo), else: reading(raw, datainfo)
+    String.trim("#{text} #{unit(datainfo)}")
   end
 
-  def short(raw, %{"type" => "enum"} = datainfo), do: enum_name(raw, datainfo)
-  def short(raw, %{"type" => "bool"}), do: to_string(raw)
-  def short(raw, %{"type" => "string"}) when is_binary(raw), do: raw
+  def short(raw, %{"type" => "enum"} = datainfo, _digits), do: enum_name(raw, datainfo)
+  def short(raw, %{"type" => "bool"}, _digits), do: to_string(raw)
+  def short(raw, %{"type" => "string"}, _digits) when is_binary(raw), do: raw
 
-  def short(raw, %{"type" => "array"} = datainfo) when is_list(raw) do
+  def short(raw, %{"type" => "array"} = datainfo, digits) when is_list(raw) do
     if length(raw) <= 6 do
-      "[" <> Enum.map_join(raw, ", ", &short(&1, datainfo["members"])) <> "]"
+      "[" <> Enum.map_join(raw, ", ", &short(&1, datainfo["members"], digits)) <> "]"
     else
       "array · #{length(raw)} items"
     end
   end
 
-  def short(raw, %{"type" => "tuple", "members" => members}) when is_list(raw) do
+  def short(raw, %{"type" => "tuple", "members" => members}, digits) when is_list(raw) do
     "(" <>
       (raw
        |> Enum.zip(members)
-       |> Enum.map_join(", ", fn {v, info} -> short(v, info) end)) <> ")"
+       |> Enum.map_join(", ", fn {v, info} -> short(v, info, digits) end)) <> ")"
   end
 
-  def short(raw, %{"type" => "struct", "members" => members}) when is_map(raw) do
+  def short(raw, %{"type" => "struct", "members" => members}, digits) when is_map(raw) do
     "{" <>
       Enum.map_join(members, ", ", fn {name, info} ->
-        "#{name}: #{short(member(raw, name), info)}"
+        "#{name}: #{short(member(raw, name), info, digits)}"
       end) <>
       "}"
   end
 
-  def short(raw, _), do: SecantService.Util.short_inspect(raw, 80)
+  def short(raw, _, _digits), do: SecantService.Util.short_inspect(raw, 80)
 
   @doc "Reads a struct member regardless of whether keys are atoms or strings."
   def member(value, name) when is_map(value) do
@@ -154,9 +253,9 @@ defmodule SecantServiceWeb.ValueFormat do
   def limits(%{"type" => type} = datainfo) when type in @numeric do
     case {datainfo["min"], datainfo["max"]} do
       {nil, nil} -> nil
-      {min, nil} -> "≥ #{number(min)}"
-      {nil, max} -> "≤ #{number(max)}"
-      {min, max} -> "#{number(min)} … #{number(max)}"
+      {min, nil} -> "≥ #{exact(min, datainfo)}"
+      {nil, max} -> "≤ #{exact(max, datainfo)}"
+      {min, max} -> "#{exact(min, datainfo)} … #{exact(max, datainfo)}"
     end
   end
 

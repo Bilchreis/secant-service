@@ -12,6 +12,7 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   alias SecantServiceWeb.ValueFreshness
   import SecantServiceWeb.Components.ValueFreshness, only: [freshness_wrap: 1]
   import SecantServiceWeb.CoreComponents, only: [icon: 1]
+  import SecantServiceWeb.DashboardComponents, only: [status_word: 1]
 
   @impl true
   def mount(socket) do
@@ -137,7 +138,13 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     >
       <span class={["size-2 shrink-0 rounded-full", @dot]}></span>
       <span class="min-w-0 flex-1 truncate">{Util.display_name(@module_name)}</span>
-      <span :if={@code} class={["shrink-0 font-mono text-xs font-semibold", @text]}>{@code}</span>
+      <%!-- a module that is fine needs no more than its dot --%>
+      <span
+        :if={@code}
+        class={["shrink-0 text-xs font-semibold", @text, @code in ["IDLE", "offline"] && "sr-only"]}
+      >
+        {status_word(@code)}
+      </span>
     </.freshness_wrap>
     """
   end
@@ -176,31 +183,28 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
       mode={:live}
       base_title={@string}
       now_ms={@now_ms}
-      class="min-w-0"
+      class={["min-w-0", @layout == :stacked && "truncate"]}
     >
       <span
         :if={@alarm}
         class={[
-          "inline-flex items-center gap-1 rounded px-1.5 py-0.5 font-mono text-xs font-semibold text-base-100",
+          "inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-sm font-semibold text-base-100",
           @dot
         ]}
       >
         <.icon name="hero-exclamation-triangle-micro" class="size-3.5" />
-        {@code}
+        {status_word(@code)}
       </span>
       <span
         :if={!@alarm}
-        class={["inline-flex items-center gap-1.5 font-mono text-xs font-semibold", @text]}
+        class={["inline-flex items-center gap-1.5 text-sm font-semibold", @text]}
       >
         <span class={["size-2 rounded-full", @dot]}></span>
-        {@code || "no data"}
+        {status_word(@code) || "No data yet"}
       </span>
-      <div
-        :if={@layout == :stacked}
-        class="mt-0.5 min-h-4 truncate text-xs text-muted"
-      >
-        {@string}
-      </div>
+      <span :if={@layout == :stacked and @string not in [nil, ""]} class="text-sm text-muted">
+        · {@string}
+      </span>
     </.freshness_wrap>
     """
   end

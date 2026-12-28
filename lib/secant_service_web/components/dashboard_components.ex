@@ -15,7 +15,11 @@ defmodule SecantServiceWeb.DashboardComponents do
   (`SecantServiceWeb.Systems`): the system's schema guarantees more, and the
   role's card body and module plot may rely on it.
   """
+  use Phoenix.Component
+
+  alias SecantService.SecNodes.Module
   alias SecantService.Util
+  alias SecantService.Visibility
 
   @doc """
   Groups modules by their SECoP `group` property, ungrouped modules last.
@@ -70,7 +74,71 @@ defmodule SecantServiceWeb.DashboardComponents do
   def class_label(nil), do: "module"
   def class_label(class), do: class
 
+  @doc "What a module of an interface class is for, in a word."
+  def class_word(class) do
+    case class && String.downcase(class) do
+      "readable" -> "Sensor"
+      "writable" -> "Setting"
+      class when class in ["drivable", "calibratable"] -> "Controlled"
+      "communicator" -> "Connection"
+      "acquisition" <> _ -> "Measurement"
+      _ -> "Module"
+    end
+  end
+
+  @doc "What a module is, on its card: the first line of its description, or its class in a word."
+  def module_subtitle(module) do
+    case module.description && String.trim(module.description) do
+      text when text in [nil, ""] -> class_word(module.highest_interface_class)
+      text -> text |> String.split("\n", parts: 2) |> hd() |> String.trim()
+    end
+  end
+
+  @doc """
+  Whether a module is only shown with the advanced details: its author meant it
+  for more than the ordinary user. Not when it has something to say (a warning
+  or an error), and not while it is on screen.
+  """
+  def folded?(module, status, selected?),
+    do: Visibility.advanced?(module) and status not in [:warning, :error] and not selected?
+
+  @doc """
+  The `target` that the plot of a card shows beside the value, nil without one.
+  The plot is for everyone, so a target that is not is left out.
+  """
+  def plotted_target(module) do
+    target = Module.get_parameter(module, "target")
+    if target && not Visibility.advanced?(target), do: target
+  end
+
+  @doc "A status code in words: `NOT_READY` is \"Not ready\"."
+  def status_word(code) when code in [nil, ""], do: code
+
+  def status_word(code),
+    do: code |> to_string() |> String.replace("_", " ") |> String.capitalize()
+
   def node_id_str(node), do: "#{node.host}:#{node.port}"
+
+  attr :id, :string, required: true
+  attr :count, :integer, required: true
+  attr :what, :string, required: true, doc: "in the singular"
+
+  @doc "Says how many things only show with the advanced details, and shows them."
+  def folded_note(assigns) do
+    ~H"""
+    <button
+      :if={@count > 0}
+      id={@id}
+      type="button"
+      phx-hook="ViewChoice"
+      data-choice="advanced"
+      data-value="on"
+      class="sc-plain cursor-pointer rounded px-1.5 py-1 text-left text-xs text-muted hover:bg-base-200 hover:text-base-content"
+    >
+      {@count} advanced {@what}{if @count > 1, do: "s"} hidden · <span class="underline">show</span>
+    </button>
+    """
+  end
 
   @doc "What a recording's state means to its reader."
   def recording_state_label(:active), do: "Live"

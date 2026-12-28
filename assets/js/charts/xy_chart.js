@@ -225,7 +225,7 @@ export const XYChart = {
             top: 0,
             data: legendNames,
             textStyle: { color: muted },
-            inactiveColor: dark ? "#6b6b70" : "#9a9aa0",
+            inactiveColor: dark ? "#6b6b70" : "#93a4af",
           }
         : { show: false },
       xAxis: axis(x, { nameLocation: "middle", nameGap: 28 }),
@@ -247,7 +247,7 @@ export const XYChart = {
       axisPointer: {
         label: {
           formatter: ({ value }) => formatAxisNumber(value),
-          backgroundColor: dark ? "#333336" : "#52525b",
+          backgroundColor: dark ? "#333336" : "#36505f",
           color: "#fafafa",
           fontSize: 11,
         },

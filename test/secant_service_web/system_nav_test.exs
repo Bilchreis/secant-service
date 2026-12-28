@@ -3,6 +3,11 @@ defmodule SecantServiceWeb.SystemNavTest do
 
   alias SecantServiceWeb.SystemNav
 
+  defmodule Drawn do
+    @moduledoc false
+    def thumbnail(version) when version in [0, 1], do: fn _assigns -> {:safe, "<path />"} end
+  end
+
   @online %{online?: true, disconnected_at: nil, state: :initialized}
 
   # a node with `systems` (local name => {reference, roles}) and every module
@@ -333,6 +338,31 @@ defmodule SecantServiceWeb.SystemNavTest do
       assert groups([rail_entry("a:1", nil, "reactor", 2), rail_entry("a:2", "", "reactor", 2)]) ==
                [{"a:1", nil, ["reactor"]}, {"a:2", nil, ["reactor"]}]
     end
+  end
+
+  test "the drawing is that of the system, or else of the one its tab opens" do
+    match = &%{definition: &1, version: 0}
+    node = gas()
+    entry = fn views -> hd(SystemNav.node_entries("a:1", node, views, @online)) end
+
+    assert entry.(%{"gas_dosing" => match.(Gas), "mfc_1" => match.(Mfc)}).drawing == {Gas, 0}
+    assert entry.(%{"mfc_1" => match.(Mfc)}).drawing == {Mfc, 0}
+    assert entry.(%{"gas_dosing" => %{}}).drawing == nil
+  end
+
+  test "marks/1 tells tabs with the same drawing apart" do
+    tab = &%{shown: %{key: &1, local_name: &1, drawing: &2}}
+
+    assert SystemNav.marks([
+             tab.("hotel1", {Drawn, 0}),
+             tab.("hotel_b", {Drawn, 0}),
+             tab.("cell", {Drawn, 1}),
+             # these show letters: their definition draws nothing
+             tab.("mfc1", {Mfc, 0}),
+             tab.("mfc2", {Mfc, 0}),
+             tab.("other", nil),
+             tab.("another", nil)
+           ]) == %{"hotel1" => "1", "hotel_b" => "hb"}
   end
 
   test "short_name/1" do

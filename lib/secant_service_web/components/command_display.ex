@@ -10,6 +10,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
 
   alias Phoenix.LiveView.JS
   alias SecantService.NodeControl
+  alias SecantService.Util
   alias SecantServiceWeb.InFlight
   import SecantServiceWeb.CoreComponents
   import SecantServiceWeb.Components.ParameterFormFieldComponents
@@ -176,10 +177,13 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     do: "Run '#{command.name}' on module '#{module_name}'?"
 
   defp tone(%{name: "stop"}),
-    do: "border-st-error text-st-error hover:bg-st-error hover:text-base-100"
+    do: "border-st-error/50 bg-st-error/8 text-st-error hover:bg-st-error hover:text-base-100"
 
-  defp tone(%{name: "go"}), do: "border-st-idle text-st-idle hover:bg-st-idle hover:text-base-100"
-  defp tone(_), do: "border-primary text-ink hover:bg-primary hover:text-primary-content"
+  defp tone(%{name: "go"}),
+    do: "border-st-idle/50 bg-st-idle/8 text-st-idle hover:bg-st-idle hover:text-base-100"
+
+  defp tone(_),
+    do: "border-primary bg-transparent text-ink hover:bg-primary hover:text-primary-content"
 
   @impl true
   def render(assigns) do
@@ -193,17 +197,19 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     <div class={[@variant == :row && "border-t border-line py-2 first:border-t-0", @class]}>
       <div class={[@variant == :row && "flex items-start gap-3"]}>
         <div :if={@variant == :row} class="min-w-0 flex-1">
-          <div class="font-mono text-[13px] font-semibold">{@command.name}</div>
+          <div class="text-sm font-semibold">
+            {Util.display_name(@command.name)}<span class="sc-adv ml-1.5 font-mono text-xs font-normal text-muted">{@command.name}</span>
+          </div>
           <div :if={@command.description} class="text-xs text-muted">
             {@command.description}
           </div>
-          <div :if={@has_arg} class="mt-0.5 font-mono text-xs text-muted">
+          <div :if={@has_arg} class="sc-adv mt-0.5 font-mono text-xs text-muted">
             argument: {SecantServiceWeb.ValueFormat.type_label(@command.datainfo["argument"])}
           </div>
           <div
             :if={@last_result}
             class={[
-              "mt-1 font-mono text-[11px] break-words",
+              "mt-1 font-mono text-xs break-words",
               if(elem(@last_result, 0) == :ok, do: "text-muted", else: "text-st-error")
             ]}
           >
@@ -217,10 +223,10 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
             phx-click="open_arg_modal"
             phx-target={@myself}
             title={@variant == :button && @command.description}
-            class={["cmd-btn btn btn-sm shrink-0 border bg-transparent font-mono", @tone]}
+            class={["cmd-btn btn btn-sm shrink-0 border font-semibold", @tone]}
             mod-highlight={@command_success}
           >
-            {if @variant == :row, do: "Run…", else: @command.name <> "…"}
+            {if @variant == :row, do: "Run…", else: Util.display_name(@command.name) <> "…"}
           </button>
         <% else %>
           <.form
@@ -247,14 +253,19 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
             <button
               type="submit"
               title={@variant == :button && @command.description}
-              class={["cmd-btn btn btn-sm border bg-transparent font-mono", @tone]}
+              class={["cmd-btn btn btn-sm gap-1.5 border font-semibold", @tone]}
               mod-highlight={@command_success}
               data-confirm={@confirm}
               disabled={@running and @command.name != "stop"}
               aria-label={"#{@command.name} on #{@module_name}"}
             >
               <span :if={@running} class="loading loading-spinner loading-xs"></span>
-              {if @variant == :row, do: "Run", else: @command.name}
+              <.icon
+                :if={@variant != :row and @command.name == "stop" and !@running}
+                name="hero-stop-micro"
+                class="size-3.5"
+              />
+              {if @variant == :row, do: "Run", else: Util.display_name(@command.name)}
             </button>
           </.form>
         <% end %>
@@ -263,7 +274,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
       <.modal
         :if={@has_arg}
         id={"arg_modal_" <> to_string(@command.id) <> @location}
-        title={"#{@module_name}:#{@command.name}"}
+        title={Util.display_name(@module_name) <> ": " <> Util.display_name(@command.name)}
         show={@show_arg_modal}
         on_cancel={JS.push("close_arg_modal", target: @myself)}
       >
@@ -358,7 +369,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
           </div>
         </.form>
 
-        <details class="mt-3 rounded border border-line">
+        <details class="sc-adv mt-3 rounded border border-line">
           <summary class="cursor-pointer px-2 py-1 text-xs text-muted hover:bg-base-200">
             Argument datatype
           </summary>
