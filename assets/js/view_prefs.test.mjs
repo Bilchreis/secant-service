@@ -130,3 +130,19 @@ test("a choice that cannot be stored wins over the stored one", () => {
   prefs.refresh();
   assert.equal(attrs["data-sv-scale"], "full");
 });
+
+test("advanced details are opt-in at every width, persisted and shared across tabs", () => {
+  const stored = {};
+  const laptop = page({ width: 1280, stored });
+  const monitor = page({ width: 2560, stored });
+  assert.equal(laptop.prefs.get("advanced"), "off");
+  assert.equal(monitor.prefs.get("advanced"), "off");
+  laptop.prefs.toggle("advanced");
+  assert.equal(stored["secant:advanced"], "on");
+  assert.equal(runInline({ stored }).attrs["data-advanced"], "on");
+  monitor.prefs.refresh();
+  assert.equal(monitor.prefs.get("advanced"), "on");
+  monitor.prefs.toggle("advanced");
+  laptop.prefs.refresh();
+  assert.equal(laptop.prefs.get("advanced"), "off");
+});

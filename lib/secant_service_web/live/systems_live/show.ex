@@ -1862,13 +1862,14 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
               <Nav.rail_button tabs={@nav} />
               <h1
-                class="min-w-24 truncate text-base font-bold tracking-tight"
+                class="min-w-24 truncate text-lg font-semibold tracking-tight"
                 title={@match.local_name}
               >
-                {@match.local_name}
+                <span class="sc-basic">{SecantService.Util.display_name(@match.local_name)}</span>
+                <span class="sc-advanced">{@match.local_name}</span>
               </h1>
               <span
-                class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                class="sc-advanced min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
                 title={"#{@match.system}:#{@match.version}"}
               >
                 {@match.system}:{@match.version}
@@ -1896,7 +1897,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 class="min-w-0 truncate font-mono text-xs text-muted"
                 title={"#{@node.equipment_id} · #{@address}"}
               >
-                {@node.equipment_id} · {@address}
+                {@node.equipment_id}<span class="sc-advanced"> · {@address}</span>
               </span>
               <span
                 id="system-connection"

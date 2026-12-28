@@ -30,7 +30,10 @@ defmodule SecantServiceWeb.Components.DashParameter do
         <span class="min-w-0 flex-1 font-mono text-[13px] font-semibold break-all">
           {@parameter.name}
         </span>
-        <span class="font-mono text-xs text-muted" title={Jason.encode!(@parameter.datainfo)}>
+        <span
+          class="sc-advanced font-mono text-xs text-muted"
+          title={Jason.encode!(@parameter.datainfo)}
+        >
           {@type_label}
         </span>
         <span

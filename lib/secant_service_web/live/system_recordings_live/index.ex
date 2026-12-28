@@ -311,7 +311,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} active={:browse}>
-      <div class="flex flex-col gap-3">
+      <div class="sc-directory flex flex-col gap-4">
         <.recordings_header by={:systems} />
 
         <div
@@ -360,7 +360,10 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
           </.link>
         </div>
 
-        <div :if={@systems not in [nil, []]} class="rounded-box border border-line bg-base-100">
+        <div
+          :if={@systems not in [nil, []]}
+          class="sc-sheet rounded-box border border-line bg-base-100"
+        >
           <ul id="recorded-systems" class="divide-y divide-line">
             <.system
               :for={system <- Enum.take(@systems, @limit)}
@@ -436,7 +439,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
         aria-expanded={to_string(@open?)}
         aria-controls={@open? && @id <> "-recordings"}
         class={[
-          "flex items-start gap-2 px-4 py-2.5 transition-colors hover:bg-base-200/60",
+          "flex items-start gap-3 px-4 py-4 transition-colors hover:bg-base-200/60",
           "focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-primary"
         ]}
       >
@@ -444,11 +447,12 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
           <.icon name="hero-chevron-right-micro" class="size-4" />
         </span>
         <span class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
-          <span class={["min-w-0 break-all font-mono font-semibold", @view? == false && "text-muted"]}>
-            {@system.name}
+          <span class={["min-w-0 break-all text-base font-semibold", @view? == false && "text-muted"]}>
+            <span class="sc-basic">{SecantService.Util.display_name(@system.name)}</span>
+            <span class="sc-advanced font-mono">{@system.name}</span>
           </span>
           <span class={[
-            "max-w-full truncate rounded bg-base-300 px-1.5 py-px font-mono text-[11px]",
+            "sc-advanced max-w-full truncate rounded bg-base-300 px-1.5 py-px font-mono text-[11px]",
             @view? == false && "text-muted"
           ]}>
             {@system.reference}

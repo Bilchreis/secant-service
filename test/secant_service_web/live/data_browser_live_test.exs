@@ -10,6 +10,21 @@ defmodule SecantServiceWeb.DataBrowserLiveTest do
     |> Ash.update!(%{}, action: :finish_archiving)
   end
 
+  test "technical details and the main recording action are separate", %{conn: conn} do
+    node = generate(sec_node())
+    {:ok, view, _html} = live(conn, "/browse?state_filter=active&limit=100")
+
+    assert has_element?(view, "#advanced-toggle[role=switch]")
+    assert has_element?(view, ".sc-advanced #uuid-#{node.uuid}")
+    assert has_element?(view, "#json-btn-#{node.uuid}.sc-advanced")
+    assert has_element?(view, "#view-node-#{node.uuid}")
+    refute has_element?(view, ".sc-advanced #view-node-#{node.uuid}")
+
+    view |> element("#filter-archived") |> render_click()
+    assert has_element?(view, "#filter-archived[aria-selected=true]")
+    refute has_element?(view, "#view-node-#{node.uuid}")
+  end
+
   test "the active tab lists active nodes only", %{conn: conn} do
     active = generate(sec_node())
     archived = archived_node()

@@ -30,6 +30,7 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
 
     {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
 
+    assert has_element?(view, "#module-rail #module-search[type=search]")
     assert has_element?(view, ~s(#rail-bb_temp[aria-current="true"]))
     refute has_element?(view, ~s(#rail-aa_io[aria-current="true"]))
   end

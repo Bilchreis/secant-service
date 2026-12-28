@@ -86,9 +86,15 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
     ~H"""
     <div class="flex flex-col gap-4" id={"module-detail-" <> @module.name}>
       <header>
+        <div class="sc-label mb-1 flex items-center gap-1.5">
+          <.icon name="hero-adjustments-horizontal" class="size-4" />
+          {if @mode == :live, do: "Module inspector", else: "Module history"}
+        </div>
         <div class="flex flex-wrap items-center gap-x-2.5 gap-y-1">
-          <h2 class="text-lg font-bold tracking-tight">{Util.display_name(@module.name)}</h2>
-          <span class="rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px] text-muted">
+          <h2 class="text-xl font-semibold tracking-tight break-all">
+            {Util.display_name(@module.name)}
+          </h2>
+          <span class="sc-advanced rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px] text-muted">
             {class_label(@module.highest_interface_class)}
           </span>
           <.proxy_badge id="proxy-badge" module={@module} />
@@ -106,11 +112,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             indicator_select={:compact}
           />
         </div>
-        <div class="font-mono text-xs text-muted">{@node_id_str} · {@module.name}</div>
+        <div class="sc-advanced font-mono text-xs text-muted">{@node_id_str} · {@module.name}</div>
         <div
           :if={@module.implementation || @implementation_link}
           id="module-implementation"
-          class="mt-0.5 font-mono text-xs break-all text-muted"
+          class="sc-advanced mt-0.5 font-mono text-xs break-all text-muted"
           title="The class that implements the module (SECoP implementation)"
         >
           <.external_link
@@ -125,9 +131,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <span :if={!@implementation_link}>{@module.implementation}</span>
           <.source_state :if={@implementation_link} state={@implementation_link.state} />
         </div>
-        <p :if={@module.description} class="mt-1 whitespace-pre-line text-muted">
-          {String.trim(@module.description)}
-        </p>
+        <p :if={@module.description} class="mt-1 whitespace-pre-line text-muted" phx-no-format>{String.trim(@module.description)}</p>
         <p :if={@acq_controller} id="acq-controller-link" class="mt-1 text-xs text-muted">
           Channel <span class="font-mono font-semibold">{elem(@acq_controller, 1)}</span>
           of acquisition
@@ -146,7 +150,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         <section
           :if={@module_bindings != []}
           id="system-membership"
-          class="mt-2.5 rounded-box border border-line bg-base-200/50 px-2.5 py-2 text-xs text-muted"
+          class="sc-advanced mt-2.5 rounded-box border border-line bg-base-200/50 px-2.5 py-2 text-xs text-muted"
           aria-labelledby="system-membership-title"
         >
           <h3
@@ -336,7 +340,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         <% end %>
       </section>
 
-      <section aria-label="Module properties">
+      <section class="sc-advanced" aria-label="Module properties">
         <h3 class="mb-1 text-[11px] font-semibold tracking-wider text-muted uppercase">
           Module properties
         </h3>
@@ -406,7 +410,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         <span class="min-w-0 flex-1 font-mono text-[13px] font-semibold break-all">
           {@parameter.name}
         </span>
-        <span class="font-mono text-xs text-muted">{@type_label}</span>
+        <span class="sc-advanced font-mono text-xs text-muted">{@type_label}</span>
         <span :if={@unit != ""} class="font-mono text-xs text-muted">[{@unit}]</span>
         <span
           class="rounded border border-line px-1 font-mono text-[11px] text-muted"

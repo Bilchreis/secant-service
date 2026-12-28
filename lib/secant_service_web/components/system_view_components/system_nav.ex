@@ -61,7 +61,10 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
             <span class="block truncate text-[11px] font-semibold text-muted" title={group.heading}>
               {group.heading}
             </span>
-            <span :if={group.address} class="block truncate font-mono text-[10px] text-muted">
+            <span
+              :if={group.address}
+              class="sc-advanced block truncate font-mono text-[10px] text-muted"
+            >
               {group.address}
             </span>
           </h2>
@@ -113,7 +116,10 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
           {SystemNav.short_name(@entry.local_name)}
         </span>
         <span class="sv-rail-text flex min-w-0 flex-1 flex-col items-start leading-tight">
-          <span class="max-w-full truncate font-mono font-medium">{@entry.local_name}</span>
+          <span class="sc-basic max-w-full truncate font-semibold">{Util.display_name(
+            @entry.local_name
+          )}</span>
+          <span class="sc-advanced max-w-full truncate font-mono font-medium">{@entry.local_name}</span>
           <span :if={@subtitle} class="max-w-full truncate font-mono text-[10px] text-muted">
             {@subtitle}
           </span>
@@ -231,10 +237,11 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         role="button"
         aria-haspopup="menu"
         aria-label={"Switch subsystem of #{@entry.local_name}#{@nodes && ", spread over " <> nodes(@nodes)}"}
-        class="btn btn-xs border-line bg-transparent font-mono font-normal"
+        class="btn btn-xs border-line bg-transparent font-normal"
       >
         <.system_icon nodes={@nodes} class="size-3.5 text-muted" />
-        {label(@entry.address, @local_name)}
+        <span class="sc-basic">Subsystems</span>
+        <span class="sc-advanced font-mono">{label(@entry.address, @local_name)}</span>
         <.icon name="hero-chevron-down-micro" class="size-3.5 text-muted" />
       </div>
       <ul

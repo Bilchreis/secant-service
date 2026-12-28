@@ -1,74 +1,32 @@
 <Layouts.app flash={@flash} active={:browse}>
-  <div class="flex flex-col gap-3">
+  <div class="sc-directory sc-recordings flex flex-col gap-4">
     <.recordings_header by={:nodes} />
-    <div class="rounded-box border border-line bg-base-100">
+    <div class="sc-sheet rounded-box border border-line bg-base-100">
       <%!-- State filter tabs & action buttons --%>
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line p-2">
         <div role="tablist" class="flex flex-wrap items-center gap-1">
           <button
+            :for={
+              {state, label, icon} <- [
+                {:all, "All", "hero-list-bullet"},
+                {:active, "Live", "hero-signal"},
+                {:archived, "Finished", "hero-archive-box"},
+                {:favourite, "Favourites", "hero-star"},
+                {:trashed, "In trash", "hero-trash"}
+              ]
+            }
             type="button"
             role="tab"
+            id={"filter-#{state}"}
             class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
-              filter_tab_class(@state_filter == :active)
+              "inline-flex items-center gap-1.5 rounded-field px-3 py-2 text-sm transition-colors",
+              filter_tab_class(@state_filter == state)
             ]}
-            aria-selected={to_string(@state_filter == :active)}
+            aria-selected={to_string(@state_filter == state)}
             phx-click="filter_state"
-            phx-value-state="active"
+            phx-value-state={state}
           >
-            <.icon name="hero-server" class="size-4" /> Live
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
-              filter_tab_class(@state_filter == :archived)
-            ]}
-            aria-selected={to_string(@state_filter == :archived)}
-            phx-click="filter_state"
-            phx-value-state="archived"
-          >
-            <.icon name="hero-archive-box" class="size-4" /> Finished
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
-              filter_tab_class(@state_filter == :trashed)
-            ]}
-            aria-selected={to_string(@state_filter == :trashed)}
-            phx-click="filter_state"
-            phx-value-state="trashed"
-          >
-            <.icon name="hero-trash" class="size-4" /> In trash
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
-              filter_tab_class(@state_filter == :favourite)
-            ]}
-            aria-selected={to_string(@state_filter == :favourite)}
-            phx-click="filter_state"
-            phx-value-state="favourite"
-          >
-            <.icon name="hero-star" class="size-4" /> Favourites
-          </button>
-          <button
-            type="button"
-            role="tab"
-            class={[
-              "inline-flex items-center gap-1 rounded px-2.5 py-1 text-xs transition-colors",
-              filter_tab_class(@state_filter == :all)
-            ]}
-            aria-selected={to_string(@state_filter == :all)}
-            phx-click="filter_state"
-            phx-value-state="all"
-          >
-            <.icon name="hero-list-bullet" class="size-4" /> All
+            <.icon name={icon} class="size-4" /> {label}
           </button>
         </div>
         <div class="flex gap-2">
@@ -132,6 +90,27 @@
               />
             </button>
           </:col>
+          <:col :let={sec_node} label="Equipment" field={:equipment_id}>
+            <div class="tooltip tooltip-right inline-flex max-w-full min-w-0">
+              <div class="tooltip-content text-left bg-transparent">
+                <%!-- flush against the tags: pre-line would show the newlines --%>
+                <div
+                  id={"description-#{sec_node.uuid}"}
+                  class="rounded-box border border-line bg-base-100 p-3 text-base-content shadow-sm whitespace-pre-line"
+                  phx-no-format
+                >{description_text(sec_node)}</div>
+              </div>
+              <div class="flex min-w-0 items-center gap-1">
+                <.icon name="hero-information-circle" class="size-4 shrink-0 text-muted" />
+                <span class="truncate text-sm font-semibold">{SecantService.Util.display_name(
+                  sec_node.equipment_id
+                )}</span>
+              </div>
+            </div>
+            <p :if={sec_node.description} class="sc-basic truncate text-xs text-muted">
+              {sec_node.description}
+            </p>
+          </:col>
           <:col :let={sec_node} label="Started" field={:inserted_at} class="w-44">
             <.local_time
               id={"started-#{sec_node.uuid}"}
@@ -139,7 +118,7 @@
               class="whitespace-nowrap tabular-nums"
             />
           </:col>
-          <:col :let={sec_node} label="UUID" field={:uuid} class="w-28">
+          <:col :let={sec_node} label="UUID" field={:uuid} class="sc-advanced w-28">
             <div class="flex">
               <button
                 type="button"
@@ -158,27 +137,11 @@
               </button>
             </div>
           </:col>
-          <:col :let={sec_node} label="Equipment" field={:equipment_id}>
-            <div class="tooltip tooltip-right inline-flex max-w-full min-w-0">
-              <div class="tooltip-content text-left bg-transparent">
-                <%!-- flush against the tags: pre-line would show the newlines --%>
-                <div
-                  id={"description-#{sec_node.uuid}"}
-                  class="rounded-box border border-line bg-base-100 p-3 text-base-content shadow-sm whitespace-pre-line"
-                  phx-no-format
-                >{description_text(sec_node)}</div>
-              </div>
-              <div class="flex min-w-0 items-center gap-1">
-                <.icon name="hero-information-circle" class="size-4 shrink-0 text-muted" />
-                <span class="truncate">{SecantService.Util.display_name(sec_node.equipment_id)}</span>
-              </div>
-            </div>
-          </:col>
           <:col
             :let={sec_node}
             label="Disk Size"
             field={:disk_size_bytes}
-            class="w-24 text-right!"
+            class="sc-advanced w-28 text-right!"
           >
             <div class="whitespace-nowrap text-right font-mono text-xs">
               {SecantService.Util.format_bytes(sec_node.disk_size_bytes)}
@@ -188,19 +151,19 @@
             :let={sec_node}
             label="Datapoints"
             field={:datapoint_count}
-            class="w-24 text-right!"
+            class="sc-advanced w-28 text-right!"
           >
             <div class="whitespace-nowrap text-right font-mono text-xs">
               {format_count(sec_node.datapoint_count)}
             </div>
           </:col>
-          <:col :let={sec_node} label="Address" field={:node_id_str} class="w-44 max-xl:hidden">
+          <:col :let={sec_node} label="Address" field={:node_id_str} class="sc-advanced w-44">
             <div class="truncate font-mono text-xs" title={sec_node.node_id_str}>
               {sec_node.node_id_str}
             </div>
           </:col>
           <:col :let={sec_node} label="State" class="w-28">
-            <span class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-full border border-line px-2.5 py-0.5 text-[11px]">
+            <span class="inline-flex items-center gap-2 whitespace-nowrap text-sm font-medium">
               <span class={["size-2 rounded-full", state_dot_class(sec_node.state)]}></span>
               {state_label(sec_node.state)}
             </span>
@@ -208,20 +171,20 @@
           <:col
             :let={sec_node}
             label="Actions"
-            class="w-44 bg-base-100 lg:sticky lg:right-0 lg:z-[1] lg:shadow-[inset_1px_0_0_var(--sc-line)]"
+            class="sc-row-actions bg-base-100 lg:sticky lg:right-0 lg:z-[1]"
           >
             <div class="flex items-center gap-1">
               <.link
                 navigate={~p"/browse/node/#{sec_node.uuid}"}
-                class="btn btn-xs border-line bg-transparent font-normal"
+                class="btn btn-sm btn-soft btn-primary"
                 id={"view-node-#{sec_node.uuid}"}
               >
-                View data
+                View data <.icon name="hero-arrow-right-micro" class="size-4" />
               </.link>
               <button
                 type="button"
                 id={"json-btn-#{sec_node.uuid}"}
-                class="btn btn-ghost btn-xs font-normal"
+                class="sc-advanced btn btn-ghost btn-xs font-normal"
                 phx-click="open_json_modal"
                 phx-value-uuid={sec_node.uuid}
                 title="Show the node's SECoP description (JSON)"

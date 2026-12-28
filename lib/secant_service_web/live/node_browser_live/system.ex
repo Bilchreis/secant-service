@@ -502,14 +502,17 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               <header class="flex flex-col gap-1.5 rounded-box border border-line bg-base-100 px-3 py-1.5">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
                   <h1
-                    class="min-w-24 truncate text-base font-bold tracking-tight"
+                    class="min-w-24 truncate text-lg font-semibold tracking-tight"
                     title={@params["local_name"] || @params["path"]}
                   >
-                    {@params["local_name"] || @params["path"]}
+                    <span class="sc-basic">{SecantService.Util.display_name(
+                      @params["local_name"] || @params["path"]
+                    )}</span>
+                    <span class="sc-advanced">{@params["local_name"] || @params["path"]}</span>
                   </h1>
                   <span
                     :if={@match}
-                    class="min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
+                    class="sc-advanced min-w-0 truncate rounded bg-base-300 px-1.5 py-0.5 font-mono text-[11px]"
                     title={"#{@match.system}:#{@match.version}"}
                   >
                     {@match.system}:{@match.version}

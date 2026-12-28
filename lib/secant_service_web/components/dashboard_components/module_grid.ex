@@ -53,13 +53,14 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     assigns = assign(assigns, :groups, groups)
 
     ~H"""
-    <div id="module-grid" class="flex min-w-0 flex-col gap-5">
-      <section :for={{label, controllers, modules} <- @groups}>
-        <h2 class="mb-2 text-[11px] font-semibold tracking-wider text-muted uppercase">
-          {label || "Modules"}
-          <span class="font-normal">· {length(controllers) + length(modules)}</span>
-        </h2>
-        <div :if={controllers != []} class="mb-2.5 flex flex-col gap-2.5">
+    <div id="module-grid" class="grid min-w-0 gap-3">
+      <section
+        :for={{label, controllers, modules} <- @groups}
+        class="contents"
+        aria-label={label || "Modules"}
+      >
+        <div :if={controllers != []} class="col-span-full flex flex-col gap-3">
+          <h2 class="sc-label">{label || "Acquisition"}</h2>
           <.acquisition_card
             :for={controller <- controllers}
             module={controller}
@@ -69,30 +70,25 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             status_map={@status_map}
           />
         </div>
-        <div
-          :if={modules != []}
-          class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-2.5"
-        >
-          <%= for module <- modules do %>
-            <.system_card
-              :if={Systems.card(@matches[module.name])}
-              match={@matches[module.name]}
-              module={module}
-              node={@node}
-              selected={module.name == @selected}
-              node_state={@node_state}
-              status={Map.get(@status_map, module.name)}
-            />
-            <.module_card
-              :if={!Systems.card(@matches[module.name])}
-              module={module}
-              node={@node}
-              selected={module.name == @selected}
-              node_state={@node_state}
-              status={Map.get(@status_map, module.name)}
-            />
-          <% end %>
-        </div>
+        <%= for module <- modules do %>
+          <.system_card
+            :if={Systems.card(@matches[module.name])}
+            match={@matches[module.name]}
+            module={module}
+            node={@node}
+            selected={module.name == @selected}
+            node_state={@node_state}
+            status={Map.get(@status_map, module.name)}
+          />
+          <.module_card
+            :if={!Systems.card(@matches[module.name])}
+            module={module}
+            node={@node}
+            selected={module.name == @selected}
+            node_state={@node_state}
+            status={Map.get(@status_map, module.name)}
+          />
+        <% end %>
       </section>
     </div>
     """
@@ -150,7 +146,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           class="min-w-0 text-left"
           title={@module.description}
         >
-          <span class="block truncate text-[14px] font-semibold hover:underline">
+          <span class="block truncate text-[16px] font-semibold hover:underline">
             {Util.display_name(@module.name)}
           </span>
           <span class="block font-mono text-[11px] text-muted">
@@ -470,7 +466,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       <:badge>
         <span
           id={"card-" <> @module.name <> "-system"}
-          class="tooltip tooltip-left shrink-0 text-muted before:max-w-[var(--tip-max,20rem)]"
+          class="sc-advanced tooltip tooltip-left shrink-0 text-muted before:max-w-[var(--tip-max,20rem)]"
           data-tip={@reference <> " · " <> @binding.role <> " of " <> @binding.local_name}
           aria-label={"Role " <> @binding.role <> " of " <> @binding.local_name <> " (" <> @reference <> ")"}
         >
@@ -528,7 +524,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         class={["absolute inset-y-0 left-0 w-1", card_edge(@status)]}
         aria-hidden="true"
       ></span>
-      <header class="flex items-start gap-2">
+      <header class="sc-card-head flex items-start gap-2">
         <button
           type="button"
           phx-click="select_module"
@@ -536,10 +532,13 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           class="min-w-0 flex-1 text-left"
           title={@module.description}
         >
-          <span class="block truncate text-[14px] font-semibold hover:underline">
+          <span :if={@module.group} class="sc-label block truncate">
+            {Util.display_name(@module.group)}
+          </span>
+          <span class="block truncate text-[16px] font-semibold hover:underline">
             {Util.display_name(@module.name)}
           </span>
-          <span class="block font-mono text-[11px] text-muted">
+          <span class="sc-advanced block font-mono text-[11px] text-muted">
             {class_label(@module.highest_interface_class)}
           </span>
         </button>
@@ -556,15 +555,19 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
-          class="rounded px-1 py-0.5 text-xs text-muted hover:bg-base-200 hover:text-base-content"
+          aria-label={"Inspect " <> Util.display_name(@module.name)}
+          class="rounded px-1 py-1 text-xs text-muted hover:bg-base-200 hover:text-base-content"
         >
-          {length(@module.parameters)} params<span :if={@other_commands > 0}> · {@other_commands} {if @other_commands ==
-                                                                                                        1,
-                                                                                                      do:
-                                                                                                        "cmd",
-                                                                                                      else:
-                                                                                                        "cmds"}</span>
-          ›
+          <span class="sc-basic">Inspect</span>
+          <span class="sc-advanced">
+            {length(@module.parameters)} params<span :if={@other_commands > 0}> · {@other_commands} {if @other_commands ==
+                                                                                                          1,
+                                                                                                        do:
+                                                                                                          "cmd",
+                                                                                                        else:
+                                                                                                          "cmds"}</span>
+          </span>
+          <.icon name="hero-chevron-right-micro" class="size-4 align-middle" />
         </button>
       </footer>
     </article>

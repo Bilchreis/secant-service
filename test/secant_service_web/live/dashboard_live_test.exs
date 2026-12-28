@@ -85,7 +85,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#module-implementation .badge", "dirty")
     # the SECoP `implementor`s (who defines the custom extensions) are not the class
     assert has_element?(view, "#node-implementor", "hzb.de")
-    assert has_element?(view, "#module-implementation #implementation-url")
+    assert has_element?(view, "#module-implementation.sc-advanced #implementation-url")
     assert has_element?(view, "#inspector dd", "helmholtz-berlin.de")
     # shown as the implementation's link, not again as a custom property
     refute has_element?(view, "#inspector dt", "implementation_url")
@@ -101,6 +101,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     old = connect_and_wait(node_id, @desc_a)
     view = open_dashboard(conn, path)
 
+    assert has_element?(view, "#module-filter-#{old.uuid} #module-search")
     assert has_element?(view, "#rail-temp")
     assert has_element?(view, "#rail-press")
     assert has_element?(view, "#uuid-#{old.uuid}")
@@ -109,6 +110,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
     rerender(view)
 
+    assert has_element?(view, "#module-filter-#{new.uuid} #module-search")
     assert has_element?(view, "#rail-flow")
     refute has_element?(view, "#rail-press")
     assert has_element?(view, "#uuid-#{new.uuid}")

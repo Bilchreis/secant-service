@@ -79,7 +79,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
     <div
       :if={@tree != [] or @repository_list != []}
       id="node-systems"
-      class="flex basis-full flex-col gap-1.5 border-t border-line pt-2.5 text-xs"
+      class="sc-advanced flex basis-full flex-col gap-1.5 border-t border-line pt-2.5 text-xs"
     >
       <%!-- `open` is the viewer's: patches (schemata arriving, a check
            result) must not close it --%>

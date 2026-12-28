@@ -19,8 +19,7 @@
 }
 
 /* ---------------------------------------------------------------------------
-   Secant look in the Helmholtz-Zentrum Berlin (HZB) palette: HZB greys,
-   HZB blue (#00589c) as the one accent, status colours kept separate. Fonts are vendored in priv/static/fonts (SIL OFL 1.1) so the UI
+   Secant instrument palette. Teal for interaction, separate status colours. Fonts are vendored in priv/static/fonts (SIL OFL 1.1) so the UI
    works on beamline networks without internet access.
    --------------------------------------------------------------------------- */
 
@@ -73,18 +72,18 @@
   default: false;
   prefersdark: true;
   color-scheme: "dark";
-  --color-base-100: #161617;
-  --color-base-200: #0e0e0f;
-  --color-base-300: #1f1f21;
-  --color-base-content: #ededed;
-  --color-primary: #0078c8;
-  --color-primary-content: #ffffff;
-  --color-secondary: #00589c;
+  --color-base-100: #162836;
+  --color-base-200: #0d1b26;
+  --color-base-300: #223b4a;
+  --color-base-content: #e6f0f3;
+  --color-primary: #64dfd0;
+  --color-primary-content: #062926;
+  --color-secondary: #00736f;
   --color-secondary-content: #ffffff;
-  --color-accent: #009ee0;
+  --color-accent: #50cfc5;
   --color-accent-content: #001a2b;
-  --color-neutral: #2a2a2d;
-  --color-neutral-content: #ededed;
+  --color-neutral: #304958;
+  --color-neutral-content: #e6f0f3;
   --color-info: oklch(72% 0.11 240);
   --color-info-content: #0b1320;
   --color-success: #4cc38a;
@@ -94,8 +93,8 @@
   --color-error: #f26d7d;
   --color-error-content: #2a0509;
   --radius-selector: 1rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.5rem;
+  --radius-field: 0.45rem;
+  --radius-box: 0.75rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -109,28 +108,28 @@
   prefersdark: false;
   color-scheme: "light";
   --color-base-100: #ffffff;
-  --color-base-200: #f0f0f1;
-  --color-base-300: #e6e6e8;
-  --color-base-content: #303030;
-  --color-primary: #00589c;
+  --color-base-200: #eff4f6;
+  --color-base-300: #dfe9ed;
+  --color-base-content: #162f40;
+  --color-primary: #00736f;
   --color-primary-content: #ffffff;
-  --color-secondary: #003560;
+  --color-secondary: #15495c;
   --color-secondary-content: #ffffff;
-  --color-accent: #009ee0;
+  --color-accent: #119c99;
   --color-accent-content: #001a2b;
-  --color-neutral: #d0d1d3;
-  --color-neutral-content: #303030;
+  --color-neutral: #cfdee3;
+  --color-neutral-content: #162f40;
   --color-info: oklch(52% 0.13 240);
   --color-info-content: #ffffff;
-  --color-success: #0e8345;
+  --color-success: #117245;
   --color-success-content: #ffffff;
   --color-warning: #946600;
   --color-warning-content: #ffffff;
   --color-error: #c22537;
   --color-error-content: #ffffff;
   --radius-selector: 1rem;
-  --radius-field: 0.375rem;
-  --radius-box: 0.5rem;
+  --radius-field: 0.45rem;
+  --radius-box: 0.75rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -164,11 +163,11 @@
 
 :root,
 [data-theme="light"] {
-  --sc-line: #d0d1d3;
-  --sc-muted: #515151;
-  --sc-ink: #00589c;
-  --sc-st-idle: #0e8345;
-  --sc-st-idle-fill: #1fa35c;
+  --sc-line: #cfdee3;
+  --sc-muted: #526a78;
+  --sc-ink: #00736f;
+  --sc-st-idle: #117245;
+  --sc-st-idle-fill: #19a468;
   --sc-st-warn: #b04a0b;
   --sc-st-busy: #946600;
   --sc-st-busy-fill: #d49a00;
@@ -177,9 +176,9 @@
 }
 
 [data-theme="dark"] {
-  --sc-line: #333336;
-  --sc-muted: #a3a3a8;
-  --sc-ink: #4cb8ec;
+  --sc-line: #314959;
+  --sc-muted: #a6becc;
+  --sc-ink: #72e2d4;
   --sc-st-idle: #4cc38a;
   --sc-st-idle-fill: #4cc38a;
   --sc-st-warn: #f28f55;
@@ -191,9 +190,9 @@
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --sc-line: #333336;
-    --sc-muted: #a3a3a8;
-    --sc-ink: #4cb8ec;
+    --sc-line: #314959;
+    --sc-muted: #a6becc;
+    --sc-ink: #72e2d4;
     --sc-st-idle: #4cc38a;
     --sc-st-idle-fill: #4cc38a;
     --sc-st-warn: #f28f55;
@@ -827,11 +826,339 @@ svg g.sv-part-mark path {
   pointer-events: none;
 }
 
-/* Developer-details seam (issue #259): hidden by default, revealed via CSS
-   when html[data-dev] is present. */
+/* Technical detail is a display preference, never an access boundary. */
+html:not([data-advanced="on"]) .sc-advanced,
+html[data-advanced="on"] .sc-basic,
 .sc-dev-detail {
   display: none;
 }
 html[data-dev] .sc-dev-detail {
   display: inline-flex;
+  flex-wrap: wrap;
+  white-space: normal;
+}
+
+/* Navigation stays dark in both themes. */
+.sc-top {
+  background: #102b3c;
+  box-shadow: inset 0 -1px #ffffff18;
+  color: #e3f0f3;
+}
+.sc-brand {
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: -.045em;
+  padding-right: 1.25rem;
+  border-right: 1px solid #ffffff26;
+}
+.sc-brand .fill-primary { fill: #57d9c8; }
+.sc-brand .fill-accent { fill: white; }
+.sc-brand .stroke-current { stroke: #ffc470; }
+.sc-nav a, #advanced-toggle, .sc-themes button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: .5rem;
+  border-radius: .45rem;
+  cursor: pointer;
+  transition: background .16s, color .16s;
+}
+.sc-nav a {
+  padding: .5rem .85rem;
+  font-size: .9rem;
+  font-weight: 550;
+  color: #c1d5df;
+}
+.sc-nav a:hover, #advanced-toggle:hover, .sc-themes button:hover { background: #ffffff12; }
+.sc-nav a[aria-current] {
+  background: #23505d;
+  color: #a0f4e7;
+}
+.sc-actions .btn { color: #e3f0f3; border-color: #52717f; background: transparent; }
+.sc-actions .btn:hover { background: #ffffff16; }
+.sc-actions .btn-primary { background: #77e7d6; border-color: transparent; color: #113338; }
+.sc-actions .btn-primary:hover { background: #a0f4e7; }
+.sc-themes { padding: 3px; border-radius: .55rem; background: #081e2c; }
+.sc-themes button { width: 1.8rem; height: 1.75rem; color: #aec8d3; }
+.sc-themes button[aria-pressed=true] { background: #365769; color: white; }
+#advanced-toggle { font-weight: 500; padding: .5rem; }
+#advanced-toggle span {
+  width: 1.875rem;
+  padding: 3px;
+  background: #567280;
+  border-radius: 2rem;
+}
+#advanced-toggle span::before {
+  content: "";
+  display: block;
+  background: white;
+  width: .75rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  transition: transform .18s;
+}
+html[data-advanced=on] #advanced-toggle span { background: #77e7d6; }
+html[data-advanced=on] #advanced-toggle span::before { transform: translateX(100%); background: #102b3c; }
+@media (max-width: 68rem) {
+  .sc-nav { order: 3; width: 100%; }
+  .sc-nav a { flex: 1; padding: .4rem; }
+}
+@media (max-width: 44rem) {
+  .sc-brand { padding-right: 0; border: 0; }
+  .sc-top > div, .sc-tools { gap: .3rem; }
+  .sc-tools { display: contents; }
+  #advanced-toggle { margin-left: auto; }
+  .sc-actions { order: 4; width: 100%; justify-content: center; }
+  .sc-nav a { font-size: .8rem; gap: .25rem; }
+  .sc-nav a span { display: none; }
+  .sc-themes button { width: 1.55rem; }
+}
+
+/* The home page echoes the secant across the brand mark. */
+.sc-home { padding-block: clamp(.5rem, 4vh, 4rem); }
+#hero {
+  background: radial-gradient(ellipse at 75% 40%, #18515e, transparent 56%), #102b3c;
+  border-radius: 1.4rem;
+  color: #d3e6ee;
+  padding: clamp(2rem, 4.5vw, 4.5rem);
+}
+.sc-orbit { position: absolute; height: 100%; top: 0; right: 0; width: 52%; }
+.sc-kicker {
+  color: #88e4d8;
+  text-transform: uppercase;
+  letter-spacing: .13em;
+  font: 600 .78rem var(--font-mono);
+}
+#hero h1 {
+  font-size: clamp(3rem, 6vw, 5.5rem);
+  font-weight: 600;
+  letter-spacing: -.055em;
+  line-height: 1.1;
+  color: white;
+  margin: 1rem 0;
+}
+#overview { margin-top: 2.75rem; row-gap: 1rem; }
+#overview > div { display: flex; flex-direction: column-reverse; gap: .25rem; }
+#overview > div + div {
+  padding-left: clamp(1rem, 2vw, 2rem);
+  margin-left: clamp(1rem, 2vw, 2rem);
+  border-left: 1px solid #ffffff36;
+}
+#overview dd { font: 500 2rem/1.1 var(--font-mono); color: white; }
+#overview dt { font-size: .9rem; }
+.sc-destinations { margin-block: 1.25rem; }
+.sc-destinations a {
+  background: var(--color-base-100);
+  border: 1px solid var(--sc-line);
+  border-radius: 1rem;
+  padding: clamp(1.25rem, 2.2vw, 2rem);
+  transition: box-shadow .2s, border-color .2s;
+}
+.sc-destinations a:hover { border-color: var(--sc-ink); box-shadow: 0 .4rem 1rem #112f4210; }
+.sc-destinations a > span {
+  width: 2rem;
+  height: 2rem;
+  color: var(--sc-ink);
+}
+.sc-destinations h2 {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 1.5rem 0 .4rem;
+  font-size: 1.45rem;
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+.sc-destinations h2 span { color: var(--sc-ink); transition: transform .18s; }
+.sc-destinations a:hover h2 span { transform: translate(2px,-2px); }
+.sc-destinations p { color: var(--sc-muted); font-size: 1rem; text-wrap: pretty; }
+@media (max-width: 60rem) {
+  .sc-orbit { opacity: .4; right: -14%; }
+}
+@media (max-width: 40rem) {
+  #hero { padding: 1.3rem; }
+  .sc-orbit { opacity: .14; width: 100%; }
+  #overview dd { font-size: 1.35rem; }
+  #overview dt { font-size: .72rem; }
+  #overview > div + div { margin-left: .5rem; padding-left: .5rem; }
+  .sc-destinations h2 { margin-top: .5rem; }
+}
+
+/* Live and recorded modules share selection, hierarchy and chart controls. */
+:root {
+  --sc-wash: color-mix(in srgb, var(--color-primary) 10%, var(--color-base-100));
+  --sc-lift: 0 2px 4px #071d2c06, 0 1px 2px #071d2c04;
+}
+button:not(:disabled), summary { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--sc-ink); outline-offset: 2px; }
+.sc-top :focus-visible { outline-color: #ffca79; }
+.sc-label, #module-rail > div:first-child {
+  font: 600 .72rem/1.5 var(--font-mono);
+  text-transform: uppercase;
+  letter-spacing: .085em;
+  color: var(--sc-ink);
+}
+#node-tabs { gap: .375rem; }
+@media (min-width: 64rem) and (max-width: 90rem) {
+  #node-tabs button[id^="node-tab-"] { padding-left: .5rem; gap: .35rem; font-size: .78rem; }
+  #node-tabs button[phx-click="toggle_hidden"] { margin-right: 0; }
+}
+#node-tabs > .group { background: var(--color-base-100); }
+#node-tabs > .group:hover { border-color: var(--sc-ink); }
+#node-tabs > .group:has([aria-current]),
+#module-rail button[aria-current],
+#recordings-switch a[aria-current],
+.sc-recordings [role=tab][aria-selected=true] {
+  background: var(--sc-wash);
+  color: var(--sc-ink);
+}
+#node-tabs > .group:has([aria-current]) { box-shadow: inset 0 -2px var(--color-primary); }
+#node-header, #module-rail, #module-grid article, #inspector, #history-panel,
+#session-interval-panel, .sc-sheet, .sv-panel { box-shadow: var(--sc-lift); }
+#node-header { padding: 1rem 1.25rem; gap: .85rem; }
+#status-summary span, #system-connection {
+  font-weight: 550;
+  font-variant-numeric: tabular-nums;
+}
+#node-header #live-updates-toggle[aria-pressed=true],
+#system-connection[data-connected=true] {
+  background: color-mix(in srgb, var(--color-success) 8%, transparent);
+  border-color: color-mix(in srgb, var(--color-success) 24%, transparent);
+  color: var(--color-st-idle);
+}
+#module-rail > div:first-child {
+  padding: .3rem .5rem .6rem;
+  border-bottom: 1px solid var(--sc-line);
+}
+.sc-filter { margin-top: .5rem; }
+.sc-filter .fieldset { margin: 0; padding: 0; }
+.sc-module-group:not(:has(button:not([hidden]))) { display: none; }
+#module-rail button { min-height: 2.25rem; }
+#module-rail button[aria-current] { box-shadow: inset 3px 0 var(--sc-ink); }
+#module-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+  align-items: stretch;
+}
+.sc-card-head {
+  margin: -.75rem -.75rem 0;
+  padding: .65rem .75rem;
+  background: color-mix(in srgb, var(--color-base-200) 46%, transparent);
+  border-bottom: 1px solid var(--sc-line);
+}
+.sc-card-head .sc-label { font-size: .64rem; }
+#module-grid article.border-primary .sc-card-head {
+  background: color-mix(in srgb, var(--color-primary) 10%, transparent);
+}
+#module-grid article.border-primary {
+  box-shadow: inset 0 2px var(--color-primary), 0 2px 6px #03696014;
+}
+#module-grid article footer > button { color: var(--sc-ink); font-weight: 550; }
+#module-grid article header button:hover { color: var(--sc-ink); }
+[id^="module-detail-"] > header {
+  margin: -1rem -1rem 0;
+  padding: 1rem;
+  background: linear-gradient(110deg, var(--sc-wash), transparent);
+  border-bottom: 1px solid var(--sc-line);
+}
+[id^="module-detail-"] > section > h3 { color: var(--sc-muted); letter-spacing: .085em; }
+#inspector .sc-dev-detail, #module-grid .sc-dev-detail { max-width: 100%; }
+#history-panel { overflow-wrap: anywhere; }
+#history-panel > div > header { border-radius: var(--radius-box) var(--radius-box) 0 0; }
+
+/* System directory and recording library. */
+.sc-directory { max-width: 90rem; margin: auto; padding: 1.25rem 1rem; }
+.sc-page-head { margin-bottom: .5rem; }
+.sc-page-head h1 { font-size: 2rem; font-weight: 650; letter-spacing: -.035em; }
+.sc-page-head p { font-size: .95rem; color: var(--sc-muted); }
+.sc-systems { align-items: start; overflow-wrap: anywhere; }
+.sc-systems .sc-sheet > div:first-child {
+  background: linear-gradient(110deg, var(--sc-wash), transparent);
+  border-radius: var(--radius-box) var(--radius-box) 0 0;
+  font-size: .9rem;
+}
+.sc-systems [data-toggle] { background: var(--color-base-200); }
+.sc-systems [data-toggle][aria-expanded=true] { background: var(--sc-wash); color: var(--sc-ink); }
+.sc-node-table { min-width: 45rem; }
+.sc-row-actions { width: 10rem; }
+html[data-advanced=on] .sc-node-table { min-width: 79rem; }
+html[data-advanced=on] .sc-row-actions { width: 13rem; }
+.sc-node-table th { background: var(--color-base-200); padding-block: .8rem; }
+.sc-node-table td { padding-block: .7rem; }
+.sc-node-table tr:last-child td { border: none; }
+.sc-node-table tr:hover td, #recorded-systems a[aria-expanded=true] { background: var(--sc-wash); }
+#recorded-systems [data-now] { color: var(--color-st-idle); font-weight: 600; }
+@media (max-width: 48rem) {
+  .sc-directory { padding: .25rem 0; }
+  .sc-systems li[data-local-name] { flex-wrap: wrap; padding-left: 1rem !important; }
+  .sc-systems li[data-local-name] > div { flex-basis: 70%; }
+  .sc-systems [data-view-link] { margin-left: auto; }
+
+  /* Keep the sort links and recording actions within reach on phones.
+     The full technical table remains horizontally scrollable. */
+  html:not([data-advanced=on]) .sc-node-table {
+    display: block;
+    min-width: 0;
+    & :is(thead, tbody) { display: block; }
+    & thead tr { display: flex; background: var(--color-base-200); }
+    & th { width: auto; }
+    & th:is(:first-child, :nth-last-child(-n+2)) { display: none; }
+    & tbody tr {
+      display: grid;
+      grid-template-columns: auto minmax(0, 1fr) auto;
+      align-items: center;
+      border-bottom: 1px solid var(--sc-line);
+      padding: .5rem;
+    }
+    & td {
+      min-width: 0;
+      width: auto;
+      padding: .25rem;
+      border: 0;
+    }
+    & td:has([id^=started-]) { grid-area: 2 / 1 / 3 / 3; }
+    & .sc-row-actions { justify-self: end; }
+  }
+}
+
+/* Instrument views. Let the individual panels frame the readings. */
+.sv-body:has(.sv-panel, .hzb-view) {
+  border: none;
+  padding: 2px;
+  background: none;
+}
+.sv-panel-heading {
+  margin: -.75rem -.75rem .65rem;
+  padding: .5rem .75rem;
+  border-bottom: 1px solid var(--sc-line);
+  border-radius: var(--radius-box) var(--radius-box) 0 0;
+  background: linear-gradient(110deg, var(--sc-wash), transparent);
+}
+.sv-panel-heading h3 { line-height: 1.25; }
+.sv-panel-heading [data-status] { max-width: 13rem; }
+.sv-panel .table thead { color: var(--sc-muted); }
+.sv-panel .table th { font-weight: 550; }
+.sv-panel .table tbody tr:hover { background: var(--sc-wash); }
+.sv-panel .table :is(th,td) { border-color: var(--sc-line); }
+.sv-panel .table :is(th,td):first-child { padding-left: .4rem; }
+.sv-panel .table :is(th,td):last-child { padding-right: .4rem; }
+.sv-panel summary { color: var(--sc-ink); }
+.sv-rail-tab { padding-block: .5rem; }
+.sv-rail-list [aria-current] { color: var(--sc-ink); background: var(--sc-wash); }
+.sv-rail-list > section { display: grid; min-width: 0; gap: .25rem; }
+.sv-rail-list > section > div { min-width: 0; }
+#system-header, #history-controls > header { box-shadow: var(--sc-lift); padding-block: .65rem; }
+#history-controls > header { border-left: 4px solid var(--sc-ink); }
+.sv-tab[aria-current=page], [role=tablist] [role=tab][aria-selected=true] {
+  background: var(--sc-wash);
+  color: var(--sc-ink);
+}
+.sv-fit {
+  background-image: radial-gradient(var(--sc-line) .75px, transparent .75px);
+  background-size: 16px 16px;
+}
+/* Drawings and fixed-width readouts have no space for an extra timestamp.
+   Keep the full metadata there on hover and keyboard focus. */
+html[data-dev] :is(.sv-fit, .sv-body .whitespace-nowrap) .sc-dev-detail { display: none; }
+@media (prefers-reduced-motion: reduce) {
+  .sc-top *, .sc-destinations *, #advanced-toggle span::before { transition: none; }
 }

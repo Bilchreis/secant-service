@@ -7,8 +7,15 @@ defmodule SecantServiceWeb.RecordingsComponents do
   @doc "The heading of the page, and the switch between its lists."
   def recordings_header(assigns) do
     ~H"""
-    <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
-      <h1 class="text-xl font-bold tracking-tight">Recordings</h1>
+    <div class="sc-page-head flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h1>Recordings</h1>
+        <p>
+          {if @by == :nodes,
+            do: "Open a session to plot readings or export data.",
+            else: "Select a system to see its recorded runs."}
+        </p>
+      </div>
       <nav id="recordings-switch" aria-label="List recordings by" class="join">
         <.switch_link id="recordings-by-node" to={~p"/browse"} current={@by == :nodes}>
           <.icon name="hero-server-micro" class="size-4" /> Nodes

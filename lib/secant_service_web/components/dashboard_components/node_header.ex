@@ -44,13 +44,15 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
            this block instead of pushing the buttons onto a row of their own --%>
       <div class="min-w-0 max-w-[36rem] flex-[1_1_20rem]">
         <div class="flex flex-wrap items-center gap-2.5">
-          <h1 class="text-xl font-bold tracking-tight">{Util.display_name(@node.equipment_id)}</h1>
+          <h1 class="text-2xl font-semibold tracking-tight break-all">
+            {Util.display_name(@node.equipment_id)}
+          </h1>
           <.check_badge check_result={@node.check_result} />
           {render_slot(@extra)}
         </div>
         <p
           :if={@node.description}
-          class="mt-0.5 whitespace-pre-line break-words text-muted"
+          class="sc-advanced mt-0.5 whitespace-pre-line break-words text-muted"
           phx-no-format
         >{compact_text(@node.description)}</p>
         <div
@@ -64,7 +66,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         </div>
       </div>
 
-      <div class="flex shrink-0 flex-wrap gap-x-8 gap-y-1">
+      <div class="sc-advanced flex min-w-0 flex-wrap gap-x-8 gap-y-1 [overflow-wrap:anywhere]">
         <dl class="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-xs">
           <dt class="text-muted">Address</dt>
           <dd class="font-mono">{node_id_str(@node)}</dd>
@@ -115,7 +117,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         </dl>
       </div>
 
-      <div class="flex flex-wrap items-center gap-2">
+      <div class="ml-auto flex flex-wrap items-center gap-2">
         <.system_views_button
           tree={@systems_tree}
           view_paths={@view_paths}
@@ -154,7 +156,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
           :if={@node.ophyd_class}
           href={"data:text/x-python;base64,#{Base.encode64(@node.ophyd_class)}"}
           download={Util.display_name(@node.equipment_id) <> "_" <> String.slice(to_string(@node.uuid), 0, 8) <> ".py"}
-          class="btn btn-sm border-line bg-transparent font-normal"
+          class="sc-advanced btn btn-sm border-line bg-transparent font-normal"
         >
           <.icon name="hero-arrow-down-tray-micro" class="size-4" /> ophyd class
         </a>

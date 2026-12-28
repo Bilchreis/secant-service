@@ -18,6 +18,27 @@ for (const { from } of Object.values(choices)) {
 }
 window.addEventListener("storage", prefs.refresh);
 
+// The landing page is a controller template. Use the same controls there and
+// after LiveView navigation, without requiring a mounted LiveView hook.
+function syncAppearance() {
+  root.toggleAttribute("data-dev", prefs.get("advanced") === "on");
+  document.getElementById("advanced-toggle")?.setAttribute("aria-checked", String(prefs.get("advanced") === "on"));
+  for (const button of document.querySelectorAll("[data-phx-theme]")) {
+    button.setAttribute("aria-pressed", String(button.dataset.phxTheme === (root.dataset.theme || "system")));
+  }
+}
+
+document.addEventListener("click", (event) => {
+  if (event.target.closest("#advanced-toggle")) prefs.toggle("advanced");
+  const theme = event.target.closest("[data-phx-theme]");
+  if (theme) theme.dispatchEvent(new CustomEvent("phx:set-theme", { bubbles: true }));
+});
+window.addEventListener("phx:set-theme", syncAppearance);
+window.addEventListener("phx:page-loading-stop", syncAppearance);
+window.addEventListener("storage", syncAppearance);
+window.addEventListener(VIEW_CHOICE_EVENT, syncAppearance);
+syncAppearance();
+
 // A button for a choice (`data-choice`): with `data-value` it chooses that
 // value and is pressed while it is in effect, without it it switches between
 // the two, and is expanded while the first is in effect.

@@ -88,64 +88,44 @@ defmodule SecantServiceWeb.Layouts do
     <header
       id="app-top-bar"
       phx-hook=".AppBarHeight"
-      class="sticky top-0 z-30 border-b border-line bg-base-100/95 backdrop-blur"
+      class="sc-top sticky top-0 z-30"
     >
-      <div class="mx-auto flex max-w-[2560px] flex-wrap items-center gap-x-6 gap-y-2 px-4 py-2">
-        <.link navigate={~p"/"} class="flex items-center gap-2" id="home-link">
-          <.logo class="size-[26px]" />
-          <span class="text-[15px] font-bold tracking-wide">secant</span>
-          <span class="font-mono text-[11px] text-muted">
-            v{Application.spec(:secant_service, :vsn)}
-          </span>
+      <div class="mx-auto flex max-w-[2560px] flex-wrap items-center gap-x-5 gap-y-2 px-4 py-2.5">
+        <.link href={~p"/"} class="sc-brand flex items-center gap-2" id="home-link">
+          <.logo class="size-9" /> secant
         </.link>
-        <nav class="flex items-center gap-1" aria-label="Main">
+        <nav class="sc-nav flex items-center gap-1" aria-label="Main">
           <.link
-            id="nav-dashboard"
-            navigate={~p"/dashboard"}
-            aria-current={@active == :dashboard && "page"}
-            class={[
-              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-              if(@active == :dashboard,
-                do: "bg-base-300 text-base-content",
-                else: "text-muted hover:text-base-content hover:bg-base-300/60"
-              )
-            ]}
+            :for={
+              {section, title, icon, path} <- [
+                {:dashboard, "Dashboard", "hero-chart-bar-square", ~p"/dashboard"},
+                {:systems, "Systems", "hero-squares-2x2", ~p"/systems"},
+                {:browse, "Recordings", "hero-clock", ~p"/browse"}
+              ]
+            }
+            id={"nav-#{section}"}
+            navigate={path}
+            aria-current={@active == section && "page"}
           >
-            Dashboard
-          </.link>
-          <.link
-            id="nav-systems"
-            navigate={~p"/systems"}
-            aria-current={@active == :systems && "page"}
-            class={[
-              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-              if(@active == :systems,
-                do: "bg-base-300 text-base-content",
-                else: "text-muted hover:text-base-content hover:bg-base-300/60"
-              )
-            ]}
-          >
-            Systems
-          </.link>
-          <.link
-            id="nav-browse"
-            navigate={~p"/browse"}
-            aria-current={@active == :browse && "page"}
-            class={[
-              "rounded-md px-3 py-1.5 text-sm font-medium transition-colors",
-              if(@active == :browse,
-                do: "bg-base-300 text-base-content",
-                else: "text-muted hover:text-base-content hover:bg-base-300/60"
-              )
-            ]}
-          >
-            Recordings
+            <.icon name={icon} class="size-[18px]" /> {title}
           </.link>
         </nav>
-        <div class="flex-1"></div>
-        <div class="flex items-center gap-2">
-          {render_slot(@actions)}
-          <.theme_toggle />
+        <div class="sc-tools ml-auto flex flex-wrap items-center gap-2">
+          <div :if={@actions != []} class="sc-actions flex items-center gap-2">
+            {render_slot(@actions)}
+          </div>
+          <div id="appearance-controls" class="contents" phx-update="ignore">
+            <button
+              id="advanced-toggle"
+              type="button"
+              role="switch"
+              aria-checked="false"
+              title="Show technical details, including identifiers, timestamps and configuration"
+            >
+              Advanced <span aria-hidden="true"></span>
+            </button>
+            <.theme_toggle />
+          </div>
         </div>
       </div>
     </header>
@@ -208,44 +188,21 @@ defmodule SecantServiceWeb.Layouts do
   """
   def theme_toggle(assigns) do
     ~H"""
-    <div
-      class="relative flex flex-row items-center rounded-md border border-line bg-base-200"
-      role="group"
-      aria-label="Colour theme"
-    >
-      <div class="absolute left-0 h-full w-1/3 rounded-md border border-line bg-base-100 transition-[left] [[data-theme=light]_&]:left-1/3 [[data-theme=dark]_&]:left-2/3" />
-
+    <div class="sc-themes flex" role="group" aria-label="Colour theme">
       <button
+        :for={
+          {name, icon} <- [
+            {"system", "hero-computer-desktop-micro"},
+            {"light", "hero-sun-micro"},
+            {"dark", "hero-moon-micro"}
+          ]
+        }
         type="button"
-        class="relative flex w-1/3 cursor-pointer p-2"
-        phx-click={JS.dispatch("phx:set-theme")}
-        data-phx-theme="system"
-        aria-label="System theme"
-        title="System theme"
+        data-phx-theme={name}
+        aria-label={String.capitalize(name) <> " theme"}
+        title={String.capitalize(name) <> " theme"}
       >
-        <.icon name="hero-computer-desktop-micro" class="size-4 opacity-75 hover:opacity-100" />
-      </button>
-
-      <button
-        type="button"
-        class="relative flex w-1/3 cursor-pointer p-2"
-        phx-click={JS.dispatch("phx:set-theme")}
-        data-phx-theme="light"
-        aria-label="Light theme"
-        title="Light theme"
-      >
-        <.icon name="hero-sun-micro" class="size-4 opacity-75 hover:opacity-100" />
-      </button>
-
-      <button
-        type="button"
-        class="relative flex w-1/3 cursor-pointer p-2"
-        phx-click={JS.dispatch("phx:set-theme")}
-        data-phx-theme="dark"
-        aria-label="Dark theme"
-        title="Dark theme"
-      >
-        <.icon name="hero-moon-micro" class="size-4 opacity-75 hover:opacity-100" />
+        <.icon name={icon} class="size-4" />
       </button>
     </div>
     """

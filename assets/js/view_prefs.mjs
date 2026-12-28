@@ -1,5 +1,5 @@
-// What the user chose for system views, kept per browser: the scale of
-// drawings and the form of the rail of systems. Each is an attribute on
+// Browser preferences for advanced details, drawing scale and the systems
+// rail. Each is an attribute on
 // <html>, outside the LiveView DOM, that CSS and the buttons read.
 //
 // What there is to choose, with the default for the window's width, comes from

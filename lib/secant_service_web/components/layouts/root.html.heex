@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="csrf-token" content={get_csrf_token()} />
-    <.live_title default="Secant-Service" suffix="">
+    <.live_title default="Secant" suffix="">
       {assigns[:page_title]}
     </.live_title>
     <link rel="icon" href={~p"/images/#{favicon()}"} type="image/svg+xml" />
@@ -35,6 +35,7 @@
         // the choices for system views (assets/js/view_prefs.mjs): the first value is the
         // default in a window at least `from` pixels wide, the second below
         window.secantViewChoices = {
+          advanced: { key: "secant:advanced", attr: "data-advanced", values: ["off", "on"], from: 0 },
           scale: { key: "secant:view-scale", attr: "data-sv-scale", values: ["fit", "full"], from: 768 },
           rail: { key: "secant:system-rail", attr: "data-sv-rail", values: ["open", "collapsed"], from: 1800 },
         };

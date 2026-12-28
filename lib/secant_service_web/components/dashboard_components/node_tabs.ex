@@ -130,7 +130,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
         phx-value-pstopic={@group.primary.address}
         aria-current={@current? && "true"}
         title={tab_title(@group)}
-        class="flex min-h-11 min-w-0 flex-1 items-center gap-2.5 rounded-l-lg py-1.5 pl-3 text-left"
+        class="flex min-h-9 min-w-0 flex-1 items-center gap-2 rounded-l-lg py-1.5 pl-2.5 text-left"
       >
         <span class={[
           "size-2.5 shrink-0 rounded-full",
@@ -138,7 +138,10 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
         ]}></span>
         <span class="flex min-w-0 flex-col leading-tight">
           <span class="truncate font-semibold">{@name}</span>
-          <span class="truncate font-mono text-[11px] text-muted">{@group.shown.address}</span>
+          <span class={[
+            "truncate font-mono text-[11px] text-muted",
+            @group.shown.equipment_id not in [nil, ""] && length(@group.members) == 1 && "sc-advanced"
+          ]}>{@group.shown.address}</span>
         </span>
         <.online_hint group={@group} />
       </button>
@@ -146,7 +149,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
         type="button"
         phx-click="toggle_hidden"
         phx-value-group={@id}
-        class="mx-1 self-center rounded p-1 text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-base-300 focus:opacity-100 [@media(hover:none)]:opacity-100"
+        class="mr-1 self-center rounded p-0.5 text-muted opacity-0 transition-opacity group-hover:opacity-100 hover:bg-base-300 focus:opacity-100 [@media(hover:none)]:opacity-100"
         title="Hide"
         aria-label={"Hide #{@name}"}
       >

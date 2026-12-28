@@ -7,6 +7,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
   alias SecantServiceWeb.Components.ModuleIndicator
 
   import SecantServiceWeb.DashboardComponents
+  import SecantServiceWeb.CoreComponents, only: [input: 1, icon: 1]
 
   attr :node, :map, required: true
   attr :selected, :string, default: nil
@@ -33,12 +34,59 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
       <div class="px-1.5 pt-1 pb-1 text-[11px] font-semibold tracking-wider text-muted uppercase [column-span:all]">
         Modules · {length(@node.modules)}
       </div>
-      <div :for={{label, modules} <- @groups} class="mt-2">
+      <div
+        :if={@node.modules != []}
+        id={"module-filter-#{@node.uuid}"}
+        phx-hook=".ModuleFilter"
+        phx-update="ignore"
+        class="sc-filter relative [column-span:all]"
+      >
+        <.icon
+          name="hero-magnifying-glass"
+          class="pointer-events-none absolute top-2 left-2 z-10 size-4 text-muted"
+        />
+        <.input
+          type="search"
+          id="module-search"
+          name="module-search"
+          value=""
+          aria-label="Filter module list"
+          placeholder="Find a module"
+          autocomplete="off"
+          class="input input-sm w-full border-line bg-base-200 pl-8 text-sm"
+        />
+        <p hidden role="status" class="p-2 text-sm text-muted">No matching modules</p>
+      </div>
+      <script :type={Phoenix.LiveView.ColocatedHook} name=".ModuleFilter">
+        export default {
+          mounted() {
+            const rail = this.el.closest("aside");
+            const input = this.el.querySelector("input");
+            const apply = () => {
+              const query = input.value.toLowerCase().trim().replaceAll("_", " ");
+              let matches = 0;
+              for (const button of rail.querySelectorAll("[data-module-label]")) {
+                const shown = button.dataset.moduleLabel.includes(query);
+                if (shown) matches++;
+                if (shown === button.hidden) {
+                  if (shown) this.js().removeAttribute(button, "hidden");
+                  else this.js().setAttribute(button, "hidden", "");
+                }
+              }
+              this.el.querySelector("[role=status]").hidden = matches > 0;
+            };
+            input.addEventListener("input", apply);
+            apply();
+          }
+        }
+      </script>
+      <div :for={{label, modules} <- @groups} class="sc-module-group mt-2">
         <div :if={label} class="break-after-avoid px-1.5 pb-1 text-xs text-muted">{label}</div>
         <button
           :for={module <- modules}
           type="button"
           id={"rail-" <> module.name}
+          data-module-label={String.downcase("#{label} #{Util.display_name(module.name)}")}
           phx-click="select_module"
           phx-value-module={module.name}
           aria-current={if(module.name == @selected, do: "true")}
@@ -64,7 +112,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
             />
           <% else %>
             <span class="min-w-0 flex-1 truncate">{Util.display_name(module.name)}</span>
-            <span class="shrink-0 font-mono text-[11px] text-muted">
+            <span class="sc-advanced shrink-0 font-mono text-[11px] text-muted">
               {class_label(module.highest_interface_class)}
             </span>
           <% end %>

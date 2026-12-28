@@ -223,23 +223,25 @@ defmodule SecantServiceWeb.SystemsLive.Index do
   def render(assigns) do
     ~H"""
     <Layouts.app flash={@flash} active={:systems}>
-      <div class="mx-auto flex max-w-5xl flex-col gap-5">
-        <header>
-          <h1 class="text-xl font-bold tracking-tight">Systems</h1>
-          <p class="text-sm text-muted">
-            The SECoP systems of the connected nodes. A system with a view opens live. Those that
-            are off are listed with their <.link
-              navigate={~p"/browse/systems"}
-              class="link"
-              id="systems-to-recordings"
-            >recordings</.link>.
-          </p>
+      <div class="sc-directory sc-systems grid gap-4 xl:grid-cols-2">
+        <header class="sc-page-head col-span-full flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h1>Systems</h1>
+            <p>Open a live view or expand a system to find its subsystems.</p>
+          </div>
+          <.link
+            navigate={~p"/browse/systems"}
+            class="btn btn-sm bg-base-100 border-line"
+            id="systems-to-recordings"
+          >
+            <.icon name="hero-clock" class="size-4" /> System recordings
+          </.link>
         </header>
 
         <div
           :if={@groups == [] and @distributed == []}
           id="systems-empty"
-          class="rounded-box border border-dashed border-line px-6 py-10 text-center"
+          class="col-span-full rounded-box border border-dashed border-line px-6 py-10 text-center"
         >
           <.icon name="hero-squares-2x2" class="size-8 text-muted" />
           <p class="mt-2 font-semibold">No connected node declares systems</p>
@@ -254,9 +256,10 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         <section
           :for={system <- @distributed}
           id={"systems-distributed-" <> Base.encode16(system.root, case: :lower)}
-          class="rounded-box border border-line bg-base-100"
+          class="sc-sheet col-span-full rounded-box border border-line bg-base-100"
         >
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-2.5">
+            <.icon name="hero-square-3-stack-3d" class="size-5 text-ink" />
             <span class="font-semibold">{system.root}</span>
             <span class="text-xs text-muted">distributed</span>
             <span class="flex-1"></span>
@@ -283,16 +286,22 @@ defmodule SecantServiceWeb.SystemsLive.Index do
           id={"systems-group-" <> NodeGroups.dom_id(group.key)}
           data-address={group.shown.address}
           tabindex="-1"
-          class="rounded-box border border-line bg-base-100 outline-none"
+          class="sc-sheet min-w-0 rounded-box border border-line bg-base-100 outline-none"
         >
           <div class="relative flex items-stretch border-b border-line">
             <div class="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-0.5 px-4 py-2.5">
+              <.icon name="hero-cpu-chip" class="size-5 text-ink" />
               <span :if={group.shown.equipment_id not in [nil, ""]} class="font-semibold">
-                {group.shown.equipment_id}
+                <span class="sc-basic">{SecantService.Util.display_name(group.shown.equipment_id)}</span>
+                <span class="sc-advanced font-mono">{group.shown.equipment_id}</span>
               </span>
               <span class="flex items-center gap-2 text-xs text-muted">
                 <.member_dot member={group.shown} />
-                <span class="font-mono">{group.shown.address}</span>
+                <span class={[
+                  "font-mono",
+                  group.shown.equipment_id not in [nil, ""] && length(group.members) == 1 &&
+                    "sc-advanced"
+                ]}>{group.shown.address}</span>
                 <span data-node-status>
                   <.member_status
                     id={"systems-since-" <> NodeGroups.dom_id(group.key)}
@@ -367,7 +376,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         id={"system-" <> Base.encode16(SystemNav.key(@address, row.local_name), case: :lower)}
         data-local-name={row.local_name}
         hidden={not shown?(row, @section, @expanded)}
-        class="flex items-center gap-3 py-2.5 pr-4"
+        class="flex items-center gap-3 py-4 pr-4"
         style={"padding-left: #{1 + length(row.ancestors) * 1.5}rem"}
       >
         <button
@@ -391,8 +400,11 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         <span :if={row.subsystems == 0} class="w-5 -ml-1 shrink-0"></span>
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
-            <span class="font-mono font-semibold">{Nav.label(@address, row.local_name)}</span>
-            <span class="rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
+            <span class="sc-basic text-lg font-semibold tracking-tight">{SecantService.Util.display_name(
+              Nav.label(@address, row.local_name)
+            )}</span>
+            <span class="sc-advanced font-mono font-semibold">{Nav.label(@address, row.local_name)}</span>
+            <span class="sc-advanced rounded bg-base-300 px-1.5 py-px font-mono text-[11px]">
               {row.reference}
             </span>
             <span :if={row.parent} class="text-xs text-muted" data-parent={row.parent}>
@@ -402,12 +414,12 @@ defmodule SecantServiceWeb.SystemsLive.Index do
               {row.subsystems} {if(row.subsystems == 1, do: "subsystem", else: "subsystems")}
             </span>
           </div>
-          <p :if={row.description} class="truncate text-sm text-muted">{row.description}</p>
+          <p :if={row.description} class="text-sm text-muted">{row.description}</p>
         </div>
         <%= if row.view? do %>
           <.link
             navigate={SystemNav.view_path(@address, row.local_name)}
-            class="btn btn-sm btn-primary btn-outline"
+            class="btn btn-sm btn-primary btn-soft"
             data-view-link
           >
             Open view <.icon name="hero-arrow-right-micro" class="size-4" />
