@@ -21,12 +21,18 @@ ARG DEBIAN_VERSION=bookworm-20260610
 
 ARG BUILDER_IMAGE="hexpm/elixir:${ELIXIR_VERSION}-erlang-${OTP_VERSION}-debian-${DEBIAN_VERSION}"
 
-# mix.exs with the version pinned, so a release (which only bumps @version)
-# keeps the cached deps layers below instead of recompiling every dependency.
+# mix.exs without what the dependencies don't depend on: the version (all that
+# a release changes), and the settings of the docs and the usage rules. So
+# changing those keeps the cached deps layers below instead of recompiling
+# every dependency.
 FROM ${BUILDER_IMAGE} AS deps_manifest
 COPY mix.exs /
 RUN sed -i 's/^\( *@version \)".*"$/\1"0.0.0"/' /mix.exs \
-    && grep -q '@version "0.0.0"' /mix.exs
+    && sed -i -e '/^  defp docs do$/,/^  end$/c\  defp docs, do: []' \
+        -e '/^  defp usage_rules do$/,/^  end$/c\  defp usage_rules, do: []' /mix.exs \
+    && grep -q '@version "0.0.0"' /mix.exs \
+    && grep -q 'defp docs, do: \[\]' /mix.exs \
+    && grep -q 'defp usage_rules, do: \[\]' /mix.exs
 
 FROM ${BUILDER_IMAGE} AS builder
 
@@ -58,6 +64,10 @@ RUN mix deps.compile
 
 RUN mix assets.setup
 
+# The npm packages, exactly as locked; reinstalled only when they change.
+COPY assets/package.json assets/package-lock.json assets/
+RUN npm ci --prefix assets
+
 # The real mix.exs, with the version the release is built with.
 COPY mix.exs ./
 COPY priv priv
@@ -68,11 +78,6 @@ COPY lib lib
 RUN mix compile
 
 COPY assets assets
-
-# Install npm dependencies
-WORKDIR /app/assets
-RUN npm install
-WORKDIR /app
 
 # compile assets
 RUN mix assets.deploy
@@ -91,7 +96,9 @@ RUN mix release
 # Debian publishes security fixes between image tags, so the runner also
 # upgrades its packages; otherwise Trivy flags them until the next tag.
 FROM debian:bookworm-20261218-slim AS final
-RUN apt-get update -y && \
+# The date of the upgrade: a new one is what makes the build cache redo it.
+ARG UPGRADED_ON=unknown
+RUN echo "Packages as of ${UPGRADED_ON}" && apt-get update -y && \
   apt-get upgrade -y && \
   apt-get install -y libstdc++6 openssl libncurses5 locales ca-certificates \
   && apt-get clean && rm -f /var/lib/apt/lists/*_*

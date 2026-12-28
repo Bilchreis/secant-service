@@ -20,27 +20,20 @@ permissions:
 env:
   MIX_ENV: test
 
+# The jobs run side by side, each with its own compile from the restored build
+# cache: seconds, unless mix.lock changed.
 jobs:
-  checks:
-    name: Lint and test
+  lint:
+    name: Lint
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 20
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      # Same image as the db services in docker-compose.yml and compose.dev.yml
-      # (Postgres + TimescaleDB), on the port config/test.exs expects. Started
-      # now rather than as a job service so it boots while Elixir is set up;
-      # waited for before the tests.
-      - name: Start Postgres with TimescaleDB
-        run: |
-          docker run -d --name postgres \
-            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-            -e TIMESCALEDB_TELEMETRY=off \
-            -p 5435:5432 timescale/timescaledb:2.32.1-pg18
-
       - uses: ./.github/actions/setup-elixir
+        with:
+          save-cache: "false"
 
       - name: Compile (warnings as errors)
         run: mix compile --warnings-as-errors
@@ -64,10 +57,63 @@ jobs:
       - name: Check for missing Ash migrations
         run: mix ash.codegen --check
 
-      # The PLTs live in _build, so the build cache keeps them between runs.
-      # This is the only job that saves that cache.
+      # The pure parts of the hooks (where chart lines break at recording gaps,
+      # how system plots' display labels show, ...); no npm packages needed.
+      - name: Test JavaScript
+        run: |
+          shopt -s globstar
+          node --test assets/js/**/*.test.mjs
+
+  # The PLTs live in _build, so the build cache keeps them between runs. This
+  # is the only job that saves that cache.
+  dialyzer:
+    name: Dialyzer
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: ./.github/actions/setup-elixir
+
+      - name: Compile
+        run: mix compile
+
       - name: Dialyzer
         run: mix dialyzer --format github
+
+  # Nearly all of the suite's time is tests that can't run concurrently within
+  # one VM, so the files are split over several runners.
+  test:
+    name: Test (${{ matrix.partition }}/3)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        partition: [1, 2, 3]
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Same image as the db services in docker-compose.yml and compose.dev.yml
+      # (Postgres + TimescaleDB), on the port config/test.exs expects. Started
+      # in the background rather than as a job service, so it is pulled and
+      # boots while Elixir is set up; waited for before the tests.
+      - name: Start Postgres with TimescaleDB
+        run: |
+          nohup docker run -d --name postgres \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+            -e TIMESCALEDB_TELEMETRY=off \
+            -p 5435:5432 timescale/timescaledb:2.32.1-pg18 \
+            > "$RUNNER_TEMP/postgres.log" 2>&1 &
+
+      - uses: ./.github/actions/setup-elixir
+        with:
+          save-cache: "false"
+
+      - name: Compile
+        run: mix compile
 
       - name: Wait for Postgres
         run: |
@@ -76,6 +122,7 @@ jobs:
             docker exec postgres pg_isready -h 127.0.0.1 -U postgres -q && exit 0
             sleep 1
           done
+          cat "$RUNNER_TEMP/postgres.log"
           docker logs postgres
           exit 1
 
@@ -85,9 +132,20 @@ jobs:
         run: pipx install frappy-core==0.20.9
 
       - name: Test
-        run: mix test
+        run: mix test --partitions 3
+        env:
+          MIX_TEST_PARTITION: ${{ matrix.partition }}
 
-      # The pure parts of the chart hook (where lines break at recording
-      # gaps, how system plots' display labels show); no npm packages needed.
-      - name: Test chart hook
-        run: node --test assets/js/charts/activity.test.mjs assets/js/charts/gaps.test.mjs assets/js/charts/labels.test.mjs assets/js/charts/layout.test.mjs assets/js/charts/cursor.test.mjs assets/js/charts/follow.test.mjs assets/js/charts/interval.test.mjs assets/js/system_timeline.test.mjs assets/js/session_interval.test.mjs assets/js/view_prefs.test.mjs
+  # One result for all of the above, so a ruleset can require this check
+  # however the jobs are split.
+  passed:
+    name: CI passed
+    if: always()
+    needs: [lint, dialyzer, test]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Fail unless every job succeeded
+        run: jq -e 'all(.[]; .result == "success")' <<< "$NEEDS"
+        env:
+          NEEDS: ${{ toJSON(needs) }}

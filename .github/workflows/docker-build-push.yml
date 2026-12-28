@@ -85,7 +85,8 @@ jobs:
     # Also runs when release-check is skipped (PRs, releases, manual runs and
     # the release workflow's own call) or fails, whose `skip` then reads empty.
     if: ${{ !cancelled() && needs.release-check.outputs.skip != 'true' }}
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
     # Sets the permissions granted to the GITHUB_TOKEN for this job
     permissions:
       contents: read
@@ -127,6 +128,11 @@ jobs:
       - name: Build cache reference
         run: echo "CACHE_REF=${REGISTRY}/${GITHUB_REPOSITORY,,}:buildcache" >> "$GITHUB_ENV"
 
+      # The image's Debian packages are upgraded once a day. Set once, so the
+      # push below gets the image that was scanned, also around midnight.
+      - name: Date of the package upgrade
+        run: echo "UPGRADED_ON=$(date -u +%F)" >> "$GITHUB_ENV"
+
       # Build into the local Docker daemon first so the image can be scanned
       # before anything is published.
       #
@@ -136,6 +142,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-args: UPGRADED_ON=${{ env.UPGRADED_ON }}
           load: true
           tags: ${{ env.SCAN_TAG }}
           labels: ${{ steps.meta.outputs.labels }}
@@ -163,6 +170,9 @@ jobs:
           severity: CRITICAL,HIGH
           format: json
           output: trivy-image.json
+          # its database is 110 MB, which every PR would add to the Actions
+          # cache that the mix caches need
+          cache: ${{ github.event_name != 'pull_request' }}
 
       # The scan step put trivy on the PATH.
       - name: Show Trivy findings
@@ -207,6 +217,7 @@ jobs:
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
+          build-args: UPGRADED_ON=${{ env.UPGRADED_ON }}
           push: true
           tags: ${{ steps.tags.outputs.list }}
           labels: ${{ steps.meta.outputs.labels }}
