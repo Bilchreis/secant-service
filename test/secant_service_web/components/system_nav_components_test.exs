@@ -212,6 +212,11 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
     def thumbnail(1), do: raise("no such version")
   end
 
+  defmodule Undrawn do
+    @moduledoc false
+    def versions, do: [0]
+  end
+
   test "a tab has the drawing of its system, and a mark where another has the same" do
     hotel = &%{gas() | key: "a:1/#{&1}", local_name: &1}
     drawn = &(&1 |> hotel.() |> Map.put(:drawing, {Drawn, 0}))
@@ -224,6 +229,15 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
     # without one, letters
     assert doc |> LazyHTML.query(tab.("other") <> " svg") |> Enum.empty?()
     assert doc |> LazyHTML.query(tab.("other")) |> LazyHTML.text() =~ "oth"
+  end
+
+  test "systems with a view but no drawing have letters, and no mark on them" do
+    hotel = &%{gas() | key: "a:1/#{&1}", local_name: &1}
+    plain = &(&1 |> hotel.() |> Map.put(:drawing, {Undrawn, 0}))
+    doc = tabs([plain.("hotel1"), plain.("hotel2")], "a:1", "a:1/hotel1")
+
+    assert doc |> LazyHTML.query(".sv-thumb") |> LazyHTML.text() =~ "hot2"
+    assert doc |> LazyHTML.query(".sv-rail-mark") |> Enum.empty?()
   end
 
   test "a drawing that cannot be had leaves the letters" do

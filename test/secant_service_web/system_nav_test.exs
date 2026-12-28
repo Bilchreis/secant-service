@@ -3,6 +3,11 @@ defmodule SecantServiceWeb.SystemNavTest do
 
   alias SecantServiceWeb.SystemNav
 
+  defmodule Drawn do
+    @moduledoc false
+    def thumbnail(version) when version in [0, 1], do: fn _assigns -> {:safe, "<path />"} end
+  end
+
   @online %{online?: true, disconnected_at: nil, state: :initialized}
 
   # a node with `systems` (local name => {reference, roles}) and every module
@@ -349,9 +354,12 @@ defmodule SecantServiceWeb.SystemNavTest do
     tab = &%{shown: %{key: &1, local_name: &1, drawing: &2}}
 
     assert SystemNav.marks([
-             tab.("hotel1", {Hotel, 0}),
-             tab.("hotel_b", {Hotel, 0}),
-             tab.("cell", {Cell, 0}),
+             tab.("hotel1", {Drawn, 0}),
+             tab.("hotel_b", {Drawn, 0}),
+             tab.("cell", {Drawn, 1}),
+             # these show letters: their definition draws nothing
+             tab.("mfc1", {Mfc, 0}),
+             tab.("mfc2", {Mfc, 0}),
              tab.("other", nil),
              tab.("another", nil)
            ]) == %{"hotel1" => "1", "hotel_b" => "hb"}

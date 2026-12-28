@@ -215,13 +215,13 @@ defmodule SecantServiceWeb.SystemNav do
   @doc """
   What tells the tabs apart whose systems have the same drawing: the number at
   the end of the name, or else its short name, by the key of the shown entry.
-  Tabs without a like have none.
+  Tabs without a like have none, nor those that show letters.
   """
   def marks(tabs) do
     alike = Enum.frequencies_by(tabs, & &1.shown[:drawing])
 
     for %{shown: %{drawing: drawing} = entry} <- tabs,
-        drawing != nil and alike[drawing] > 1,
+        alike[drawing] > 1 and SecantServiceWeb.Systems.thumbnail(drawing) != nil,
         into: %{} do
       case Regex.run(~r/\d{1,3}$/, entry.local_name) do
         [number] -> {entry.key, number}
