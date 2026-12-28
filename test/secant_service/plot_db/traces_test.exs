@@ -5,9 +5,7 @@ defmodule SecantService.PlotDB.TracesTest do
   the latest readings, and reading numbers and labels out of node values
   without ever raising.
   """
-  # inserts readings: hypertable chunk creation deadlocks with other tests
-  # inserting readings concurrently
-  use SecantService.DataCase, async: false
+  use SecantService.DataCase, async: true, group: :readings
 
   alias SecantService.PlotDB.ArrayPlot
   alias SecantService.PlotDB.LabelSource
@@ -146,7 +144,7 @@ defmodule SecantService.PlotDB.TracesTest do
       :telemetry.attach(
         {__MODULE__, ref},
         [:secant_service, :repo, :query],
-        fn _event, _measurements, _meta, _ -> send(me, {ref, :query}) end,
+        fn _event, _measurements, _meta, _ -> if self() == me, do: send(me, {ref, :query}) end,
         nil
       )
 

@@ -160,7 +160,16 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       render_click(view, "play")
       view |> element("#view-tab-current") |> render_click()
       # the entry that back returns to
-      assert_patch(view, history_path(node, at: "2026-03-02T10:00:00.000Z", page: "current"))
+      chosen = history_path(node, at: "2026-03-02T10:00:00.000Z", page: "current")
+      assert_patch(view, chosen)
+
+      render_click(view, "pause")
+      render_hook(view, "scrub_end", %{"at" => ms("2026-03-02T10:02:00Z")})
+      wait_shown(view, "2026-03-02T10:02:00.000Z")
+
+      render_patch(view, chosen)
+      wait_shown(view, "2026-03-02T10:00:00.000Z")
+      assert page?(view, "current")
     end
 
     test "back to an address without a time shows the end again, as opening it does" do

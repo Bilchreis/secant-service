@@ -65,15 +65,15 @@ defmodule SecantServiceWeb.DashboardSystemsLiveTest do
     assert render(view) =~ "dashboard"
   end
 
-  test "own systems have one part, a distributed one another with its root's name", ctx do
-    start(ctx.a, Map.merge(@own, part(:hotel1, :current)))
-    start(ctx.b, part(:hotel1, :voltage))
-    assembled(1)
+  test "own systems have one part, each distributed one another with its root's name", ctx do
+    start(ctx.a, @own |> Map.merge(part(:hotel1, :current)) |> Map.merge(part(:hotel2, :current)))
+    start(ctx.b, Map.merge(part(:hotel1, :voltage), part(:hotel2, :voltage)))
+    assembled(2)
     view = open(ctx)
 
     assert has_element?(view, ~s(#open-system-view[href="#{at_node(ctx, "own1")}"]))
     assert has_element?(view, ~s(#{shared("hotel1")}[href="/distributed/hotel1"]))
-    assert has_element?(view, shared("hotel1"), "hotel1")
+    for root <- ~w(hotel1 hotel2), do: assert(has_element?(view, shared(root), root))
 
     # in the list of systems, what is only in the part leads to the whole
     assert has_element?(view, ~s(#system-view-link-own1[href="#{at_node(ctx, "own1")}"]))
@@ -96,14 +96,6 @@ defmodule SecantServiceWeb.DashboardSystemsLiveTest do
     refute has_element?(view, "#open-system-view")
     refute has_element?(view, "#system-views-menu")
     assert has_element?(view, shared("hotel1"))
-  end
-
-  test "each distributed system has a part", ctx do
-    start(ctx.a, Map.merge(part(:hotel1, :current), part(:hotel2, :current)))
-    start(ctx.b, Map.merge(part(:hotel1, :voltage), part(:hotel2, :voltage)))
-    assembled(2)
-    view = open(ctx)
-    for root <- ~w(hotel1 hotel2), do: assert(has_element?(view, shared(root)))
   end
 
   test "several own systems share a menu, without the parts of others", ctx do

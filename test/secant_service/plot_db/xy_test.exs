@@ -4,9 +4,7 @@ defmodule SecantService.PlotDB.XYTest do
   log-axis filter, member paths) and the runs of a state (segment start,
   change points, latest reading).
   """
-  # not async: these readings create chunks of the readings hypertable,
-  # which deadlocks with another async test creating chunks at the same time
-  use SecantService.DataCase, async: false
+  use SecantService.DataCase, async: true, group: :readings
 
   alias SecantService.PlotDB.XY
   alias SecantService.PlotDB.XY.Quantity

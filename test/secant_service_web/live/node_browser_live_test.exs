@@ -621,6 +621,7 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
 
       render_click(view, "plot_parameter", %{"param" => "pollinterval"})
       assert attr(view, "#history-panel", "data-session-interval") == host
+      render_async(view, 2_000)
     end
 
     test "a gesture's interval goes into the address, and opening it shows it" do

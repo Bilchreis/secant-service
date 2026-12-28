@@ -4,7 +4,7 @@ defmodule SecantService.PlotDB.XYSnapshotTest do
   holds every connection in a transaction of its own and so runs them
   without one.
   """
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias Ecto.Adapters.SQL
   alias SecantService.PlotDB.XY

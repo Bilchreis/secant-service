@@ -1,5 +1,5 @@
 defmodule SecantServiceWeb.ExportControllerTest do
-  use SecantServiceWeb.ConnCase, async: false
+  use SecantServiceWeb.ConnCase, async: true, group: :readings
 
   @start ~U[2026-01-01 12:00:00.000000Z]
 

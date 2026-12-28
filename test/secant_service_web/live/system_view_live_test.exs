@@ -679,6 +679,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert_receive {:fake_request, _, {:change, _, "valves", ~s({"v1":true})}}, 2_000
       eventually(fn -> match?({:error, "No answer" <> _}, state_of(view, "valves", "v1")) end)
 
+      # the second must not expire while the first's reply comes
+      Application.put_env(:secant_service, :system_view_write_timeout_ms, 5_000)
       write(view, "valves", "v3", "true")
       assert_receive {:task, _second}, 1_000
       assert_receive {:fake_request, _, {:change, _, "valves", ~s({"v3":true})}}, 2_000

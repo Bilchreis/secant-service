@@ -453,7 +453,7 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       node_id = unique_node_id()
 
       status = %{
-        datainfo: %{type: "tuple", members: [%{type: "int"}, %{type: "string"}]},
+        datainfo: %{type: "tuple", members: [%{type: "int", min: 0, max: 999}, %{type: "string"}]},
         readonly: true
       }
 

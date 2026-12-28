@@ -3,7 +3,7 @@ defmodule SecantService.ReadingStorageTest do
   Every SECoP type is stored in its column and comes back as the node sent
   it; a value that does not fit its declared type is kept, not dropped.
   """
-  use SecantService.DataCase, async: true
+  use SecantService.DataCase, async: true, group: :readings
 
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading

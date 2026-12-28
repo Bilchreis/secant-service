@@ -180,7 +180,10 @@ defmodule SecantService.PlotDB.DTypesTest do
       readings = [%{"t" => 1.0}, %{"t" => 2.0, "mode" => "x", "a" => 3}]
       plot = Struct.build_struct_option("p", [1, 2], readings, struct, :historical)
 
-      assert Enum.all?(Struct.series_updates(plot, Enum.zip(readings, [3, 4]), "p"), &is_map/1)
+      updates = Struct.series_updates(plot, Enum.zip(readings, [3, 4]), "p")
+
+      t_index = Enum.find_index(plot.series, &(&1.name == "p.t"))
+      assert %{data: [[3, 1.0], [4, 2.0]]} = Enum.find(updates, &(&1.seriesIndex == t_index))
     end
 
     test "a nested struct is not drawn" do

@@ -224,7 +224,9 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
         assert List.last(entries) |> Enum.at(0) == ms(start, List.last(shots) + 4)
 
         %{entries: without} = window.(false)
-        assert for([_, _, "run", extra] <- without, do: extra) |> Enum.all?(&is_nil/1)
+        extras = for [_, _, "run", extra] <- without, do: extra
+        assert extras != []
+        assert Enum.all?(extras, &is_nil/1)
       end)
     end
 

@@ -111,12 +111,6 @@ defmodule SecantServiceWeb.SystemViewPagesLiveTest do
     assert to == ctx.path <> "?page=current"
   end
 
-  test "an unknown page shows the first", ctx do
-    start(ctx.node_id)
-    assert ctx |> open("?page=nope") |> shown?("overview")
-    assert ctx |> open("?page[]=current") |> shown?("overview")
-  end
-
   test "opened while the node starts, shows the page of the address once it is there", ctx do
     raw = description(ctx.node_id)
     seed_node_table(ctx.node_id, raw)

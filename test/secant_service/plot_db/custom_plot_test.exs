@@ -4,9 +4,7 @@ defmodule SecantService.PlotDB.CustomPlotTest do
   plot of traces into parameters, struct fields and array elements, and an
   array plot with labelled indexes.
   """
-  # inserts readings: hypertable chunk creation deadlocks with other tests
-  # inserting readings concurrently
-  use SecantService.DataCase, async: false
+  use SecantService.DataCase, async: true, group: :readings
 
   alias SecantService.PlotDB
   alias SecantService.PlotDB.ArrayPlot
@@ -417,9 +415,13 @@ defmodule SecantService.PlotDB.CustomPlotTest do
         traces: [%Trace{param: "value", path: ["composition"], pick: :each}]
       }
 
-      {_plot, one_count} = count_queries(fn -> PlotDB.init(module, :historical, one) end)
-      {_plot, four_count} = count_queries(fn -> PlotDB.init(module, :historical, four) end)
+      {_plot, one_count} =
+        count_queries(fn -> PlotDB.init(module, :historical, one) end, own: true)
 
+      {_plot, four_count} =
+        count_queries(fn -> PlotDB.init(module, :historical, four) end, own: true)
+
+      assert one_count > 0
       assert four_count == one_count
     end
 

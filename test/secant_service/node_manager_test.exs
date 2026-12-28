@@ -387,6 +387,7 @@ defmodule SecantService.NodeManagerTest do
       temp = Enum.find(record.modules, &(&1.name == "temp"))
       value = Enum.find(temp.parameters, &(&1.name == "value"))
       eventually(fn -> SecNodes.spans_of_session!(state.uuid) != [] end)
+      [%{id: span_id, ended_at: nil}] = SecNodes.spans_of_session!(state.uuid)
 
       send_value_update(node_id, "temp", "value", [42.5, %{t: 1_700_000_200.0}])
       writer_idle(state.uuid)
@@ -397,7 +398,7 @@ defmodule SecantService.NodeManagerTest do
              |> Ash.Query.filter(parameter_id == ^value.id and value_float == 42.5)
              |> Ash.exists?()
 
-      assert state.uuid |> SecNodes.spans_of_session!() |> Enum.all?(& &1.ended_at)
+      assert [%{id: ^span_id, ended_at: %DateTime{}}] = SecNodes.spans_of_session!(state.uuid)
     end
 
     test "leaves the services of other nodes alone while many are closed",
@@ -587,11 +588,14 @@ defmodule SecantService.NodeManagerTest do
       new_uuid = Ecto.UUID.generate()
 
       blocker =
-        spawn(fn ->
-          Registry.register(Registry.NodeDBWriter, new_uuid, nil)
-          send(test_pid, :registered)
-          Process.sleep(:infinity)
-        end)
+        start_supervised!(
+          {Task,
+           fn ->
+             Registry.register(Registry.NodeDBWriter, new_uuid, nil)
+             send(test_pid, :registered)
+             Process.sleep(:infinity)
+           end}
+        )
 
       assert_receive :registered
       new = change_description(node_id, raw_description("eq-b", @desc_b), new_uuid)

@@ -164,7 +164,10 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       base = %{
         value: %{datainfo: %{type: "double", unit: unit}, readonly: true},
         status: %{
-          datainfo: %{type: "tuple", members: [%{type: "int"}, %{type: "string"}]},
+          datainfo: %{
+            type: "tuple",
+            members: [%{type: "int", min: 0, max: 999}, %{type: "string"}]
+          },
           readonly: true
         },
         get_data: %{datainfo: %{type: "command", result: @matrix_1d}}
@@ -188,7 +191,10 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
           acquisition_channels: %{t: "queue_t", u: "queue_u"},
           accessibles: %{
             status: %{
-              datainfo: %{type: "tuple", members: [%{type: "int"}, %{type: "string"}]},
+              datainfo: %{
+                type: "tuple",
+                members: [%{type: "int", min: 0, max: 999}, %{type: "string"}]
+              },
               readonly: true
             }
           }
@@ -323,22 +329,6 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
        conn: conn, node_id: node_id, path: "/dashboard?node=#{topic(node_id)}&module=queue_u"}
     end
 
-    test "end-of-cycle channel plots value in live view with no toggle", %{
-      conn: conn,
-      node_id: node_id,
-      path: path
-    } do
-      connect_node(node_id, live_acq_description(node_id, :end_of_cycle))
-      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
-
-      {:ok, view, _html} = live(conn, path)
-      render_async(view, 2_000)
-
-      node = SecNodes.get_sec_node!(uuid)
-      plot_id = DashboardIndex.plot_id(node, "queue_u", nil)
-      refute has_element?(view, ~s([id="data-source-#{plot_id}"]))
-    end
-
     test "incremental channel defaults to Acquisition, refreshes on chunk broadcasts, and toggles to Value",
          %{conn: conn, node_id: node_id, path: path} do
       connect_node(node_id, live_acq_description(node_id, :incremental))
@@ -467,6 +457,9 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
 
       node = SecNodes.get_sec_node!(uuid)
       plot_id = DashboardIndex.plot_id(node, "queue_u", nil)
+
+      # its value only: no choice of a source
+      refute has_element?(view, ~s([id="data-source-#{plot_id}"]))
 
       # nothing recorded yet but, maybe, the node's first status (idle)
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)

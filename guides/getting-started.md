@@ -110,11 +110,7 @@ from automatic cleanup.
 
    ```bash
    mix precommit
-   node --test assets/js/charts/gaps.test.mjs \
-               assets/js/charts/labels.test.mjs \
-               assets/js/charts/layout.test.mjs \
-               assets/js/charts/cursor.test.mjs \
-               assets/js/system_timeline.test.mjs
+   node --test assets/js/*.test.mjs assets/js/charts/*.test.mjs
    ```
 
 ## Troubleshooting
