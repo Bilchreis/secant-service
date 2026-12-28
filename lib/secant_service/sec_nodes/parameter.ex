@@ -60,16 +60,6 @@ defmodule SecantService.SecNodes.Parameter do
       ]
     end
 
-    update :recalculate_storage do
-      accept []
-      require_atomic? false
-      # the counts read the value hypertables; a failing query must not
-      # abort a transaction (the change logs it and keeps the old counts)
-      transaction? false
-
-      change SecantService.SecNodes.Changes.RecalculateParameterStorage
-    end
-
     read :by_node_uuid do
       argument :node_uuid, :uuid do
         allow_nil? false
@@ -187,17 +177,9 @@ defmodule SecantService.SecNodes.Parameter do
   end
 
   calculations do
-    calculate :calculated_disk_size_bytes,
-              :integer,
-              SecantService.SecNodes.Calculations.ParameterDiskSize
-
     # when the node's session began, where its historical plots start; one
     # joined query instead of loading the module and the node
     calculate :session_started_at, :utc_datetime_usec, expr(module.sec_node.inserted_at)
-  end
-
-  aggregates do
-    count :calculated_datapoint_count, :readings
   end
 
   identities do

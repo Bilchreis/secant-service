@@ -142,7 +142,8 @@ defmodule SecantService.SecNodes.SecNode do
   actions do
     defaults [:read, :destroy]
 
-    # Listing for the data browser, filtered by tab.
+    # Listing for the data browser, filtered by tab. Without the node's
+    # description and what was derived from it, which can be very large.
     read :node_only do
       argument :state_filter, :atom do
         allow_nil? false
@@ -154,8 +155,17 @@ defmodule SecantService.SecNodes.SecNode do
 
       prepare build(
                 sort: [{:inserted_at, :desc}],
+                select: [
+                  :uuid,
+                  :equipment_id,
+                  :host,
+                  :port,
+                  :description,
+                  :state,
+                  :favourite,
+                  :inserted_at
+                ],
                 load: [
-                  :node_id,
                   :node_id_str,
                   :datapoint_count,
                   :disk_size_bytes
@@ -172,6 +182,11 @@ defmodule SecantService.SecNodes.SecNode do
     # the services that actually run
     read :active do
       filter expr(state == :active)
+    end
+
+    read :among do
+      argument :uuids, {:array, :uuid}, allow_nil?: false
+      filter expr(uuid in ^arg(:uuids))
     end
 
     # The ended sessions among `uuids`, for the NodeManager to reactivate

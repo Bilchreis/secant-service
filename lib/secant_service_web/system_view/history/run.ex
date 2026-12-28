@@ -175,7 +175,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
 
     case for(%{uuid: uuid} <- chosen, not is_map_key(kept.nodes, uuid), do: uuid) do
       [] -> {chosen, kept}
-      uuids -> uuids |> Enum.reduce(kept, &load(&2, &1)) |> settle(candidates, root)
+      uuids -> kept |> load(uuids) |> settle(candidates, root)
     end
   end
 
@@ -190,18 +190,20 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     end
   end
 
-  defp load(kept, uuid) do
-    case SecNodes.get_sec_node!(uuid, not_found_error?: false) do
-      nil ->
-        put_in(kept.roles[uuid], nil)
+  defp load(kept, uuids) do
+    nodes =
+      for node <- SecNodes.get_sec_nodes!(uuids), into: %{} do
+        {node.uuid,
+         %{
+           node_id: Distributed.node_id(node),
+           node: DistributedSystems.trim(node),
+           sources: DistributedSystems.sources(node)
+         }}
+      end
 
-      node ->
-        put_in(kept.nodes[uuid], %{
-          node_id: Distributed.node_id(node),
-          node: DistributedSystems.trim(node),
-          sources: DistributedSystems.sources(node)
-        })
-    end
+    gone = for uuid <- uuids, not is_map_key(nodes, uuid), into: %{}, do: {uuid, nil}
+
+    %{kept | nodes: Map.merge(kept.nodes, nodes), roles: Map.merge(kept.roles, gone)}
   end
 
   defp assembly(parts, root) do

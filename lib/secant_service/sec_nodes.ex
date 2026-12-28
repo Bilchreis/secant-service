@@ -83,8 +83,6 @@ defmodule SecantService.SecNodes do
         get_by: [:id],
         default_options: [load: [module: [sec_node: [:node_id]]]]
 
-      define :recalculate_parameter_storage, action: :recalculate_storage
-
       define :parameters_of_node, action: :by_node_uuid, args: [:node_uuid]
       define :history_window, args: [:parameter_id, :from_ms, :to_ms]
       define :history_resolution, args: [:parameter_id, :from_ms, :to_ms]
@@ -104,6 +102,18 @@ defmodule SecantService.SecNodes do
         action: :read,
         get_by: [:uuid],
         default_options: [query: [select: [:uuid, :check_result, :schemata]]]
+
+      # the sessions among `uuids`, as `get_sec_node` gives one
+      define :get_sec_nodes,
+        action: :among,
+        args: [:uuids],
+        default_options: [load: [:node_id, modules: [:parameters, :commands]]]
+
+      # the description as the node sent it, for a listed session
+      define :get_sec_node_description,
+        action: :read,
+        get_by: [:uuid],
+        default_options: [query: [select: [:uuid, :describe_message]]]
 
       define :get_sec_node_state,
         action: :read,
