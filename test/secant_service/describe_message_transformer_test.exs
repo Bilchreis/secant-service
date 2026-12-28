@@ -1,5 +1,6 @@
 defmodule SecantService.DescribeMessageTransformerTest do
-  use ExUnit.Case, async: true
+  # not async: one test changes the application env
+  use ExUnit.Case, async: false
 
   alias SecantService.DescribeMessageTransformer
   alias SecantService.NodeFixtures

@@ -76,12 +76,13 @@ jobs:
       # the tests. Its data need not survive a crash, so it does not sync.
       - name: Start Postgres with TimescaleDB
         run: |
-          nohup docker run -d --name postgres \
+          (docker run -d --name postgres \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
             -e TIMESCALEDB_TELEMETRY=off \
             -p 5435:5432 timescale/timescaledb:2.32.1-pg18 \
             postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
-            > "$RUNNER_TEMP/postgres.log" 2>&1 &
+            || touch "$RUNNER_TEMP/postgres.failed") \
+            > "$RUNNER_TEMP/postgres.log" 2>&1 < /dev/null &
 
       # The lint job saves the build cache, with the Dialyzer PLTs
       - uses: ./.github/actions/setup-elixir
@@ -99,12 +100,13 @@ jobs:
       - name: Wait for Postgres
         run: |
           for _ in $(seq 90); do
+            [ -e "$RUNNER_TEMP/postgres.failed" ] && break
             # over TCP: the entrypoint's init-time server only listens on the socket
             docker exec postgres pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null && exit 0
             sleep 1
           done
           cat "$RUNNER_TEMP/postgres.log"
-          docker logs postgres
+          docker logs postgres || true
           exit 1
 
       # Four VMs side by side, each with its own database

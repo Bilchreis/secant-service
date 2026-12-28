@@ -11,8 +11,8 @@ defmodule SecantService.AggregateHelpers do
   The views' refresh policies also run on the test database.
   `setup_aggregates/1`, as a `setup_all` callback, pauses them for the test
   module, so only the tests' own refreshes change the views. It also removes
-  the chunks they fill, and SEC nodes a killed earlier run left behind, so only one run of these tests
-  may use a database at a time.
+  the chunks they fill, and SEC nodes a killed earlier run left behind, so
+  only one run of these tests may use a database at a time.
   """
 
   import ExUnit.Callbacks, only: [on_exit: 1, on_exit: 2]
@@ -35,10 +35,6 @@ defmodule SecantService.AggregateHelpers do
   def setup_aggregates(_context) do
     jobs =
       unboxed(fn ->
-        Repo.query!("DELETE FROM sec_nodes WHERE equipment_id LIKE 'aggregates\\_%'")
-        Enum.each(AggregateViews.views(), &refresh!/1)
-        drop_chunks!()
-
         %{rows: rows} =
           Repo.query!("""
           SELECT j.job_id FROM timescaledb_information.jobs j
@@ -49,13 +45,20 @@ defmodule SecantService.AggregateHelpers do
 
         jobs = List.flatten(rows)
         Enum.each(jobs, &Repo.query!("SELECT (alter_job($1, scheduled => false)).job_id", [&1]))
+
+        Repo.query!("DELETE FROM sec_nodes WHERE equipment_id LIKE 'aggregates\\_%'")
+        Enum.each(AggregateViews.views(), &refresh!/1)
+        drop_chunks!()
         jobs
       end)
 
     on_exit(fn ->
       unboxed(fn ->
-        drop_chunks!()
-        Enum.each(jobs, &Repo.query!("SELECT (alter_job($1, scheduled => true)).job_id", [&1]))
+        try do
+          drop_chunks!()
+        after
+          Enum.each(jobs, &Repo.query!("SELECT (alter_job($1, scheduled => true)).job_id", [&1]))
+        end
       end)
     end)
 
@@ -65,10 +68,16 @@ defmodule SecantService.AggregateHelpers do
   # The chunks these tests filled are empty but stay, and each run starts where
   # the views' watermark ended. Hundreds of them slow every query on `readings`.
   defp drop_chunks! do
+    from = ~N[2028-01-01 00:00:00]
+
+    # they belong to something else than these tests
+    %{rows: [[false]]} =
+      Repo.query!(~s|SELECT EXISTS (SELECT 1 FROM readings WHERE "timestamp" >= $1)|, [from])
+
     for relation <- ["readings" | AggregateViews.views()] do
       Repo.query!(
         "SELECT drop_chunks($1::text::regclass, newer_than => $2::timestamp)",
-        [relation, ~N[2028-01-01 00:00:00]]
+        [relation, from]
       )
     end
   end

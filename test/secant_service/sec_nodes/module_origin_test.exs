@@ -31,7 +31,10 @@ defmodule SecantService.SecNodes.ModuleOriginTest do
     end
 
     assert Module.origin(module(nil)) == nil
-    assert Module.origin(module(%{})) == nil
+
+    # a frappy proxy that does not say so
+    module = %{implementation: "frappy.proxy.Cryostat_", custom_properties: %{}}
+    assert Module.origin(module) == nil
   end
 
   test "the described property reaches the module's custom properties" do

@@ -727,6 +727,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
         match?({:error, "No answer" <> _}, state_of(view, "value", "valves.v3"))
       end)
 
+      # the second must not expire too
+      Application.put_env(:secant_service, :system_view_write_timeout_ms, 5_000)
       write(view, "value", "valves.v3", "true")
       assert_receive {:task, second}, 1_000
       assert_receive {:fake_request, _, {:read, _, _}}, 2_000

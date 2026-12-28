@@ -163,9 +163,12 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       chosen = history_path(node, at: "2026-03-02T10:00:00.000Z", page: "current")
       assert_patch(view, chosen)
 
+      # from here on the entry of the next tab changes
+      view |> element("#view-tab-voltage") |> render_click()
       render_click(view, "pause")
       render_hook(view, "scrub_end", %{"at" => ms("2026-03-02T10:02:00Z")})
       wait_shown(view, "2026-03-02T10:02:00.000Z")
+      assert page?(view, "voltage")
 
       render_patch(view, chosen)
       wait_shown(view, "2026-03-02T10:00:00.000Z")

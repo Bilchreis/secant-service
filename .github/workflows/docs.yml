@@ -21,7 +21,7 @@ concurrency:
 permissions:
   contents: read
 
-# The test environment, to restore the CI job's build cache instead of
+# The test environment, to restore the build cache of CI instead of
 # compiling everything again; the docs leave out the test support modules
 # compiled there (`docs/0` in mix.exs).
 env:

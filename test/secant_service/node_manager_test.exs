@@ -407,8 +407,9 @@ defmodule SecantService.NodeManagerTest do
       services = NodeSupervisor.get_services_pid(node_id)
       children = Supervisor.which_children(services)
 
+      # more than are closed at a time
       stale =
-        for _ <- 1..8 do
+        for _ <- 1..12 do
           id = unique_node_id()
           disconnect_node(connect(id, %{"temp" => ["value"]}))
           id

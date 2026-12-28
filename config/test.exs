@@ -67,7 +67,7 @@ config :secant_service,
   distributed_system_read_retry: 100,
   pulse_refresh_after: 30,
   pulse_ask_again_after: 100,
-  xy_plot_settled: 150
+  xy_plot_settled: 250
 
 # Generating the ophyd class runs Python for every connected node; the test of
 # the transformer turns it on
