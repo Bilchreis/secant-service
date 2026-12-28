@@ -102,11 +102,11 @@ jobs:
       # boots while Elixir is set up; waited for before the tests.
       - name: Start Postgres with TimescaleDB
         run: |
-          nohup docker run -d --name postgres \
+          nohup sh -c 'docker run -d --name postgres \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
             -e TIMESCALEDB_TELEMETRY=off \
             -p 5435:5432 timescale/timescaledb:2.32.1-pg18 \
-            > "$RUNNER_TEMP/postgres.log" 2>&1 &
+            || touch "$RUNNER_TEMP/postgres.failed"' > "$RUNNER_TEMP/postgres.log" 2>&1 &
 
       - uses: ./.github/actions/setup-elixir
         with:
@@ -117,13 +117,15 @@ jobs:
 
       - name: Wait for Postgres
         run: |
-          for _ in $(seq 60); do
+          # two minutes, as the image may still be being pulled
+          for _ in $(seq 120); do
+            [ -e "$RUNNER_TEMP/postgres.failed" ] && break
             # over TCP: the entrypoint's init-time server only listens on the socket
-            docker exec postgres pg_isready -h 127.0.0.1 -U postgres -q && exit 0
+            docker exec postgres pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null && exit 0
             sleep 1
           done
           cat "$RUNNER_TEMP/postgres.log"
-          docker logs postgres
+          docker logs postgres || true
           exit 1
 
       # The end to end tests run a real SEC node: frappy's simulated cryostat.
@@ -137,7 +139,8 @@ jobs:
           MIX_TEST_PARTITION: ${{ matrix.partition }}
 
   # One result for all of the above, so a ruleset can require this check
-  # however the jobs are split.
+  # however the jobs are split. It also runs, and fails, when a job was cancelled:
+  # a skipped check would count as passed.
   passed:
     name: CI passed
     if: always()

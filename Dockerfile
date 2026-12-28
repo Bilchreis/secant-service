@@ -64,7 +64,7 @@ RUN mix deps.compile
 
 RUN mix assets.setup
 
-# The npm packages, exactly as locked; reinstalled only when they change.
+# The npm packages, exactly as locked. Before the sources, which change more often.
 COPY assets/package.json assets/package-lock.json assets/
 RUN npm ci --prefix assets
 
