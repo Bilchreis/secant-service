@@ -466,7 +466,12 @@ defmodule SecantService.PlotDB.TimePlot do
       resolved: fetch_lines,
       traces: Enum.group_by(entries, & &1.param.name)
     }
-    |> Builders.put_resolution(Enum.map(fetched, fn {_line, {_v, _t, res}} -> res end))
+    |> put_loaded(fetch_lines, Enum.map(fetched, fn {_line, {_v, _t, res}} -> res end))
+  end
+
+  # what the load of the lines found out, for the chart and later zooms
+  defp put_loaded(plot, lines, resolutions) do
+    plot |> Builders.put_resolution(resolutions) |> Builders.put_starts(lines, resolutions)
   end
 
   # a numeric array gets its session's gaps, unless it is a setpoint (held
@@ -489,7 +494,7 @@ defmodule SecantService.PlotDB.TimePlot do
       option: option,
       lines: Map.new(lines, &{&1.param.name, %{series: &1.series, dtype: dtype}})
     }
-    |> Builders.put_resolution(resolutions)
+    |> put_loaded(lines, resolutions)
   end
 
   defp setpoint(lines), do: Enum.find(lines, & &1.setpoint?)

@@ -14,6 +14,8 @@ const SPARK_WINDOW_MS = 10 * 60 * 1000;
 const SPARK_MAX_POINTS = 2000;
 
 const SparkDriver = createTickDriver(3000, (h) => {
+  // new readings have just moved it along
+  if (Date.now() - h._drawnAt < 2000) return;
   if (!document.hidden && h._visible && !h.stretch) h.draw();
 });
 
@@ -91,6 +93,7 @@ export const Sparkline = {
     this.series = { value: [], target: [] };
     this.skew = 0; // node clock minus browser clock, from the newest readings
     this._visible = true;
+    this._drawnAt = 0;
     this.unit = this.el.dataset.unit || "";
     this.label = this.el.dataset.label || "value"; // the parameter's name
     const lim = (k) => (this.el.dataset[k] === undefined || this.el.dataset[k] === "" ? null : Number(this.el.dataset[k]));
@@ -126,7 +129,7 @@ export const Sparkline = {
       this.series[s].push(...p);
       if (this.series[s].length > SPARK_MAX_POINTS) this.series[s] = this.series[s].slice(-SPARK_MAX_POINTS);
       this.skew = p[p.length - 1][0] - Date.now();
-      if (this._visible) this.draw();
+      this._drawSoon();
     });
 
     this._onThemeChange = () => {
@@ -151,6 +154,16 @@ export const Sparkline = {
     this.pushEventTo(this.el, "spark-ready", {});
   },
 
+  // Once for value and target of one batch, and not in a hidden tab, where the
+  // browser holds the frame back until the tab is shown.
+  _drawSoon() {
+    if (this._frame) return;
+    this._frame = requestAnimationFrame(() => {
+      this._frame = null;
+      if (this._visible) this.draw();
+    });
+  },
+
   _holds(at) {
     if (!this.stretch) return false;
     const { from, to } = this.stretch;
@@ -171,6 +184,7 @@ export const Sparkline = {
 
   destroyed() {
     this._unfollow && this._unfollow();
+    if (this._frame) cancelAnimationFrame(this._frame);
     SparkDriver.unregister(this);
     SparkVisibility.unobserve(this.el);
     ThemeWatch.remove(this._onThemeChange);
@@ -255,6 +269,7 @@ export const Sparkline = {
   },
 
   draw() {
+    this._drawnAt = Date.now();
     const now = this.end !== null ? this.end : Date.now() + this.skew;
     const cutoff = now - SPARK_WINDOW_MS;
     ["value", "target"].forEach((s) => {

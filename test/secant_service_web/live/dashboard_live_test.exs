@@ -46,6 +46,50 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert Registry.keys(:secant_client_pubsub, self()) == []
   end
 
+  test "loads the trends of all cards in one query", %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    test = self()
+
+    :telemetry.attach(
+      {__MODULE__, test},
+      [:secant_service, :repo, :query],
+      fn _event, _measurements, %{query: query}, _config -> send(test, {:query, query}) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach({__MODULE__, test}) end)
+
+    view = open_dashboard(conn, path)
+
+    # value and target of one module, the value of the other
+    ids =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[phx-hook=Sparkline]")
+      |> LazyHTML.attribute("id")
+
+    assert length(ids) == 2
+
+    for id <- ids do
+      view |> with_target(~s([id="#{id}"])) |> render_hook("spark-ready", %{})
+      assert_push_event(view, "spark-init-" <> ^id, %{"value" => _}, 2_000)
+    end
+
+    # besides those of the open plot
+    queries = queries()
+    assert [_trends] = Enum.filter(queries, &(&1 =~ "time_bucket"))
+    refute Enum.any?(queries, &(&1 =~ ~r/count\(.*"readings"/s))
+  end
+
+  defp queries do
+    receive do
+      {:query, query} -> [query | queries()]
+    after
+      0 -> []
+    end
+  end
+
   test "links the cfg file of the node and the class of a module",
        %{conn: conn, node_id: node_id, path: path} do
     cfg = "https://codebase.helmholtz.cloud/hzb/secop/demo/-/blob/c0ffee/frappy-cfg/demo_cfg.py"

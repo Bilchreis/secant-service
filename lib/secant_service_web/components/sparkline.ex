@@ -6,7 +6,8 @@ defmodule SecantServiceWeb.Components.Sparkline do
   numeric parameter in place of the value.
 
   The browser draws the lines (the `Sparkline` JS hook). The server only
-  sends the history once, thinned out, and afterwards the few new readings
+  sends the history once, thinned out (the page loads it for all its trends
+  together, see `SecantServiceWeb.LiveTrends`), and afterwards the few new readings
   of each 3 s plot-data batch, so it keeps no per-card buffer and re-sends
   no SVG.
 
@@ -26,11 +27,8 @@ defmodule SecantServiceWeb.Components.Sparkline do
   """
   use Phoenix.LiveComponent
 
-  require Logger
-
-  alias SecantService.PlotDB.Builders
-  alias SecantService.PlotDB.History
   alias SecantService.PlotDB.Thinning
+  alias SecantServiceWeb.LiveTrends
   alias SecantServiceWeb.ValueFormat
 
   @window_ms 10 * 60 * 1000
@@ -53,6 +51,16 @@ defmodule SecantServiceWeb.Components.Sparkline do
       # the time has moved out of it meanwhile
       true -> {:ok, follow(socket)}
     end
+  end
+
+  # what the page loaded for a live trend (nil: it failed), unless the card has
+  # other parameters or another time by now
+  def update(%{loaded: {wanted, points}}, socket) do
+    %{at: at, loading: loading, params: params} = socket.assigns
+
+    if at == nil and loading and wanted(params) == wanted,
+      do: {:ok, loaded(socket, if(points, do: lines(params, points), else: %{}))},
+      else: {:ok, socket}
   end
 
   def update(%{append: reports, series: series}, socket) do
@@ -109,11 +117,10 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
   # loads the last minutes of a live trend
   defp load(socket) do
-    params = socket.assigns.params
+    if connected?(socket),
+      do: LiveTrends.request(socket.assigns.id, wanted(socket.assigns.params))
 
-    socket
-    |> assign(:loading, true)
-    |> start_async(:history, fn -> load_history(params) end)
+    assign(socket, :loading, true)
   end
 
   # asks the page for a stretch when the one the browser has does not hold the
@@ -192,41 +199,17 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp number(v) when is_number(v), do: v
   defp number(_), do: nil
 
-  defp load_history(params) do
-    now = System.os_time(:millisecond)
-
+  # the lines of a live trend, from the points the page loaded
+  defp lines(params, points) do
     Map.new(params, fn {series, param} ->
-      from = now - @window_ms
-
-      {values, timestamps} =
-        if History.thinnable?(param) do
-          %{values: vs, timestamps: ts} =
-            History.window(param, from, now, max_raw: @buckets * 2, max_buckets: @buckets)
-
-          {vs, ts}
-        else
-          Builders.fetch_param_data_in_range(param, from, now)
-        end
-
-      {values, timestamps} =
-        if held?(series, param),
-          do: Builders.hold_from(param, from, values, timestamps),
-          else: {values, timestamps}
-
-      points =
-        timestamps
-        |> Enum.zip(values)
-        |> Enum.flat_map(fn {t, v} ->
-          case number(v) do
-            nil -> []
-            n -> [{t, n}]
-          end
-        end)
-        |> Enum.sort_by(&elem(&1, 0))
+      line =
+        points
+        |> Map.get(param.id, [])
+        |> Enum.map(&List.to_tuple/1)
         |> thin(@buckets)
-        |> Enum.map(fn {t, v} -> [t, v] end)
+        |> Enum.map(&Tuple.to_list/1)
 
-      {series, points}
+      {series, line}
     end)
   end
 
@@ -235,14 +218,6 @@ defmodule SecantServiceWeb.Components.Sparkline do
   order, so a short spike survives. Fewer readings pass through unchanged.
   """
   def thin(points, buckets), do: Thinning.minmax(points, buckets)
-
-  @impl true
-  def handle_async(:history, {:ok, history}, socket), do: {:noreply, loaded(socket, history)}
-
-  def handle_async(:history, {:exit, reason}, socket) do
-    Logger.warning("Sparkline history failed: #{inspect(reason)}")
-    {:noreply, loaded(socket, %{})}
-  end
 
   defp loaded(socket, history),
     do: socket |> assign(history: history, loading: false) |> maybe_push_history()

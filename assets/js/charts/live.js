@@ -6,7 +6,7 @@ import {
   maxArrayPoints,
   maxPoints,
 } from "./common";
-import { sharedExtent } from "./layout.mjs";
+import { movedAPixel, sharedExtent } from "./layout.mjs";
 
 export const Live = {
   // Server events of a live plot: new readings, and older ones for a
@@ -207,10 +207,13 @@ export const Live = {
     // Trimming runs off screen too, so a hidden chart's buffers stay bounded;
     // drawing waits until it is visible (the data stays dirty until then).
     if (this._dataDirty) this._trimBuffers(range.xMin);
-    if (!this._isVisible) return;
+    if (!this._isVisible || document.hidden) return;
 
-    // Slide the x-axis window every tick, even with no new data — this is what
-    // makes a live chart visibly advance with wall-clock time while idle.
+    // Slide the x-axis window with no new data, too — this is what makes a
+    // live chart visibly advance with wall-clock time while idle. A long range
+    // takes several ticks to move by a pixel: until then there is nothing to draw.
+    if (!this._dataDirty && !movedAPixel(this._slid, range, this._chart.getWidth())) return;
+    this._slid = range;
     const patch = {};
     if (range.xMin !== null) patch.xAxis = this._xAxisPatch({ min: range.xMin, max: range.xMax });
     // "all" again, too, after a rebuild: the option has the range of the load

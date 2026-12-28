@@ -339,15 +339,15 @@ defmodule SecantService.PlotDB.Activity do
   """
 
   @doc """
-  The last status reading of `param_id` in `[bound, t)` whose class is one
-  of `classes`, as `{ms, code, text}`, or nil. Reads at most the current
+  The last status reading in `[bound, t)` whose class is one of `classes`, as
+  `{ms, code, text}`, or nil. `search` is `{parameter id, watermark}`, the
+  latter being the time up to which the hourly aggregates are filled. Reads at most the current
   hour and the not yet aggregated time raw; further back it finds the time
   in the hourly aggregates.
   """
-  def last_before(param_id, t, bound, classes) do
+  def last_before({param_id, until}, t, bound, classes) do
     bound = bound || 0
     hour = floor_hour(t)
-    until = watermark()
 
     with nil <- raw_one(@last_sql, param_id, max(bound, hour), t, classes),
          nil <-
@@ -364,14 +364,14 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   @doc """
-  The first status reading of `param_id` after `t` and before `bound` (nil:
-  no end) whose class is one of `classes`, as `{ms, code, text}`, or nil.
+  The first status reading after `t` and before `bound` (nil: no end) whose
+  class is one of `classes`, as `{ms, code, text}`, or nil. `search` as in
+  `last_before/4`.
   """
-  def first_after(param_id, t, bound, classes) do
+  def first_after({param_id, until}, t, bound, classes) do
     t = t + 1
     stop = bound || @far_future
     hour = floor_hour(t) + @hour_ms
-    until = watermark()
 
     with nil <- raw_one(@first_sql, param_id, t, min(hour, stop), classes) do
       agg_end = if until, do: min(stop, until), else: hour
@@ -425,75 +425,75 @@ defmodule SecantService.PlotDB.Activity do
   (the end of the last recording gap before `t`), with its true start in
   `since`.
   """
-  def state_at(param_id, t, bound) do
-    case last_before(param_id, t, bound, @classes) do
+  def state_at(search, t, bound) do
+    case last_before(search, t, bound, @classes) do
       nil -> unknown()
-      {_ms, code, _} -> state_from_class(param_id, class(code), t, bound)
+      {_ms, code, _} -> state_from_class(search, class(code), t, bound)
     end
   end
 
-  defp state_from_class(param_id, "run", t, bound), do: acquiring(param_id, t, bound)
-  defp state_from_class(param_id, "other", t, bound), do: idle(param_id, t, bound)
+  defp state_from_class(search, "run", t, bound), do: acquiring(search, t, bound)
+  defp state_from_class(search, "other", t, bound), do: idle(search, t, bound)
 
-  defp state_from_class(param_id, "prep", t, bound) do
-    case last_before(param_id, t, bound, ~w(run held other)) do
+  defp state_from_class(search, "prep", t, bound) do
+    case last_before(search, t, bound, ~w(run held other)) do
       {_, code, _} when is_integer(code) ->
         if class(code) == "other",
-          do: idle(param_id, t, bound),
-          else: acquiring(param_id, t, bound)
+          do: idle(search, t, bound),
+          else: acquiring(search, t, bound)
 
       nil ->
-        idle(param_id, t, bound)
+        idle(search, t, bound)
     end
   end
 
-  defp state_from_class(param_id, "held", t, bound) do
-    case last_before(param_id, t, bound, ~w(run other)) do
+  defp state_from_class(search, "held", t, bound) do
+    case last_before(search, t, bound, ~w(run other)) do
       {_, code, _} ->
         if class(code) == "run" do
           since =
-            case last_before(param_id, t, bound, ~w(run prep other)) do
-              {ms, _, _} -> first_ms(param_id, ms, t, ~w(held))
-              nil -> first_ms(param_id, bound - 1, t, ~w(held))
+            case last_before(search, t, bound, ~w(run prep other)) do
+              {ms, _, _} -> first_ms(search, ms, t, ~w(held))
+              nil -> first_ms(search, bound - 1, t, ~w(held))
             end
 
           %{state: :held, since: since}
         else
-          idle(param_id, t, bound)
+          idle(search, t, bound)
         end
 
       nil ->
-        idle(param_id, t, bound)
+        idle(search, t, bound)
     end
   end
 
-  defp acquiring(param_id, t, bound) do
+  defp acquiring(search, t, bound) do
     since =
-      case last_before(param_id, t, bound, ~w(held other)) do
+      case last_before(search, t, bound, ~w(held other)) do
         {ms, code, _} ->
           classes = if class(code) == "held", do: ~w(run prep), else: ~w(run)
-          first_ms(param_id, ms, t, classes)
+          first_ms(search, ms, t, classes)
 
         nil ->
-          first_ms(param_id, (bound || 0) - 1, t, ~w(run))
+          first_ms(search, (bound || 0) - 1, t, ~w(run))
       end
 
     %{state: :acq, since: since}
   end
 
-  defp idle(param_id, t, bound) do
+  defp idle(search, t, bound) do
     since =
-      case last_before(param_id, t, bound, ~w(run)) do
-        {ms, _, _} -> first_ms(param_id, ms, t, ~w(other))
-        nil -> first_ms(param_id, (bound || 0) - 1, t, @classes)
+      case last_before(search, t, bound, ~w(run)) do
+        {ms, _, _} -> first_ms(search, ms, t, ~w(other))
+        nil -> first_ms(search, (bound || 0) - 1, t, @classes)
       end
 
     %{state: :idle, since: since}
   end
 
   # the first reading after `after_ms`, before `t`: there always is one
-  defp first_ms(param_id, after_ms, t, classes) do
-    case first_after(param_id, after_ms, t + 1, classes) do
+  defp first_ms(search, after_ms, t, classes) do
+    case first_after(search, after_ms, t + 1, classes) do
       {ms, _, _} -> ms
       nil -> t
     end
@@ -504,7 +504,7 @@ defmodule SecantService.PlotDB.Activity do
   reading after `t`, before `bound` (the next recording gap's start), that
   ends its state. Without one it ends at `bound`, or stays open (ongoing).
   """
-  def close_at(param_id, [t0, nil, s, nil] = entry, t, bound) do
+  def close_at(search, [t0, nil, s, nil] = entry, t, bound) do
     classes =
       case s do
         "acq" -> ~w(held other)
@@ -513,7 +513,7 @@ defmodule SecantService.PlotDB.Activity do
         _ -> []
       end
 
-    case classes != [] and first_after(param_id, t, bound, classes) do
+    case classes != [] and first_after(search, t, bound, classes) do
       {ms, code, text} ->
         {_, closed} = step(%{state: String.to_existing_atom(s), since: t0}, {ms, code, text})
         closed || entry
@@ -526,7 +526,7 @@ defmodule SecantService.PlotDB.Activity do
     end
   end
 
-  def close_at(_param_id, entry, _t, _bound), do: entry
+  def close_at(_search, entry, _t, _bound), do: entry
 
   # -- a window ------------------------------------------------------------------
 
@@ -545,7 +545,9 @@ defmodule SecantService.PlotDB.Activity do
     gaps = gaps(param.id)
     res = max(div(to - from, @max_entries), 1)
 
-    init = state_at(param.id, from, bound_before(gaps, from))
+    # read once: every search before and after the window needs it
+    search = {param.id, watermark()}
+    init = state_at(search, from, bound_before(gaps, from))
     gap_events = for [g0 | _] <- gaps, g0 > from and g0 <= to, do: {:gap, g0}
     resumes = for [_g0, g1 | _] <- gaps, is_integer(g1), g1 > from and g1 <= to, do: g1
 
@@ -562,7 +564,7 @@ defmodule SecantService.PlotDB.Activity do
       (gap_events ++ readings)
       |> Enum.sort_by(&event_ms/1)
       |> intervals(init)
-      |> close_last(param.id, to, bound_after(gaps, to))
+      |> close_last(search, to, bound_after(gaps, to))
 
     entries =
       if aggregated? do
@@ -597,11 +599,11 @@ defmodule SecantService.PlotDB.Activity do
   defp event_ms({:gap, g0}), do: g0
   defp event_ms({ms, _code, _text}), do: ms
 
-  defp close_last([], _param_id, _to, _bound), do: []
+  defp close_last([], _search, _to, _bound), do: []
 
-  defp close_last(entries, param_id, to, bound) do
+  defp close_last(entries, search, to, bound) do
     {last, [rest_last]} = Enum.split(entries, -1)
-    last ++ [close_at(param_id, rest_last, to, bound)]
+    last ++ [close_at(search, rest_last, to, bound)]
   end
 
   # The window's status codes from the aggregates at a round bucket width of

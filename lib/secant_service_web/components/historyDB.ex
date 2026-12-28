@@ -359,6 +359,11 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             socket
         end
 
+      # the chart is gone while the table shows; back at the graph a live plot
+      # is loaded again
+      socket.assigns.display_mode != :graph ->
+        socket
+
       true ->
         update = PlotDB.trace_updates(plot, datapoints, parameter)
         push_event(socket, "extend-chart-#{socket.assigns.id}", update)

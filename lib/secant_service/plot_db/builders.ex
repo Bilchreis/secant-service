@@ -30,7 +30,9 @@ defmodule SecantService.PlotDB.Builders do
   The readings a plot of `param` starts with, as `{values, timestamps,
   resolution}`. The resolution says whether they were thinned out (see
   `History.resolution/4`); a plot passes it on with `put_resolution/2`, so
-  the chart need not ask the database again.
+  the chart need not ask the database again. Of a historical plot it also has
+  where the plot starts (`start_ms`), which the plot keeps for its zooms
+  (`put_starts/3`).
 
   Historical: the whole recording from the session start on, thinned out in
   the database (see `History`) for every type the plots draw. The chart asks
@@ -47,12 +49,12 @@ defmodule SecantService.PlotDB.Builders do
 
   def fetch_param_window(param, :historical, opts) do
     from_ms = plot_start_ms(param)
-    args = if Keyword.get(opts, :envelope, false), do: %{envelope: true}, else: %{}
 
     # only thinnable parameters are plotted (see `SecantService.PlotDB.lines/1`)
-    window = SecNodes.history_window!(param.id, from_ms, nil, args)
+    window = History.window(param, from_ms, nil, Keyword.take(opts, [:envelope]))
     {values, timestamps} = hold_from(param, from_ms, window.values, window.timestamps)
-    {values, timestamps, Map.take(window, [:aggregated, :bucket_ms, :envelope])}
+    resolution = Map.take(window, [:aggregated, :bucket_ms, :envelope])
+    {values, timestamps, Map.put(resolution, :start_ms, from_ms)}
   end
 
   def fetch_param_window(param, :live, _opts) do
@@ -76,6 +78,19 @@ defmodule SecantService.PlotDB.Builders do
   end
 
   def put_resolution(plot, _resolutions), do: plot
+
+  @doc """
+  Keeps where the lines of a historical plot start (`starts`, by parameter
+  name), so that a zoom need not look it up again.
+  """
+  def put_starts(plot, lines, resolutions) do
+    starts =
+      for {line, %{start_ms: ms}} <- Enum.zip(lines, resolutions),
+          into: %{},
+          do: {line.param.name, ms}
+
+    Map.put(plot, :starts, starts)
+  end
 
   defp envelope_bucket_ms(%{envelope: %{bucket_ms: bucket_ms}}), do: bucket_ms
   defp envelope_bucket_ms(_resolution), do: nil

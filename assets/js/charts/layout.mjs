@@ -49,6 +49,14 @@ export function sharedExtent(buffers, pointTs, now) {
   return first === Infinity ? null : [first, Math.max(last, now)];
 }
 
+// Whether a time window `{ xMin, xMax }` differs from the one `drawn` before by
+// a pixel or more on a chart `width` pixels wide.
+export function movedAPixel(drawn, { xMin, xMax }, width) {
+  if (!drawn || drawn.xMin == null || xMin == null || !(width > 0)) return true;
+  const pixel = (xMax - xMin) / width;
+  return Math.abs(xMin - drawn.xMin) >= pixel || Math.abs(xMax - drawn.xMax) >= pixel;
+}
+
 // Colour scales with the part that was chosen with their handles on the chart
 // `shown` before, and the scale it is a part of, which readings may have
 // widened. One with all of its scale follows the readings.

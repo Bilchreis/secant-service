@@ -74,6 +74,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   use SecantServiceWeb, :live_view
 
   on_mount SecantServiceWeb.SystemsLive.Forget
+  on_mount SecantServiceWeb.LiveTrends
 
   import SecantServiceWeb.SystemViewComponents.Pages
   import SecantServiceWeb.SystemViewComponents.Screen
