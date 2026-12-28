@@ -587,6 +587,8 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
 
       assert attr(view, "#history-panel", "data-session-end") ==
                to_string(ms("2026-03-02T17:00:00Z"))
+
+      render_async(view, 2_000)
     end
 
     test "an interval in the address goes to the bar and the plot's host" do
@@ -613,12 +615,13 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
       node = recorded_session()
       query = interval_query("2026-03-02T09:00:00Z", "2026-03-02T10:00:00Z")
       {:ok, view, _html} = live(build_conn(), page(node, [module: "galvanostat"] ++ query))
+      # a plot's query is not cut off by the next click
+      render_async(view, 2_000)
       host = attr(view, "#history-panel", "data-session-interval")
 
       view |> element("#rail-potentiostat") |> render_click()
       assert_patch(view, page(node, [module: "potentiostat"] ++ query))
       assert attr(view, "#history-panel", "data-session-interval") == host
-      # its plot's query is not cut off by the next one
       render_async(view, 2_000)
 
       render_click(view, "plot_parameter", %{"param" => "pollinterval"})
