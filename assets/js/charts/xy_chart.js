@@ -216,7 +216,7 @@ export const XYChart = {
     return {
       animation: false,
       backgroundColor: "transparent",
-      textStyle: { fontFamily: "Atkinson Hyperlegible Mono, ui-monospace, monospace", color: muted },
+      textStyle: { fontFamily: "JetBrains Mono, ui-monospace, monospace", color: muted },
       grid: { left: 64, right: 24, top: showLegend ? 40 : 16, bottom: 48 },
       legend: showLegend
         ? {

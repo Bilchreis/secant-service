@@ -357,13 +357,13 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
   defp system_rows(assigns) do
     ~H"""
-    <ul class="divide-y divide-line">
+    <ul>
       <li
         :for={row <- @rows}
         id={"system-" <> Base.encode16(SystemNav.key(@address, row.local_name), case: :lower)}
         data-local-name={row.local_name}
         hidden={not shown?(row, @section, @expanded)}
-        class="flex items-center gap-3 py-2.5 pr-4"
+        class="flex items-center gap-3 border-t border-line py-2.5 pr-4 first:border-t-0"
         style={"padding-left: #{1 + length(row.ancestors) * 1.5}rem"}
       >
         <button
@@ -384,7 +384,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
             <.icon name="hero-chevron-right-micro" class="size-4" />
           </span>
         </button>
-        <span :if={row.subsystems == 0} class="w-5 -ml-1 shrink-0"></span>
+        <span :if={row.subsystems == 0} class="w-6 -ml-1 shrink-0"></span>
+        <Nav.thumbnail drawing={row.drawing} name={Nav.label(@address, row.local_name)} />
         <div class="min-w-0 flex-1">
           <div class="flex flex-wrap items-center gap-2">
             <span class="font-semibold"><.tech_name name={Nav.label(@address, row.local_name)} /></span>

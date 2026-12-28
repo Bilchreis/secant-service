@@ -943,48 +943,52 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         >
         </div>
         <.offline_mark :if={@offline} offline={@offline} class="ml-2" />
-        <span class="flex-1"></span>
-        <%!-- "min/max per 15 min" or "every reading", filled by the chart hook --%>
-        <span
-          :if={@display_mode == :graph}
-          id={"resolution-#{@id}"}
-          phx-update="ignore"
-          class="mr-1 font-mono text-xs text-muted empty:hidden"
-        ></span>
-        <div
-          :if={@display_mode == :graph}
-          id={"range-buttons-#{@id}"}
-          phx-update="ignore"
-          class="sc-seg sc-seg-sm"
-        >
+        <%!-- on a line of their own, together, where there is no room beside the tabs --%>
+        <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+          <%!-- "min/max per 15 min" or "every reading", filled by the chart hook --%>
+          <span
+            :if={@display_mode == :graph}
+            id={"resolution-#{@id}"}
+            phx-update="ignore"
+            class="mr-1 font-mono text-xs text-muted empty:hidden"
+          ></span>
+          <div
+            :if={@display_mode == :graph}
+            id={"range-buttons-#{@id}"}
+            phx-update="ignore"
+            class="sc-seg sc-seg-sm"
+          >
+          </div>
+          <div class="flex items-center gap-1.5">
+            <a
+              :if={@parameter}
+              id={"csv-export-#{@id}"}
+              href={~p"/export/parameter/#{@parameter.id}"}
+              download
+              class="inline-flex min-h-6.5 items-center gap-1 rounded-lg border border-line px-2 text-xs text-muted hover:bg-base-200 hover:text-base-content"
+              title={"Download all recorded values of #{@parameter.name} as CSV"}
+            >
+              <.icon name="hero-arrow-down-tray-micro" class="size-3.5" /> CSV
+            </a>
+            <%!-- a long array's latest reading is drawn over its index, not time --%>
+            <button
+              :if={@range_slider and @display_mode == :graph and not latest_reading_plot?(@plot)}
+              id={"rangeslider-btn-#{@id}"}
+              type="button"
+              class="inline-flex min-h-6.5 cursor-pointer items-center rounded-lg border border-line px-2 text-xs text-muted transition-colors hover:bg-base-200 aria-pressed:bg-base-300 aria-pressed:text-base-content"
+              data-chart-id={@id}
+              title="Show or hide the time range slider"
+              aria-label="Time range slider"
+              aria-pressed="false"
+              phx-click={
+                JS.toggle_attribute({"aria-pressed", "true", "false"})
+                |> JS.dispatch("toggle-rangeslider")
+              }
+            >
+              <.icon name="hero-arrows-right-left-micro" class="size-3.5" />
+            </button>
+          </div>
         </div>
-        <a
-          :if={@parameter}
-          id={"csv-export-#{@id}"}
-          href={~p"/export/parameter/#{@parameter.id}"}
-          download
-          class="inline-flex min-h-6.5 items-center gap-1 rounded-lg border border-line px-2 text-xs text-muted hover:bg-base-200 hover:text-base-content"
-          title={"Download all recorded values of #{@parameter.name} as CSV"}
-        >
-          <.icon name="hero-arrow-down-tray-micro" class="size-3.5" /> CSV
-        </a>
-        <%!-- a long array's latest reading is drawn over its index, not time --%>
-        <button
-          :if={@range_slider and @display_mode == :graph and not latest_reading_plot?(@plot)}
-          id={"rangeslider-btn-#{@id}"}
-          type="button"
-          class="inline-flex min-h-6.5 cursor-pointer items-center rounded-lg border border-line px-2 text-xs text-muted transition-colors hover:bg-base-200 aria-pressed:bg-base-300 aria-pressed:text-base-content"
-          data-chart-id={@id}
-          title="Show or hide the time range slider"
-          aria-label="Time range slider"
-          aria-pressed="false"
-          phx-click={
-            JS.toggle_attribute({"aria-pressed", "true", "false"})
-            |> JS.dispatch("toggle-rangeslider")
-          }
-        >
-          <.icon name="hero-arrows-right-left-micro" class="size-3.5" />
-        </button>
       </div>
 
       <%= case @display_mode do %>

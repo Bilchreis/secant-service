@@ -114,6 +114,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#card-press.sc-adv")
     refute has_element?(view, "#card-temp.sc-adv")
     assert has_element?(view, "#rail-folded.sc-plain", "1 advanced module hidden")
+    assert has_element?(view, "#grid-folded.sc-plain", "1 advanced module hidden")
     assert has_element?(view, ~s(#inspector [id^="param-row:"][id$=":temp:value"].sc-adv))
     refute has_element?(view, ~s(#inspector [id^="param-row:"][id$=":temp:target"].sc-adv))
     assert has_element?(view, ~s(#advanced-switch[role="switch"][data-choice="advanced"]))
@@ -122,6 +123,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     render_async(view)
     refute has_element?(view, "#rail-press.sc-adv")
     refute has_element?(view, "#rail-folded")
+    refute has_element?(view, "#grid-folded")
   end
 
   test "follows a reconnect with a changed description and keeps receiving live values",
@@ -446,7 +448,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     view = open_dashboard(conn, path)
 
     view |> element("#scan-btn") |> render_click()
-    assert has_element?(view, "#scan-btn[disabled]", "Searching")
+    assert has_element?(view, "#scan-btn[disabled]", "Scan")
 
     # the end of the scan window, with the nodes known when it started
     known = :sys.get_state(view.pid).socket.assigns.scanning

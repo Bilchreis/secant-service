@@ -479,7 +479,7 @@ export const EChartsChart = {
       // no tweening: on every update the points would slide into place
       animation: false,
       backgroundColor: "transparent",
-      textStyle: { fontFamily: "Atkinson Hyperlegible Mono, ui-monospace, monospace", color: muted, ...(option.textStyle || {}) },
+      textStyle: { fontFamily: "JetBrains Mono, ui-monospace, monospace", color: muted, ...(option.textStyle || {}) },
     };
   },
 

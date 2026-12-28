@@ -180,9 +180,9 @@ defmodule SecantServiceWeb.ValueFreshness do
     unit = ValueFormat.unit(datainfo)
 
     if unit != "" do
-      "± #{ValueFormat.number(e)} #{unit}"
+      "± #{ValueFormat.reading(e)} #{unit}"
     else
-      "± #{ValueFormat.number(e)}"
+      "± #{ValueFormat.reading(e)}"
     end
   end
 

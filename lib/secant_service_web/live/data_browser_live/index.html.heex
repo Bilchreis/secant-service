@@ -155,6 +155,9 @@
                 )}</span>
               </div>
             </div>
+            <p :if={first_line(sec_node.description)} class="max-w-xl truncate text-xs text-muted">
+              {first_line(sec_node.description)}
+            </p>
           </:col>
           <:col
             :let={sec_node}

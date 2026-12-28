@@ -121,7 +121,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
       :key={page.key}
       id={"view-page-#{page.key || "only"}"}
       class={[
-        "sv-body sc-panel p-4",
+        "sv-body sc-panel sc-panel-soft p-4",
         page.key && "sv-view-page"
       ]}
       aria-label={page.title}

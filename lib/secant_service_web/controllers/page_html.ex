@@ -102,7 +102,7 @@ defmodule SecantServiceWeb.PageHTML do
     <.link
       id={@id}
       navigate={@to}
-      class="group sc-panel flex flex-col gap-3 p-6 transition-[translate,border-color] hover:-translate-y-0.5 hover:border-primary/50"
+      class="group sc-panel flex flex-col gap-3 p-6 transition-[translate,border-color] hover:-translate-y-0.5 hover:border-primary"
     >
       <span class="flex items-center gap-3">
         <span class="flex size-10 items-center justify-center rounded-lg bg-primary text-primary-content">

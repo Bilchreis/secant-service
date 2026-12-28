@@ -335,6 +335,28 @@ defmodule SecantServiceWeb.SystemNavTest do
     end
   end
 
+  test "the drawing is that of the system, or else of the one its tab opens" do
+    match = &%{definition: &1, version: 0}
+    node = gas()
+    entry = fn views -> hd(SystemNav.node_entries("a:1", node, views, @online)) end
+
+    assert entry.(%{"gas_dosing" => match.(Gas), "mfc_1" => match.(Mfc)}).drawing == {Gas, 0}
+    assert entry.(%{"mfc_1" => match.(Mfc)}).drawing == {Mfc, 0}
+    assert entry.(%{"gas_dosing" => %{}}).drawing == nil
+  end
+
+  test "marks/1 tells tabs with the same drawing apart" do
+    tab = &%{shown: %{key: &1, local_name: &1, drawing: &2}}
+
+    assert SystemNav.marks([
+             tab.("hotel1", {Hotel, 0}),
+             tab.("hotel_b", {Hotel, 0}),
+             tab.("cell", {Cell, 0}),
+             tab.("other", nil),
+             tab.("another", nil)
+           ]) == %{"hotel1" => "1", "hotel_b" => "hb"}
+  end
+
   test "short_name/1" do
     for {name, short} <- [
           {"potentiostat_channel1", "pc1"},

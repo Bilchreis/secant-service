@@ -20,8 +20,9 @@ defmodule SecantServiceWeb.SystemNav do
   @doc """
   The systems of `node` in the order of the Systems page: each subsystem after
   its container, with the local names of the systems containing it
-  (`ancestors`, outermost first), its number of subsystems and whether
-  `views` (`%{local_name => match}`) has a view for it. A subsystem reached a
+  (`ancestors`, outermost first), its number of subsystems, whether
+  `views` (`%{local_name => match}`) has a view for it, and what draws it
+  (`SecantServiceWeb.Systems.thumbnail/1`). A subsystem reached a
   second time (shared, or a cycle) is listed once, where first reached. The
   top-level systems named in `parts`, a node's parts of distributed systems,
   come last, so what they share with a system of the node's own is listed
@@ -31,8 +32,17 @@ defmodule SecantServiceWeb.SystemNav do
     node
     |> Systems.tree(parts)
     |> flatten([])
-    |> Enum.map(&Map.put(&1, :view?, is_map_key(views, &1.local_name)))
+    |> Enum.map(fn row ->
+      Map.merge(row, %{
+        view?: is_map_key(views, row.local_name),
+        drawing: drawing(views[row.local_name])
+      })
+    end)
   end
+
+  # where the drawing that stands for a system is from: the definition of its view
+  defp drawing(%{definition: definition, version: version}), do: {definition, version}
+  defp drawing(_view), do: nil
 
   defp flatten(trees, ancestors) do
     Enum.flat_map(trees, fn tree ->
@@ -60,12 +70,13 @@ defmodule SecantServiceWeb.SystemNav do
   view or a subsystem with one, as
 
       %{key:, address:, equipment_id:, local_name:, target:, online?:,
-        disconnected_at:, state:, module_count:,
+        disconnected_at:, state:, module_count:, drawing:,
         members: [%{key:, local_name:, depth:, view?:}]}
 
   `target` is the system the tab opens: itself when it has a view, else its
   first subsystem with one. `members` are the system and its subsystems in
   row order, keeping those with a view or with a subsystem that has one.
+  `drawing` is what draws the system, or else its target.
   `module_count` counts the distinct modules bound by the system and its
   subsystems at any depth. `connection` is the node's `connection/2`, and
   `parts` as for `rows/3`.
@@ -100,6 +111,7 @@ defmodule SecantServiceWeb.SystemNav do
         local_name: root.local_name,
         target: target,
         module_count: module_count(root.local_name, by_name, module_names),
+        drawing: root.drawing || Enum.find_value(rows, &(&1.local_name == target && &1.drawing)),
         members: members
       })
     end
@@ -188,7 +200,7 @@ defmodule SecantServiceWeb.SystemNav do
   defp heading({:distributed, _key}, _tabs), do: %{heading: nil, address: nil}
 
   @doc """
-  A few letters for a system in the collapsed rail: the first of each word and
+  A few letters for a system without a drawing: the first of each word and
   the numbers after them (`"potentiostat_channel1"` → `"pc1"`), of a single
   word the first three (`"hotel1"` → `"hot1"`). Two systems can have the same.
   """
@@ -197,6 +209,24 @@ defmodule SecantServiceWeb.SystemNav do
       [] -> String.slice(local_name, 0, 3)
       [word] -> shorten(word, 3)
       words -> words |> Enum.map_join(&shorten(&1, 1)) |> String.slice(0, 5)
+    end
+  end
+
+  @doc """
+  What tells the tabs apart whose systems have the same drawing: the number at
+  the end of the name, or else its short name, by the key of the shown entry.
+  Tabs without a like have none.
+  """
+  def marks(tabs) do
+    alike = Enum.frequencies_by(tabs, & &1.shown[:drawing])
+
+    for %{shown: %{drawing: drawing} = entry} <- tabs,
+        drawing != nil and alike[drawing] > 1,
+        into: %{} do
+      case Regex.run(~r/\d{1,3}$/, entry.local_name) do
+        [number] -> {entry.key, number}
+        nil -> {entry.key, short_name(entry.local_name)}
+      end
     end
   end
 

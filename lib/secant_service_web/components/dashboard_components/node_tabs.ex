@@ -45,7 +45,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
     ~H"""
     <nav
       id="node-tabs"
-      class="relative flex flex-wrap items-center gap-2 xl:gap-1 xl:rounded-box xl:border xl:border-line xl:bg-base-100 xl:p-1.5 xl:shadow-(--sc-shadow)"
+      class="relative flex flex-wrap items-center gap-2 xl:gap-1 xl:rounded-box xl:border xl:border-edge xl:bg-base-100 xl:p-1.5 xl:shadow-(--sc-shadow)"
       aria-label="Nodes"
     >
       <.node_group :for={group <- @visible} group={group} current={@current} />

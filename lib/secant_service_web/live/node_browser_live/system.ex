@@ -499,7 +499,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
               phx-hook="ViewBars"
               class="sticky top-[var(--app-bar-h,0px)] z-20 -mt-2 flex flex-col gap-2 bg-base-200 pt-2"
             >
-              <header class="flex flex-col gap-1.5 sc-panel px-3 py-1.5">
+              <header class="flex flex-col gap-1.5 sc-panel sc-panel-soft px-3 py-1.5">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
                   <h1
                     class="min-w-24 truncate text-lg leading-tight font-bold"
@@ -563,7 +563,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                 />
               </header>
 
-              <section class="flex flex-col gap-2 sc-panel px-3 py-2">
+              <section class="flex flex-col gap-2 sc-panel sc-panel-soft px-3 py-2">
                 <div class="flex flex-wrap items-center gap-2">
                   <button
                     :if={!@playing}

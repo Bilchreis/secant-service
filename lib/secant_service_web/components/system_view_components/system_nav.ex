@@ -20,6 +20,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   alias SecantService.Util
   alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.SystemNav
+  alias SecantServiceWeb.Systems
   alias SecantServiceWeb.SystemView.Widgets
 
   attr :tabs, :list, required: true, doc: "`SecantServiceWeb.SystemNav.tabs/2`"
@@ -34,11 +35,15 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   has a tab of its own.
 
   It is rendered once for its three forms, which are up to CSS (`.sv-rail`):
-  open, collapsed to a strip of short names, and on phones a popover that
+  open, collapsed to a strip of drawings, and on phones a popover that
   `rail_button/1` opens.
   """
   def system_rail(assigns) do
-    assigns = assign(assigns, :groups, SystemNav.groups(assigns.tabs))
+    assigns =
+      assign(assigns,
+        groups: SystemNav.groups(assigns.tabs),
+        marks: SystemNav.marks(assigns.tabs)
+      )
 
     ~H"""
     <nav :if={@tabs != []} id="system-rail" popover class="sv-rail" aria-label="Systems">
@@ -69,6 +74,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
             :for={tab <- group.tabs}
             tab={tab}
             subtitle={subtitle(group, tab.shown)}
+            mark={@marks[tab.shown.key]}
             current={@current}
             address={@address}
           />
@@ -80,6 +86,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
 
   attr :tab, :map, required: true
   attr :subtitle, :string, required: true, doc: "what the group's heading does not say"
+  attr :mark, :string, default: nil, doc: "tells it from others with the same drawing"
   attr :current, :string, required: true
   attr :address, :string, required: true
 
@@ -105,13 +112,10 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         data-connected={to_string(@entry.online?)}
         class={["sv-rail-tab", length(@tab.members) > 1 && "sv-rail-tab-several"]}
       >
-        <span class={[
-          "size-2 shrink-0 rounded-full",
-          if(@entry.online?, do: "bg-st-idle-fill", else: "bg-st-off")
-        ]}></span>
-        <span class="sv-rail-short font-mono text-xs" aria-hidden="true">
-          {SystemNav.short_name(@entry.local_name)}
-        </span>
+        <.thumbnail drawing={@entry[:drawing]} name={@entry.local_name}>
+          <span class={["sv-thumb-dot", if(@entry.online?, do: "bg-st-idle-fill", else: "bg-st-off")]}></span>
+          <span :if={@mark} class="sv-rail-mark">{@mark}</span>
+        </.thumbnail>
         <span class="sv-rail-text flex min-w-0 flex-1 flex-col items-start leading-tight">
           <span class="max-w-full truncate font-medium"><.tech_name name={@entry.local_name} /></span>
           <span :if={@subtitle} class="max-w-full truncate font-mono text-[11px] text-muted">
@@ -157,6 +161,23 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         </.member_list>
       </details>
     </div>
+    """
+  end
+
+  attr :drawing, :any, required: true, doc: "`drawing` of a row or an entry of `SystemNav`"
+  attr :name, :string, required: true, doc: "the system's, for the letters without a drawing"
+  slot :inner_block, doc: "on top of it"
+
+  @doc "The small drawing that stands for a system, or a few letters where it has none."
+  def thumbnail(assigns) do
+    assigns = assign(assigns, :draw, Systems.thumbnail(assigns.drawing))
+
+    ~H"""
+    <span class="sv-thumb" aria-hidden="true">
+      <svg :if={@draw} viewBox="0 0 48 36">{@draw.(%{__changed__: nil})}</svg>
+      <span :if={!@draw} class="font-mono text-xs">{SystemNav.short_name(@name)}</span>
+      {render_slot(@inner_block)}
+    </span>
     """
   end
 

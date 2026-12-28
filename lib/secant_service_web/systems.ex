@@ -226,6 +226,22 @@ defmodule SecantServiceWeb.Systems do
     end
   end
 
+  @doc """
+  The function component that draws a small picture of the systems of a
+  definition's version (`c:SecantServiceWeb.SystemDefinition.thumbnail/1`),
+  or nil when it gives none.
+  """
+  def thumbnail({definition, version}) do
+    with true <- Code.ensure_loaded?(definition) and function_exported?(definition, :thumbnail, 1),
+         {:ok, draw} when is_function(draw, 1) <- safely(fn -> definition.thumbnail(version) end) do
+      draw
+    else
+      _ -> nil
+    end
+  end
+
+  def thumbnail(nil), do: nil
+
   defp view_match(definition, entry, node, modules, systems) do
     case safely(fn -> matching_view(definition, entry) end) do
       {:ok, %SystemView{} = view} ->

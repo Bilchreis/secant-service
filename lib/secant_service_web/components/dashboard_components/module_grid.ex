@@ -50,21 +50,27 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         {label, controllers, others}
       end)
 
-    assigns = assign(assigns, :groups, groups)
+    folded =
+      for {_label, _controllers, modules} <- groups,
+          module <- modules,
+          folded?(module, assigns.status_map[module.name], module.name == assigns.selected),
+          do: module.name
 
+    assigns = assign(assigns, groups: groups, folded: length(folded))
+
+    # one grid for all groups, so that small ones share a row; each card names
+    # its group
     ~H"""
-    <div id="module-grid" class="flex min-w-0 flex-col gap-5">
-      <section :for={{label, controllers, modules} <- @groups}>
-        <h2 class="mb-2 sc-label">
-          {label || "Modules"}
-          <span class="font-normal">· {length(controllers) + length(modules)}</span>
-          <.folded_note
-            id={"grid-folded-" <> Base.url_encode64(label || "modules", padding: false)}
-            count={Enum.count(modules, &folded?(&1, @status_map[&1.name], &1.name == @selected))}
-            what="module"
-          />
-        </h2>
-        <div :if={controllers != []} class="mb-2.5 flex flex-col gap-2.5">
+    <div
+      id="module-grid"
+      class="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,228px),1fr))] gap-3"
+    >
+      <section
+        :for={{label, controllers, modules} <- @groups}
+        class="contents"
+        aria-label={label || "Modules"}
+      >
+        <div :if={controllers != []} class="col-span-full flex flex-col gap-3">
           <.acquisition_card
             :for={controller <- controllers}
             module={controller}
@@ -74,31 +80,29 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             status_map={@status_map}
           />
         </div>
-        <div
-          :if={modules != []}
-          class="grid grid-cols-[repeat(auto-fill,minmax(240px,1fr))] gap-3"
-        >
-          <%= for module <- modules do %>
-            <.system_card
-              :if={Systems.card(@matches[module.name])}
-              match={@matches[module.name]}
-              module={module}
-              node={@node}
-              selected={module.name == @selected}
-              node_state={@node_state}
-              status={Map.get(@status_map, module.name)}
-            />
-            <.module_card
-              :if={!Systems.card(@matches[module.name])}
-              module={module}
-              node={@node}
-              selected={module.name == @selected}
-              node_state={@node_state}
-              status={Map.get(@status_map, module.name)}
-            />
-          <% end %>
-        </div>
+        <%= for module <- modules do %>
+          <.system_card
+            :if={Systems.card(@matches[module.name])}
+            match={@matches[module.name]}
+            module={module}
+            node={@node}
+            selected={module.name == @selected}
+            node_state={@node_state}
+            status={Map.get(@status_map, module.name)}
+          />
+          <.module_card
+            :if={!Systems.card(@matches[module.name])}
+            module={module}
+            node={@node}
+            selected={module.name == @selected}
+            node_state={@node_state}
+            status={Map.get(@status_map, module.name)}
+          />
+        <% end %>
       </section>
+      <div :if={@folded > 0} class="sc-plain col-span-full">
+        <.folded_note id="grid-folded" count={@folded} what="module" />
+      </div>
     </div>
     """
   end
@@ -137,7 +141,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-3 overflow-hidden sc-panel p-3.5 transition-[color,background-color,border-color,opacity]",
         if(@module.name == @selected,
           do: "border-primary ring-2 ring-primary/20",
-          else: "hover:border-primary/40"
+          else: "hover:border-primary"
         ),
         card_tint(@status),
         @node_state != :initialized && "border-dashed opacity-75"
@@ -260,7 +264,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       id={"acq-channel-" <> @module.name}
       class={[
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-box border bg-base-100 p-2.5 transition-colors",
-        if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary/40"),
+        if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary"),
         card_tint(@status)
       ]}
       data-status={@status}
@@ -515,7 +519,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       id={"card-" <> @module.name}
       class={[
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-2 overflow-hidden sc-panel p-3.5 transition-[color,background-color,border-color,opacity]",
-        if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary/40"),
+        if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary"),
         card_tint(@node_state == :initialized && @status),
         folded?(@module, @node_state == :initialized && @status, @selected) && "sc-adv",
         @node_state != :initialized && "border-dashed opacity-75"
@@ -537,6 +541,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           class="min-w-0 flex-1 cursor-pointer text-left"
           title={@module.description}
         >
+          <span :if={@module.group} class="block truncate text-xs font-semibold text-muted">
+            {Util.display_name(@module.group)}
+          </span>
           <span class="block truncate text-base leading-snug font-semibold hover:underline">
             {Util.display_name(@module.name)}
           </span>

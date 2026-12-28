@@ -10,19 +10,18 @@
             type="button"
             phx-click="trigger-node-scan"
             disabled={@scanning != nil}
-            class="btn btn-sm btn-square sc-btn"
-            aria-label={if(@scanning, do: "Searching for nodes…", else: "Find nodes")}
-            title="Find nodes: ask the local network which SEC nodes there are"
+            class="btn btn-sm sc-btn gap-1 px-2"
+            aria-label={if(@scanning, do: "Scanning for nodes…", else: "Scan for nodes")}
+            title="Ask the local network which SEC nodes there are"
           >
             <span :if={@scanning} class="loading loading-spinner loading-xs"></span>
-            <span :if={@scanning} class="sr-only">Searching…</span>
-            <.icon :if={!@scanning} name="hero-magnifying-glass-micro" class="size-4" />
+            <.icon :if={!@scanning} name="hero-viewfinder-circle-micro" class="size-4" /> Scan
           </button>
           <button
             id="connect-btn"
             type="button"
             phx-click="open_connect_modal"
-            class="btn btn-sm sc-btn gap-1 px-2.5"
+            class="btn btn-sm sc-btn gap-1 px-2"
             title="Connect a node by its address"
           >
             <.icon name="hero-plus-micro" class="size-4" /> Connect
@@ -128,8 +127,8 @@
           class="btn btn-sm sc-btn"
         >
           <span :if={@scanning} class="loading loading-spinner loading-xs"></span>
-          <.icon :if={!@scanning} name="hero-magnifying-glass-micro" class="size-4" />
-          {if @scanning, do: "Searching…", else: "Search the network now"}
+          <.icon :if={!@scanning} name="hero-viewfinder-circle-micro" class="size-4" />
+          {if @scanning, do: "Scanning…", else: "Scan the network now"}
         </button>
       </div>
       <.connect_node

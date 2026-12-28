@@ -23,56 +23,53 @@
 
    A petrol spine that never moves, calm blue-grey surfaces with white panels
    on them, HZB blue (#00589c) as the one accent, and colour otherwise only
-   for a status. The slanted line of the logo is the recurring mark.
-   Atkinson Hyperlegible is made to tell 0 from O and 1 from l at a distance.
+   for a status. A clear dark outline says what is one widget.
    Fonts are vendored in priv/static/fonts (SIL OFL 1.1) so the UI works on
    beamline networks without internet access.
    --------------------------------------------------------------------------- */
 
 @font-face {
-  font-family: "Atkinson Hyperlegible Next";
+  font-family: "Inter Tight";
   font-style: normal;
-  font-weight: 200 800;
+  font-weight: 400 700;
   font-display: swap;
-  src: url("/fonts/AtkinsonHyperlegibleNext-latin.woff2") format("woff2");
-  unicode-range: U+0020-007E, U+00A0-00AC, U+00AE-00B4, U+00B6-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC,
-    U+0300-0301, U+0303-0304, U+0308, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026,
-    U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215;
+  src: url("/fonts/InterTight-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: "Atkinson Hyperlegible Next";
+  font-family: "Inter Tight";
   font-style: normal;
-  font-weight: 200 800;
+  font-weight: 400 700;
   font-display: swap;
-  src: url("/fonts/AtkinsonHyperlegibleNext-latin-ext.woff2") format("woff2");
-  unicode-range: U+0100-0107, U+010A-0113, U+0116-011B, U+011E-0123, U+0126-0127, U+012A-012B, U+012E-0130,
-    U+0132-0133, U+0136-0137, U+0139-013E, U+0141-0148, U+0150-0151, U+0154-0155, U+0158-015B,
-    U+015E-0165, U+016A-016B, U+016E-017E, U+0192, U+0218-021B, U+0237, U+02C7, U+02C9, U+02DD,
-    U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2020;
+  src: url("/fonts/InterTight-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4,
+    U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 @font-face {
-  font-family: "Atkinson Hyperlegible Mono";
+  font-family: "JetBrains Mono";
   font-style: normal;
-  font-weight: 200 800;
+  font-weight: 400 700;
   font-display: swap;
-  src: url("/fonts/AtkinsonHyperlegibleMono-latin.woff2") format("woff2");
-  unicode-range: U+0020-007E, U+00A0-00AC, U+00AE-00B4, U+00B6-00FF, U+0131, U+0152-0153, U+02C6, U+02DA, U+02DC,
-    U+0300-0301, U+0303-0304, U+0308, U+2009, U+2013-2014, U+2018-201A, U+201C-201E, U+2022, U+2026,
-    U+2039-203A, U+2044, U+20AC, U+2122, U+2212, U+2215;
+  src: url("/fonts/JetBrainsMono-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215,
+    U+FEFF, U+FFFD;
 }
 
 @font-face {
-  font-family: "Atkinson Hyperlegible Mono";
+  font-family: "JetBrains Mono";
   font-style: normal;
-  font-weight: 200 800;
+  font-weight: 400 700;
   font-display: swap;
-  src: url("/fonts/AtkinsonHyperlegibleMono-latin-ext.woff2") format("woff2");
-  unicode-range: U+0100-0107, U+010A-0113, U+0116-011B, U+011E-0123, U+0126-0127, U+012A-012B, U+012E-0130,
-    U+0132-0133, U+0136-0137, U+0139-013E, U+0141-0148, U+0150-0151, U+0154-0155, U+0158-015B,
-    U+015E-0165, U+016A-016B, U+016E-017E, U+0192, U+0218-021B, U+0237, U+02C7, U+02C9, U+02DD,
-    U+1E80-1E85, U+1E9E, U+1EF2-1EF3, U+2020;
+  src: url("/fonts/JetBrainsMono-latin-ext.woff2") format("woff2");
+  unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304,
+    U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C4,
+    U+2113, U+2C60-2C7F, U+A720-A7FF;
 }
 
 @plugin "../vendor/daisyui-theme" {
@@ -102,7 +99,7 @@
   --color-error-content: #2a0509;
   --radius-selector: 1rem;
   --radius-field: 0.5rem;
-  --radius-box: 0.875rem;
+  --radius-box: 0.625rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -137,7 +134,7 @@
   --color-error-content: #ffffff;
   --radius-selector: 1rem;
   --radius-field: 0.5rem;
-  --radius-box: 0.875rem;
+  --radius-box: 0.625rem;
   --size-selector: 0.25rem;
   --size-field: 0.25rem;
   --border: 1px;
@@ -146,7 +143,8 @@
 }
 
 /* Extra semantic colours on top of daisyUI's set:
-   line  – hairline borders           muted – secondary text
+   line  – hairlines inside a widget  muted – secondary text
+   edge  – the outline of a widget    logo-* – the mark, never of the theme
    ink   – accent colour for text     st-*  – SECoP status ranges
    st-*-fill – the same status as a dot, bar or shape. On white a colour
    dark enough to read as text looks dull as a fill, so the light theme
@@ -155,9 +153,10 @@
    from SECANT_SYSTEMS_DIR refer to them (fill="var(--color-st-idle-fill)"),
    and Tailwind cannot see those files. */
 @theme inline static {
-  --font-sans: "Atkinson Hyperlegible Next", ui-sans-serif, system-ui, sans-serif;
-  --font-mono: "Atkinson Hyperlegible Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-sans: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
   --color-line: var(--sc-line);
+  --color-edge: var(--sc-edge);
   --color-muted: var(--sc-muted);
   --color-ink: var(--sc-ink);
   --color-st-idle: var(--sc-st-idle);
@@ -175,6 +174,10 @@
 :root,
 [data-theme="light"] {
   --sc-line: #d2dee6;
+  --sc-edge: #303030;
+  --sc-logo-light: #009ee0;
+  --sc-logo-deep: #00589c;
+  --sc-logo-line: #303030;
   --sc-muted: #4a5f6d;
   --sc-ink: #00589c;
   --sc-st-idle: #0b7a3f;
@@ -192,6 +195,10 @@
 
 [data-theme="dark"] {
   --sc-line: #274050;
+  --sc-edge: #8fa3b0;
+  --sc-logo-light: #009ee0;
+  --sc-logo-deep: #0078c8;
+  --sc-logo-line: #ededed;
   --sc-muted: #9db2bf;
   --sc-ink: #62c4f2;
   --sc-st-idle: #4cc38a;
@@ -210,6 +217,10 @@
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --sc-line: #274050;
+    --sc-edge: #8fa3b0;
+    --sc-logo-light: #009ee0;
+    --sc-logo-deep: #0078c8;
+    --sc-logo-line: #ededed;
     --sc-muted: #9db2bf;
     --sc-ink: #62c4f2;
     --sc-st-idle: #4cc38a;
@@ -274,6 +285,9 @@
   padding: 0.375rem 0.5rem;
   background: var(--color-spine);
   color: var(--color-spine-content);
+  /* it is dark in both themes */
+  --sc-logo-deep: #0078c8;
+  --sc-logo-line: #ededed;
 }
 .sc-spine-link {
   position: relative;
@@ -307,7 +321,7 @@
   color: #fff;
   font-weight: 700;
 }
-/* what is on, in the shape of the logo's line */
+/* what is on */
 .sc-spine-link[aria-current="page"]::before {
   content: "";
   position: absolute;
@@ -316,8 +330,8 @@
   width: 1.5rem;
   height: 3px;
   translate: -50% 0;
+  border-radius: 999px;
   background: var(--color-accent);
-  transform: skewX(-30deg);
 }
 /* the live state of all equipment (SecantServiceWeb.PulseLive), rendered by the
    root layout so that it stays while pages change */
@@ -355,9 +369,6 @@
     height: 100dvh;
     padding: 0.875rem 0.5rem 5.25rem;
     border-right: 1px solid rgb(255 255 255 / 0.06);
-    background:
-      linear-gradient(150deg, transparent 0 62%, rgb(0 158 224 / 0.07) 62% 63%, transparent 63%),
-      var(--color-spine);
   }
   .sc-spine-link {
     width: 100%;
@@ -372,7 +383,6 @@
     width: 4px;
     height: 1.75rem;
     translate: 0 -50%;
-    transform: skewY(-30deg);
   }
   .sc-pulse-dock {
     right: auto;
@@ -393,31 +403,27 @@ html[data-advanced="on"] .sc-plain {
 }
 
 /* ---- The common pieces ---- */
-/* a panel: what belongs together */
-.sc-panel,
-.sv-panel {
-  border: 1px solid var(--color-line);
-  border-radius: var(--radius-box);
-  background-color: var(--color-base-100);
-  box-shadow: var(--sc-shadow);
+/* a panel: what belongs together. In a layer, so that a utility beside it
+   (the border of what is selected, the tint of a warning) wins. */
+@layer components {
+  .sc-panel,
+  .sv-panel {
+    border: 1px solid var(--color-edge);
+    border-radius: var(--radius-box);
+    background-color: var(--color-base-100);
+    box-shadow: var(--sc-shadow);
+  }
+  /* the page around widgets is none itself */
+  .sc-panel-soft {
+    border-color: var(--color-line);
+  }
 }
-/* the title of a page or of what it is about, led by the logo's line */
+/* the title of a page or of what it is about */
 .sc-title {
-  display: flex;
-  align-items: center;
-  gap: 0.625rem;
   font-size: 1.5rem;
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.01em;
-}
-.sc-title::before {
-  content: "";
-  flex: none;
-  width: 0.3125rem;
-  height: 1.375rem;
-  background: linear-gradient(var(--color-accent) 0 38%, transparent 38% 48%, var(--color-primary) 48%);
-  transform: skewX(-18deg);
 }
 /* the heading of a group of things */
 .sc-label {
@@ -669,11 +675,11 @@ main:has(> .sv-page) {
   margin-inline: auto;
 }
 /* Fitted: what the bars leave of the window, less the page's paddings and gap
-   (3 × 8 px) and the frame's padding and border (26 px). The <svg> keeps its
+   (3 × 8 px) and what is around it in its frame (28 px). The <svg> keeps its
    ratio by itself. */
 [data-sv-scale="fit"] .sv-fit > svg {
   min-width: 0 !important;
-  max-height: max(320px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 3.25rem));
+  max-height: max(320px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 3.375rem));
 }
 /* natural size: a pixel per unit of the view box */
 [data-sv-scale="full"] .sv-fit[style*="--sv-drawing-w"] > svg {
@@ -683,9 +689,12 @@ main:has(> .sv-page) {
 }
 /* the frame of the drawing is enough of a frame */
 .sv-body:has(.sv-fit) {
-  padding: 0;
+  /* so that its clipping leaves the outlines at its edges */
+  padding: 1px;
   border: 0;
+  border-radius: 0;
   background: none;
+  box-shadow: none;
 }
 /* nothing to choose: no drawing on the page on screen, and all of it fits */
 html:not([data-sv-tall]) .sv-page:not(:has(.sv-body:not([hidden]) .sv-fit)) .sv-scale,
@@ -878,7 +887,7 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   background: rgb(0 0 0 / 0.4);
 }
 .sv-rail-toggle,
-.sv-rail-short {
+.sv-rail-mark {
   display: none;
 }
 .sv-rail-list {
@@ -896,6 +905,64 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   min-height: 1.875rem;
   padding: 0.25rem 0.5rem;
   border-radius: 0.5rem;
+}
+/* The small drawing that stands for a system (SystemNav.thumbnail/1): outlines
+   in the text's colour, .sv-thumb-fill for what it is about, .sv-thumb-soft
+   for what surrounds it. Without a drawing, a few letters. */
+.sv-thumb {
+  position: relative;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 3rem;
+  height: 2.25rem;
+  border-radius: 0.375rem;
+  background: var(--color-base-200);
+  color: var(--color-muted);
+}
+.sv-rail-tab .sv-thumb {
+  background: none;
+}
+.sv-rail-tab[aria-current="page"] .sv-thumb {
+  color: var(--color-base-content);
+}
+.sv-thumb > svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.sv-thumb-fill {
+  fill: var(--color-accent);
+  stroke: none;
+}
+.sv-thumb-soft {
+  fill: color-mix(in oklab, var(--color-accent) 22%, transparent);
+}
+/* which of several that look the same */
+.sv-rail-mark {
+  position: absolute;
+  right: -0.125rem;
+  bottom: -0.125rem;
+  padding: 0 0.1875rem;
+  border-radius: 0.25rem;
+  background: var(--color-base-100);
+  color: var(--color-base-content);
+  font: 600 0.625rem/1.3 var(--font-mono);
+}
+/* whether it is connected */
+.sv-thumb-dot {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 0.5rem;
+  height: 0.5rem;
+  border-radius: 999px;
+  outline: 2px solid var(--color-base-100);
 }
 /* room for the button that lists the nodes, in the corner of the tab */
 .sv-rail-tab-several {
@@ -958,14 +1025,12 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  [data-sv-rail="collapsed"] .sv-rail-short {
+  [data-sv-rail="collapsed"] .sv-rail-mark {
     display: block;
-    min-width: 0;
-    overflow: hidden;
   }
   [data-sv-rail="collapsed"] .sv-rail-tab {
-    gap: 0.25rem;
-    padding-inline: 0.25rem;
+    justify-content: center;
+    padding: 0.25rem;
   }
   [data-sv-rail="collapsed"] .sv-rail-nodes {
     display: none;

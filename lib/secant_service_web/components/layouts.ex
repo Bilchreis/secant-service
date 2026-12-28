@@ -18,23 +18,20 @@ defmodule SecantServiceWeb.Layouts do
   @doc """
   Renders the secant mark: a disc cut by a secant line.
 
-  It is inline SVG rather than an `<img>` so its colours follow the app's
-  theme toggle; `priv/static/images/logo.svg` can only follow the OS setting.
+  Its colours are those of `priv/static/images/logo.svg`, whatever the theme's
+  are. It is inline SVG rather than an `<img>` so that they follow the app's
+  theme toggle and what the mark stands on; the file can only follow the OS.
   """
   attr :class, :any, default: nil
-  attr :mono, :boolean, default: false, doc: "on the dark spine, in both themes"
   attr :rest, :global
 
   def logo(assigns) do
     ~H"""
     <svg viewBox="0 0 100 100" class={@class} aria-hidden="true" {@rest}>
       <g transform="rotate(-30 50 50)">
-        <path class="fill-accent" d="M15.77 33.5A38 38 0 0 1 84.23 33.5Z" />
-        <path
-          class={if(@mono, do: "fill-white", else: "fill-primary")}
-          d="M87.25 42.5A38 38 0 1 1 12.75 42.5Z"
-        />
-        <path class="stroke-current" stroke-width="4" stroke-linecap="round" d="M5 38H95" />
+        <path fill="var(--sc-logo-light)" d="M15.77 33.5A38 38 0 0 1 84.23 33.5Z" />
+        <path fill="var(--sc-logo-deep)" d="M87.25 42.5A38 38 0 1 1 12.75 42.5Z" />
+        <path stroke="var(--sc-logo-line)" stroke-width="4" stroke-linecap="round" d="M5 38H95" />
       </g>
     </svg>
     """
@@ -103,8 +100,11 @@ defmodule SecantServiceWeb.Layouts do
           title="secant: start page"
           class="flex flex-col items-center gap-1 rounded-lg px-1.5 py-1 md:mb-3"
         >
-          <.logo class="size-7 md:size-11" mono />
+          <.logo class="size-7 md:size-11" />
           <span class="text-sm font-bold tracking-wide max-md:sr-only">secant</span>
+          <span id="app-version" class="text-[11px] leading-none text-spine-muted">
+            v{Application.spec(:secant_service, :vsn)}
+          </span>
         </.link>
         <nav class="flex gap-1 max-md:flex-1 md:w-full md:flex-col" aria-label="Main">
           <.spine_link
@@ -135,9 +135,6 @@ defmodule SecantServiceWeb.Layouts do
         <div class="flex items-center gap-1 md:mt-auto md:w-full md:flex-col">
           <.advanced_switch />
           <.theme_toggle />
-          <span class="sc-adv text-[11px] text-spine-muted max-md:hidden">
-            v{Application.spec(:secant_service, :vsn)}
-          </span>
         </div>
       </header>
 

@@ -26,14 +26,17 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
       <% @value == nil -> %>
         <span class="text-muted italic">waiting for data…</span>
       <% @type in ["double", "int", "scaled"] -> %>
-        <span class={[
-          "tabular-nums",
-          if(@size == :lg,
-            do: "text-[2.125rem] leading-tight font-semibold tracking-tight",
-            else: "text-base font-semibold"
-          )
-        ]}>
-          {ValueFormat.number(@value)}<span
+        <span
+          title={ValueFormat.short(@value, @datainfo, :exact)}
+          class={[
+            "tabular-nums",
+            if(@size == :lg,
+              do: "text-[2.125rem] leading-tight font-semibold tracking-tight",
+              else: "text-base font-semibold"
+            )
+          ]}
+        >
+          {ValueFormat.reading(@value, @datainfo)}<span
             :if={@unit != ""}
             class="ml-1.5 text-sm font-normal text-muted"
           >{@unit}</span>
@@ -57,7 +60,10 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
       <% @type == "string" -> %>
         <span class="block max-h-32 overflow-y-auto font-mono text-xs break-words whitespace-pre-wrap">{@value}</span>
       <% true -> %>
-        <span class="font-mono text-xs break-words">{ValueFormat.short(@value, @datainfo)}</span>
+        <span
+          class="font-mono text-xs break-words"
+          title={ValueFormat.short(@value, @datainfo, :exact)}
+        >{ValueFormat.short(@value, @datainfo)}</span>
     <% end %>
     """
   end
@@ -116,7 +122,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
           <% else %>
             <span
               class="block truncate"
-              title={ValueFormat.short(ValueFormat.member(@value, name), info)}
+              title={ValueFormat.short(ValueFormat.member(@value, name), info, :exact)}
             >
               {ValueFormat.short(ValueFormat.member(@value, name), info)}
             </span>
@@ -180,7 +186,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
           </div>
           <div class="flex justify-between gap-2 font-mono text-xs text-muted">
             <span>{@count} pts</span>
-            <span>{ValueFormat.number(@lo)} … {ValueFormat.number(@hi)} {@unit}</span>
+            <span>{ValueFormat.reading(@lo)} … {ValueFormat.reading(@hi)} {@unit}</span>
           </div>
         </div>
       <% @count <= 16 -> %>
@@ -188,6 +194,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
           <span :if={@count == 0} class="font-mono text-xs text-muted">[ ] empty</span>
           <span
             :for={v <- @value}
+            title={ValueFormat.short(v, @members, :exact)}
             class={[
               "rounded border px-1.5 py-0.5 font-mono text-xs",
               if(ValueFormat.enum?(@members),

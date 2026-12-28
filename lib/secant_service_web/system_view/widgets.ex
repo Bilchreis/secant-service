@@ -512,7 +512,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     number =
       cond do
         not is_integer(digits) ->
-          ValueFormat.number(value)
+          ValueFormat.reading(value, info)
 
         # a double the node sent without a fraction still shows its decimals,
         # where a float holds it exactly
@@ -1991,7 +1991,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   shown as such.
   """
   def format(value, info) do
-    ValueFormat.short(value, info)
+    ValueFormat.short(value, info, :exact)
   rescue
     _ -> "invalid: " <> node_text(value)
   end

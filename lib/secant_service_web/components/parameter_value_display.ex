@@ -164,7 +164,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   defp blank?(value) when is_binary(value), do: String.trim(value) == ""
   defp blank?(_), do: false
 
-  defp set_summary(value, datainfo), do: "Accepted: " <> ValueFormat.short(value, datainfo)
+  defp set_summary(value, datainfo),
+    do: "Accepted: " <> ValueFormat.short(value, datainfo, :exact)
 
   @impl true
   def handle_event("validate_parameter", unsigned_params, socket) do

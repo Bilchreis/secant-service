@@ -1847,7 +1847,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           <header
             id="system-header"
             phx-hook="ViewBars"
-            class="sticky top-[var(--app-bar-h,0px)] z-20 flex flex-col gap-1.5 sc-panel px-3 py-1.5 shadow-sm"
+            class="sticky top-[var(--app-bar-h,0px)] z-20 flex flex-col gap-1.5 sc-panel sc-panel-soft px-3 py-1.5 shadow-sm"
           >
             <div class="flex flex-wrap items-center gap-x-3 gap-y-1 xl:flex-nowrap">
               <.link

@@ -8,7 +8,47 @@ defmodule SecantServiceWeb.ValueFormat do
 
   @numeric ["double", "int", "scaled"]
 
-  @doc "Formats a number the way the dashboard shows it (no unit)."
+  # the most significant digits, and decimals from 1 upwards, of a reading on
+  # screen: 9.978, 293.15, 0.01234
+  @digits 5
+  @decimals 3
+
+  @doc """
+  A reading as it is shown (no unit): with no more than #{@digits} significant
+  digits and #{@decimals} decimals, below 1 with #{@digits - 1} significant ones; what is
+  before the decimal point is never cut. In the
+  format of the node when its datainfo has one with a fixed number of
+  decimals (`fmtstr`, `"%.3f"`). `number/1` has all digits.
+  """
+  def reading(val, datainfo \\ nil)
+
+  def reading(val, datainfo) when is_float(val) do
+    magnitude = abs(val)
+
+    cond do
+      decimals = decimals(datainfo) -> :erlang.float_to_binary(val, decimals: decimals)
+      magnitude >= 100_000 or magnitude < 0.001 -> number(val)
+      true -> val |> Float.round(shown_decimals(magnitude)) |> number()
+    end
+  end
+
+  def reading(val, _datainfo), do: number(val)
+
+  defp shown_decimals(magnitude) do
+    decimals = @digits - 1 - floor(:math.log10(magnitude))
+    if magnitude < 1, do: decimals - 1, else: min(decimals, @decimals)
+  end
+
+  defp decimals(%{"fmtstr" => fmtstr}) when is_binary(fmtstr) do
+    case Regex.run(~r/\A%\.(\d)f\z/, fmtstr) do
+      [_, decimals] -> String.to_integer(decimals)
+      nil -> nil
+    end
+  end
+
+  defp decimals(_datainfo), do: nil
+
+  @doc "A number with all its digits, up to six decimals (no unit)."
   def number(nil), do: "—"
   def number(val) when is_integer(val), do: Integer.to_string(val)
   def number(val) when val == 0.0, do: "0.0"
@@ -91,41 +131,48 @@ defmodule SecantServiceWeb.ValueFormat do
     |> Enum.intersperse({:safe, "_<wbr>"})
   end
 
-  @doc "One-line rendering of any value, used in compact places."
-  def short(nil, _datainfo), do: "—"
+  @doc """
+  One-line rendering of any value, used in compact places: numbers as
+  `reading/2`, or with all their digits (`:exact`), as in a tooltip or for
+  what was sent.
+  """
+  def short(raw, datainfo, digits \\ :reading)
 
-  def short(raw, %{"type" => type} = datainfo) when type in @numeric do
-    String.trim("#{number(raw)} #{unit(datainfo)}")
+  def short(nil, _datainfo, _digits), do: "—"
+
+  def short(raw, %{"type" => type} = datainfo, digits) when type in @numeric do
+    text = if digits == :exact, do: number(raw), else: reading(raw, datainfo)
+    String.trim("#{text} #{unit(datainfo)}")
   end
 
-  def short(raw, %{"type" => "enum"} = datainfo), do: enum_name(raw, datainfo)
-  def short(raw, %{"type" => "bool"}), do: to_string(raw)
-  def short(raw, %{"type" => "string"}) when is_binary(raw), do: raw
+  def short(raw, %{"type" => "enum"} = datainfo, _digits), do: enum_name(raw, datainfo)
+  def short(raw, %{"type" => "bool"}, _digits), do: to_string(raw)
+  def short(raw, %{"type" => "string"}, _digits) when is_binary(raw), do: raw
 
-  def short(raw, %{"type" => "array"} = datainfo) when is_list(raw) do
+  def short(raw, %{"type" => "array"} = datainfo, digits) when is_list(raw) do
     if length(raw) <= 6 do
-      "[" <> Enum.map_join(raw, ", ", &short(&1, datainfo["members"])) <> "]"
+      "[" <> Enum.map_join(raw, ", ", &short(&1, datainfo["members"], digits)) <> "]"
     else
       "array · #{length(raw)} items"
     end
   end
 
-  def short(raw, %{"type" => "tuple", "members" => members}) when is_list(raw) do
+  def short(raw, %{"type" => "tuple", "members" => members}, digits) when is_list(raw) do
     "(" <>
       (raw
        |> Enum.zip(members)
-       |> Enum.map_join(", ", fn {v, info} -> short(v, info) end)) <> ")"
+       |> Enum.map_join(", ", fn {v, info} -> short(v, info, digits) end)) <> ")"
   end
 
-  def short(raw, %{"type" => "struct", "members" => members}) when is_map(raw) do
+  def short(raw, %{"type" => "struct", "members" => members}, digits) when is_map(raw) do
     "{" <>
       Enum.map_join(members, ", ", fn {name, info} ->
-        "#{name}: #{short(member(raw, name), info)}"
+        "#{name}: #{short(member(raw, name), info, digits)}"
       end) <>
       "}"
   end
 
-  def short(raw, _), do: SecantService.Util.short_inspect(raw, 80)
+  def short(raw, _, _digits), do: SecantService.Util.short_inspect(raw, 80)
 
   @doc "Reads a struct member regardless of whether keys are atoms or strings."
   def member(value, name) when is_map(value) do

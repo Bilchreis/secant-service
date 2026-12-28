@@ -375,7 +375,11 @@ defmodule SecantServiceWeb.Systems.BuildTest do
         {"view(0) must return", pages_definition("[#{page(roles: ["a..b"])}]"), nil},
         {"view(0) must return", pages_definition("[#{page(role: ["current"])}]"), nil},
         {"view(0) must return", pages_definition(~s([%{key: "a", title: "A"}])), nil},
-        {"view(0) failed", fn d, r -> view_definition(d, r, "raise(\"boom\")") end, nil}
+        {"view(0) failed", fn d, r -> view_definition(d, r, "raise(\"boom\")") end, nil},
+        {"thumbnail(0) must return", thumbnail_definition("%{}"), nil},
+        {"thumbnail(0) must return", thumbnail_definition("fn _ -> raise(\"boom\") end"), nil},
+        {"thumbnail(0) must return", thumbnail_definition("fn assigns -> assigns.sys end"), nil},
+        {"thumbnail(0) failed", thumbnail_definition("raise(\"boom\")"), nil}
       ]
 
       for {expected, definition_fun, role_fun} <- breaches do
@@ -419,12 +423,32 @@ defmodule SecantServiceWeb.Systems.BuildTest do
       ", body: &Function.identity/1}"
   end
 
+  defp thumbnail_definition(thumbnail) do
+    fn definition, role ->
+      String.replace(
+        definition_source(definition, role),
+        "def roles(_version)",
+        "def thumbnail(_version), do: #{thumbnail}\n  def roles(_version)"
+      )
+    end
+  end
+
   defp view_definition(definition, role, view) do
     String.replace(
       definition_source(definition, role),
       "def roles(_version)",
       "def view(_version), do: #{view}\n  def roles(_version)"
     )
+  end
+
+  test "a definition with a drawing loads, and gives it", %{tmp_dir: dir} do
+    definition = unique_module("Def")
+    role = Module.concat(definition, Role)
+    draw = ~S|fn _assigns -> {:safe, "<circle r='3' />"} end|
+    write(dir, "def.ex", thumbnail_definition(draw).(definition, role))
+    write(dir, "def/role.ex", role_source(role))
+
+    assert {:ok, %{definitions: [^definition]}} = load(dir)
   end
 
   describe "views" do

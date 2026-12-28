@@ -16,8 +16,9 @@ well and plain when it is not:
 * **Quiet when fine.** What is idle has a green dot and no word beside it in a
   list. Colour is for a status, never for decoration.
 * **A status is always a word too**, never only a colour.
-* **The slanted line** of the logo marks the title of a page and the current
-  entry of the spine. Nothing else is slanted.
+* **A clear outline is a widget.** What belongs together has a dark line
+  around it, and only that: lines inside a widget are pale.
+* **The mark keeps its colours**, whatever the theme or the ground.
 
 ## Words
 
@@ -25,6 +26,13 @@ Write names as people say them: `SecantService.Util.display_name/1`, or
 `<.tech_name name="gas_dosing" />`, which shows "Gas Dosing", and `gas_dosing`
 with the advanced details. Sentence case everywhere, no capitals for emphasis.
 A button says what it does ("Open view"), an empty page says what to do next.
+
+## Numbers
+
+A reading shows at most five significant digits and three decimals
+(`SecantServiceWeb.ValueFormat.reading/2`), or as many decimals as the node
+asks for (`fmtstr`, `"%.2f"`); all its digits are in the tooltip. What was
+sent, and the limits of what can be, always have all of them.
 
 ## Everyday and advanced
 
@@ -46,7 +54,8 @@ nothing may be reachable in the everyday look only.
 
 | Class | For |
 | --- | --- |
-| `sc-panel` | what belongs together, on the page's ground |
+| `sc-panel` | a widget: what belongs together, with its outline |
+| `sc-panel sc-panel-soft` | the ground around widgets, and the bars above them |
 | `sc-title` | the title of a page, or `title` of `Layouts.app` |
 | `sc-label` | the heading of a group |
 | `sc-chip` | a small fact beside a name |
@@ -56,10 +65,10 @@ nothing may be reachable in the everyday look only.
 | `sc-seg` (`sc-seg-sm`) | one of a few: tabs, ranges, filters; the current one by `aria-pressed`, `aria-selected` or `aria-current="page"` |
 | `sc-empty` | nothing to show, and what to do about it |
 
-Colours are named by what they mean: `base-*` for surfaces, `line` for
-hairlines, `muted` for secondary text, `ink` for the accent as text, `st-*` for
+Colours are named by what they mean: `base-*` for surfaces, `edge` for
+the outline of a widget, `line` for hairlines, `muted` for secondary text, `ink` for the accent as text, `st-*` for
 the SECoP status ranges (`st-*-fill` for a dot or a shape). Both themes define
 all of them; a colour of its own in a template does not follow the theme.
 
-Text is Atkinson Hyperlegible, made to tell 0 from O and 1 from l. The mono
-cut is for what is typed or copied, not for labels.
+Text is Inter Tight. JetBrains Mono is for what is typed or copied and for
+values in columns, not for labels.

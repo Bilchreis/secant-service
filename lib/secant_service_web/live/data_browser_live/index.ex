@@ -201,4 +201,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
     do: "No description available."
 
   defp description_text(%{description: description}), do: description
+
+  defp first_line(description) when description in [nil, ""], do: nil
+  defp first_line(description), do: description |> String.split("\n", parts: 2) |> hd()
 end

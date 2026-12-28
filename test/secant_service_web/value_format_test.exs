@@ -4,7 +4,44 @@ defmodule SecantServiceWeb.ValueFormatTest do
   alias SecantService.Util
   alias SecantServiceWeb.ValueFormat
 
-  describe "short/2" do
+  test "reading/2 has no more digits than are of use" do
+    for {value, shown} <- [
+          {9.977031, "9.977"},
+          {293.150412, "293.15"},
+          {1013.24999, "1013.2"},
+          {54_321.6789, "54322.0"},
+          {-45.12345, "-45.123"},
+          {0.1234567, "0.1235"},
+          {0.0012345678, "0.001235"},
+          {0.99999, "1.0"},
+          {3.0, "3.0"},
+          {0.0, "0.0"},
+          {1.23456e-7, "1.23e-7"},
+          {12.34 * 100_000, "1.23e+6"},
+          {123_456_789, "123456789"},
+          {nil, "—"}
+        ],
+        do: assert(ValueFormat.reading(value) == shown)
+  end
+
+  test "reading/2 keeps the node's own number of decimals" do
+    assert ValueFormat.reading(9.977031, %{"fmtstr" => "%.1f"}) == "10.0"
+    assert ValueFormat.reading(9.977031, %{"fmtstr" => "%.5f"}) == "9.97703"
+    assert ValueFormat.reading(9.977031, %{"fmtstr" => "%.6g"}) == "9.977"
+    assert ValueFormat.reading(9.977031, %{"fmtstr" => "%s; %d"}) == "9.977"
+  end
+
+  describe "short/3" do
+    test "shortens numbers, unless all their digits are wanted" do
+      datainfo = %{
+        "type" => "tuple",
+        "members" => [%{"type" => "double", "unit" => "K"}, %{"type" => "int"}]
+      }
+
+      assert ValueFormat.short([9.977031, 7], datainfo) == "(9.977 K, 7)"
+      assert ValueFormat.short([9.977031, 7], datainfo, :exact) == "(9.977031 K, 7)"
+    end
+
     test "numbers carry their unit" do
       assert ValueFormat.short(12.5, %{"type" => "double", "unit" => "mln/min"}) == "12.5 mln/min"
       assert ValueFormat.short(3, %{"type" => "int"}) == "3"
