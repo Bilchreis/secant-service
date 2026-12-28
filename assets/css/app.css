@@ -307,6 +307,15 @@
     background-color 0.15s,
     color 0.15s;
 }
+/* the bar of a small phone: closer together, and in two rows if need be */
+@media (width < 24.5rem) {
+  .sc-spine {
+    flex-wrap: wrap;
+  }
+  .sc-spine-link {
+    padding-inline: 0.125rem;
+  }
+}
 .sc-spine-link:hover {
   background: rgb(255 255 255 / 0.08);
   color: var(--color-spine-content);

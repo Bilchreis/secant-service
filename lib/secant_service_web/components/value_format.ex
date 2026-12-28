@@ -44,7 +44,8 @@ defmodule SecantServiceWeb.ValueFormat do
 
   defp shown_decimals(magnitude) do
     decimals = @digits - 1 - floor(:math.log10(magnitude))
-    if magnitude < 1, do: decimals - 1, else: min(decimals, @decimals)
+    # just below 100000 the logarithm rounds to 5
+    if magnitude < 1, do: decimals - 1, else: decimals |> min(@decimals) |> max(0)
   end
 
   defp decimals(%{"fmtstr" => fmtstr}) when is_binary(fmtstr) do
@@ -94,12 +95,12 @@ defmodule SecantServiceWeb.ValueFormat do
   or nil when these are there already.
   """
   def exact_title(raw, datainfo, shown) do
-    text = if has_digits?(datainfo), do: short(raw, datainfo, :exact)
-    if raw != nil and text != shown, do: text
+    text = short(raw, datainfo, :exact)
+    if without_zeros(text) != without_zeros(shown), do: text
   end
 
-  defp has_digits?(%{"type" => type}), do: type in ["tuple" | @numeric]
-  defp has_digits?(_datainfo), do: false
+  # "1.00 K" says no less than "1.0 K"
+  defp without_zeros(text), do: String.replace(text, ~r/\.0+(?!\d)|(\.\d*[1-9])0+(?!\d)/, "\\1")
 
   # Rotating colours for enum members, indexed by rem(code, 20). Neutral hues
   # come first and the status-like ones (green, yellow, orange, red) last, so

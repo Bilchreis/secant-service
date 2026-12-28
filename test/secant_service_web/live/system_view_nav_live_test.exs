@@ -199,6 +199,19 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
       assert to == view_path(new, "ps_x")
     end
 
+    test "are told apart by the address when both are online", %{conn: conn} do
+      {one, other} = two_nodes()
+      start_lab(one)
+      state = start_lab(other)
+
+      {:ok, view, _html} = live(conn, view_path(one, "ps_y"))
+      render_async(view, 2_000)
+      eventually(fn -> has_element?(view, "#system-node", topic(one)) end)
+
+      disconnect_node(state)
+      eventually(fn -> not has_element?(view, "#system-node", topic(one)) end)
+    end
+
     test "are listed in the dropdown, which opens the tab's system on them", %{conn: conn} do
       {old, new} = two_nodes()
       disconnect_node(start_lab(old), ~U[2026-01-01 14:32:00Z])

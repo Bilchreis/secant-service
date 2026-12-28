@@ -153,7 +153,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#status-summary", "1 error")
 
     send_value_update(node_id, "press", "status", [[400, "leak"], %{t: 1_700_000_400.0}])
-    eventually(fn -> has_element?(view, "#status-summary", "1 error") end)
+    eventually(fn -> has_element?(view, "#card-press", ~r/leak/i) end)
 
     # an alarm stays in view when the connection is lost
     disconnect_node(state)

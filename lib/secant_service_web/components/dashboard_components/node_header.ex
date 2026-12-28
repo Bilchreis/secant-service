@@ -30,6 +30,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   attr :schemata, :map, default: nil, doc: "the node's resolved schemata, nil while loading"
   attr :state_map, :map, default: nil, doc: "live connection state; nil in the data browser"
   attr :status_counts, :list, default: []
+  attr :heading, :string, default: "h2", doc: "h1 on a page without another title"
   slot :extra, doc: "beside the name"
   slot :actions
 
@@ -43,7 +44,9 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
              this block instead of pushing the buttons onto a row of their own --%>
         <div class="min-w-0 max-w-[48rem] flex-[1_1_20rem]">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-            <h2 class="sc-title">{Util.display_name(@node.equipment_id)}</h2>
+            <.dynamic_tag tag_name={@heading} class="sc-title">
+              {Util.display_name(@node.equipment_id)}
+            </.dynamic_tag>
             <span class="sc-adv"><.check_badge check_result={@node.check_result} /></span>
             {render_slot(@extra)}
           </div>

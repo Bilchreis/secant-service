@@ -57,6 +57,22 @@ defmodule SecantServiceWeb.PulseLiveTest do
     end)
   end
 
+  test "is not steady while a connected node is not recorded", %{conn: conn} do
+    node_id = unique_node_id()
+    connect_node(node_id, raw_description("eq-pulse", %{"temp" => ["value"]}))
+
+    {:ok, view, _html} = live_isolated(conn, PulseLive)
+    eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "1 recording") end)
+
+    # its client goes on without them, and they are not started again soon
+    interval = Application.fetch_env!(:secant_service, :node_retry_interval)
+    Application.put_env(:secant_service, :node_retry_interval, 30_000)
+    on_exit(fn -> Application.put_env(:secant_service, :node_retry_interval, interval) end)
+    :ok = SecantService.NodeSupervisor.stop_node_services(node_id)
+    send(view.pid, {:node_services_stopped, node_id})
+    eventually(fn -> has_element?(view, "#pulse[data-level=joining]", "1 of 1") end)
+  end
+
   test "is not steady while a node does not answer", %{conn: conn} do
     [answers, stalls] = for _ <- 1..2, do: unique_node_id()
 

@@ -2,6 +2,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
   @moduledoc "List of a node's modules, grouped, with their status (live and historical)."
   use Phoenix.Component
 
+  alias SecantService.Acquisition
   alias SecantService.SecNodes.Module
   alias SecantService.Util
   alias SecantServiceWeb.Components.ModuleIndicator
@@ -25,6 +26,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
         :folded,
         for(
           module <- assigns.node.modules,
+          # its card is always there
+          not Acquisition.controller?(module),
           folded?(module, assigns.status_map[module.name], module.name == assigns.selected),
           into: MapSet.new(),
           do: module.name
@@ -82,6 +85,12 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
             });
             this.filter = () => {
               const words = input.value.toLowerCase().replaceAll("_", " ").trim();
+              // what is folded is up to the styles alone then
+              if (!words) {
+                this.clear();
+                none.hidden = true;
+                return;
+              }
               let found = false;
               for (const group of rail.querySelectorAll("[data-module-group]")) {
                 let any = false;
@@ -103,6 +112,10 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
                 .forEach((el) => show(el, true));
             window.addEventListener("secant:view-choice", this.filter);
           },
+          // a module that has an alarm now is no longer folded
+          updated() {
+            this.filter();
+          },
           destroyed() {
             window.removeEventListener("secant:view-choice", this.filter);
             this.clear();
@@ -122,7 +135,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
           :for={module <- modules}
           type="button"
           id={"rail-" <> module.name}
-          data-module-label={String.downcase("#{label} #{Util.display_name(module.name)}")}
+          data-module-label={
+            "#{label} #{module.name}" |> String.replace("_", " ") |> String.downcase()
+          }
           phx-click="select_module"
           phx-value-module={module.name}
           aria-current={if(module.name == @selected, do: "true")}

@@ -11,6 +11,7 @@ defmodule SecantServiceWeb.PulseLive do
 
   alias SecantService.Model
   alias SecantService.NodeGroups
+  alias SecantService.NodeSupervisor
   alias SecantService.Topics
 
   @refresh_after_ms 300
@@ -34,6 +35,7 @@ defmodule SecantServiceWeb.PulseLive do
   @impl true
   def handle_info(:refresh, socket) do
     {states, silent} = Model.node_states()
+    states = Map.new(states, fn {node_id, state} -> {node_id, recorded(state)} end)
     known = Map.merge(socket.assigns.known, states)
 
     # a node that does not answer is there, but nothing says that it is fine
@@ -51,6 +53,16 @@ defmodule SecantServiceWeb.PulseLive do
     do: {:noreply, assign(socket, :refresh, refresh_in(@refresh_after_ms))}
 
   def handle_info(_change, socket), do: {:noreply, socket}
+
+  # a connected node is recorded by its services, which can still be starting or
+  # have gone down; `Topics.node_services/0` says when they are there
+  defp recorded(%{state: :initialized, active: true} = node) do
+    if NodeSupervisor.services_running?(node.node_id),
+      do: node,
+      else: %{node | state: :connecting}
+  end
+
+  defp recorded(node), do: node
 
   defp unknown(node_id) do
     %{

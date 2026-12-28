@@ -14,6 +14,8 @@ defmodule SecantServiceWeb.ValueFormatTest do
           {0.1234567, "0.1235"},
           {0.0012345678, "0.001235"},
           {0.99999, "1.0"},
+          {99_999.99999999999, "100000.0"},
+          {-99_999.99999999999, "-100000.0"},
           {3.0, "3.0"},
           {0.0, "0.0"},
           {1.23456e-7, "1.2346e-7"},
@@ -62,6 +64,18 @@ defmodule SecantServiceWeb.ValueFormatTest do
     assert ValueFormat.exact_title(9.9, kelvin, "9.9 K") == nil
     assert ValueFormat.exact_title(nil, kelvin, "—") == nil
     assert ValueFormat.exact_title("text", %{"type" => "string"}, "text") == nil
+
+    # no digits are missing
+    assert ValueFormat.exact_title(1.0, kelvin, "1.00 K") == nil
+    assert ValueFormat.exact_title(10.0, kelvin, "10 K") == nil
+    assert ValueFormat.exact_title(100.25, kelvin, "100 K") == "100.25 K"
+
+    list = %{"type" => "array", "members" => kelvin}
+    struct = %{"type" => "struct", "members" => %{"t" => kelvin}}
+    exact = fn raw, info -> ValueFormat.exact_title(raw, info, ValueFormat.short(raw, info)) end
+    assert exact.([1.0, 9.977031], list) == "[1.0 K, 9.977031 K]"
+    assert exact.(%{"t" => 9.977031}, struct) == "{t: 9.977031 K}"
+    assert exact.([1.0, 2.5], list) == nil
   end
 
   describe "short/3" do

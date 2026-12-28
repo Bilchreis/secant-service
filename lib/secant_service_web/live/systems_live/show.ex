@@ -124,6 +124,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:nav_others, %{})
       |> assign(:nav, [])
       |> assign(:nav_current, nil)
+      |> assign(:namesakes?, false)
       |> assign(:distributed?, socket.assigns.live_action == :distributed)
       |> assign(:listed, nil)
       |> assign(:conflict, nil)
@@ -661,6 +662,16 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     |> assign(:nav_address, address)
     |> assign(:nav, SystemNav.tabs(entries, address))
     |> assign(:nav_current, nav_current(socket, entries, address))
+    |> assign_namesakes()
+  end
+
+  # whether another node that is online has the same system under the same
+  # name: only the address tells them apart
+  defp assign_namesakes(%{assigns: %{nav: tabs, nav_current: current}} = socket) do
+    tab =
+      current && Enum.find(tabs, fn tab -> Enum.any?(tab.members, &(&1.key == current.key)) end)
+
+    assign(socket, :namesakes?, tab != nil and tab.online_count > 1)
   end
 
   # the tab of a distributed system is its root's, also for a subsystem that
@@ -1901,7 +1912,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 class="sc-plain sc-chip min-w-0 truncate"
                 title="The node this system is on"
               >
-                {node_name(@node, @address)}
+                {node_name(@node, @address)}{if @namesakes?, do: " · #{@address}"}
               </span>
               <span
                 :if={!@distributed?}

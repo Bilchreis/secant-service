@@ -188,7 +188,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
           <span :if={@count == 0} class="font-mono text-xs text-muted">[ ] empty</span>
           <span
             :for={v <- @value}
-            title={ValueFormat.short(v, @members, :exact)}
+            title={ValueFormat.exact_title(v, @members, ValueFormat.short(v, @members))}
             class={[
               "rounded border px-1.5 py-0.5 font-mono text-xs",
               if(ValueFormat.enum?(@members),
