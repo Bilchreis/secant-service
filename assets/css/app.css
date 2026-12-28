@@ -675,11 +675,11 @@ main:has(> .sv-page) {
   margin-inline: auto;
 }
 /* Fitted: what the bars leave of the window, less the page's paddings and gap
-   (3 × 8 px) and what is around it in its frame (28 px). The <svg> keeps its
+   (3 × 8 px) and the frame's padding and border (26 px). The <svg> keeps its
    ratio by itself. */
 [data-sv-scale="fit"] .sv-fit > svg {
   min-width: 0 !important;
-  max-height: max(320px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 3.375rem));
+  max-height: max(320px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 3.25rem));
 }
 /* natural size: a pixel per unit of the view box */
 [data-sv-scale="full"] .sv-fit[style*="--sv-drawing-w"] > svg {
@@ -689,8 +689,10 @@ main:has(> .sv-page) {
 }
 /* the frame of the drawing is enough of a frame */
 .sv-body:has(.sv-fit) {
-  /* so that its clipping leaves the outlines at its edges */
-  padding: 1px;
+  /* further out by what its clipping would take of the outlines at its edges */
+  --sv-outline: 1px;
+  margin: calc(-1 * var(--sv-outline));
+  padding: var(--sv-outline);
   border: 0;
   border-radius: 0;
   background: none;
@@ -712,7 +714,9 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
    the document scrolls. */
 @media (min-width: 48rem) {
   .sv-body {
-    max-height: max(346px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 1.5rem));
+    max-height: calc(
+      max(346px, 100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 1.5rem) + 2 * var(--sv-outline, 0px)
+    );
     overflow-y: auto;
   }
   /* plots take the height that is left; those in a drawing have their place */
