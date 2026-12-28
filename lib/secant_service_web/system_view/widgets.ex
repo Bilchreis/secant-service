@@ -375,7 +375,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :digits, :integer,
     default: nil,
-    doc: "decimals of a number, always this many; nil: as the node sends it"
+    doc: "decimals of a number, always this many; nil: those of use (`ValueFormat.reading/2`)"
 
   attr :unit, :boolean, default: true, doc: "show the unit after a number"
 
@@ -412,7 +412,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           meta = widget_freshness(a.sys, role, a.param, shown)
           offline = offline?(a.sys, role)
           part = part(a.sys, role)
-          base_title = part.part_title || title(shown, offline, a.sys)
+          text = value_text(part.part, shown, a)
+          base_title = part.part_title || value_title(shown, text, offline, a.sys)
 
           prepared =
             ValueFreshnessComponent.prepare(%{
@@ -429,7 +430,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             shown: shown,
             offline: offline,
             part: part.part,
-            text: value_text(part.part, shown, a),
+            text: text,
             state: value_class(part.part, shown, a.blank),
             base_title: base_title,
             tooltip: prepared.tooltip,
@@ -507,8 +508,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     do: cls
 
   defp value_text({:ok, value, %{"type" => type} = info}, digits, unit?, _blank, _width)
-       when is_number(value) and type in ~w(double int scaled) and
-              (is_integer(digits) or not unit?) do
+       when is_number(value) and type in ~w(double int scaled) do
     number =
       cond do
         not is_integer(digits) ->
@@ -1761,7 +1761,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         meta = widget_freshness(a.sys, role, a.param, shown)
         offline = offline?(a.sys, role)
         part = part(a.sys, role)
-        base_title = part.part_title || title(shown, offline, a.sys)
+        text = if(!part.part, do: value_text(shown, nil, true, nil, nil))
+        base_title = part.part_title || value_title(shown, text, offline, a.sys)
 
         prepared =
           ValueFreshnessComponent.prepare(%{
@@ -1779,7 +1780,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           shown: shown,
           offline: offline,
           part: part.part,
-          text: if(!part.part, do: text(shown)),
+          text: text,
           state: if(!part.part, do: state_class(shown)),
           base_title: base_title,
           tooltip: prepared.tooltip,
@@ -2028,6 +2029,31 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp title({:error, cls, msg}), do: "#{cls}: #{msg}"
   defp title(:missing), do: "Not available on this node"
   defp title(_shown), do: nil
+
+  # of a value on screen as `text`: with all its digits, where that has fewer
+  defp value_title({:ok, value, info} = shown, text, offline, sys) do
+    exact = exact_title(value, info, text)
+
+    case Enum.reject([title(shown, offline, sys), exact], &is_nil/1) do
+      [] -> nil
+      parts -> Enum.join(parts, ": ")
+    end
+  end
+
+  defp value_title(shown, _text, offline, sys), do: title(shown, offline, sys)
+
+  defp exact_title(value, info, text) when is_number(value) and is_binary(text) do
+    if parsed(text) != parsed(ValueFormat.number(value)), do: format(value, info)
+  end
+
+  defp exact_title(_value, _info, _text), do: nil
+
+  defp parsed(text) do
+    case Float.parse(text) do
+      {number, _unit} -> number
+      :error -> nil
+    end
+  end
 
   defp widget_freshness(sys, role, param, shown) do
     reads? = param in Map.get(sys.reads, role, [])

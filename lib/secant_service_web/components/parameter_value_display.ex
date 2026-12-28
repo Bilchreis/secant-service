@@ -164,6 +164,9 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   defp blank?(value) when is_binary(value), do: String.trim(value) == ""
   defp blank?(_), do: false
 
+  defp exact_title(value, %{datainfo: datainfo}),
+    do: ValueFormat.exact_title(value, datainfo, ValueFormat.short(value, datainfo))
+
   defp set_summary(value, datainfo),
     do: "Accepted: " <> ValueFormat.short(value, datainfo, :exact)
 
@@ -360,9 +363,14 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
             threshold_ms={@threshold_ms}
             mode={:live}
             show_age={false}
-            show_dev={false}
+            show_dev={true}
             inline={true}
-            base_title="current target"
+            base_title={
+              Enum.join(
+                ["current target" | List.wrap(exact_title(@parameter_value, @parameter))],
+                ": "
+              )
+            }
             now_ms={@now_ms}
             class="truncate text-sm font-semibold text-base-content tabular-nums"
           >
@@ -379,6 +387,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
           mode={:live}
           show_age={@show_age?}
           show_dev={@show_card_age?}
+          base_title={exact_title(@parameter_value, @parameter)}
           now_ms={@now_ms}
         >
           <.value_block
@@ -531,7 +540,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
           </div>
 
           <input type="hidden" name="parameter" value={@parameter.name} />
-          <div class="sc-adv mt-2 text-xs text-muted">JSON preview</div>
+          <div class="mt-2 text-xs text-muted">JSON preview</div>
           <div class="[&>.fieldset]:mb-0">
             <.input
               id={to_string(@parameter.id) <> @location <> "_preview"}

@@ -13,12 +13,19 @@ defmodule SecantServiceWeb.ValueFormat do
   @digits 5
   @decimals 3
 
+  # of a number with all its digits: a 32 bit float has about seven, and what
+  # follows them is noise
+  @all_digits 7
+  # from here on in exponent notation: fixed decimals get too long to print
+  @fixed_below 1.0e15
+
   @doc """
   A reading as it is shown (no unit): with no more than #{@digits} significant
   digits and #{@decimals} decimals, below 1 with #{@digits - 1} significant ones; what is
-  before the decimal point is never cut. In the
-  format of the node when its datainfo has one with a fixed number of
-  decimals (`fmtstr`, `"%.3f"`). `number/1` has all digits.
+  before the decimal point is never cut, up to 100000. Larger ones, and those
+  below 0.001, are in exponent notation. In the format of the node when its
+  datainfo has one with a fixed number of decimals (`fmtstr`, `"%.3f"`).
+  `number/1` has all digits.
   """
   def reading(val, datainfo \\ nil)
 
@@ -26,8 +33,9 @@ defmodule SecantServiceWeb.ValueFormat do
     magnitude = abs(val)
 
     cond do
-      decimals = decimals(datainfo) -> :erlang.float_to_binary(val, decimals: decimals)
-      magnitude >= 100_000 or magnitude < 0.001 -> number(val)
+      val == 0.0 and decimals(datainfo) == nil -> number(val)
+      decimals = magnitude < @fixed_below && decimals(datainfo) -> fixed(val, decimals)
+      magnitude >= 100_000 or magnitude < 0.001 -> scientific(val, @digits)
       true -> val |> Float.round(shown_decimals(magnitude)) |> number()
     end
   end
@@ -48,23 +56,50 @@ defmodule SecantServiceWeb.ValueFormat do
 
   defp decimals(_datainfo), do: nil
 
-  @doc "A number with all its digits, up to six decimals (no unit)."
+  @doc """
+  A number with all its digits (no unit): six decimals, and below 1 at least
+  seven significant digits. In exponent notation, with as many, below 0.001 and
+  from 1e15 on.
+  """
   def number(nil), do: "—"
   def number(val) when is_integer(val), do: Integer.to_string(val)
   def number(val) when val == 0.0, do: "0.0"
 
   def number(val) when is_float(val) do
-    if abs(val) >= 100_000 or abs(val) < 0.001 do
-      :io_lib.format("~.3e", [val]) |> to_string()
-    else
-      :io_lib.format("~.6f", [val])
-      |> to_string()
-      |> String.replace(~r/0+$/, "")
-      |> String.replace(~r/\.$/, ".0")
+    magnitude = abs(val)
+
+    cond do
+      magnitude >= @fixed_below or magnitude < 0.001 -> scientific(val, @all_digits)
+      magnitude < 1 -> val |> fixed(@all_digits - 1 - floor(:math.log10(magnitude))) |> trim()
+      true -> val |> fixed(@all_digits - 1) |> trim()
     end
   end
 
   def number(val), do: to_string(val)
+
+  defp fixed(val, decimals), do: :erlang.float_to_binary(val, decimals: decimals)
+
+  defp scientific(val, digits) do
+    [mantissa, exponent] =
+      :io_lib.format("~.*e", [digits, val]) |> to_string() |> String.split("e")
+
+    trim(mantissa) <> "e" <> exponent
+  end
+
+  # without the zeros at the end, but for one after the point
+  defp trim(text), do: text |> String.replace(~r/0+$/, "") |> String.replace(~r/\.$/, ".0")
+
+  @doc """
+  What the tooltip of a value adds to `shown`, its text on screen: all digits,
+  or nil when these are there already.
+  """
+  def exact_title(raw, datainfo, shown) do
+    text = if has_digits?(datainfo), do: short(raw, datainfo, :exact)
+    if raw != nil and text != shown, do: text
+  end
+
+  defp has_digits?(%{"type" => type}), do: type in ["tuple" | @numeric]
+  defp has_digits?(_datainfo), do: false
 
   # Rotating colours for enum members, indexed by rem(code, 20). Neutral hues
   # come first and the status-like ones (green, yellow, orange, red) last, so

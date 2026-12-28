@@ -1,7 +1,7 @@
 <Layouts.app flash={@flash}>
   <%!-- full width sections: undo the padding of the layout's <main> --%>
   <div class="-mx-3 -my-3 md:-mx-4 md:-my-4">
-    <section id="hero" class="relative overflow-hidden bg-[#06283d] text-[#eaf3f8]">
+    <section id="hero" class="relative overflow-hidden bg-spine text-spine-content">
       <%!-- the secant mark, large, cut off by the edge --%>
       <svg
         viewBox="0 0 100 100"
@@ -12,7 +12,7 @@
           <path fill="#009ee0" d="M15.77 33.5A38 38 0 0 1 84.23 33.5Z" />
           <path fill="#0078c8" d="M87.25 42.5A38 38 0 1 1 12.75 42.5Z" />
           <path
-            stroke="#eaf3f8"
+            stroke="currentColor"
             stroke-opacity="0.55"
             stroke-width="1.1"
             stroke-linecap="round"
@@ -26,7 +26,7 @@
           <h1 class="text-[clamp(2.1rem,4.4vw,3.4rem)] leading-[1.08] font-bold tracking-tight text-balance">
             Your sample environment, all in one place.
           </h1>
-          <p class="max-w-[540px] text-lg text-[#b9d0dd] text-pretty">
+          <p class="max-w-[540px] text-lg text-spine-muted text-pretty">
             See what every device is doing, set what you need, and find each reading again later.
             Everything is recorded while it is connected.
           </p>
@@ -37,7 +37,7 @@
                 if(@counts.recording > 0, do: "bg-[#3ecf8e]", else: "bg-white/30")
               ]} /> Right now on this server
             </h2>
-            <dl class="flex flex-wrap gap-x-6 gap-y-1 text-[#b9d0dd]">
+            <dl class="flex flex-wrap gap-x-6 gap-y-1 text-spine-muted">
               <.count id="count-recording" value={@counts.recording}>
                 {ngettext("node recording", "nodes recording", @counts.recording)}
               </.count>

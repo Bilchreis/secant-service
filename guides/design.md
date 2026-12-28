@@ -31,8 +31,8 @@ A button says what it does ("Open view"), an empty page says what to do next.
 
 A reading shows at most five significant digits and three decimals
 (`SecantServiceWeb.ValueFormat.reading/2`), or as many decimals as the node
-asks for (`fmtstr`, `"%.2f"`); all its digits are in the tooltip. What was
-sent, and the limits of what can be, always have all of them.
+asks for (`fmtstr`, `"%.2f"`); all its digits are in the tooltip. What a node
+accepted, and the limits of what can be sent, always have all of them.
 
 ## Everyday and advanced
 

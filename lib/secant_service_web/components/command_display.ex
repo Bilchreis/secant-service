@@ -322,7 +322,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
             </div>
           <% end %>
 
-          <div class="sc-adv mt-3 text-xs text-muted">JSON preview</div>
+          <div class="mt-3 text-xs text-muted">JSON preview</div>
           <div class="[&>.fieldset]:mb-0">
             <.input
               id={"form:" <> to_string(@command.id) <> @location}

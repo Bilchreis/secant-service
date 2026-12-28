@@ -121,7 +121,6 @@ defmodule SecantServiceWeb.DashboardComponents do
       id={@id}
       type="button"
       phx-hook="ViewChoice"
-      phx-update="ignore"
       data-choice="advanced"
       data-value="on"
       class="sc-plain cursor-pointer rounded px-1.5 py-1 text-left text-xs text-muted hover:bg-base-200 hover:text-base-content"

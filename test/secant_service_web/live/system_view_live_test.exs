@@ -62,6 +62,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert has_element?(view, "#sv-voltage-part")
       refute has_element?(view, "#sv-power-part")
       assert has_element?(view, ~s(#system-connection[data-connected="true"]))
+      # which node it is, whatever is switched on or collapsed
+      assert has_element?(view, "#system-node:not(.sc-adv)", ~r/\S/)
 
       assert view |> element("#open-history") |> render() =~
                "/browse/node/#{uuid(ctx.node_id)}/systems/mag5t_x"

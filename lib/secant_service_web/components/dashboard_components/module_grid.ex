@@ -521,7 +521,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-2 overflow-hidden sc-panel p-3.5 transition-[color,background-color,border-color,opacity]",
         if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary"),
         card_tint(@node_state == :initialized && @status),
-        folded?(@module, @node_state == :initialized && @status, @selected) && "sc-adv",
+        folded?(@module, @status, @selected) && "sc-adv",
         @node_state != :initialized && "border-dashed opacity-75"
       ]}
       data-stale={to_string(@node_state != :initialized)}

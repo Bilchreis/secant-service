@@ -47,12 +47,31 @@ defmodule SecantServiceWeb.PulseLiveTest do
     assert html_response(get(conn, ~p"/browse"), 200) =~ "sc-pulse-dock"
 
     {:ok, view, _html} = live_isolated(conn, PulseLive)
-    node_id = unique_node_id()
-    Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
-    connect_node(node_id, raw_description("eq-pulse", %{"temp" => ["value"]}))
-    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    eventually(fn -> has_element?(view, "#pulse[data-level=none]") end)
 
-    send(view.pid, :refresh)
-    assert has_element?(view, "#pulse [role=status]")
+    node_id = unique_node_id()
+    connect_node(node_id, raw_description("eq-pulse", %{"temp" => ["value"]}))
+
+    eventually(fn ->
+      has_element?(view, "#pulse[data-level=steady] [role=status]", "1 recording")
+    end)
+  end
+
+  test "is not steady while a node does not answer", %{conn: conn} do
+    [answers, stalls] = for _ <- 1..2, do: unique_node_id()
+
+    for {node_id, n} <- [{answers, 1}, {stalls, 2}],
+        do: connect_node(node_id, raw_description("eq-#{n}", %{"temp" => ["value"]}))
+
+    {:ok, view, _html} = live_isolated(conn, PulseLive)
+    eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "2 recording") end)
+
+    SecantService.FakeNodeStatem.set_delay(stalls, 800)
+    send(view.pid, :state_change)
+    eventually(fn -> has_element?(view, "#pulse[data-level=joining]", "1 of 2") end)
+
+    # asks again by itself
+    SecantService.FakeNodeStatem.set_delay(stalls, 0)
+    eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "2 recording") end, 5_000)
   end
 end

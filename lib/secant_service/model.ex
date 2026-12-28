@@ -44,39 +44,59 @@ defmodule SecantService.Model do
 
   @spec get_initial_model() :: t()
   def get_initial_model do
-    active_nodes =
-      Registry.select(SecantClient.Registry.NodeStatem, [
-        {{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}
-      ])
-      |> Task.async_stream(
-        fn {_id, pid} ->
-          try do
-            case :gen_statem.call(pid, :get_state, @initial_state_timeout) do
-              {:ok, _state} = ok -> ok
-              _ -> :error
-            end
-          catch
-            :exit, _ -> :error
-          end
-        end,
-        max_concurrency: @state_concurrency,
-        timeout: @initial_state_timeout + 200,
-        on_timeout: :kill_task,
-        ordered: false
-      )
-      |> Enum.reduce(%{}, fn
-        {:ok, {:ok, %{node_id: node_id} = state}}, acc ->
-          Map.put(acc, node_id, node_summary(state))
-
-        _, acc ->
-          acc
-      end)
+    {active_nodes, _silent} = node_states()
 
     %Model{
       active_nodes: active_nodes,
       current_node: nil,
       values: nil
     }
+  end
+
+  @doc """
+  The nodes the client has, by node id, and the ids of those that did not
+  answer in time, e.g. in a handshake.
+  """
+  @spec node_states() :: {%{node_id => map()}, [node_id]} when node_id: {charlist(), integer()}
+  def node_states do
+    {answered, silent} =
+      Registry.select(SecantClient.Registry.NodeStatem, [
+        {{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}
+      ])
+      |> Task.async_stream(
+        fn {id, pid} ->
+          try do
+            case :gen_statem.call(pid, :get_state, @initial_state_timeout) do
+              {:ok, _state} = ok -> ok
+              _ -> :error
+            end
+          catch
+            :exit, {:timeout, _call} -> {:silent, id}
+            # gone meanwhile
+            :exit, _ -> :error
+          end
+        end,
+        max_concurrency: @state_concurrency,
+        timeout: @initial_state_timeout + 200,
+        on_timeout: :kill_task,
+        zip_input_on_exit: true,
+        ordered: false
+      )
+      |> Enum.reduce({%{}, []}, fn
+        {:ok, {:ok, %{node_id: node_id} = state}}, {answered, silent} ->
+          {Map.put(answered, node_id, node_summary(state)), silent}
+
+        {:ok, {:silent, id}}, {answered, silent} ->
+          {answered, [id | silent]}
+
+        {:exit, {{id, _pid}, :timeout}}, {answered, silent} ->
+          {answered, [id | silent]}
+
+        _, acc ->
+          acc
+      end)
+
+    {answered, silent}
   end
 
   @node_summary_keys [

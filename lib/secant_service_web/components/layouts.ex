@@ -256,7 +256,7 @@ defmodule SecantServiceWeb.Layouts do
     <div class="flex items-center" role="group" aria-label="Colour theme">
       <button
         type="button"
-        class="flex cursor-pointer items-center justify-center rounded-md p-1.5 text-spine-muted transition-colors hover:text-white max-md:hidden [html:not([data-theme])_&]:bg-white/15 [html:not([data-theme])_&]:text-white"
+        class="flex cursor-pointer items-center justify-center rounded-md p-1.5 text-spine-muted transition-colors hover:text-white [html:not([data-theme])_&]:bg-white/15 [html:not([data-theme])_&]:text-white"
         phx-click={JS.dispatch("phx:set-theme")}
         data-phx-theme="system"
         aria-label="System theme"

@@ -14,6 +14,7 @@ defmodule SecantServiceWeb.PulseLive do
   alias SecantService.Topics
 
   @refresh_after_ms 300
+  @ask_again_after_ms 1_000
   @listed 4
 
   @impl true
@@ -26,13 +27,23 @@ defmodule SecantServiceWeb.PulseLive do
     end
 
     # nodes that do not answer hold up nothing but this
-    {:ok, assign(socket, pulse: nil, refresh: connected?(socket) && refresh_in(0)), layout: false}
+    {:ok, assign(socket, pulse: nil, known: %{}, refresh: connected?(socket) && refresh_in(0)),
+     layout: false}
   end
 
   @impl true
   def handle_info(:refresh, socket) do
-    states = Map.values(Model.get_initial_model().active_nodes)
-    {:noreply, assign(socket, pulse: pulse(states), refresh: nil)}
+    {states, silent} = Model.node_states()
+    known = Map.merge(socket.assigns.known, states)
+
+    # a node that does not answer is there, but nothing says that it is fine
+    waiting = Map.new(silent, &{&1, Map.put(known[&1] || unknown(&1), :state, :connecting)})
+    states = Map.merge(states, waiting)
+
+    # nothing announces that it answers again
+    refresh = if silent != [], do: refresh_in(@ask_again_after_ms)
+
+    {:noreply, assign(socket, pulse: pulse(Map.values(states)), known: states, refresh: refresh)}
   end
 
   # any other message says that something changed
@@ -40,6 +51,17 @@ defmodule SecantServiceWeb.PulseLive do
     do: {:noreply, assign(socket, :refresh, refresh_in(@refresh_after_ms))}
 
   def handle_info(_change, socket), do: {:noreply, socket}
+
+  defp unknown(node_id) do
+    %{
+      node_id: node_id,
+      pubsub_topic: Topics.node_address(node_id),
+      equipment_id: nil,
+      state: :connecting,
+      active: true,
+      disconnected_at: nil
+    }
+  end
 
   defp refresh_in(ms), do: Process.send_after(self(), :refresh, ms)
 
@@ -100,12 +122,11 @@ defmodule SecantServiceWeb.PulseLive do
       <.link
         :if={@pulse}
         href={~p"/dashboard?#{address(@pulse.nodes)}"}
-        role="status"
         aria-label={"All equipment: " <> describe(@pulse)}
         class="flex items-center gap-2 rounded-xl bg-spine px-2.5 py-1.5 text-spine-content shadow-lg md:w-full md:flex-col md:gap-1.5 md:bg-white/8 md:px-1 md:py-2 md:text-center md:shadow-none"
       >
         <span class={["size-2.5 shrink-0 rounded-full", dot(@pulse.level)]}></span>
-        <span class="sc-pulse-text flex flex-col text-xs leading-tight">
+        <span role="status" class="sc-pulse-text flex flex-col text-xs leading-tight">
           <span class="font-semibold">{@pulse.title}</span>
           <span class="text-[11px] text-spine-muted">{@pulse.text}</span>
         </span>

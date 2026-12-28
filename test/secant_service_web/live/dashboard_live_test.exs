@@ -126,6 +126,45 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute has_element?(view, "#grid-folded")
   end
 
+  test "a folded module shows while its status is an alarm or cannot be read",
+       %{conn: conn, node_id: node_id, path: path} do
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(@desc_a)
+      |> put_in([:modules, :press, :visibility], "expert")
+
+    state = connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    view = open_dashboard(conn, path <> "&module=temp")
+    folded? = fn -> has_element?(view, "#card-press.sc-adv") end
+
+    send_value_update(node_id, "press", "status", [[100, "ok"], %{t: 1_700_000_300.0}])
+    eventually(fn -> has_element?(view, "#card-press[data-status=idle]") end)
+    assert folded?.()
+
+    broadcast(
+      "value_update:" <> topic(node_id),
+      {:error_update, "press", "status", ["CommunicationFailed", "no answer", %{}]}
+    )
+
+    eventually(fn -> has_element?(view, "#card-press[data-status=error]") end)
+    refute folded?.()
+    refute has_element?(view, "#rail-press.sc-adv")
+    assert has_element?(view, "#status-summary", "1 error")
+
+    send_value_update(node_id, "press", "status", [[400, "leak"], %{t: 1_700_000_400.0}])
+    eventually(fn -> has_element?(view, "#status-summary", "1 error") end)
+
+    # an alarm stays in view when the connection is lost
+    disconnect_node(state)
+    eventually(fn -> has_element?(view, "#card-press[data-stale=true]") end)
+    refute folded?.()
+
+    update_node(state)
+    send_value_update(node_id, "press", "status", [[100, "ok"], %{t: 1_700_000_500.0}])
+    eventually(folded?)
+  end
+
   test "follows a reconnect with a changed description and keeps receiving live values",
        %{conn: conn, node_id: node_id, path: path} do
     old = connect_and_wait(node_id, @desc_a)

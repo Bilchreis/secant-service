@@ -90,5 +90,5 @@ Hovering or focusing a live dashboard value (`:hero`, `:row`, `:target`) or modu
 - **THEN** it shows no extra inline relative-age line by default while still exposing age, absolute timestamp, and `e` (if present) on hover or focus
 
 #### Scenario: Developer mode reveals inline details
-- **WHEN** `data-advanced` is present on the document root (`<html>`)
+- **WHEN** the document root (`<html>`) has `data-advanced="on"`
 - **THEN** inline absolute timestamp and `e` qualifier details become visible without requiring a server round trip

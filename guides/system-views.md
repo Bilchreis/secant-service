@@ -972,4 +972,5 @@ costs nothing without it. `sc-plain` is the reverse. Never put a control that
 is needed to operate the system behind it. The [design guide](design.md) has
 the other classes a view can use, e.g. `sc-label` for the heading of a group.
 The cell with a stop button, in a table that may scroll sideways, gets `sv-keep`:
-it stays in view.
+it stays in view at the right, except on phones, where it would cover the
+table.

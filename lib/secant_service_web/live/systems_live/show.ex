@@ -1818,6 +1818,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp accepted_text(_target, _value, _sys), do: "ok"
 
+  defp node_name(node, address),
+    do:
+      SecantService.NodeGroups.display_name(%{equipment_id: node.equipment_id, address: address})
+
   defp starter do
     Application.get_env(:secant_service, :system_view_task_starter, fn fun ->
       Task.Supervisor.start_child(SecantService.TaskSupervisor, fun)
@@ -1890,6 +1894,15 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 <.system_icon nodes={nodes(@distributed, DistributedSystems.root(@assembled))} />
                 All nodes of {DistributedSystems.root(@assembled)}
               </.link>
+              <%!-- several nodes can have a system of this name --%>
+              <span
+                :if={!@distributed?}
+                id="system-node"
+                class="sc-plain sc-chip min-w-0 truncate"
+                title="The node this system is on"
+              >
+                {node_name(@node, @address)}
+              </span>
               <span
                 :if={!@distributed?}
                 class="sc-adv min-w-0 truncate font-mono text-xs text-muted"

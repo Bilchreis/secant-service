@@ -16,8 +16,9 @@ defmodule SecantServiceWeb.ValueFormatTest do
           {0.99999, "1.0"},
           {3.0, "3.0"},
           {0.0, "0.0"},
-          {1.23456e-7, "1.23e-7"},
-          {12.34 * 100_000, "1.23e+6"},
+          {1.23456e-7, "1.2346e-7"},
+          {12.34 * 100_000, "1.234e+6"},
+          {101_325.0, "1.0133e+5"},
           {123_456_789, "123456789"},
           {nil, "—"}
         ],
@@ -29,6 +30,38 @@ defmodule SecantServiceWeb.ValueFormatTest do
     assert ValueFormat.reading(9.977031, %{"fmtstr" => "%.5f"}) == "9.97703"
     assert ValueFormat.reading(9.977031, %{"fmtstr" => "%.6g"}) == "9.977"
     assert ValueFormat.reading(9.977031, %{"fmtstr" => "%s; %d"}) == "9.977"
+  end
+
+  test "reading/2 of a number too large for the node's format" do
+    assert ValueFormat.reading(1.0e300, %{"fmtstr" => "%.2f"}) == "1.0e+300"
+    assert ValueFormat.reading(123_456.78, %{"fmtstr" => "%.1f"}) == "123456.8"
+    assert ValueFormat.reading(0.0, %{"fmtstr" => "%.2f"}) == "0.00"
+  end
+
+  test "number/1 has all digits, but not the noise of a 32 bit float" do
+    for {value, shown} <- [
+          {123_456.78, "123456.78"},
+          {101_325.0, "101325.0"},
+          {9.977031230926514, "9.977031"},
+          {0.10000000149011612, "0.1"},
+          {0.0012345678, "0.001234568"},
+          {1.234567e-5, "1.234567e-5"},
+          {1.0e-4, "1.0e-4"},
+          {2.0e15, "2.0e+15"},
+          {-0.5, "-0.5"},
+          {0.0, "0.0"}
+        ],
+        do: assert(ValueFormat.number(value) == shown)
+
+    assert ValueFormat.limits(%{"type" => "double", "max" => 123_456.78}) == "≤ 123456.78"
+  end
+
+  test "exact_title/3 is what the text on screen leaves out" do
+    kelvin = %{"type" => "double", "unit" => "K"}
+    assert ValueFormat.exact_title(9.977031, kelvin, "9.977 K") == "9.977031 K"
+    assert ValueFormat.exact_title(9.9, kelvin, "9.9 K") == nil
+    assert ValueFormat.exact_title(nil, kelvin, "—") == nil
+    assert ValueFormat.exact_title("text", %{"type" => "string"}, "text") == nil
   end
 
   describe "short/3" do

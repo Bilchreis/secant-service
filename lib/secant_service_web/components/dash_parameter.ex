@@ -30,7 +30,7 @@ defmodule SecantServiceWeb.Components.DashParameter do
     <div
       class={[
         "border-t border-line py-2.5 first:border-t-0",
-        (Visibility.advanced?(@parameter) or @parameter.name == "status") && "sc-adv"
+        Visibility.advanced?(@parameter) && "sc-adv"
       ]}
       id={"param-row:" <> @id}
     >

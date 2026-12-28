@@ -26,16 +26,13 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
       <% @value == nil -> %>
         <span class="text-muted italic">waiting for data…</span>
       <% @type in ["double", "int", "scaled"] -> %>
-        <span
-          title={ValueFormat.short(@value, @datainfo, :exact)}
-          class={[
-            "tabular-nums",
-            if(@size == :lg,
-              do: "text-[2.125rem] leading-tight font-semibold tracking-tight",
-              else: "text-base font-semibold"
-            )
-          ]}
-        >
+        <span class={[
+          "tabular-nums",
+          if(@size == :lg,
+            do: "text-[2.125rem] leading-tight font-semibold tracking-tight",
+            else: "text-base font-semibold"
+          )
+        ]}>
           {ValueFormat.reading(@value, @datainfo)}<span
             :if={@unit != ""}
             class="ml-1.5 text-sm font-normal text-muted"
@@ -60,10 +57,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
       <% @type == "string" -> %>
         <span class="block max-h-32 overflow-y-auto font-mono text-xs break-words whitespace-pre-wrap">{@value}</span>
       <% true -> %>
-        <span
-          class="font-mono text-xs break-words"
-          title={ValueFormat.short(@value, @datainfo, :exact)}
-        >{ValueFormat.short(@value, @datainfo)}</span>
+        <span class="font-mono text-xs break-words">{ValueFormat.short(@value, @datainfo)}</span>
     <% end %>
     """
   end

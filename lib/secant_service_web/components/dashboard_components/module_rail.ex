@@ -70,6 +70,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
             const rail = this.el.closest("aside");
             const input = this.el.querySelector("input");
             const none = this.el.querySelector("[role=status]");
+            const advanced = () => document.documentElement.dataset.advanced === "on";
             // through LiveView, so that an update of the list keeps it
             const show = (el, shown) => {
               if (shown !== el.hidden) return;
@@ -77,6 +78,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
               else this.js().setAttribute(el, "hidden", "");
             };
             input.addEventListener("input", () => {
+              this.filter();
+            });
+            this.filter = () => {
               const words = input.value.toLowerCase().replaceAll("_", " ").trim();
               let found = false;
               for (const group of rail.querySelectorAll("[data-module-group]")) {
@@ -84,17 +88,35 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
                 for (const module of group.querySelectorAll("[data-module-label]")) {
                   const shown = module.dataset.moduleLabel.includes(words);
                   show(module, shown);
-                  any ||= shown;
+                  // folded ones are found with the advanced details only
+                  any ||= shown && (advanced() || !module.classList.contains("sc-adv"));
                 }
                 show(group, any);
                 found ||= any;
               }
               none.hidden = found;
-            });
+            };
+            // the rows of the next node can be the same elements
+            this.clear = () =>
+              rail
+                .querySelectorAll("[data-module-group], [data-module-label]")
+                .forEach((el) => show(el, true));
+            window.addEventListener("secant:view-choice", this.filter);
+          },
+          destroyed() {
+            window.removeEventListener("secant:view-choice", this.filter);
+            this.clear();
           }
         }
       </script>
-      <div :for={{label, modules} <- @groups} data-module-group class="mt-2">
+      <div
+        :for={{label, modules} <- @groups}
+        data-module-group
+        class={[
+          "mt-2 [&[hidden]]:hidden",
+          Enum.all?(modules, &MapSet.member?(@folded, &1.name)) && "sc-adv"
+        ]}
+      >
         <div :if={label} class="break-after-avoid px-1.5 pb-1 text-xs text-muted">{label}</div>
         <button
           :for={module <- modules}
