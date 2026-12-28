@@ -21,9 +21,9 @@
 /* ---------------------------------------------------------------------------
    The secant look: an instrument panel. See guides/design.md.
 
-   A petrol spine that never moves, calm blue-grey surfaces with white panels
-   on them, HZB blue (#00589c) as the one accent, and colour otherwise only
-   for a status. A clear dark outline says what is one widget.
+   A dark spine that never moves, calm surfaces with panels on them, HZB blue
+   (#00589c) as the one accent, and colour otherwise only for a status. Petrol
+   and blue-grey in the light theme, neutral greys in the dark one. A clear dark outline says what is one widget.
    Fonts are vendored in priv/static/fonts (SIL OFL 1.1) so the UI works on
    beamline networks without internet access.
    --------------------------------------------------------------------------- */
@@ -77,18 +77,18 @@
   default: false;
   prefersdark: true;
   color-scheme: "dark";
-  --color-base-100: #11212c;
-  --color-base-200: #0a161f;
-  --color-base-300: #1c3240;
-  --color-base-content: #e4edf2;
-  --color-primary: #0d76bb;
+  --color-base-100: #161617;
+  --color-base-200: #0e0e0f;
+  --color-base-300: #1f1f21;
+  --color-base-content: #ededed;
+  --color-primary: #0078c8;
   --color-primary-content: #ffffff;
-  --color-secondary: #0b4a73;
+  --color-secondary: #00589c;
   --color-secondary-content: #ffffff;
   --color-accent: #009ee0;
   --color-accent-content: #001a2b;
-  --color-neutral: #223a49;
-  --color-neutral-content: #e4edf2;
+  --color-neutral: #2a2a2d;
+  --color-neutral-content: #ededed;
   --color-info: oklch(72% 0.11 240);
   --color-info-content: #0b1320;
   --color-success: #4cc38a;
@@ -194,45 +194,45 @@
 }
 
 [data-theme="dark"] {
-  --sc-line: #274050;
-  --sc-edge: #8fa3b0;
+  --sc-line: #333336;
+  --sc-edge: #a3a3a8;
   --sc-logo-light: #009ee0;
   --sc-logo-deep: #0078c8;
   --sc-logo-line: #ededed;
-  --sc-muted: #9db2bf;
-  --sc-ink: #62c4f2;
+  --sc-muted: #a3a3a8;
+  --sc-ink: #4cb8ec;
   --sc-st-idle: #4cc38a;
   --sc-st-idle-fill: #4cc38a;
   --sc-st-warn: #f28f55;
   --sc-st-busy: #e8b545;
   --sc-st-busy-fill: #e8b545;
   --sc-st-error: #f26d7d;
-  --sc-st-off: #8397a3;
-  --sc-spine: #050f16;
-  --sc-spine-content: #eaf3f8;
-  --sc-spine-muted: #9dbccd;
+  --sc-st-off: #8a8a90;
+  --sc-spine: #161617;
+  --sc-spine-content: #ededed;
+  --sc-spine-muted: #a3a3a8;
   --sc-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
 }
 
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --sc-line: #274050;
-    --sc-edge: #8fa3b0;
+    --sc-line: #333336;
+    --sc-edge: #a3a3a8;
     --sc-logo-light: #009ee0;
     --sc-logo-deep: #0078c8;
     --sc-logo-line: #ededed;
-    --sc-muted: #9db2bf;
-    --sc-ink: #62c4f2;
+    --sc-muted: #a3a3a8;
+    --sc-ink: #4cb8ec;
     --sc-st-idle: #4cc38a;
     --sc-st-idle-fill: #4cc38a;
     --sc-st-warn: #f28f55;
     --sc-st-busy: #e8b545;
     --sc-st-busy-fill: #e8b545;
     --sc-st-error: #f26d7d;
-    --sc-st-off: #8397a3;
-    --sc-spine: #050f16;
-    --sc-spine-content: #eaf3f8;
-    --sc-spine-muted: #9dbccd;
+    --sc-st-off: #8a8a90;
+    --sc-spine: #161617;
+    --sc-spine-content: #ededed;
+    --sc-spine-muted: #a3a3a8;
     --sc-shadow: 0 1px 2px rgb(0 0 0 / 0.3);
   }
 }
