@@ -12,7 +12,8 @@ defmodule SecantServiceWeb.Systems.Build do
        errors, names the service or a dependency owns (*foreign* names, see
        `foreign?/1`) and names defined in two files, before anything is
        compiled;
-    3. compile with `Kernel.ParallelCompiler`, keeping each module's bytecode
+    3. compile with `Kernel.ParallelCompiler`, a file after those it refers to
+       (see `SecantServiceWeb.Systems.CompileOrder`), keeping each module's bytecode
        (with the compiler options `:ignore_module_conflict` and `:debug_info`
        set for the compile);
     4. refuse foreign names again, now those the compiler produced, and
@@ -31,6 +32,7 @@ defmodule SecantServiceWeb.Systems.Build do
   alias Phoenix.HTML.Safe
   alias SecantService.PlotDB.ArrayPlot
   alias SecantService.PlotDB.LinesPlot
+  alias SecantServiceWeb.Systems.CompileOrder
 
   @type diagnostic :: %{
           severity: :error | :warning,
@@ -60,9 +62,10 @@ defmodule SecantServiceWeb.Systems.Build do
   @spec load(Path.t(), ([module()] -> any())) :: {:ok, t()} | {:error, [diagnostic()]}
   def load(dir, report \\ fn _names -> :ok end) do
     with {:ok, files} <- scan(dir),
-         {:ok, names} <- parse(dir, files),
+         {:ok, sources} <- parse(dir, files),
+         names = Enum.flat_map(sources, &elem(&1, 2)),
          _ = report.(names),
-         {:ok, modules, warnings} <- compile(dir, files, report),
+         {:ok, modules, warnings} <- compile(dir, groups(dir, sources, names), report),
          :ok <- check_foreign_compiled(modules),
          :ok <- check_stale_calls(modules),
          definitions = definitions(modules),
@@ -87,7 +90,7 @@ defmodule SecantServiceWeb.Systems.Build do
     parsed = Enum.map(files, &parse_file(dir, &1))
 
     case for {:error, diagnostic} <- parsed, do: diagnostic do
-      [] -> check_names(for {:ok, file, names} <- parsed, do: {file, names})
+      [] -> check_names(for {:ok, file, ast, names} <- parsed, do: {file, ast, names})
       errors -> {:error, errors}
     end
   end
@@ -100,7 +103,7 @@ defmodule SecantServiceWeb.Systems.Build do
 
     case Code.string_to_quoted(File.read!(file), file: relative, columns: true) do
       {:ok, ast} ->
-        {:ok, relative, defined_names(ast, nil)}
+        {:ok, relative, ast, defined_names(ast, nil)}
 
       {:error, {meta, message, token}} ->
         {:error, error(syntax_message(message) <> token, relative, {meta[:line], meta[:column]})}
@@ -149,7 +152,9 @@ defmodule SecantServiceWeb.Systems.Build do
 
   defp module_name(_ast, _parent), do: nil
 
-  defp check_names(files) do
+  defp check_names(sources) do
+    files = for {file, _ast, names} <- sources, do: {file, names}
+
     foreign =
       for {file, names} <- files, name <- names, foreign?(name) do
         error("#{inspect(name)} is a module of the service or a dependency", file)
@@ -166,7 +171,7 @@ defmodule SecantServiceWeb.Systems.Build do
       end)
 
     case foreign ++ duplicate do
-      [] -> {:ok, Enum.flat_map(files, &elem(&1, 1))}
+      [] -> {:ok, sources}
       errors -> {:error, errors}
     end
   end
@@ -199,9 +204,18 @@ defmodule SecantServiceWeb.Systems.Build do
   def put_compiler_options(options),
     do: Enum.each(options, fn {key, value} -> Code.put_compiler_option(key, value) end)
 
-  defp compile(_dir, [], _report), do: {:ok, %{}, []}
+  # With none of the modules loaded, as on the first load, the compiler finds
+  # the order itself.
+  defp groups(dir, sources, names) do
+    groups =
+      if Enum.any?(names, &:code.is_loaded/1),
+        do: CompileOrder.groups(sources),
+        else: [Enum.map(sources, &elem(&1, 0))]
 
-  defp compile(dir, files, report) do
+    for group <- groups, group != [], do: Enum.map(group, &Path.join(dir, &1))
+  end
+
+  defp compile(dir, groups, report) do
     previous = compiler_options()
     put_compiler_options(@compile_options)
     parent = self()
@@ -214,7 +228,7 @@ defmodule SecantServiceWeb.Systems.Build do
 
     result =
       try do
-        Kernel.ParallelCompiler.compile(files, return_diagnostics: true, each_module: each_module)
+        compile_groups(groups, each_module)
       after
         put_compiler_options(previous)
       end
@@ -222,15 +236,28 @@ defmodule SecantServiceWeb.Systems.Build do
     compiled = collect_compiled(key, %{})
 
     case result do
-      {:ok, _modules, warnings} ->
-        {:ok, compiled, warnings |> all_diagnostics() |> Enum.map(&diagnostic(&1, dir))}
+      {:ok, warnings} ->
+        {:ok, compiled, Enum.map(warnings, &diagnostic(&1, dir))}
 
-      {:error, errors, _warnings} ->
+      {:error, errors} ->
         {:error,
          errors
          |> Enum.reject(&String.contains?(&1.message, "(errors have been logged)"))
          |> Enum.map(&diagnostic(&1, dir))}
     end
+  end
+
+  # stops at the first group with an error
+  defp compile_groups(groups, each_module) do
+    Enum.reduce_while(groups, {:ok, []}, fn files, {:ok, warnings} ->
+      case Kernel.ParallelCompiler.compile(files,
+             return_diagnostics: true,
+             each_module: each_module
+           ) do
+        {:ok, _modules, more} -> {:cont, {:ok, warnings ++ all_diagnostics(more)}}
+        {:error, errors, _warnings} -> {:halt, {:error, errors}}
+      end
+    end)
   end
 
   defp collect_compiled(key, acc) do
