@@ -618,6 +618,12 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     assert_push_event(view, "extend-chart-" <> ^id, %{seriesUpdates: [_ | _]})
 
+    # not while the table is there instead
+    view |> element(~s([id="#{id}-tab-table"])) |> render_click()
+    send(view.pid, {:plot_data, [{"temp", "value", [[3.0, %{t: System.os_time(:second)}]]}]})
+    render(view)
+    refute_push_event(view, "extend-chart-" <> id, _, 50)
+
     assert_push_event(view, "gap-chart-" <> ^id, %{
       kind: "open",
       ms: 1_700_000_003_000,

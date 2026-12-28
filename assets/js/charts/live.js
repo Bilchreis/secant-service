@@ -211,8 +211,9 @@ export const Live = {
 
     // Slide the x-axis window with no new data, too — this is what makes a
     // live chart visibly advance with wall-clock time while idle. A long range
-    // takes several ticks to move by a pixel: until then there is nothing to draw.
-    if (!this._dataDirty && !movedAPixel(this._slid, range, this._chart.getWidth())) return;
+    // takes several ticks to move by a pixel: until then there is nothing to
+    // draw (with the slider open, a pixel can be a much shorter time).
+    if (!this._dataDirty && !this._sliderOpen && !movedAPixel(this._slid, range, this._chart.getWidth())) return;
     this._slid = range;
     const patch = {};
     if (range.xMin !== null) patch.xAxis = this._xAxisPatch({ min: range.xMin, max: range.xMax });

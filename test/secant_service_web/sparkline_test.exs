@@ -3,19 +3,36 @@ defmodule SecantServiceWeb.SparklineTest do
 
   alias SecantServiceWeb.Components.Sparkline
 
-  test "few readings pass through unchanged" do
-    points = for i <- 1..50, do: {i * 1000, i * 1.0}
-    assert Sparkline.thin(points, 120) == points
+  defp trend(params) do
+    socket = %Phoenix.LiveView.Socket{
+      assigns: %{__changed__: %{}, at: nil, loading: true, params: params, client_ready: false}
+    }
+
+    fn update ->
+      {:ok, socket} = Sparkline.update(%{loaded: update}, socket)
+      socket.assigns
+    end
   end
 
-  test "dense history is reduced to min/max per bucket and keeps spikes" do
-    points = for i <- 0..5_999, do: {i * 100, if(i == 3_000, do: 9.0, else: 1.0)}
-    thinned = Sparkline.thin(points, 120)
+  test "a live trend takes what the page loaded, the last reading included" do
+    loaded = trend([{"value", %{id: 1, name: "value"}}, {"target", %{id: 2, name: "target"}}])
+    wanted = [%{id: 1, held: false}, %{id: 2, held: true}]
+    points = for i <- 1..360, do: [i, rem(i, 3)]
 
-    assert length(thinned) <= 240
-    assert {300_000, 9.0} in thinned
-    # still in time order
-    assert thinned == Enum.sort_by(thinned, &elem(&1, 0))
+    assert %{loading: false, history: %{"value" => ^points, "target" => []}} =
+             loaded.({wanted, %{1 => points}})
+
+    # a failed load: a trend of the readings that come from now on
+    assert %{loading: false, history: history} = loaded.({wanted, nil})
+    assert history == %{}
+  end
+
+  test "a live trend ignores what was loaded for other parameters" do
+    loaded = trend([{"value", %{id: 1, name: "value"}}])
+    assignments = loaded.({[%{id: 7, held: false}], %{7 => [[1, 2.0]]}})
+
+    assert assignments.loading
+    refute is_map_key(assignments, :history)
   end
 
   test "limits come from datainfo; placeholder bounds are dropped" do

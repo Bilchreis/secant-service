@@ -14,8 +14,10 @@ const SPARK_WINDOW_MS = 10 * 60 * 1000;
 const SPARK_MAX_POINTS = 2000;
 
 const SparkDriver = createTickDriver(3000, (h) => {
-  // new readings have just moved it along
-  if (Date.now() - h._drawnAt < 2000) return;
+  // new readings have moved it along since the last tick
+  const moved = h._moved;
+  h._moved = false;
+  if (moved) return;
   if (!document.hidden && h._visible && !h.stretch) h.draw();
 });
 
@@ -93,7 +95,6 @@ export const Sparkline = {
     this.series = { value: [], target: [] };
     this.skew = 0; // node clock minus browser clock, from the newest readings
     this._visible = true;
-    this._drawnAt = 0;
     this.unit = this.el.dataset.unit || "";
     this.label = this.el.dataset.label || "value"; // the parameter's name
     const lim = (k) => (this.el.dataset[k] === undefined || this.el.dataset[k] === "" ? null : Number(this.el.dataset[k]));
@@ -160,6 +161,7 @@ export const Sparkline = {
     if (this._frame) return;
     this._frame = requestAnimationFrame(() => {
       this._frame = null;
+      this._moved = true;
       if (this._visible) this.draw();
     });
   },
@@ -269,7 +271,6 @@ export const Sparkline = {
   },
 
   draw() {
-    this._drawnAt = Date.now();
     const now = this.end !== null ? this.end : Date.now() + this.skew;
     const cutoff = now - SPARK_WINDOW_MS;
     ["value", "target"].forEach((s) => {

@@ -27,13 +27,10 @@ defmodule SecantServiceWeb.Components.Sparkline do
   """
   use Phoenix.LiveComponent
 
-  alias SecantService.PlotDB.Thinning
   alias SecantServiceWeb.LiveTrends
   alias SecantServiceWeb.ValueFormat
 
   @window_ms 10 * 60 * 1000
-  # history is reduced to the min and max of this many time buckets
-  @buckets 120
 
   @doc "The length of time that a trend shows, in ms."
   def window_ms, do: @window_ms
@@ -148,12 +145,14 @@ defmodule SecantServiceWeb.Components.Sparkline do
   # the browser draws `end` until it hears of a newer time
   defp take(socket, %{from: from, to: to, points: points}) do
     %{params: params, at: at} = socket.assigns
-    lines = Map.new(params, fn {series, param} -> {series, points[param.id] || []} end)
     held = for {series, param} <- params, held?(series, param), do: series
 
     socket
     |> assign(:stretch, {from, to})
-    |> assign(:history, Map.merge(lines, %{from: from, to: to, end: at, held: held}))
+    |> assign(
+      :history,
+      Map.merge(lines(params, points), %{from: from, to: to, end: at, held: held})
+    )
     |> maybe_push_history()
   end
 
@@ -199,25 +198,10 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp number(v) when is_number(v), do: v
   defp number(_), do: nil
 
-  # the lines of a live trend, from the points the page loaded
+  # the lines of a trend, from the points the page loaded
   defp lines(params, points) do
-    Map.new(params, fn {series, param} ->
-      line =
-        points
-        |> Map.get(param.id, [])
-        |> Enum.map(&List.to_tuple/1)
-        |> thin(@buckets)
-        |> Enum.map(&Tuple.to_list/1)
-
-      {series, line}
-    end)
+    Map.new(params, fn {series, param} -> {series, points[param.id] || []} end)
   end
-
-  @doc """
-  Reduces readings to the min and max of `buckets` equal-count chunks, in time
-  order, so a short spike survives. Fewer readings pass through unchanged.
-  """
-  def thin(points, buckets), do: Thinning.minmax(points, buckets)
 
   defp loaded(socket, history),
     do: socket |> assign(history: history, loading: false) |> maybe_push_history()
