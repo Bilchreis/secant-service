@@ -306,6 +306,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
                 datainfo={@arg_datainfo}
                 modal_form={@arg_form}
                 path={@arg_path}
+                name="Argument"
                 parameter_id={"cmd-" <> to_string(@command.id)}
                 location={@location}
               />
@@ -316,6 +317,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
                 datainfo={@arg_datainfo}
                 modal_form={@arg_form}
                 path={@arg_path}
+                name="Argument"
                 parameter_id={"cmd-" <> to_string(@command.id)}
                 location={@location}
               />

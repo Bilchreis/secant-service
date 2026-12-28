@@ -96,8 +96,10 @@ Object.assign(Hooks, systemPageHooks);
 // The buttons drawn in a system's picture take the space bar as real ones do;
 // Enter they send to the server themselves (`sv_svg_state`).
 document.addEventListener("keydown", (e) => {
-  if (e.key !== " " || e.repeat || !e.target.matches?.("svg [role=button]")) return;
-  e.preventDefault();
+  if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  if (!e.target.matches?.("svg [role=button]")) return;
+  e.preventDefault(); // the page must not scroll, also while the key is held
+  if (e.repeat) return;
   e.target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
 });
 

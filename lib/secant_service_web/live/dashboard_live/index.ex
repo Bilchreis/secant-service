@@ -100,7 +100,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
       |> assign(:status_map, %{})
-      |> assign(:flash_timer, nil)
+      |> assign(:flash_timers, %{})
       |> assign(:scanning, nil)
       |> assign(:connect_error, nil)
       |> assign(:connecting, nil)
@@ -518,7 +518,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
          "Could not connect to #{pubsub_topic}. Check host, port and that the node is running."
        )}
     else
-      {:noreply, put_timed_flash(socket, :error, "Connection to node '#{pubsub_topic}' failed.")}
+      message = "Connection to node '#{pubsub_topic}' failed."
+
+      # it must not take the place of an error that stays
+      if lasting_error(socket),
+        do: {:noreply, socket},
+        else: {:noreply, put_timed_flash(socket, :error, message)}
     end
   end
 
@@ -535,7 +540,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       if socket.assigns.connecting == pubsub_topic do
         socket
         |> assign(show_connect_modal: false, connecting: nil, connect_ref: nil)
-        |> push_patch(to: ~p"/dashboard?node=#{pubsub_topic}")
+        |> patch(~p"/dashboard?node=#{pubsub_topic}")
       else
         put_timed_flash(socket, :info, "New node '#{pubsub_topic}' discovered.")
       end
@@ -551,8 +556,13 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign(socket, :plot_param, plot_param)}
   end
 
-  # CommandDisplay reports how a command ended (done, error, not sent)
+  # CommandDisplay reports how a command ended (done, error, not sent). An
+  # error stays until it is closed: whoever sent it may be looking elsewhere.
   @impl true
+  def handle_info({:put_flash, [:error, message]}, socket) do
+    {:noreply, put_lasting_error(socket, message)}
+  end
+
   def handle_info({:put_flash, [type, message]}, socket) do
     {:noreply, put_timed_flash(socket, type, message)}
   end
@@ -584,9 +594,10 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   def handle_info({:connect_timeout, _ref}, socket), do: {:noreply, socket}
 
-  # an error stays until it is closed: a failed command may have been missed
-  def handle_info(:clear_flash, socket) do
-    {:noreply, socket |> assign(:flash_timer, nil) |> clear_flash(:info)}
+  def handle_info({:clear_flash, type, ref}, socket) do
+    if socket.assigns.flash_timers[type] == ref,
+      do: {:noreply, socket |> update(:flash_timers, &Map.delete(&1, type)) |> clear_flash(type)},
+      else: {:noreply, socket}
   end
 
   # The system definitions directory was loaded again: a node with systems
@@ -769,7 +780,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     # A patch, not a navigate: handle_params switches the node, and the page
     # state that is not per node (the hidden groups) survives the switch.
-    {:noreply, push_patch(socket, to: ~p"/dashboard?node=#{new_pubsub_topic}")}
+    {:noreply, patch(socket, ~p"/dashboard?node=#{new_pubsub_topic}")}
   end
 
   @impl true
@@ -778,7 +789,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       %{host: host, port: port} ->
         {:noreply,
          socket
-         |> push_patch(to: ~p"/dashboard?node=#{"#{host}:#{port}"}&module=#{module}")
+         |> patch(~p"/dashboard?node=#{"#{host}:#{port}"}&module=#{module}")
          |> push_event("reveal-panel", %{id: "inspector"})}
 
       _ ->
@@ -921,8 +932,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         else: NodeGroups.primary(group, nil).node_id
 
     if next,
-      do: push_patch(socket, to: ~p"/dashboard?node=#{Topics.node_address(next)}"),
-      else: socket |> clear_node() |> push_patch(to: ~p"/dashboard")
+      do: patch(socket, ~p"/dashboard?node=#{Topics.node_address(next)}"),
+      else: socket |> clear_node() |> patch(~p"/dashboard")
   end
 
   defp clear_node(socket) do
@@ -942,7 +953,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     if socket.assigns.show_connect_modal or socket.assigns.active_nodes == %{},
       do: assign(socket, :connect_error, message),
-      else: put_timed_flash(socket, :error, message)
+      else: put_lasting_error(socket, message)
   end
 
   defp pubsubtopic_to_node_id(pubsub_topic) do
@@ -1108,14 +1119,32 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     )
   end
 
-  defp put_timed_flash(socket, :error, message), do: put_flash(socket, :error, message)
-
   defp put_timed_flash(socket, type, message) do
-    if ref = socket.assigns.flash_timer, do: Process.cancel_timer(ref)
-    ref = Process.send_after(self(), :clear_flash, 5000)
+    ref = make_ref()
+    Process.send_after(self(), {:clear_flash, type, ref}, 5000)
 
     socket
-    |> assign(:flash_timer, ref)
+    |> update(:flash_timers, &Map.put(&1, type, ref))
     |> put_flash(type, message)
+  end
+
+  defp put_lasting_error(socket, message) do
+    socket
+    |> update(:flash_timers, &Map.delete(&1, :error))
+    |> put_flash(:error, message)
+  end
+
+  defp lasting_error(%{assigns: %{flash: flash, flash_timers: timers}}),
+    do: if(not is_map_key(timers, :error), do: Phoenix.Flash.get(flash, :error))
+
+  # a patch clears the flash: an error that stays is put there again
+  defp patch(socket, to) do
+    socket =
+      case lasting_error(socket) do
+        nil -> socket
+        message -> put_flash(socket, :error, message)
+      end
+
+    push_patch(socket, to: to)
   end
 end

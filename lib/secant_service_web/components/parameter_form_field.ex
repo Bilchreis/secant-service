@@ -13,6 +13,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
+  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -27,6 +28,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
           depth={@depth}
           max_depth={@max_depth}
           path={@path}
+          name={@name}
           parameter_id={@parameter_id}
         />
       <% "tuple" -> %>
@@ -37,6 +39,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
           depth={@depth}
           max_depth={@max_depth}
           path={@path}
+          name={@name}
           parameter_id={@parameter_id}
         />
       <% type when type in ["double", "int", "scaled"] -> %>
@@ -47,6 +50,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
           depth={@depth}
           max_depth={@max_depth}
           path={@path}
+          name={@name}
           parameter_id={@parameter_id}
         />
       <% "bool" -> %>
@@ -57,6 +61,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
           depth={@depth}
           max_depth={@max_depth}
           path={@path}
+          name={@name}
           parameter_id={@parameter_id}
         />
       <% "enum" -> %>
@@ -67,6 +72,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
           depth={@depth}
           max_depth={@max_depth}
           path={@path}
+          name={@name}
           parameter_id={@parameter_id}
         />
       <% "array" -> %>
@@ -77,6 +83,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
           depth={@depth}
           max_depth={@max_depth}
           path={@path}
+          name={@name}
           parameter_id={@parameter_id}
         />
       <% "string" -> %>
@@ -87,6 +94,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
           depth={@depth}
           max_depth={@max_depth}
           path={@path}
+          name={@name}
           parameter_id={@parameter_id}
         />
       <% "blob" -> %>
@@ -104,6 +112,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
+  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -126,7 +135,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
     ~H"""
     <.input
       id={@input_id}
-      aria-label={accessible_name(@path)}
+      aria-label={@name}
       name={@field}
       type="number"
       step={@step}
@@ -146,6 +155,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
+  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -164,7 +174,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
     ~H"""
     <.input
       id={@input_id}
-      aria-label={accessible_name(@path)}
+      aria-label={@name}
       name={@field}
       type="text"
       placeholder={@placeholder}
@@ -182,6 +192,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
+  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
   attr :prompt, :string, default: "choose…"
@@ -200,7 +211,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
     ~H"""
     <.input
       id={@input_id}
-      aria-label={accessible_name(@path)}
+      aria-label={@name}
       name={@field}
       type="select"
       options={[{"true", "true"}, {"false", "false"}]}
@@ -218,13 +229,13 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
+  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
   attr :show_tooltip, :boolean, default: true
   attr :prompt, :string, default: "choose…"
   attr :id, :string, default: nil
   attr :class, :string, default: ""
-  attr :name, :string, default: nil, doc: "what it is for, where nothing beside it says so"
 
   def input_enum(assigns) do
     select_options =
@@ -255,7 +266,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
     ~H"""
     <.input
       id={@input_id}
-      aria-label={@name || accessible_name(@path)}
+      aria-label={@name}
       name={@field}
       type="select"
       options={@options}
@@ -275,6 +286,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
+  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -307,7 +319,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
     <%= if @depth >= @max_depth do %>
       <.input
         id={@input_id}
-        aria-label={accessible_name(@path)}
+        aria-label={@name}
         name={@field}
         type="text"
         placeholder="JSON object"
@@ -331,6 +343,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
               <.input_parameter
                 datainfo={member_info}
                 path={@path ++ [member_name]}
+                name={"#{@name}, #{member_name}"}
                 modal_form={@modal_form}
                 depth={@depth + 1}
                 max_depth={@max_depth}
@@ -350,6 +363,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
+  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -375,7 +389,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
     <%= if @depth >= @max_depth do %>
       <.input
         id={@input_id}
-        aria-label={accessible_name(@path)}
+        aria-label={@name}
         name={@field}
         type="text"
         placeholder="JSON array"
@@ -396,6 +410,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
               <.input_parameter
                 datainfo={member_info}
                 path={@path ++ ["f#{index}"]}
+                name={"#{@name}, item #{index + 1}"}
                 modal_form={@modal_form}
                 depth={@depth + 1}
                 max_depth={@max_depth}
@@ -415,6 +430,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
+  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -433,7 +449,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
     ~H"""
     <.input
       id={@input_id}
-      aria-label={accessible_name(@path)}
+      aria-label={@name}
       name={@field}
       type="text"
       placeholder={@placeholder}
@@ -462,19 +478,6 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
       <.icon name="hero-information-circle" class="size-4 text-muted" />
     </span>
     """
-  end
-
-  # The name of a field for who cannot see what stands beside it: the members
-  # that lead to it ("position, item 2"), a tuple's by their number.
-  defp accessible_name([_value]), do: "Value"
-
-  defp accessible_name([_value | members]) do
-    Enum.map_join(members, ", ", fn member ->
-      case Regex.run(~r/\Af(\d+)\z/, to_string(member)) do
-        [_, index] -> "item #{String.to_integer(index) + 1}"
-        nil -> member
-      end
-    end)
   end
 
   defp numeric_placeholder(datainfo) do

@@ -262,6 +262,7 @@ export const HistoryWindow = {
       el.onkeydown = (e) => {
         if (e.key !== "Enter" && e.key !== " ") return;
         e.preventDefault();
+        if (e.repeat) return;
         el.onclick();
       };
       return;

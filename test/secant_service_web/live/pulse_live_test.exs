@@ -54,6 +54,15 @@ defmodule SecantServiceWeb.PulseLiveTest do
     end
   end
 
+  test "the page can show, and say, that it lost the service", %{conn: conn} do
+    {:ok, view, _html} = live_isolated(conn, PulseLive)
+    render(view)
+
+    # no name of its own, which would go on saying the last state
+    refute has_element?(view, "#pulse a[aria-label]")
+    assert has_element?(view, "#pulse a .sc-pulse-lost", "Not connected")
+  end
+
   test "is on every page and follows the nodes", %{conn: conn} do
     assert html_response(get(conn, ~p"/browse"), 200) =~ "sc-pulse-dock"
 

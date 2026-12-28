@@ -1357,10 +1357,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :write, :any, required: true
 
   defp feedback(assigns) do
+    # The first element is always there, as a screen reader only announces what
+    # changes in one it knows; the others are what is seen.
     ~H"""
+    <span id={@id <> "-status"} role="status" class="sr-only">{outcome(@draft, @write)}</span>
     <span
       :if={@draft.error}
       id={@id <> "-draft"}
+      aria-hidden="true"
       class="sv-feedback text-xs text-error"
       title={@draft.error}
     >
@@ -1369,7 +1373,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     <span
       :if={match?({tag, _} when tag in [:ok, :error], @write)}
       id={@id}
-      role="status"
+      aria-hidden="true"
       title={elem(@write, 1)}
       class={[
         "sv-feedback text-xs",
@@ -1380,6 +1384,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     </span>
     """
   end
+
+  defp outcome(%{error: error}, _write) when error not in [nil, ""], do: error
+  defp outcome(_draft, {tag, text}) when tag in [:ok, :error], do: text
+  defp outcome(_draft, _write), do: nil
 
   ## Plots
 

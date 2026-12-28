@@ -352,7 +352,8 @@
 }
 /* what it said last may no longer be so: the page has lost the service */
 .sc-pulse-dock :is(.phx-client-error, .phx-server-error) {
-  .sc-pulse-text {
+  .sc-pulse-text,
+  .sc-pulse-nodes {
     display: none;
   }
   .sc-pulse-lost {
@@ -368,8 +369,14 @@
   .sc-stage {
     padding-bottom: 3.5rem;
   }
+  /* only a dot to see, but still words to hear */
   .sc-pulse-dock [data-level="steady"] .sc-pulse-text {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
   }
 }
 @media (min-width: 48rem) {

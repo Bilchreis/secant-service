@@ -330,11 +330,12 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         :for={equipment_id <- @listed.missing}
         title="This node contributed earlier and is gone"
         data-missing={equipment_id}
-        class="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2 py-0.5 font-mono text-muted"
+        class="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2 py-0.5 text-muted"
       >
         <.icon name="hero-exclamation-triangle-micro" class="size-3 text-warning" />
         <span>
-          {equipment_id} missing<span :if={@listed.last_seen[equipment_id]}>
+          <.tech_name name={equipment_id} />
+          missing<span :if={@listed.last_seen[equipment_id]}>
             since
             <.local_time
               id={"missing-since-" <> dom_id(@listed.root <> "/" <> equipment_id)}

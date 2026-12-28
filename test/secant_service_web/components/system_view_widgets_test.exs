@@ -359,6 +359,20 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     assert text_of(d, "span span:last-child") == "ramping"
   end
 
+  test "the outcome of a write is announced where a screen reader already listens" do
+    announced = fn writes ->
+      d = doc(&Widgets.sv_input/1, %{sys: sys(writes: writes), role: "manifold", param: "label"})
+      # there, if empty, before there is an outcome
+      assert [status] = d |> LazyHTML.query("[role=status]") |> Enum.to_list()
+      LazyHTML.text(status)
+    end
+
+    target = Widgets.target("manifold", "label", nil)
+    assert announced.(%{}) == ""
+    assert announced.(%{target => {:ok, "Accepted"}}) == "Accepted"
+    assert announced.(%{target => {:error, "too hot"}}) == "too hot"
+  end
+
   test "a status without a text has its code in words" do
     s = sys()
     status = %{s.values[{"manifold", "status"}] | stat_string: "", stat_code: "NOT_READY"}

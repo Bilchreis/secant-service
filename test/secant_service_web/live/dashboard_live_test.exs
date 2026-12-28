@@ -381,7 +381,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
           %{
             __changed__: %{},
             flash: %{},
-            flash_timer: nil,
+            flash_timers: %{},
             active_nodes: %{{~c"10.0.0.1", 1} => %{}},
             show_connect_modal: true,
             connecting: "127.0.0.1:5",
@@ -407,11 +407,46 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
   end
 
-  test "an error stays until it is closed, a notice does not" do
-    socket = connecting_socket(%{flash: %{"error" => "stop failed", "info" => "go done"}})
+  test "the error of a command stays until it is closed, a notice does not" do
+    socket = connecting_socket()
+    {:noreply, socket} = Index.handle_info({:put_flash, [:info, "go done"]}, socket)
+    {:noreply, socket} = Index.handle_info({:put_flash, [:error, "stop failed"]}, socket)
 
-    {:noreply, socket} = Index.handle_info(:clear_flash, socket)
+    assert %{info: ref} = socket.assigns.flash_timers
+    refute is_map_key(socket.assigns.flash_timers, :error)
+
+    {:noreply, socket} = Index.handle_info({:clear_flash, :info, ref}, socket)
     assert socket.assigns.flash == %{"error" => "stop failed"}
+
+    # the failure of some discovered node does not take its place
+    {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", :connection_failed}, socket)
+    assert socket.assigns.flash == %{"error" => "stop failed"}
+  end
+
+  test "an error of a discovered node goes by itself, unless a command failed since" do
+    failed = {:new_node, "10.9.9.9:1", :connection_failed}
+    {:noreply, socket} = Index.handle_info(failed, connecting_socket())
+    clear = {:clear_flash, :error, socket.assigns.flash_timers.error}
+
+    {:noreply, cleared} = Index.handle_info(clear, socket)
+    assert cleared.assigns.flash == %{}
+
+    {:noreply, socket} = Index.handle_info({:put_flash, [:error, "stop failed"]}, socket)
+    {:noreply, socket} = Index.handle_info(clear, socket)
+    assert socket.assigns.flash == %{"error" => "stop failed"}
+  end
+
+  test "an error stays when another module is opened", %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    send(view.pid, {:put_flash, [:error, "stop failed"]})
+    assert has_element?(view, "#flash-error", "stop failed")
+
+    render_click(view, "select_module", %{"module" => "press"})
+    assert_patch(view)
+    render_async(view)
+    assert has_element?(view, "#flash-error", "stop failed")
   end
 
   test "a failed connect with no form on screen is reported in a flash" do
