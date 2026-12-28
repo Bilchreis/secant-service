@@ -362,6 +362,11 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       |> assign(:node_id_str, node_id_str(assigns.node))
       |> assign(:value_param, value_param)
       |> assign(:target_param, if(target_param && not target_param.readonly, do: target_param))
+      # the plot is for everyone, so a target that is not is left out
+      |> assign(
+        :plotted_target,
+        if(target_param && not Visibility.advanced?(target_param), do: target_param)
+      )
       |> assign(:card_commands, card_commands)
       |> assign(:other_commands, other_commands)
       |> assign(:has_status, Module.has_status?(module))
@@ -420,7 +425,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         module={Sparkline}
         id={sparkline_id(@node, @module.name)}
         value_param={@value_param}
-        target_param={Module.get_parameter(@module, "target")}
+        target_param={@plotted_target}
       />
 
       <:actions>

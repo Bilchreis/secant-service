@@ -2044,7 +2044,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   defp exact_title(value, info, text) when is_number(value) and is_binary(text) do
     exact = format(value, info)
-    if ValueFormat.closer?(exact, text, value), do: exact
+    if ValueFormat.numeric?(info) and ValueFormat.closer?(exact, text, value), do: exact
   end
 
   defp exact_title(_value, _info, _text), do: nil

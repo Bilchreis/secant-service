@@ -19,6 +19,13 @@ defmodule SecantService.NodeGroups do
   alias SecantService.Topics
   alias SecantService.Util
 
+  @typedoc "What tells whose a node is; a `t:member/0` is one."
+  @type identity :: %{
+          required(:address) => String.t(),
+          required(:equipment_id) => String.t() | nil,
+          optional(atom()) => term()
+        }
+
   @type member :: %{
           :address => String.t(),
           :equipment_id => String.t() | nil,
@@ -57,16 +64,16 @@ defmodule SecantService.NodeGroups do
   end
 
   @doc "What a node is grouped by: its equipment id, or itself without one."
-  @spec key(member()) :: {:equipment, String.t()} | {:node, String.t()}
+  @spec key(identity()) :: {:equipment, String.t()} | {:node, String.t()}
   def key(%{equipment_id: id}) when is_binary(id) and id != "", do: {:equipment, id}
   def key(%{address: address}), do: {:node, address}
 
   @doc "What groups are ordered by: the equipment id, or the address without one."
-  @spec sort_name(member()) :: String.t()
+  @spec sort_name(identity()) :: String.t()
   def sort_name(member), do: member |> key() |> elem(1)
 
   @doc "What a node is called: its equipment id prettified, or its address without one."
-  @spec display_name(member()) :: String.t()
+  @spec display_name(identity()) :: String.t()
   def display_name(member) do
     case key(member) do
       {:equipment, id} -> Util.display_name(id)

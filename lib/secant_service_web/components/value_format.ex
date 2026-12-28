@@ -111,7 +111,7 @@ defmodule SecantServiceWeb.ValueFormat do
   def closer?(text, other, val) when is_number(val) do
     case {Float.parse(text), Float.parse(other)} do
       {{number, _}, {other, _}} -> abs(number - val) < abs(other - val)
-      {_, :error} -> true
+      {{_number, _}, :error} -> true
       _ -> false
     end
   end
@@ -253,9 +253,9 @@ defmodule SecantServiceWeb.ValueFormat do
   def limits(%{"type" => type} = datainfo) when type in @numeric do
     case {datainfo["min"], datainfo["max"]} do
       {nil, nil} -> nil
-      {min, nil} -> "≥ #{number(min)}"
-      {nil, max} -> "≤ #{number(max)}"
-      {min, max} -> "#{number(min)} … #{number(max)}"
+      {min, nil} -> "≥ #{exact(min, datainfo)}"
+      {nil, max} -> "≤ #{exact(max, datainfo)}"
+      {min, max} -> "#{exact(min, datainfo)} … #{exact(max, datainfo)}"
     end
   end
 

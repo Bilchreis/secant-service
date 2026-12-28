@@ -58,6 +58,22 @@ defmodule SecantServiceWeb.ValueFormatTest do
     assert ValueFormat.limits(%{"type" => "double", "max" => 123_456.78}) == "≤ 123456.78"
   end
 
+  test "closer?/3 compares numbers only" do
+    assert ValueFormat.closer?("9.977031 K", "9.977 K", 9.977031)
+    refute ValueFormat.closer?("9.977 K", "9.977 K", 9.977031)
+    assert ValueFormat.closer?("1.0", "—", 1.0)
+    refute ValueFormat.closer?("purge", "purge", 1)
+  end
+
+  test "limits/1 has the decimals of the node" do
+    info = %{"type" => "double", "min" => 1.23456781, "max" => 1.23456789, "fmtstr" => "%.8f"}
+    assert ValueFormat.limits(info) == "1.23456781 … 1.23456789"
+    assert ValueFormat.limits(%{"type" => "int", "min" => 0, "max" => 5}) == "0 … 5"
+
+    assert ValueFormat.limits(%{"type" => "double", "min" => 0.0, "max" => 100.0}) ==
+             "0.0 … 100.0"
+  end
+
   test "exact_title/3 is what the text on screen leaves out" do
     kelvin = %{"type" => "double", "unit" => "K"}
     assert ValueFormat.exact_title(9.977031, kelvin, "9.977 K") == "9.977031 K"
