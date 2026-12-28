@@ -109,7 +109,7 @@ defmodule SecantService.SecNodes do
         args: [:uuids],
         default_options: [load: [:node_id, modules: [:parameters, :commands]]]
 
-      # the description as the node sent it, for a listed session
+      # the node's describe message, for a listed session
       define :get_sec_node_description,
         action: :read,
         get_by: [:uuid],

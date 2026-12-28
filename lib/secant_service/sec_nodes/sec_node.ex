@@ -142,8 +142,8 @@ defmodule SecantService.SecNodes.SecNode do
   actions do
     defaults [:read, :destroy]
 
-    # Listing for the data browser, filtered by tab. Without the node's
-    # description and what was derived from it, which can be very large.
+    # Listing for the data browser, filtered by tab. Without the
+    # describe message and what was derived from it, which can be very large.
     read :node_only do
       argument :state_filter, :atom do
         allow_nil? false

@@ -52,12 +52,16 @@ defmodule SecantServiceWeb.DataBrowserLiveTest do
     assert text.(undescribed) == "No description available."
   end
 
-  test "shows the description as the node sent it", %{conn: conn} do
+  test "shows a node's describe message, unless the node is gone", %{conn: conn} do
     node = generate(sec_node(describe_message: %{"modules" => %{"cryo" => %{}}}))
     {:ok, view, _html} = live(conn, "/browse?state_filter=active&limit=100")
 
     view |> element("#json-btn-#{node.uuid}") |> render_click()
     assert has_element?(view, ~s(#json_modal[data-show="true"] pre), "cryo")
+
+    Ash.destroy!(node)
+    view |> element("#json-btn-#{node.uuid}") |> render_click()
+    assert has_element?(view, "#flash-error", "Failed to load the description.")
   end
 
   test "favourite, trash and restore an archived node", %{conn: conn} do
