@@ -20,8 +20,8 @@
 
 ## 3. Acquisition channel data (third pull request)
 
-- [ ] 3.1 Add encoding and decoding of samples to `AcquisitionData.Decode`. Verify with tests that random and empty data (kept `raw`) and slowly changing data (`shuffle_zstd`) round-trip byte for byte at every element size
-- [ ] 3.2 Add the `encoding` column with its migration, encode in `AcquisitionRecorder.Common`, and leave `thin` out at stride 1. Verify that end-of-cycle and incremental recordings store encoded data and `byte_size` counts stored bytes, that storing a channel again with another encoding reads back right, and that `down` refuses while a row is encoded or a short channel has no thinned copy
-- [ ] 3.3 Read encoded, raw and older rows in `AcquisitionData`, in one query as before. Verify with tests for a short channel, a thinned channel, a full read, channels of different length, more than one dimension, and a row stored by the previous version
-- [ ] 3.4 Measure size and time on a real cycle of 4.2 million samples and note them in the pull request
-- [ ] 3.5 Update the moduledocs of `AcquisitionChannelData` and `Decode`, and run `mix precommit`
+- [x] 3.1 Add encoding and decoding of samples to `AcquisitionData.Decode`. Verify with tests that random and empty data (kept `raw`) and slowly changing data (`shuffle_zstd`) round-trip byte for byte at every element size
+- [x] 3.2 Add the `encoding` column with its migration, encode in `AcquisitionRecorder.Common`, and leave `thin` out at stride 1. Verify that end-of-cycle and incremental recordings store encoded data and `byte_size` counts stored bytes, that storing a channel again with another encoding reads back right, and that `down` refuses while a row is encoded or a short channel has no thinned copy
+- [x] 3.3 Read encoded, raw and older rows in `AcquisitionData`, in one query as before. Verify with tests for a short channel, a thinned channel, a full read, channels of different length, more than one dimension, and a row stored by the previous version
+- [x] 3.4 Measure size and time on a real cycle of 4.2 million samples and note them in the pull request
+- [x] 3.5 Update the moduledocs of `AcquisitionChannelData` and `Decode`, and run `mix precommit`

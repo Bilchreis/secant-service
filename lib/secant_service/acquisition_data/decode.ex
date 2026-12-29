@@ -12,6 +12,11 @@ defmodule SecantService.AcquisitionData.Decode do
 
   Element types are SECoP's: `<` or `>` for the byte order, `i`, `u` or `f`,
   and the size in bytes (1, 2, 4 or 8; floats 2, 4 or 8).
+
+  In the database the samples are compressed without loss (`encode/1`,
+  `decode/3`): their bytes are regrouped by position within the element (all
+  first bytes, then all second bytes, ...), which puts the slowly changing
+  sign and exponent bytes next to each other, and then compressed with zstd.
   """
 
   import Bitwise, only: [bsl: 2]
@@ -158,6 +163,77 @@ defmodule SecantService.AcquisitionData.Decode do
       do: {:ok, size - ?0}
 
   def element_size(elementtype), do: {:error, "unknown element type #{inspect(elementtype)}"}
+
+  @doc """
+  The samples as stored in the database, `{encoding, binary}`: compressed
+  (`:shuffle_zstd`), or as they are (`:raw`) when that is not smaller.
+  """
+  @spec encode(stored()) :: {:raw | :shuffle_zstd, binary()}
+  def encode(%{elementtype: elementtype, data: data}) do
+    {:ok, size} = element_size(elementtype)
+
+    compressed =
+      data |> shuffle(size) |> :zstd.compress(%{compressionLevel: 3}) |> IO.iodata_to_binary()
+
+    if byte_size(compressed) < byte_size(data),
+      do: {:shuffle_zstd, compressed},
+      else: {:raw, data}
+  end
+
+  @doc "The samples `encode/1` was given."
+  @spec decode(:raw | :shuffle_zstd, String.t(), binary()) :: binary()
+  def decode(:raw, _elementtype, data), do: data
+
+  def decode(:shuffle_zstd, elementtype, data) do
+    {:ok, size} = element_size(elementtype)
+    data |> :zstd.decompress() |> IO.iodata_to_binary() |> unshuffle(size)
+  end
+
+  defp shuffle(data, 1), do: data
+
+  defp shuffle(data, size) do
+    for k <- 0..(size - 1), into: <<>> do
+      rest = size - k - 1
+      for <<_::binary-size(^k), byte, _::binary-size(^rest) <- data>>, into: <<>>, do: <<byte>>
+    end
+  end
+
+  defp unshuffle(data, 1), do: data
+
+  # One function per element size: walking the parts side by side as binaries
+  # is ten times faster than zipping lists of bytes.
+  defp unshuffle(data, size) do
+    n = div(byte_size(data), size)
+
+    case for(k <- 0..(size - 1), do: binary_part(data, k * n, n)) do
+      [a, b] -> zip(a, b, <<>>)
+      [a, b, c, d] -> zip(a, b, c, d, <<>>)
+      [a, b, c, d, e, f, g, h] -> zip(a, b, c, d, e, f, g, h, <<>>)
+    end
+  end
+
+  defp zip(<<a, as::binary>>, <<b, bs::binary>>, acc), do: zip(as, bs, <<acc::binary, a, b>>)
+  defp zip(<<>>, <<>>, acc), do: acc
+
+  defp zip(<<a, as::binary>>, <<b, bs::binary>>, <<c, cs::binary>>, <<d, ds::binary>>, acc),
+    do: zip(as, bs, cs, ds, <<acc::binary, a, b, c, d>>)
+
+  defp zip(<<>>, <<>>, <<>>, <<>>, acc), do: acc
+
+  defp zip(
+         <<a, as::binary>>,
+         <<b, bs::binary>>,
+         <<c, cs::binary>>,
+         <<d, ds::binary>>,
+         <<e, es::binary>>,
+         <<f, fs::binary>>,
+         <<g, gs::binary>>,
+         <<h, hs::binary>>,
+         acc
+       ),
+       do: zip(as, bs, cs, ds, es, fs, gs, hs, <<acc::binary, a, b, c, d, e, f, g, h>>)
+
+  defp zip(<<>>, <<>>, <<>>, <<>>, <<>>, <<>>, <<>>, <<>>, acc), do: acc
 
   @doc """
   Whether the node's buffer was full: the number of samples reached the

@@ -86,6 +86,21 @@ defmodule SecantService.SecNodes.AcquisitionCycleTest do
     assert row.data == <<2.0::float-little-64>>
   end
 
+  test "storing a channel again replaces its encoding too", %{node: node} do
+    %{id: id} = SecNodes.record_acquisition_cycle!(cycle(node))
+
+    for {encoding, data} <- [raw: <<1.0::float-little-64>>, shuffle_zstd: "zstd", raw: "raw"] do
+      row = Map.merge(channel(id, "t"), %{encoding: encoding, data: data})
+      SecNodes.store_acquisition_channel_data!(row)
+
+      assert [%{encoding: ^encoding, data: ^data}] =
+               AcquisitionChannelData
+               |> Ash.Query.filter(cycle_id == ^id)
+               |> Ash.Query.load([:data])
+               |> Ash.read!()
+    end
+  end
+
   test "destroying the session deletes its cycles and their data", %{node: node} do
     %{id: id} = SecNodes.record_acquisition_cycle!(cycle(node))
     SecNodes.store_acquisition_channel_data!(channel(id, "t"))
