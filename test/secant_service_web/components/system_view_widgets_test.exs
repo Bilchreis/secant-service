@@ -359,6 +359,40 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
     assert text_of(d, "span span:last-child") == "ramping"
   end
 
+  test "the outcome of a write is announced where a screen reader already listens" do
+    target = Widgets.target("manifold", "label", nil)
+
+    announced = fn state ->
+      d = doc(&Widgets.sv_input/1, %{sys: sys(state), role: "manifold", param: "label"})
+      # there, if empty, before there is anything to say
+      assert [draft, write] = d |> LazyHTML.query("[role=status]") |> Enum.to_list()
+      {LazyHTML.text(draft), LazyHTML.text(write)}
+    end
+
+    assert announced.([]) == {"", ""}
+    assert announced.(writes: %{target => {:ok, "Accepted"}}) == {"", "Accepted"}
+    assert announced.(writes: %{target => {:error, "too hot"}}) == {"", "too hot"}
+
+    # an invalid edit made while the write was pending does not silence it
+    drafts = %{target => %{text: "abc", error: "not a number"}}
+
+    assert announced.(drafts: drafts, writes: %{target => {:ok, "Accepted"}}) ==
+             {"not a number", "Accepted"}
+  end
+
+  test "a status without a text has its code in words" do
+    s = sys()
+    status = %{s.values[{"manifold", "status"}] | stat_string: "", stat_code: "NOT_READY"}
+
+    d =
+      doc(&Widgets.sv_status/1, %{
+        sys: put_in(s.values[{"manifold", "status"}], status),
+        role: "manifold"
+      })
+
+    assert text_of(d, "span span:last-child") == "Not ready"
+  end
+
   describe "writing widgets" do
     test "a choice offers the enum's members, the current one selected" do
       d = doc(&Widgets.sv_choice/1, %{sys: sys(), role: "manifold", param: "mode"})
@@ -484,6 +518,22 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
                command: "stop"
              }) =~
                "(missing)"
+    end
+
+    test "a command asks before it runs only when the view says so" do
+      a = %{sys: sys(), role: "manifold"}
+      question = "Open the manifold?"
+
+      # with an argument and without: Enter in the field presses the button too
+      for command <- ~w(go stop) do
+        a = Map.put(a, :command, command)
+        plain = doc(&Widgets.sv_command/1, a)
+        assert plain |> LazyHTML.query("[data-confirm]") |> Enum.count() == 0
+
+        asks = doc(&Widgets.sv_command/1, Map.put(a, :confirm, question))
+        button = LazyHTML.query(asks, "form button[type=submit]")
+        assert LazyHTML.attribute(button, "data-confirm") == [question]
+      end
     end
 
     test "disabled in a historical view, while disconnected and for read-only parameters" do
@@ -1073,9 +1123,17 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert LazyHTML.attribute(g, "data-write") == ["pending"]
       assert LazyHTML.attribute(g, "phx-click") == []
 
+      # said as it is: without an answer, the valve may have switched
+      unknown = "No answer — the value may or may not be applied"
+      g = svg_state(sys(writes: %{target => {:error, unknown}}))
+      assert [label] = LazyHTML.attribute(g, "aria-label")
+      assert String.ends_with?(label, ", " <> unknown)
+
       g = svg_state(sys(writes: %{target => {:error, "Rejected by node: nope"}}))
       assert LazyHTML.attribute(g, "data-write") == ["error"]
       assert g |> LazyHTML.query("title") |> LazyHTML.text() == "Rejected by node: nope"
+      assert [label] = LazyHTML.attribute(g, "aria-label")
+      assert String.ends_with?(label, ", Rejected by node: nope")
     end
   end
 

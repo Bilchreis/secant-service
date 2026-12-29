@@ -104,7 +104,7 @@ defmodule SecantService.FrappyServer do
         raise "timed out waiting for #{what}"
 
       true ->
-        Process.sleep(100)
+        Process.sleep(25)
         do_wait_until(deadline, what, fun)
     end
   end

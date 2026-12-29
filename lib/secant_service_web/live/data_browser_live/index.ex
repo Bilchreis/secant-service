@@ -90,19 +90,19 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
 
   @impl true
   def handle_event("open_json_modal", %{"uuid" => uuid}, socket) do
-    case find_node(socket, uuid) do
-      %{} = node ->
-        formatted_json = Jason.encode!(node.describe_message, pretty: true)
+    with %{} = node <- find_node(socket, uuid),
+         {:ok, %{describe_message: message}} <- SecNodes.get_sec_node_description(uuid) do
+      formatted_json = Jason.encode!(message, pretty: true)
 
-        {:noreply,
-         assign(socket,
-           show_json_modal: true,
-           json_content: formatted_json,
-           json_title: "JSON Description: #{node.equipment_id} #{node.host}:#{node.port}"
-         )}
-
-      nil ->
-        {:noreply, socket}
+      {:noreply,
+       assign(socket,
+         show_json_modal: true,
+         json_content: formatted_json,
+         json_title: "JSON Description: #{node.equipment_id} #{node.host}:#{node.port}"
+       )}
+    else
+      nil -> {:noreply, socket}
+      {:error, _error} -> {:noreply, put_flash(socket, :error, "Failed to load the description.")}
     end
   end
 

@@ -7,6 +7,9 @@ defmodule SecantService.RecordingTracker do
   # a value update this recent counts as the start of recording
   @lookback 2_000
   @stop_budget 5_000
+  # on stop, a failed write is tried again after this, then twice as long, ...
+  @stop_retry 100
+  @max_stop_retry 1_000
 
   @moduledoc """
   Records when a session's node was being recorded, as
@@ -59,7 +62,8 @@ defmodule SecantService.RecordingTracker do
   its `alive_until` as `:interrupted`. A crash of the tracker leaves its span
   open for that. A clean stop (`:normal`, `:shutdown`, which is also how a
   crashing sibling stops it) closes it as `:stopped`, writing what is
-  pending within #{div(@stop_budget, 1000)} s.
+  pending within #{div(@stop_budget, 1000)} s; a write that fails because the
+  database can't be reached is tried again until then.
 
   ## Writing
 
@@ -75,8 +79,9 @@ defmodule SecantService.RecordingTracker do
 
   The clock (`:recording_tracker_clock`, a function returning
   `{os_ms, monotonic_ms}`), the heartbeat interval
-  (`:recording_tracker_interval`) and the write (`:record_span`) can be swapped through the application
-  environment, for tests.
+  (`:recording_tracker_interval`), the time to write on stop
+  (`:recording_tracker_stop_budget`) and the write (`:record_span`) can be
+  swapped through the application environment, for tests.
   """
   use GenServer
   require Logger
@@ -427,6 +432,9 @@ defmodule SecantService.RecordingTracker do
   # tests swap in a failing write (`:record_span`)
   defp writer, do: Application.get_env(:secant_service, :record_span, &SecNodes.record_span/1)
 
+  defp stop_budget,
+    do: Application.get_env(:secant_service, :recording_tracker_stop_budget, @stop_budget)
+
   defp ms_to_datetime(ms), do: DateTime.from_unix!(ms * 1000, :microsecond)
 
   defp schedule_beat do
@@ -472,7 +480,7 @@ defmodule SecantService.RecordingTracker do
             state |> done(row) |> resolve_conflict(row)
 
           true ->
-            Logger.error("Dropped a recording span change: #{inspect(error, limit: 5)}")
+            log_dropped(row, error)
             done(state, row)
         end
     end
@@ -532,7 +540,7 @@ defmodule SecantService.RecordingTracker do
 
   # On stop: what is pending is written within the budget
   defp drain(state) do
-    deadline = System.monotonic_time(:millisecond) + @stop_budget
+    deadline = System.monotonic_time(:millisecond) + stop_budget()
 
     pending =
       case state.in_flight do
@@ -546,22 +554,63 @@ defmodule SecantService.RecordingTracker do
           state.pending
       end
 
-    lost =
-      Enum.reduce(pending, 0, fn
-        row, 0 ->
-          task = Task.async(fn -> writer().(row) end)
+    case write_by(pending, deadline) do
+      :ok ->
+        :ok
 
-          case Task.yield(task, remaining(deadline)) || Task.shutdown(task, :brutal_kill) do
-            {:ok, {:ok, _}} -> 0
-            _ -> 1
-          end
-
-        _row, lost ->
-          lost + 1
-      end)
-
-    if lost > 0, do: Logger.warning("Could not write #{lost} recording span changes on stop")
+      {:lost, count, reason} ->
+        Logger.warning(
+          "Could not write #{count} recording span changes of #{state.uuid} on stop: " <>
+            describe(reason)
+        )
+    end
   end
+
+  # Writes the rows in order until the deadline. A row the database refuses is
+  # dropped; for one that can't be written now, it tries again.
+  defp write_by(rows, deadline, delay \\ @stop_retry)
+  defp write_by([], _deadline, _delay), do: :ok
+
+  defp write_by([row | rest] = rows, deadline, delay) do
+    task = Task.async(fn -> writer().(row) end)
+
+    case Task.yield(task, remaining(deadline)) || Task.shutdown(task, :brutal_kill) do
+      {:ok, {:ok, _}} ->
+        write_by(rest, deadline)
+
+      {:ok, {:error, error}} ->
+        if DBErrors.transient?(error) do
+          write_again(rows, deadline, delay, error)
+        else
+          log_dropped(row, error)
+          write_by(rest, deadline)
+        end
+
+      {:exit, reason} ->
+        write_again(rows, deadline, delay, reason)
+
+      nil ->
+        {:lost, length(rows), :timeout}
+    end
+  end
+
+  defp write_again(rows, deadline, delay, reason) do
+    if delay < remaining(deadline) do
+      Process.sleep(delay)
+      write_by(rows, deadline, min(delay * 2, @max_stop_retry))
+    else
+      {:lost, length(rows), reason}
+    end
+  end
+
+  defp log_dropped(row, error),
+    do: Logger.error("Dropped a recording span change of #{row.sec_node_id}: #{describe(error)}")
+
+  # an Ash error nests the cause deeper than a limited `inspect/2` shows
+  defp describe(error) when is_exception(error),
+    do: error |> Exception.message() |> String.slice(0, 500)
+
+  defp describe(reason), do: inspect(reason, limit: 5)
 
   defp without_head([row | rest], row), do: rest
   defp without_head(pending, _row), do: pending

@@ -55,6 +55,18 @@ defmodule SecantServiceWeb.AcquisitionCardTest do
 
   test "groups the channels into the controller's card", %{view: view} do
     assert has_element?(view, "#acq-ctrl #acq-channel-timer")
+
+    # a click on a channel opens the channel, one beside them the controller
+    assert has_element?(
+             view,
+             "#acq-channel-timer[data-card] [data-card-open][phx-value-module=timer]"
+           )
+
+    assert has_element?(
+             view,
+             "#acq-ctrl[data-card] > header [data-card-open][phx-value-module=ctrl]"
+           )
+
     assert has_element?(view, "#acq-ctrl #acq-channel-counts")
     assert has_element?(view, ~s(#acq-ctrl [id$=":ctrl:go"]))
     assert has_element?(view, ~s(#acq-ctrl [id$=":ctrl:stop"]))

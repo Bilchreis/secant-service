@@ -78,7 +78,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
   # how long after such a load the rest of its points are loaded, if the time
   # is still within them; also how long the time must stay in a thinned run
   # until the points up to it are loaded
-  @settled_ms 400
+  @settled_ms Application.compile_env(:secant_service, :xy_plot_settled, 400)
   # a live load that failed loads again with a batch at least this much later
   @retry_ms 10_000
   # seconds

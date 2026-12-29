@@ -56,18 +56,16 @@ defmodule SecantService.DistributedSystems do
   end
 
   defp last_recorded do
-    from(s in "distributed_system_sessions",
-      join: n in "sec_nodes",
+    from(s in Session,
+      join: n in SecNodes.SecNode,
       on: n.uuid == s.sec_node_id,
-      join: r in "recording_spans",
+      join: r in SecNodes.RecordingSpan,
       on: r.sec_node_id == n.uuid,
       group_by: [n.equipment_id, n.host, n.port],
       select: {n.equipment_id, n.host, n.port, max(r.alive_until)}
     )
     |> Repo.all()
     |> Enum.reduce(%{}, fn {equipment_id, host, port, at}, acc ->
-      at = DateTime.from_naive!(at, "Etc/UTC")
-
       Map.update(
         acc,
         node_name(equipment_id, "#{host}:#{port}"),

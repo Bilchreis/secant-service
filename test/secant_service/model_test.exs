@@ -44,15 +44,15 @@ defmodule SecantService.ModelTest do
     slow =
       for _ <- 1..min(System.schedulers_online() * 5, 100) do
         state = never_connected()
-        FakeNodeStatem.set_delay(state.node_id, 300)
+        FakeNodeStatem.set_delay(state.node_id, 100)
         state.node_id
       end
 
     {time, model} = :timer.tc(&Model.get_initial_model/0, :millisecond)
 
     assert Enum.all?(slow, &is_map_key(model.active_nodes, &1))
-    # in turns of one per scheduler this takes 1500 ms
-    assert time < 1_200
+    # in turns of one per scheduler this takes 500 ms
+    assert time < 400
   end
 
   test "opens on the online node among stale ones" do

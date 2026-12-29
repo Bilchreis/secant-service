@@ -163,6 +163,9 @@ defmodule SecantService.NodeFixtures do
   Wait until the NodeManager has handled everything broadcast so far. PubSub
   delivers locally before `broadcast/3` returns, so a call queued after the
   broadcast is answered only once those messages are processed.
+
+  A test that ends with a node closed needs it too: pages drop the node before
+  its session is archived, and the shared connection goes with the NodeManager.
   """
   def flush_node_manager, do: :sys.get_state(NodeManager)
 
@@ -197,7 +200,7 @@ defmodule SecantService.NodeFixtures do
         if System.monotonic_time(:millisecond) > deadline do
           flunk("condition not met in time")
         else
-          Process.sleep(20)
+          Process.sleep(5)
           do_eventually(fun, deadline)
         end
     end

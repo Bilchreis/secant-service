@@ -104,15 +104,13 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     test "another node stuck in its handshake does not delay the mount", ctx do
       stuck = unique_node_id()
 
-      start_supervised!(%{
-        id: :stuck,
-        start:
-          {FakeNodeStatem, :start_link,
-           [{stuck, node_state(stuck, description(stuck)), [delay: 2_000]}]}
-      })
+      pid =
+        start_supervised!({FakeNodeStatem, {stuck, node_state(stuck, description(stuck)), []}})
 
-      {time, _view} = :timer.tc(fn -> open(ctx) end)
-      assert time < 1_500_000
+      :ok = :sys.suspend(pid)
+      open(ctx)
+      # it was not even asked
+      assert Process.info(pid, :message_queue_len) == {:message_queue_len, 0}
     end
   end
 
@@ -679,6 +677,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert_receive {:fake_request, _, {:change, _, "valves", ~s({"v1":true})}}, 2_000
       eventually(fn -> match?({:error, "No answer" <> _}, state_of(view, "valves", "v1")) end)
 
+      # the second must not expire while the first's reply comes
+      Application.put_env(:secant_service, :system_view_write_timeout_ms, 5_000)
       write(view, "valves", "v3", "true")
       assert_receive {:task, _second}, 1_000
       assert_receive {:fake_request, _, {:change, _, "valves", ~s({"v3":true})}}, 2_000
@@ -727,6 +727,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
         match?({:error, "No answer" <> _}, state_of(view, "value", "valves.v3"))
       end)
 
+      # the second must not expire too
+      Application.put_env(:secant_service, :system_view_write_timeout_ms, 5_000)
       write(view, "value", "valves.v3", "true")
       assert_receive {:task, second}, 1_000
       assert_receive {:fake_request, _, {:read, _, _}}, 2_000
@@ -743,15 +745,14 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       view = open_gas(ctx)
       stuck = unique_node_id()
 
-      start_supervised!(%{
-        id: :stuck_writer,
-        start:
-          {FakeNodeStatem, :start_link,
-           [{stuck, node_state(stuck, description(stuck)), [delay: 2_000]}]}
-      })
+      pid =
+        start_supervised!({FakeNodeStatem, {stuck, node_state(stuck, description(stuck)), []}})
 
+      :ok = :sys.suspend(pid)
       write(view, "setpoint", "", "5")
       assert_receive {:fake_request, _, {:change, _, "setpoint", "5"}}, 2_000
+      # it was not even asked
+      assert Process.info(pid, :message_queue_len) == {:message_queue_len, 0}
     end
   end
 

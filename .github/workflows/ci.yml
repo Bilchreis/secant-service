@@ -57,12 +57,9 @@ jobs:
       - name: Check for missing Ash migrations
         run: mix ash.codegen --check
 
-      # The pure parts of the hooks (where chart lines break at recording gaps,
-      # how system plots' display labels show, ...); no npm packages needed.
+      # The pure parts of the hooks; no npm packages needed.
       - name: Test JavaScript
-        run: |
-          shopt -s globstar
-          node --test assets/js/**/*.test.mjs
+        run: node --test assets/js/*.test.mjs assets/js/charts/*.test.mjs
 
   # The PLTs live in _build, so the build cache keeps them between runs. This
   # is the only job that saves that cache.
@@ -97,20 +94,28 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       # Same image as the db services in docker-compose.yml and compose.dev.yml
-      # (Postgres + TimescaleDB), on the port config/test.exs expects. Started
-      # in the background rather than as a job service, so it is pulled and
-      # boots while Elixir is set up; waited for before the tests.
+      # (Postgres + TimescaleDB), on the port config/test.exs expects. Pulled
+      # and started in the background while Elixir is set up; waited for before
+      # the tests. Its data need not survive a crash, so it does not sync.
       - name: Start Postgres with TimescaleDB
         run: |
-          nohup sh -c 'docker run -d --name postgres \
+          (docker run -d --name postgres \
             -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
             -e TIMESCALEDB_TELEMETRY=off \
             -p 5435:5432 timescale/timescaledb:2.32.1-pg18 \
-            || touch "$RUNNER_TEMP/postgres.failed"' > "$RUNNER_TEMP/postgres.log" 2>&1 &
+            postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+            || touch "$RUNNER_TEMP/postgres.failed") \
+            > "$RUNNER_TEMP/postgres.log" 2>&1 < /dev/null &
 
+      # The Dialyzer job saves the build cache, with its PLTs
       - uses: ./.github/actions/setup-elixir
         with:
           save-cache: "false"
+
+      # The end to end tests run a real SEC node: frappy's simulated cryostat.
+      # Same version as in test/support/frappy_server.ex.
+      - name: Install frappy
+        run: pipx install frappy-core==0.20.9
 
       - name: Compile
         run: mix compile
@@ -127,11 +132,6 @@ jobs:
           cat "$RUNNER_TEMP/postgres.log"
           docker logs postgres || true
           exit 1
-
-      # The end to end tests run a real SEC node: frappy's simulated cryostat.
-      # Same version as in test/support/frappy_server.ex.
-      - name: Install frappy
-        run: pipx install frappy-core==0.20.9
 
       - name: Test
         run: mix test --partitions 3

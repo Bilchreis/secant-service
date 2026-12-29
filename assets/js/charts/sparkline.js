@@ -14,6 +14,10 @@ const SPARK_WINDOW_MS = 10 * 60 * 1000;
 const SPARK_MAX_POINTS = 2000;
 
 const SparkDriver = createTickDriver(3000, (h) => {
+  // new readings have moved it along since the last tick, or are about to
+  const moved = h._moved || h._frame;
+  h._moved = false;
+  if (moved) return;
   if (!document.hidden && h._visible && !h.stretch) h.draw();
 });
 
@@ -126,7 +130,7 @@ export const Sparkline = {
       this.series[s].push(...p);
       if (this.series[s].length > SPARK_MAX_POINTS) this.series[s] = this.series[s].slice(-SPARK_MAX_POINTS);
       this.skew = p[p.length - 1][0] - Date.now();
-      if (this._visible) this.draw();
+      this._drawSoon();
     });
 
     this._onThemeChange = () => {
@@ -151,6 +155,18 @@ export const Sparkline = {
     this.pushEventTo(this.el, "spark-ready", {});
   },
 
+  // Once per frame, whatever arrived in it (mostly value and target of a batch),
+  // and not in a hidden tab, where the browser holds the frame back until the
+  // tab is shown.
+  _drawSoon() {
+    if (this._frame) return;
+    this._frame = requestAnimationFrame(() => {
+      this._frame = null;
+      this._moved = true;
+      if (this._visible) this.draw();
+    });
+  },
+
   _holds(at) {
     if (!this.stretch) return false;
     const { from, to } = this.stretch;
@@ -171,6 +187,7 @@ export const Sparkline = {
 
   destroyed() {
     this._unfollow && this._unfollow();
+    if (this._frame) cancelAnimationFrame(this._frame);
     SparkDriver.unregister(this);
     SparkVisibility.unobserve(this.el);
     ThemeWatch.remove(this._onThemeChange);

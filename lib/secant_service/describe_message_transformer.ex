@@ -30,10 +30,13 @@ defmodule SecantService.DescribeMessageTransformer do
 
     describe_str = Jason.encode!(statem_state[:raw_description])
 
+    # takes a while in Python, so most tests go without
     ophyd_class =
-      case ophyd_class(describe_str) do
-        {:ok, class_str} -> class_str
-        {:error, _} -> nil
+      with true <- Application.get_env(:secant_service, :generate_ophyd_class, true),
+           {:ok, class_str} <- ophyd_class(describe_str) do
+        class_str
+      else
+        _ -> nil
       end
 
     ret = %{

@@ -54,6 +54,17 @@ defmodule SecantServiceWeb.PulseLiveTest do
     end
   end
 
+  test "the page can show, and say, that it lost the service", %{conn: conn} do
+    {:ok, view, _html} = live_isolated(conn, PulseLive)
+
+    eventually(fn ->
+      has_element?(view, "#pulse a [role=status] .sc-pulse-lost", "Not connected")
+    end)
+
+    # no name of its own, which would go on saying the last state
+    refute has_element?(view, "#pulse a[aria-label]")
+  end
+
   test "is on every page and follows the nodes", %{conn: conn} do
     assert html_response(get(conn, ~p"/browse"), 200) =~ "sc-pulse-dock"
 
@@ -105,7 +116,7 @@ defmodule SecantServiceWeb.PulseLiveTest do
     {:ok, view, _html} = live_isolated(conn, PulseLive)
     eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "2 recording") end, 5_000)
 
-    SecantService.FakeNodeStatem.set_delay(stalls, 800)
+    SecantService.FakeNodeStatem.set_delay(stalls, 400)
     send(view.pid, :state_change)
     eventually(fn -> has_element?(view, "#pulse[data-level=joining]", "1 of 2") end)
 

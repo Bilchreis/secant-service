@@ -308,7 +308,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
           title={"#{node.address}, #{if(node.connected?, do: "connected", else: "disconnected")}"}
           data-contributor={node.equipment_id}
           data-connected={to_string(node.connected?)}
-          class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 font-mono transition-colors hover:bg-base-300"
+          class="inline-flex items-center gap-1.5 rounded-full border border-line px-2 py-0.5 transition-colors hover:bg-base-300"
         >
           <span :if={node.connected?} class="size-2 rounded-full bg-st-idle-fill"></span>
           <%!-- the icon that marks this node's values in the view --%>
@@ -317,7 +317,8 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
             name="hero-signal-slash-micro"
             class="sv-offline-icon size-3"
           />
-          {node.equipment_id || node.address}
+          <.tech_name :if={node.equipment_id} name={node.equipment_id} />
+          <span :if={!node.equipment_id} class="font-mono">{node.address}</span>
         </.link>
         <.forget_node
           :if={@listed.known? and not node.connected?}
@@ -329,11 +330,12 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         :for={equipment_id <- @listed.missing}
         title="This node contributed earlier and is gone"
         data-missing={equipment_id}
-        class="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2 py-0.5 font-mono text-muted"
+        class="inline-flex items-center gap-1.5 rounded-full border border-dashed border-warning/60 px-2 py-0.5 text-muted"
       >
         <.icon name="hero-exclamation-triangle-micro" class="size-3 text-warning" />
         <span>
-          {equipment_id} missing<span :if={@listed.last_seen[equipment_id]}>
+          <.tech_name name={equipment_id} />
+          missing<span :if={@listed.last_seen[equipment_id]}>
             since
             <.local_time
               id={"missing-since-" <> dom_id(@listed.root <> "/" <> equipment_id)}

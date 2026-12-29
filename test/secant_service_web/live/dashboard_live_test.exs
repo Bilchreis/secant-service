@@ -5,6 +5,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
+  alias SecantService.SecNodes
   alias SecantServiceWeb.DashboardLive.Index
 
   @desc_a %{"temp" => ["value", "status", "target"], "press" => ["value", "status"]}
@@ -44,6 +45,69 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     assert Registry.keys(SecantService.PubSub, self()) == before
     assert Registry.keys(:secant_client_pubsub, self()) == []
+  end
+
+  test "loads the trends of all cards in one query", %{conn: conn, node_id: node_id, path: path} do
+    state = connect_and_wait(node_id, @desc_a)
+    at = DateTime.add(DateTime.utc_now(), -60)
+    stored = %{{"temp", "value"} => 1.5, {"temp", "target"} => 2.5, {"press", "value"} => 3.5}
+
+    for parameter <- SecNodes.parameters_of_node!(state.uuid),
+        value = stored[{parameter.module.name, parameter.name}],
+        do: insert_readings!(parameter, [{value, at}])
+
+    test = self()
+
+    :telemetry.attach(
+      {__MODULE__, test},
+      [:secant_service, :repo, :query],
+      fn _event, _measurements, %{query: query}, _config -> send(test, {:query, query}) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach({__MODULE__, test}) end)
+
+    view = open_dashboard(conn, path)
+
+    # value and target of one module, the value of the other
+    ids =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[phx-hook=Sparkline]")
+      |> LazyHTML.attribute("id")
+
+    assert length(ids) == 2
+
+    drawn =
+      for id <- ids, into: %{} do
+        view |> with_target(~s([id="#{id}"])) |> render_hook("spark-ready", %{})
+        assert_push_event(view, "spark-init-" <> ^id, history, 2_000)
+
+        module = Enum.find(["temp", "press"], &(id =~ &1))
+
+        {module,
+         Map.new(history, fn {series, p} -> {series, p |> List.last() |> List.last()} end)}
+      end
+
+    # each ends with its own reading
+    assert drawn == %{
+             "temp" => %{"value" => 1.5, "target" => 2.5},
+             "press" => %{"value" => 3.5}
+           }
+
+    # besides those of the open plot
+    queries = queries()
+    assert [_trends] = Enum.filter(queries, &(&1 =~ "time_bucket"))
+    refute Enum.any?(queries, &(&1 =~ ~r/count\(.*"readings"/s))
+  end
+
+  defp queries do
+    receive do
+      {:query, query} -> [query | queries()]
+    after
+      0 -> []
+    end
   end
 
   test "links the cfg file of the node and the class of a module",
@@ -124,6 +188,50 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute has_element?(view, "#rail-press.sc-adv")
     refute has_element?(view, "#rail-folded")
     refute has_element?(view, "#grid-folded")
+  end
+
+  test "several groups have headings, and then the cards do not name theirs",
+       %{conn: conn, node_id: node_id, path: path} do
+    modules = Map.new(~w(heater valve pump expert), &{&1, ["value"]})
+
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(modules)
+      |> put_in([:modules, :heater, :group], "cryo_stage")
+      |> put_in([:modules, :valve, :group], "cryo_stage")
+      |> put_in([:modules, :valve, :visibility], "expert")
+      |> put_in([:modules, :expert, :group], "service")
+      |> put_in([:modules, :expert, :visibility], "expert")
+
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    view = open_dashboard(conn, path <> "&module=pump")
+
+    cryo = ~s(#module-grid section[aria-label="Cryo Stage"])
+    assert has_element?(view, cryo <> " h2:not(.sc-adv)", "Cryo Stage")
+    # one of its two is only shown with the advanced details
+    assert has_element?(view, cryo <> " h2 .sc-plain", "1")
+    assert has_element?(view, cryo <> " h2 .sc-adv", "2")
+    refute has_element?(view, "#card-heater header", "Cryo Stage")
+    assert has_element?(view, ~s(#module-grid section[aria-label="Ungrouped"] h2))
+
+    # nothing of this group shows without them, so its heading does not either
+    assert has_element?(view, ~s(#module-grid section[aria-label="Service"] h2.sc-adv))
+  end
+
+  test "a single group has no heading, its cards name it",
+       %{conn: conn, node_id: node_id, path: path} do
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(%{"heater" => ["value"]})
+      |> put_in([:modules, :heater, :group], "cryo_stage")
+
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    view = open_dashboard(conn, path)
+
+    refute has_element?(view, "#module-grid h2")
+    assert has_element?(view, "#card-heater header", "Cryo Stage")
   end
 
   test "a folded module shows while its status is an alarm or cannot be read",
@@ -345,6 +453,21 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, ~s(#connect-node-modal-port[value="10800"]))
   end
 
+  # assets/js/card_click.mjs presses it for a click elsewhere on the card
+  test "each card has one button that a click on the card presses",
+       %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    for module <- ["temp", "press"] do
+      open = "#card-#{module}[data-card] [data-card-open]"
+      # `element/2` raises for more than one
+      view |> element(open) |> render_click()
+      assert assert_patch(view) =~ "&module=#{module}"
+      render_async(view)
+    end
+  end
+
   test "a manual connect reports its own failure in the form, others as a flash",
        %{conn: conn, node_id: node_id, path: path} do
     connect_and_wait(node_id, @desc_a)
@@ -381,7 +504,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
           %{
             __changed__: %{},
             flash: %{},
-            flash_timer: nil,
+            flash_timers: %{},
             active_nodes: %{{~c"10.0.0.1", 1} => %{}},
             show_connect_modal: true,
             connecting: "127.0.0.1:5",
@@ -405,6 +528,81 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connecting == nil
     assert socket.assigns.connect_ref == nil
     assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
+  end
+
+  # of a node that is not listed (any more), so by its address
+  @failed {:command_failed, {~c"10.0.0.9", 1}, "motor:stop: failed"}
+
+  test "the error of a command stays until it is closed, a notice does not" do
+    socket = connecting_socket()
+    {:noreply, socket} = Index.handle_info({:put_flash, [:info, "go done"]}, socket)
+    {:noreply, socket} = Index.handle_info(@failed, socket)
+
+    assert %{info: ref} = socket.assigns.flash_timers
+    refute is_map_key(socket.assigns.flash_timers, :error)
+
+    {:noreply, socket} = Index.handle_info({:clear_flash, :info, ref}, socket)
+    assert socket.assigns.flash == %{"error" => "10.0.0.9:1, motor:stop: failed"}
+
+    # the failure of some discovered node does not take its place
+    {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", :connection_failed}, socket)
+    assert socket.assigns.flash == %{"error" => "10.0.0.9:1, motor:stop: failed"}
+  end
+
+  test "an error of a discovered node goes by itself, unless a command failed since" do
+    failed = {:new_node, "10.9.9.9:1", :connection_failed}
+    {:noreply, socket} = Index.handle_info(failed, connecting_socket())
+    clear = {:clear_flash, :error, socket.assigns.flash_timers.error}
+
+    {:noreply, cleared} = Index.handle_info(clear, socket)
+    assert cleared.assigns.flash == %{}
+
+    {:noreply, socket} = Index.handle_info(@failed, socket)
+    {:noreply, socket} = Index.handle_info(clear, socket)
+    assert socket.assigns.flash == %{"error" => "10.0.0.9:1, motor:stop: failed"}
+  end
+
+  test "the errors of several commands stay together, each once" do
+    second = {:command_failed, {~c"10.0.0.8", 1}, "motor:go: too\n  hot"}
+
+    socket =
+      for message <- [@failed, second, second, @failed], reduce: connecting_socket() do
+        socket -> message |> Index.handle_info(socket) |> elem(1)
+      end
+
+    assert socket.assigns.flash["error"] ==
+             "10.0.0.8:1, motor:go: too hot\n10.0.0.9:1, motor:stop: failed"
+  end
+
+  test "the same error of two nodes of one equipment is kept for each" do
+    nodes = for n <- 1..2, into: %{}, do: {{~c"10.0.0.#{n}", 1}, %{equipment_id: "lab"}}
+
+    socket =
+      for {node_id, _} <- nodes, reduce: connecting_socket(%{active_nodes: nodes}) do
+        socket ->
+          {:command_failed, node_id, "motor:stop: failed"}
+          |> Index.handle_info(socket)
+          |> elem(1)
+      end
+
+    assert socket.assigns.flash["error"] ==
+             "Lab (10.0.0.1:1), motor:stop: failed\nLab (10.0.0.2:1), motor:stop: failed"
+  end
+
+  test "an error stays when another module is opened", %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    # with the equipment it is of: other equipment can have the same module
+    send(view.pid, {:command_failed, node_id, "temp:stop: failed"})
+    name = SecantService.Util.display_name("eq-#{elem(node_id, 1)}")
+    origin = "#{name} (#{topic(node_id)})"
+    assert has_element?(view, "#flash-error", "#{origin}, temp:stop: failed")
+
+    render_click(view, "select_module", %{"module" => "press"})
+    assert_patch(view)
+    render_async(view)
+    assert has_element?(view, "#flash-error", "temp:stop: failed")
   end
 
   test "a failed connect with no form on screen is reported in a flash" do
@@ -573,6 +771,12 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     rerender(view)
 
     assert_push_event(view, "extend-chart-" <> ^id, %{seriesUpdates: [_ | _]})
+
+    # not while the table is there instead
+    view |> element(~s([id="#{id}-tab-table"])) |> render_click()
+    send(view.pid, {:plot_data, [{"temp", "value", [[3.0, %{t: System.os_time(:second)}]]}]})
+    render(view)
+    refute_push_event(view, "extend-chart-" <> id, _, 50)
 
     assert_push_event(view, "gap-chart-" <> ^id, %{
       kind: "open",

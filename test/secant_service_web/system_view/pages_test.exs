@@ -81,6 +81,11 @@ defmodule SecantServiceWeb.SystemView.PagesTest do
       assert Pages.current(pages, "nope") == "a"
       assert Pages.current(pages, nil) == "a"
     end
+
+    test "an address that names no page asks for none" do
+      assert Pages.wanted(%{"page" => "b"}) == "b"
+      for params <- [%{}, %{"page" => ""}, %{"page" => ["b"]}], do: refute(Pages.wanted(params))
+    end
   end
 
   describe "faults/2" do

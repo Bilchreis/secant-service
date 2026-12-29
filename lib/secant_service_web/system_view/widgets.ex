@@ -58,6 +58,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   alias SecantService.Systems
   alias SecantService.ValuePath
   alias SecantServiceWeb.Components.ValueFreshness, as: ValueFreshnessComponent
+  alias SecantServiceWeb.DashboardComponents
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.History
   alias SecantServiceWeb.ValueFormat
@@ -730,6 +731,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     if state != nil and not offline?(sys, role), do: state
   end
 
+  # a status without a text has its code in words: never only a colour
+  defp status_text(status) do
+    case node_text(Map.get(status, :stat_string) || "") do
+      "" -> DashboardComponents.status_word(Map.get(status, :stat_code)) || ""
+      text -> text
+    end
+  end
+
   defp status_of(sys, role, param) do
     status = Map.get(sys.values, {role, param})
 
@@ -742,7 +751,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         {:error, node_text(cls) <> ": " <> node_text(msg)}
 
       match?(%{stat_color: _}, status) ->
-        {status.stat_color, node_text(Map.get(status, :stat_string) || "")}
+        {status.stat_color, status_text(status)}
 
       true ->
         {nil, "—"}
@@ -1037,12 +1046,20 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :command, :string, required: true
   attr :key, :string, default: nil
   attr :label, :string, default: nil
+
+  attr :confirm, :string,
+    default: nil,
+    doc: "a question to ask before running the command; nil runs it at once"
+
   attr :class, :any, default: nil
 
   @doc """
   A button that runs a command the view declares, with a field for its
   argument when it takes one. `stop` is red and `go` green, as on the
   dashboard; every other command has the primary colour.
+
+  With `confirm`, for example `confirm="Reset the controller?"`, the browser
+  asks first, and without a yes nothing is run.
   """
   def sv_command(assigns) do
     assigns =
@@ -1088,6 +1105,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id <> "-arg"}
           value={@draft.text}
           placeholder="argument"
+          aria-label={"Argument of " <> (@label || command_label(@command))}
           title={@blocked}
           data-offline={@offline}
           disabled={not @enabled}
@@ -1098,6 +1116,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id <> "-run"}
           title={@blocked}
           data-offline={@offline}
+          data-confirm={@confirm}
           disabled={not @enabled or (@command != "stop" and match?({:pending, _}, @write))}
           class={["btn btn-sm btn-outline join-item", command_tone(@command)]}
         >
@@ -1347,10 +1366,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :write, :any, required: true
 
   defp feedback(assigns) do
+    # The first two are always there, as a screen reader only announces what
+    # changes in an element it knows, and two, so that a write's outcome is heard
+    # while an invalid edit waits; the others are what is seen.
     ~H"""
+    <span id={@id <> "-draft-status"} role="status" class="sr-only">{@draft.error}</span>
+    <span id={@id <> "-status"} role="status" class="sr-only">{outcome(@write)}</span>
     <span
       :if={@draft.error}
       id={@id <> "-draft"}
+      aria-hidden="true"
       class="sv-feedback text-xs text-error"
       title={@draft.error}
     >
@@ -1359,6 +1384,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     <span
       :if={match?({tag, _} when tag in [:ok, :error], @write)}
       id={@id}
+      aria-hidden="true"
       title={elem(@write, 1)}
       class={[
         "sv-feedback text-xs",
@@ -1369,6 +1395,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     </span>
     """
   end
+
+  # There is no room for a text beside what is drawn: it goes into the name, as
+  # it is. After a write without an answer nobody knows whether it was applied.
+  defp failure({:error, text}), do: ", #{text}"
+  defp failure(_write), do: ""
+
+  defp outcome({tag, text}) when tag in [:ok, :error], do: text
+  defp outcome(_write), do: nil
 
   ## Plots
 
@@ -1887,7 +1921,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-write={write_state(@write)}
       role={@enabled && "button"}
       tabindex={@enabled && "0"}
-      aria-label={@enabled && name(@label, @role_path, @path, @param)}
+      aria-label={@enabled && name(@label, @role_path, @path, @param) <> failure(@write)}
       aria-pressed={@enabled && @on}
       aria-busy={match?({:pending, _}, @write) && "true"}
       class={["sv-svg-state group transition-colors", @enabled && "cursor-pointer", @class]}

@@ -387,6 +387,7 @@ defmodule SecantService.NodeManagerTest do
       temp = Enum.find(record.modules, &(&1.name == "temp"))
       value = Enum.find(temp.parameters, &(&1.name == "value"))
       eventually(fn -> SecNodes.spans_of_session!(state.uuid) != [] end)
+      [%{id: span_id, ended_at: nil}] = SecNodes.spans_of_session!(state.uuid)
 
       send_value_update(node_id, "temp", "value", [42.5, %{t: 1_700_000_200.0}])
       writer_idle(state.uuid)
@@ -397,7 +398,7 @@ defmodule SecantService.NodeManagerTest do
              |> Ash.Query.filter(parameter_id == ^value.id and value_float == 42.5)
              |> Ash.exists?()
 
-      assert state.uuid |> SecNodes.spans_of_session!() |> Enum.all?(& &1.ended_at)
+      assert [%{id: ^span_id, ended_at: %DateTime{}}] = SecNodes.spans_of_session!(state.uuid)
     end
 
     test "leaves the services of other nodes alone while many are closed",
@@ -406,8 +407,9 @@ defmodule SecantService.NodeManagerTest do
       services = NodeSupervisor.get_services_pid(node_id)
       children = Supervisor.which_children(services)
 
+      # more than are closed at a time
       stale =
-        for _ <- 1..20 do
+        for _ <- 1..12 do
           id = unique_node_id()
           disconnect_node(connect(id, %{"temp" => ["value"]}))
           id
@@ -425,9 +427,8 @@ defmodule SecantService.NodeManagerTest do
       disconnect_node(connect(silent, @desc_a))
       gone = unique_node_id()
       disconnect_node(connect(gone, @desc_a))
-      # answers long after this test is done
-      set_state_timeout(3_000)
-      FakeNodeStatem.set_delay(silent, 2_500)
+      set_state_timeout(5_000)
+      FakeNodeStatem.hold(silent, :get_state)
 
       :ok = NodeManager.close_nodes([silent, gone])
       assert_receive {:node_closed, ^gone}, 2_000
@@ -437,7 +438,8 @@ defmodule SecantService.NodeManagerTest do
       assert_receive {:node_services_ready, ^new, uuid}, 2_000
       refute_received {:nodes_closed, _}
 
-      assert_receive {:nodes_closed, _}, 5_000
+      FakeNodeStatem.release(silent, :get_state)
+      assert_receive {:nodes_closed, _}, 2_000
       writer_idle(uuid)
     end
   end
@@ -587,11 +589,14 @@ defmodule SecantService.NodeManagerTest do
       new_uuid = Ecto.UUID.generate()
 
       blocker =
-        spawn(fn ->
-          Registry.register(Registry.NodeDBWriter, new_uuid, nil)
-          send(test_pid, :registered)
-          Process.sleep(:infinity)
-        end)
+        start_supervised!(
+          {Task,
+           fn ->
+             Registry.register(Registry.NodeDBWriter, new_uuid, nil)
+             send(test_pid, :registered)
+             Process.sleep(:infinity)
+           end}
+        )
 
       assert_receive :registered
       new = change_description(node_id, raw_description("eq-b", @desc_b), new_uuid)

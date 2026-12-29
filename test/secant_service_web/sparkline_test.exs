@@ -3,19 +3,42 @@ defmodule SecantServiceWeb.SparklineTest do
 
   alias SecantServiceWeb.Components.Sparkline
 
-  test "few readings pass through unchanged" do
-    points = for i <- 1..50, do: {i * 1000, i * 1.0}
-    assert Sparkline.thin(points, 120) == points
+  # a live trend that waits for the request `ref`
+  defp trend(params, ref) do
+    socket = %Phoenix.LiveView.Socket{
+      assigns: %{__changed__: %{}, at: nil, loading: ref, params: params, client_ready: false}
+    }
+
+    fn update ->
+      {:ok, socket} = Sparkline.update(%{loaded: update}, socket)
+      socket.assigns
+    end
   end
 
-  test "dense history is reduced to min/max per bucket and keeps spikes" do
-    points = for i <- 0..5_999, do: {i * 100, if(i == 3_000, do: 9.0, else: 1.0)}
-    thinned = Sparkline.thin(points, 120)
+  test "a live trend takes what the page loaded, the last reading included" do
+    ref = make_ref()
+    params = [{"value", %{id: 1, name: "value"}}, {"target", %{id: 2, name: "target"}}]
+    loaded = trend(params, ref)
+    points = for i <- 1..360, do: [i, rem(i, 3)]
 
-    assert length(thinned) <= 240
-    assert {300_000, 9.0} in thinned
-    # still in time order
-    assert thinned == Enum.sort_by(thinned, &elem(&1, 0))
+    assert %{loading: nil, history: %{"value" => ^points, "target" => []}} =
+             loaded.({ref, %{1 => points}})
+
+    # a failed load: a trend of the readings that come from now on
+    assert %{loading: nil, history: history} = loaded.({ref, nil})
+    assert history == %{}
+  end
+
+  # a card that is left and opened again asks again, for the same parameters
+  test "a live trend ignores the answer to an earlier request, also a failed one" do
+    ref = make_ref()
+    loaded = trend([{"value", %{id: 1, name: "value"}}], ref)
+
+    for points <- [%{1 => [[1, 2.0]]}, nil] do
+      assigns = loaded.({make_ref(), points})
+      assert assigns.loading == ref
+      refute is_map_key(assigns, :history)
+    end
   end
 
   test "limits come from datainfo; placeholder bounds are dropped" do

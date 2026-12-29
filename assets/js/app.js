@@ -4,6 +4,7 @@ import { LiveSocket } from "phoenix_live_view";
 import { hooks as colocatedHooks } from "phoenix-colocated/secant_service";
 import topbar from "../vendor/topbar";
 
+import { cardButton } from "./card_click.mjs";
 import { EChartsChart } from "./charts/echarts_chart";
 import { ArraySpark, Sparkline } from "./charts/sparkline";
 import { XYChart } from "./charts/xy_chart";
@@ -93,6 +94,16 @@ Hooks.ArraySpark = ArraySpark;
 Hooks.XYChart = XYChart;
 Object.assign(Hooks, systemPageHooks);
 
+// The buttons drawn in a system's picture take the space bar as real ones do;
+// Enter they send to the server themselves (`sv_svg_state`).
+document.addEventListener("keydown", (e) => {
+  if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
+  if (!e.target.matches?.("svg [role=button]")) return;
+  e.preventDefault(); // the page must not scroll, also while the key is held
+  if (e.repeat) return;
+  e.target.dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+});
+
 window.addEventListener("phx:reveal-panel", (e) => {
   if (window.innerWidth >= 1024) return;
   const el = document.getElementById(e.detail.id);
@@ -107,6 +118,11 @@ window.addEventListener("phx:reveal-row", (e) => {
   if (!el) return;
   const { top, bottom } = el.getBoundingClientRect();
   if (top < 0 || bottom > window.innerHeight) el.scrollIntoView({ block: "start" });
+});
+
+document.addEventListener("click", (e) => {
+  if (e.defaultPrevented) return;
+  cardButton(e.target, window.getSelection()?.type === "Range")?.click();
 });
 
 Hooks.CopyToClipboard = {

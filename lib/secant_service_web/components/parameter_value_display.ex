@@ -439,6 +439,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
               modal_form={@set_form}
               parameter_id={to_string(@parameter.id)}
               show_tooltip={false}
+              name={"New #{@parameter.name} for #{@module_name}"}
               prompt={if is_nil(@parameter_value), do: "choose…", else: nil}
               class="select-sm w-full font-mono text-xs"
             />

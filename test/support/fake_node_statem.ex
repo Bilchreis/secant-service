@@ -39,7 +39,7 @@ defmodule SecantService.FakeNodeStatem do
   @doc "Reply to requests of `kind` (`:read`, `:change`, `:do`) with `reply` (or `reply.(request)`)."
   def set_reply(node_id, kind, reply), do: GenServer.call(via(node_id), {:set_reply, kind, reply})
 
-  @doc "Hold the replies to requests of `kind` until `release/2`."
+  @doc "Hold the replies to requests of `kind` (`:get_state` too) until `release/2`."
   def hold(node_id, kind), do: GenServer.call(via(node_id), {:hold, kind})
 
   @doc "Answer the held requests of `kind` and stop holding."
@@ -70,9 +70,9 @@ defmodule SecantService.FakeNodeStatem do
   end
 
   @impl true
-  def handle_call(:get_state, _from, %{delay: delay} = s) do
+  def handle_call(:get_state, from, %{delay: delay} = s) do
     if delay > 0, do: Process.sleep(delay)
-    {:reply, {:ok, s.node_state}, s}
+    reply_or_hold(s, :get_state, :get_state, from)
   end
 
   def handle_call({:put_state, state}, _from, s), do: {:reply, :ok, %{s | node_state: state}}
@@ -98,14 +98,18 @@ defmodule SecantService.FakeNodeStatem do
       when is_tuple(request) and elem(request, 0) in [:read, :change, :do] do
     kind = elem(request, 0)
     if s.notify, do: send(s.notify, {:fake_request, s.node_state.node_id, request})
-    s = %{s | requests: [request | s.requests]}
+    reply_or_hold(%{s | requests: [request | s.requests]}, kind, request, from)
+  end
 
+  defp reply_or_hold(s, kind, request, from) do
     if MapSet.member?(s.holding, kind),
       do:
         {:noreply,
          %{s | held: Map.update(s.held, kind, [{from, request}], &[{from, request} | &1])}},
       else: {:reply, reply(s, request), s}
   end
+
+  defp reply(s, :get_state), do: {:ok, s.node_state}
 
   defp reply(s, request) do
     case Map.get(s.replies, elem(request, 0)) do

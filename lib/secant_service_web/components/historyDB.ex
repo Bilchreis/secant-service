@@ -359,6 +359,11 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             socket
         end
 
+      # the chart is gone while the table shows; back at the graph a live plot
+      # is loaded again
+      socket.assigns.display_mode != :graph ->
+        socket
+
       true ->
         update = PlotDB.trace_updates(plot, datapoints, parameter)
         push_event(socket, "extend-chart-#{socket.assigns.id}", update)
@@ -886,7 +891,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     ~H"""
     <div id={"history-#{@id}"} class={["flex min-w-0 flex-1 flex-col", assigns[:class]]}>
       <div :if={@display_mode != :empty} class="mb-2 flex flex-wrap items-center gap-1.5">
-        <div role="tablist" aria-label="View" class="sc-seg sc-seg-sm">
+        <div role="group" aria-label="View" class="sc-seg sc-seg-sm">
           <button
             :for={
               {mode, label, shown} <- [
@@ -898,8 +903,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             :if={shown}
             id={"#{@id}-tab-#{mode}"}
             type="button"
-            role="tab"
-            aria-selected={to_string(@display_mode == mode)}
+            aria-pressed={to_string(@display_mode == mode)}
             phx-click={JS.push("set-display-mode", value: %{mode: mode}, target: @myself)}
           >
             {label}

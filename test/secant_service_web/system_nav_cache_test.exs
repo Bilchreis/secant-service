@@ -89,8 +89,8 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     assert_receive {:system_nav_updated, ^a, _, {"uuid-a", ^entries_a}}, 1_000
     assert_receive {:system_nav_updated, ^b, _, {"uuid-b", ^entries_b}}, 1_000
 
-    assert {%{^b => {"uuid-b", ^entries_b}}, []} =
-             Cache.snapshot(table: table, exclude: a, list_running: list_running)
+    assert Cache.snapshot(table: table, exclude: a, list_running: list_running) ==
+             {%{b => {"uuid-b", entries_b}}, []}
 
     assert {%{^a => {"uuid-a", ^entries_a}, ^b => {"uuid-b", ^entries_b}}, []} =
              Cache.snapshot(table: table, list_running: list_running)
@@ -115,16 +115,17 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     assert_receive {:system_nav_updated, ^a, _, {"uuid-a1", ^entries_a}}, 1_000
 
     # a restarted with a new uuid, b is running but uncached
-    assert {%{}, missing} =
+    assert {cached, missing} =
              Cache.snapshot(
                table: table,
                list_running: fn -> [{a, "uuid-a2"}, {b, "uuid-b1"}] end
              )
 
+    assert cached == %{}
     assert Enum.sort(missing) == Enum.sort([a, b])
 
     # a stopped without a stop event: never returned from snapshot
-    assert {%{}, []} = Cache.snapshot(table: table, list_running: fn -> [] end)
+    assert Cache.snapshot(table: table, list_running: fn -> [] end) == {%{}, []}
   end
 
   test "coalesces concurrent fetch_node calls into one read" do
@@ -326,7 +327,7 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     # node_services_stopped deletes from ETS and broadcasts removal
     send(pid, {:node_services_stopped, a})
     assert_receive {:system_nav_removed, ^a}, 1_000
-    assert {%{}, [^a]} = Cache.snapshot(table: table, list_running: fn -> [{a, "uuid-a"}] end)
+    assert Cache.snapshot(table: table, list_running: fn -> [{a, "uuid-a"}] end) == {%{}, [a]}
   end
 
   test "keeps when a node disconnected, and forgets it once the node is back" do
