@@ -5,8 +5,8 @@ inputs:
   save-cache:
     description: >-
       Save the build cache when the job succeeds. Only one job may: a key is
-      written once, by whichever job finishes first. That has to be CI's
-      lint job, whose _build also holds the Dialyzer PLTs.
+      written once, by whichever job finishes first. That has to be the
+      Dialyzer job, whose _build also holds the PLTs.
     default: "true"
 
 runs:
