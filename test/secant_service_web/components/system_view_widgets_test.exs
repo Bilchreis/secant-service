@@ -486,6 +486,22 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
                "(missing)"
     end
 
+    test "a command asks before it runs only when the view says so" do
+      a = %{sys: sys(), role: "manifold"}
+      question = "Open the manifold?"
+
+      # with an argument and without: Enter in the field presses the button too
+      for command <- ~w(go stop) do
+        a = Map.put(a, :command, command)
+        plain = doc(&Widgets.sv_command/1, a)
+        assert plain |> LazyHTML.query("[data-confirm]") |> Enum.count() == 0
+
+        asks = doc(&Widgets.sv_command/1, Map.put(a, :confirm, question))
+        button = LazyHTML.query(asks, "form button[type=submit]")
+        assert LazyHTML.attribute(button, "data-confirm") == [question]
+      end
+    end
+
     test "disabled in a historical view, while disconnected and for read-only parameters" do
       a = %{role: "manifold", param: "valve"}
 
