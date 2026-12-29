@@ -8,7 +8,8 @@ defmodule SecantService.PlotDB.Aggregates do
   parameter's numbers: a number, each element and the length (`idx` 0) of
   an array, or each number member of a struct or tuple. `states/4` returns
   one entry per state that occurs per bucket for enums and bools. Either is
-  one query.
+  one query. Arrays declared longer than 100 elements, or without a `maxlen`,
+  have only their length.
 
   The bucket width must be a whole number of minutes. It is rolled up from
   the 1-hour views when it is a whole number of hours, else from the
@@ -28,6 +29,7 @@ defmodule SecantService.PlotDB.Aggregates do
   alias SecantService.PlotDB.Aggregates.Queries
   alias SecantService.Repo
   alias SecantService.SecNodes.Parameter
+  alias SecantService.SecNodes.Reading.AggregateViews
 
   # the queries, built from Aggregates.Queries when this module compiles
   @numbers_1m Queries.read(:numbers, :minute)
@@ -45,6 +47,7 @@ defmodule SecantService.PlotDB.Aggregates do
 
   @number_types ~w(double int scaled)
   @state_types ~w(enum bool)
+  @max_elements AggregateViews.max_elements()
 
   # what TimescaleDB's watermark reports for a view that was never refreshed
   # (4714-11-24 BC, in Unix microseconds)
@@ -118,7 +121,7 @@ defmodule SecantService.PlotDB.Aggregates do
 
   # A parameter has number aggregates if it is a number, or an array of
   # anything aggregated (its length is a number), or a struct or tuple with
-  # such a member; state aggregates if it is an enum or bool, an array of
+  # such a member; state aggregates if it is an enum or bool, a short array of
   # them, or a struct or tuple with such a member.
   defp number_kind(%{"type" => type} = datainfo) when type in ~w(struct tuple),
     do: if(Enum.any?(members(datainfo), &number?/1), do: {:ok, :member_numbers}, else: none())
@@ -140,7 +143,12 @@ defmodule SecantService.PlotDB.Aggregates do
   defp number?(_datainfo), do: false
 
   defp state?(%{"type" => type}) when type in @state_types, do: true
-  defp state?(%{"type" => "array", "members" => %{"type" => type}}), do: type in @state_types
+
+  # the rule of AggregateViews for the elements of an array
+  defp state?(%{"type" => "array", "maxlen" => maxlen, "members" => %{"type" => type}})
+       when is_number(maxlen) and maxlen >= 0 and maxlen <= @max_elements,
+       do: type in @state_types
+
   defp state?(_datainfo), do: false
 
   # the direct members' datainfos: a struct's by name, a tuple's by position
@@ -184,10 +192,10 @@ defmodule SecantService.PlotDB.Aggregates do
   defp run(:member_states, :hour, params), do: Repo.query!(@member_states_1h, params)
 
   defp bucket(row, kind) when kind in [:numbers, :member_numbers] do
-    [min, min_at, _] = row["lo"]
-    [max, neg_max_at, _] = row["hi"]
-    [first_at, _, first] = row["first_key"]
-    [last_at, _, last] = row["last_key"]
+    [min, min_at] = row["lo"]
+    [max, neg_max_at] = row["hi"]
+    [first_at, first] = row["first"]
+    [last_at, last] = row["last"]
 
     %{
       bucket: utc(row["start"]),

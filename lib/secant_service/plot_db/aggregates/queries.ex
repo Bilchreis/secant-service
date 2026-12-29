@@ -49,8 +49,7 @@ defmodule SecantService.PlotDB.Aggregates.Queries do
     """
   end
 
-  # view name prefix, group keys, and the rollup of each kind (design
-  # decision 5 of add-reading-aggregates)
+  # view name prefix, group keys, and the rollup of each kind
   defp kind(:numbers), do: {"reading_numbers", ["idx"], number_rollup()}
   defp kind(:member_numbers), do: {"reading_member_numbers", ["member", "idx"], number_rollup()}
   defp kind(:states), do: {"reading_states", ["idx", "state"], state_rollup()}
@@ -58,10 +57,14 @@ defmodule SecantService.PlotDB.Aggregates.Queries do
   defp kind(:member_states),
     do: {"reading_member_states", ["member", "idx", "state"], state_rollup()}
 
+  # `[value, time]` and `[time, value]` keys, as in the 1-hour views (see
+  # AggregateViews); the time of a maximum is negated, so that the earliest of
+  # equal ones wins
   defp number_rollup do
     """
-    min(lo) AS lo, max(hi) AS hi, sum(sum) AS sum, sum(count)::bigint AS count,
-    min(first_key) AS first_key, max(last_key) AS last_key
+    min(ARRAY[lo, lo_us::float8]) AS lo, max(ARRAY[hi, -hi_us::float8]) AS hi,
+    min(ARRAY[first_us::float8, first]) AS first, max(ARRAY[last_us::float8, last]) AS last,
+    sum(sum) AS sum, sum(count)::bigint AS count
     """
   end
 

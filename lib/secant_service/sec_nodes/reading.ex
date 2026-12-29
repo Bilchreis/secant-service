@@ -40,18 +40,27 @@ defmodule SecantService.SecNodes.Reading do
 
   - `reading_numbers_*`: `double`, `int` and `scaled` parameters and arrays
     of them, per element (`idx` 1.., a scalar is `idx` 1), plus the length of
-    every aggregated array as `idx` 0. Stores min and max as
-    `[value, time, id]` keys, first and last as `[time, id, value]` keys,
-    and sum and count for the mean.
+    every aggregated array as `idx` 0. Stores min, max, first and last, each
+    with its time (`lo` and `lo_us`, ...), and sum and count for the mean.
   - `reading_states_*`: `enum` and `bool` parameters and arrays of them, one
     row per state that occurs, with its first and last time and its count.
   - `reading_member_numbers_*` and `reading_member_states_*`: the same for
     the direct members of structs (keyed by name) and tuples (by position),
     unpacked by the SQL function `reading_member_values`.
 
-  Times in the keys are epoch microseconds in float8, exact up to
+  Elements are aggregated only for arrays whose datainfo declares a `maxlen`
+  of at most 100, as many as a plot draws. Longer arrays have just their
+  length: a spectrum of 3600 points would add 3601 rows a minute.
+
+  The times are epoch microseconds, compared as float8, exact up to
   2106-02-07. Strings, nested members, whole structs and values kept in
   `value_json` because they did not fit their type are not aggregated.
+
+  The 1-minute views have 1-day chunks, compressed 6 hours after they end.
+  `reading_numbers_1h` has 10-day chunks, compressed a day after they end; the
+  other 1-hour views are too small to gain from it. A late reading makes the
+  refresh rewrite its buckets in a compressed chunk, which grows until the
+  policy compresses it again.
 
   Policies refresh the 1-minute views every minute and the 1-hour views every
   15 minutes, over the whole range, oldest first, so late readings and
