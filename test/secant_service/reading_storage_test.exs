@@ -120,6 +120,69 @@ defmodule SecantService.ReadingStorageTest do
     refute Map.has_key?(qualifiers, "t")
   end
 
+  test "any qualifier reads back as the node sent it" do
+    p = generate(parameter(datainfo: @double))
+
+    for {sent, expected} <- [
+          {%{"e" => %{"x" => 0.1, "y" => 0.2}}, %{"e" => %{"x" => 0.1, "y" => 0.2}}},
+          {%{"_source" => "pt100", "_raw" => [1, 2.5, nil], "_state" => %{"ok" => true}},
+           %{"_source" => "pt100", "_raw" => [1, 2.5, nil], "_state" => %{"ok" => true}}},
+          # neither standard nor custom
+          {%{"note" => "calibrated"}, %{"note" => "calibrated"}},
+          # names the client knows as atoms
+          {%{e: 0.1, _state: %{ok: [%{ok: 1}]}},
+           %{"e" => 0.1, "_state" => %{"ok" => [%{"ok" => 1}]}}},
+          # NUL characters
+          {%{"_a\u0000" => 1, "e" => 0.1}, %{"_a\u0000" => 1, "e" => 0.1}},
+          {%{"_a" => %{"b" => ["\u0000"]}}, %{"_a" => %{"b" => ["\u0000"]}}},
+          {%{"a\u0000": 1}, %{"a\u0000" => 1}},
+          # names this module or Elixir uses
+          {%{"_json" => "abc", "e" => 0.01}, %{"_json" => "abc", "e" => 0.01}},
+          {%{"$json" => "abc"}, %{"$json" => "abc"}},
+          {%{"$json": "[1]", e: 0.01}, %{"$json" => "[1]", "e" => 0.01}},
+          {%{"$json" => 5}, %{"$json" => 5}},
+          {%{"_a" => %{"$json" => "abc"}}, %{"_a" => %{"$json" => "abc"}}},
+          {%{"__struct__" => "Elixir.Date"}, %{"__struct__" => "Elixir.Date"}},
+          {%{nil => 1, _a: %{nil => 1}}, %{"nil" => 1, "_a" => %{"nil" => 1}}},
+          # with nil or a boolean, Elixir takes the map for a struct
+          {%{__struct__: nil, e: 0.1}, %{"__struct__" => nil, "e" => 0.1}},
+          {%{__struct__: true, _b: "a\u0000"}, %{"__struct__" => true, "_b" => "a\u0000"}},
+          {%{__struct__: "x", _b: %{__struct__: 1}},
+           %{"__struct__" => "x", "_b" => %{"__struct__" => 1}}}
+        ] do
+      row = Storage.to_row(1.0, p, 1_700_000_000.0, Map.put(sent, "t", 1_700_000_000.0))
+      assert Storage.qualifiers(row) == expected
+
+      assert %Ash.BulkResult{status: :success} = SecNodes.insert_readings([row])
+      reading = SecNodes.latest_readings([p.id])[p.id]
+      assert Storage.qualifiers(reading) == expected
+      assert Storage.same?(Storage.fingerprint(reading), Storage.fingerprint(row))
+    end
+  end
+
+  test "no qualifiers are stored as NULL, and read back empty, as is an older row's {}" do
+    p = generate(parameter(datainfo: @double))
+    row = Storage.to_row(1.0, p, 1_700_000_000.0, %{t: 1_700_000_000.0})
+
+    SecNodes.insert_readings([row, %{row | qualifiers: %{}}])
+
+    assert [%{qualifiers: nil} = new, %{qualifiers: older_qualifiers} = older] =
+             SecNodes.readings!(p.id)
+
+    assert older_qualifiers == %{}
+    assert Storage.qualifiers(new) == %{}
+    assert Storage.qualifiers(older) == %{}
+    assert Storage.same?(Storage.fingerprint(new), Storage.fingerprint(older))
+  end
+
+  test "readings that differ in a qualifier are not the same" do
+    p = generate(parameter(datainfo: @double))
+    [a, b, none] = for q <- [%{e: 0.1}, %{e: 0.2}, %{}], do: Storage.to_row(1.0, p, 5.0, q)
+
+    refute Storage.same?(Storage.fingerprint(a), Storage.fingerprint(b))
+    refute Storage.same?(Storage.fingerprint(a), Storage.fingerprint(none))
+  end
+
   test "values and qualifiers with a NUL character are stored as sent" do
     for {datainfo, value} <- [
           {%{"type" => "string"}, "a\u0000b"},

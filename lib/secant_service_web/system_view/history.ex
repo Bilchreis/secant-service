@@ -171,7 +171,7 @@ defmodule SecantServiceWeb.SystemView.History do
   @doc "A stored reading of `parameter` as a processed report, never raising."
   def processed(reading, parameter) do
     t = DateTime.to_unix(reading.timestamp, :microsecond) / 1_000_000
-    report = [Storage.raw_value(reading), %{t: t}]
+    report = [Storage.raw_value(reading), Map.put(Storage.qualifiers(reading), :t, t)]
 
     NodeValues.process_data_report(parameter.name, report, parameter.datainfo)
     |> Map.put(:datainfo, parameter.datainfo)

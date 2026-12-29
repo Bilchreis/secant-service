@@ -1,12 +1,12 @@
 defmodule SecantService.NodeDBWriterTest do
   @moduledoc """
   The writer keeps a faithful record: every value with a new timestamp is
-  stored, only exact repeats (same timestamp and value) are skipped, also
-  across a restart of the writer.
+  stored, only exact repeats (same timestamp, value and qualifiers) are
+  skipped, also across a restart of the writer.
   """
   use SecantService.NodeCase, async: false
 
-  alias SecantService.{NodeDBWriter, SecNodes}
+  alias SecantService.{NodeDBWriter, Repo, SecNodes}
   alias SecantService.SecNodes.Reading.Storage
 
   @desc %{"temp" => ["value", "status"]}
@@ -84,6 +84,58 @@ defmodule SecantService.NodeDBWriterTest do
              {1_700_000_102, 5.0},
              {1_700_000_103, 5.0}
            ]
+  end
+
+  test "a reading that differs only in its qualifiers is stored, a repeat is not",
+       %{node_id: node_id, uuid: uuid, temp: temp} do
+    t = 1_700_000_100.0
+    sent = [%{t: t, e: 0.1}, %{t: t, e: 0.2}, %{t: t}, %{t: t, _note: "a\u0000"}]
+
+    for qualifiers <- sent, _ <- 1..2 do
+      send_value_update(node_id, "temp", "value", [5.0, qualifiers])
+    end
+
+    assert length(flush_and_read(uuid, temp, 5)) == 5
+
+    assert temp.id
+           |> SecNodes.readings!()
+           |> Enum.sort_by(& &1.id)
+           |> Enum.map(&Storage.qualifiers/1) ==
+             [%{}, %{"e" => 0.1}, %{"e" => 0.2}, %{}, %{"_note" => "a\u0000"}]
+  end
+
+  for {name, qualifiers, stored} <- [
+        {"without qualifiers", %{}, nil},
+        {"without qualifiers, stored by an earlier version", %{}, "{}"},
+        {"with qualifiers", %{e: 0.1, _state: %{ok: [1, 2.5]}}, nil},
+        {"with a NUL character in one, stored as text", %{_note: "a\u0000"}, nil}
+      ] do
+    @tag qualifiers: qualifiers, stored: stored
+    test "a resend after a restart is a repeat: #{name}",
+         %{node_id: node_id, uuid: uuid, temp: temp, stored: stored} = context do
+      last = [5.0, Map.put(context.qualifiers, :t, 1_700_000_100.0)]
+      send_value_update(node_id, "temp", "value", last)
+      assert length(flush_and_read(uuid, temp, 2)) == 2
+
+      if stored == "{}",
+        do: Repo.query!("UPDATE readings SET qualifiers = '{}' WHERE qualifiers IS NULL")
+
+      old = writer(uuid)
+      Process.exit(old, :kill)
+
+      eventually(fn ->
+        match?([{pid, _}] when pid != old, Registry.lookup(Registry.NodeDBWriter, uuid))
+      end)
+
+      send_value_update(node_id, "temp", "value", last)
+      send_value_update(node_id, "temp", "value", [5.0, %{t: 1_700_000_100.0, e: 9.0}])
+
+      assert flush_and_read(uuid, temp, 3) == [
+               {1_700_000_000, 1.0},
+               {1_700_000_100, 5.0},
+               {1_700_000_100, 5.0}
+             ]
+    end
   end
 
   describe "writing" do
@@ -169,16 +221,52 @@ defmodule SecantService.NodeDBWriterTest do
       assert List.last(gaps) >= 70
     end
 
+    # restarts the writer of the node with a buffer of `max_weight`
+    defp small_buffer(node_id, max_weight) do
+      Application.put_env(:secant_service, :writer_max_buffered_weight, max_weight)
+      NodeSupervisor.stop_node_services(node_id)
+      NodeManager.sync_nodes!()
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+      eventually(fn -> match?(%{in_flight: nil, queued: 0}, :sys.get_state(writer(uuid))) end)
+      uuid
+    end
+
+    test "a full buffer is written at once, also when one reading alone fills it",
+         %{node_id: node_id, temp: temp} do
+      uuid = small_buffer(node_id, 130)
+      # not a double, so it is stored as sent; weighs 1000
+      big = Enum.to_list(1..1_000)
+
+      send_value_update(node_id, "temp", "value", [2.0, %{t: 1_700_000_102.0}])
+      send_value_update(node_id, "temp", "value", [big, %{t: 1_700_000_103.0}])
+      eventually(fn -> length(stored(temp)) == 3 end)
+      # stored, but the writer may not know yet
+      idle(uuid)
+
+      note = String.duplicate("x", 8_000)
+      send_value_update(node_id, "temp", "value", [4.0, %{t: 1_700_000_104.0}])
+
+      send_value_update(node_id, "temp", "value", [
+        5.0,
+        %{t: 1_700_000_105.0, _log: [%{__struct__: nil, text: note}]}
+      ])
+
+      eventually(fn -> length(stored(temp)) == 5 end)
+      idle(uuid)
+
+      # empty lists take memory, too
+      empty = List.duplicate([], 1_000)
+      send_value_update(node_id, "temp", "value", [6.0, %{t: 1_700_000_106.0, _raw: empty}])
+      eventually(fn -> length(stored(temp)) == 6 end)
+      assert Enum.map(stored(temp), &elem(&1, 1)) == [1.0, 2.0, big, 4.0, 5.0, 6.0]
+    end
+
     # logs the failed writes and the overflow
     @tag :capture_log
     test "a full buffer drops the oldest readings; a resend of one is stored",
          %{node_id: node_id, temp: temp} do
       # room for 6 scalar readings (21 each); trimmed to 117
-      Application.put_env(:secant_service, :writer_max_buffered_weight, 130)
-      NodeSupervisor.stop_node_services(node_id)
-      NodeManager.sync_nodes!()
-      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
-      eventually(fn -> match?(%{in_flight: nil, queued: 0}, :sys.get_state(writer(uuid))) end)
+      uuid = small_buffer(node_id, 130)
 
       parameters = SecNodes.parameters_of_node!(uuid)
       status = Enum.find(parameters, &(&1.module.name == "temp" and &1.name == "status"))
@@ -196,9 +284,11 @@ defmodule SecantService.NodeDBWriterTest do
         send_value_update(node_id, "temp", "value", [t * 1.0, %{t: 1_700_000_100.0 + t}])
       end
 
-      # ...and is dropped (with temp 1) when the 6th temp fills the buffer.
-      # The node resends it, e.g. after a reconnect: it was never stored, so
-      # it is no repeat.
+      # ...and is dropped (with temp 1) when the 6th temp fills the buffer and
+      # can't be written. The node resends it, e.g. after a reconnect: it was
+      # never stored, so it is no repeat.
+      send(writer(uuid), :flush_parameter_batch)
+      eventually(fn -> match?(%{in_flight: nil, queued: 5}, :sys.get_state(writer(uuid))) end)
       :counters.put(down, 1, 0)
       send_value_update(node_id, "temp", "status", status_report)
       send(writer(uuid), :flush_parameter_batch)

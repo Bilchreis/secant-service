@@ -11,7 +11,9 @@ defmodule SecantService.SecNodes.Reading.Storage do
   Postgres text and jsonb cannot hold a NUL character. A value containing
   one is stored as its JSON text instead (`%{"type" => ..., "json" => text}`
   in `value_json`), which escapes it as `\\u0000`; qualifiers containing one
-  as `%{"_json" => text}`. `raw_value/1` and `qualifiers/1` decode them.
+  as `%{"$json" => text}`. No SECoP name can be `$json`, but nothing stops a
+  node from sending it: such qualifiers are stored as text as well, so they
+  can't be mistaken for one. `raw_value/1` and `qualifiers/1` decode them.
   """
 
   alias SecantService.SecNodes.{Parameter, Reading}
@@ -21,7 +23,7 @@ defmodule SecantService.SecNodes.Reading.Storage do
   @int_types ["int", "scaled", "enum"]
   # columns that can hold a string, so a NUL character
   @string_columns [:value_text, :value_text_array, :value_json]
-  @nul_qualifiers "_json"
+  @text_qualifiers "$json"
   @int64 Bitwise.bsl(1, 63)
   # largest integer that still converts to a float
   @max_float_int trunc(1.797_693_134_862_315_7e308)
@@ -57,7 +59,7 @@ defmodule SecantService.SecNodes.Reading.Storage do
     %{
       parameter_id: parameter.id,
       timestamp: to_datetime(timestamp),
-      qualifiers: drop_t(qualifiers || %{})
+      qualifiers: stored_qualifiers(qualifiers || %{})
     }
     |> Map.put(column, value)
   end
@@ -73,30 +75,36 @@ defmodule SecantService.SecNodes.Reading.Storage do
     end
   end
 
-  @doc "The qualifiers of a reading, as the node sent them (without `t`)."
-  def qualifiers(%Reading{qualifiers: %{@nul_qualifiers => text}}) when is_binary(text),
+  @doc """
+  The qualifiers of a reading (or of a row from `to_row/4`), as the node sent
+  them but with string names and without `t`. Empty when there were none.
+  """
+  def qualifiers(%{qualifiers: nil}), do: %{}
+
+  def qualifiers(%{qualifiers: %{@text_qualifiers => text}}) when is_binary(text),
     do: Jason.decode!(text)
 
-  def qualifiers(%Reading{qualifiers: qualifiers}), do: qualifiers
+  def qualifiers(%{qualifiers: qualifiers}), do: qualifiers
 
   @doc """
-  What makes two readings the same reading: timestamp, column and value, as
-  `{timestamp, column, value}`. Works on a row from `to_row/4` and on a
-  stored `Reading`; compare two with `same?/2`.
+  What makes two readings the same reading: timestamp, column, value and
+  qualifiers, as `{timestamp, column, value, qualifiers}`. Works on a row from
+  `to_row/4` and on a stored `Reading`; compare two with `same?/2`.
   """
   def fingerprint(%Reading{} = reading) do
-    case Enum.find_value(Reading.value_columns(), &value_of(reading, &1)) do
-      {:json, value} -> {reading.timestamp, :value_json, value}
-      {column, value} -> {reading.timestamp, column, value}
-      nil -> {reading.timestamp, nil, nil}
-    end
+    {column, value} =
+      case Enum.find_value(Reading.value_columns(), &value_of(reading, &1)) do
+        {:json, value} -> {:value_json, value}
+        {column, value} -> {column, value}
+        nil -> {nil, nil}
+      end
+
+    {reading.timestamp, column, value, qualifiers(reading)}
   end
 
   def fingerprint(%{timestamp: timestamp} = row) do
-    case Enum.find(Reading.value_columns(), &Map.has_key?(row, &1)) do
-      nil -> {timestamp, nil, nil}
-      column -> {timestamp, column, Map.fetch!(row, column)}
-    end
+    column = Enum.find(Reading.value_columns(), &Map.has_key?(row, &1))
+    {timestamp, column, column && Map.fetch!(row, column), qualifiers(row)}
   end
 
   @doc """
@@ -104,11 +112,13 @@ defmodule SecantService.SecNodes.Reading.Storage do
   after a JSON round trip (the client decodes struct keys as atoms, the
   database returns strings), and only when the timestamps already match.
   """
-  def same?({ts, :value_json, a}, {ts, :value_json, b}),
-    do: a == b or normalise(a) == normalise(b)
+  def same?({ts, column, a, a_qualifiers}, {ts, column, b, b_qualifiers}),
+    do: same_value?(column, a, b) and a_qualifiers == b_qualifiers
 
-  def same?({ts, column, a}, {ts, column, b}), do: a == b
   def same?(_a, _b), do: false
+
+  defp same_value?(:value_json, a, b), do: a == b or normalise(a) == normalise(b)
+  defp same_value?(_column, a, b), do: a == b
 
   defp normalise(value), do: value |> Jason.encode!() |> Jason.decode!()
 
@@ -164,7 +174,11 @@ defmodule SecantService.SecNodes.Reading.Storage do
   # whether a NUL character is in any string of the value
   defp nul?(v) when is_binary(v), do: :binary.match(v, <<0>>) != :nomatch
   defp nul?(v) when is_list(v), do: Enum.any?(v, &nul?/1)
-  defp nul?(v) when is_map(v), do: Enum.any?(v, fn {k, v} -> nul?(k) or nul?(v) end)
+
+  # a list, because the node's names may include `__struct__`
+  defp nul?(v) when is_map(v),
+    do: v |> Map.to_list() |> Enum.any?(fn {k, v} -> nul?(k) or nul?(v) end)
+
   defp nul?(_v), do: false
 
   defp fits?(:value_float, v), do: float?(v)
@@ -186,12 +200,35 @@ defmodule SecantService.SecNodes.Reading.Storage do
   defp cast(:value_json, v), do: %{"value" => v}
   defp cast(_column, v), do: v
 
-  defp drop_t(qualifiers) when is_map(qualifiers) do
-    qualifiers = Map.drop(qualifiers, [:t, "t"])
-    if nul?(qualifiers), do: %{@nul_qualifiers => Jason.encode!(qualifiers)}, else: qualifiers
+  # nil when there is nothing but t, which most nodes send
+  defp stored_qualifiers(qualifiers) when is_map(qualifiers) do
+    qualifiers = qualifiers |> string_names() |> Map.delete("t")
+
+    cond do
+      qualifiers == %{} ->
+        nil
+
+      Map.has_key?(qualifiers, @text_qualifiers) or nul?(qualifiers) ->
+        %{@text_qualifiers => Jason.encode!(qualifiers)}
+
+      true ->
+        qualifiers
+    end
   end
 
-  defp drop_t(qualifiers), do: %{"unexpected" => inspect(qualifiers)}
+  defp stored_qualifiers(qualifiers), do: %{"unexpected" => inspect(qualifiers)}
+
+  # The client decodes names that exist as atoms to atoms, `__struct__` for
+  # one, so the map may look like a struct: it is only read as a list.
+  defp string_names(map) when is_map(map),
+    do: map |> Map.to_list() |> Map.new(fn {k, v} -> {name(k), string_names(v)} end)
+
+  defp string_names(list) when is_list(list), do: Enum.map(list, &string_names/1)
+  defp string_names(value), do: value
+
+  # not to_string/1, which makes "" of nil
+  defp name(name) when is_atom(name), do: Atom.to_string(name)
+  defp name(name), do: name
 
   defp to_datetime(%DateTime{} = dt), do: dt
 

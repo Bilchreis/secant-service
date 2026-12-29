@@ -13,13 +13,18 @@ defmodule SecantService.SecNodes.Reading do
   migration generator and the snapshots know about them. They follow the
   pattern in ash_postgres#169, with the current columnstore API:
 
-  - One-day chunks, compressed once they are a day old.
+  - One-day chunks, compressed 2 hours after they end. Recording fills
+    gigabytes a day uncompressed, so that is not left for later. Readings
+    that arrive after that go into the compressed chunk.
   - Compressed batches are segmented by `parameter_id`, so each parameter's
     readings are stored together; that is what plots filter on, and the
     `value_*` columns a parameter does not use compress to almost nothing.
   - `id` is in the ordering because it is part of the primary key, and
     TimescaleDB needs unique-key columns there to check uniqueness in
     compressed data.
+  - The primary key, `(parameter_id, timestamp, id)`, is the only index. It
+    starts with what every query filters on, and with the segment column,
+    which makes the uniqueness check for late readings cheap.
 
   Changing `segmentby` or `orderby` later needs a hand-edited migration: the
   generator would run the old `down` first, and compression can't be turned
@@ -97,12 +102,6 @@ defmodule SecantService.SecNodes.Reading do
       end
     end
 
-    custom_indexes do
-      index [:parameter_id, :timestamp] do
-        name "readings_parameter_id_timestamp_index"
-      end
-    end
-
     custom_statements do
       # Dropping the table drops the hypertable, so there is nothing to undo.
       statement :readings_hypertable do
@@ -130,7 +129,14 @@ defmodule SecantService.SecNodes.Reading do
       end
 
       statement :readings_columnstore_policy do
-        up "CALL add_columnstore_policy('readings', after => INTERVAL '1 day')"
+        up """
+        CALL add_columnstore_policy(
+          'readings',
+          after => INTERVAL '2 hours',
+          schedule_interval => INTERVAL '1 hour'
+        )
+        """
+
         down "CALL remove_columnstore_policy('readings')"
       end
 
@@ -213,17 +219,24 @@ defmodule SecantService.SecNodes.Reading do
     # unique index of a hypertable. The key deliberately does not make
     # (parameter_id, timestamp) unique: a node may send two different values
     # with the same timestamp, and both are kept. Exact repeats are skipped
-    # by NodeDBWriter instead.
-    attribute :id, :integer do
+    # by NodeDBWriter instead. The key's columns are in the order of these
+    # attributes.
+    attribute :parameter_id, :integer do
       primary_key? true
       allow_nil? false
-      generated? true
       public? true
     end
 
     attribute :timestamp, :utc_datetime_usec do
       primary_key? true
       allow_nil? false
+      public? true
+    end
+
+    attribute :id, :integer do
+      primary_key? true
+      allow_nil? false
+      generated? true
       public? true
     end
 
@@ -242,14 +255,16 @@ defmodule SecantService.SecNodes.Reading do
 
     attribute :value_json, :map, public?: true
 
-    # The qualifiers the node sent, except "t" (that is `timestamp`).
+    # The qualifiers the node sent, except "t" (that is `timestamp`): "e" and
+    # any custom ones ("_..."). Nil when there were none; read them with
+    # `Storage.qualifiers/1`.
     attribute :qualifiers, :map, public?: true
   end
 
   relationships do
     belongs_to :parameter, SecantService.SecNodes.Parameter do
+      define_attribute? false
       allow_nil? false
-      attribute_type :integer
       public? true
     end
   end
