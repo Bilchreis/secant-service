@@ -407,20 +407,23 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
   end
 
+  # of a node that is not listed (any more), so by its address
+  @failed {:command_failed, {~c"10.0.0.9", 1}, "motor:stop: failed"}
+
   test "the error of a command stays until it is closed, a notice does not" do
     socket = connecting_socket()
     {:noreply, socket} = Index.handle_info({:put_flash, [:info, "go done"]}, socket)
-    {:noreply, socket} = Index.handle_info({:put_flash, [:error, "stop failed"]}, socket)
+    {:noreply, socket} = Index.handle_info(@failed, socket)
 
     assert %{info: ref} = socket.assigns.flash_timers
     refute is_map_key(socket.assigns.flash_timers, :error)
 
     {:noreply, socket} = Index.handle_info({:clear_flash, :info, ref}, socket)
-    assert socket.assigns.flash == %{"error" => "stop failed"}
+    assert socket.assigns.flash == %{"error" => "10.0.0.9:1, motor:stop: failed"}
 
     # the failure of some discovered node does not take its place
     {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", :connection_failed}, socket)
-    assert socket.assigns.flash == %{"error" => "stop failed"}
+    assert socket.assigns.flash == %{"error" => "10.0.0.9:1, motor:stop: failed"}
   end
 
   test "an error of a discovered node goes by itself, unless a command failed since" do
@@ -431,22 +434,36 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     {:noreply, cleared} = Index.handle_info(clear, socket)
     assert cleared.assigns.flash == %{}
 
-    {:noreply, socket} = Index.handle_info({:put_flash, [:error, "stop failed"]}, socket)
+    {:noreply, socket} = Index.handle_info(@failed, socket)
     {:noreply, socket} = Index.handle_info(clear, socket)
-    assert socket.assigns.flash == %{"error" => "stop failed"}
+    assert socket.assigns.flash == %{"error" => "10.0.0.9:1, motor:stop: failed"}
+  end
+
+  test "the errors of several commands stay together, each once" do
+    second = {:command_failed, {~c"10.0.0.8", 1}, "motor:go: too\n  hot"}
+
+    socket =
+      for message <- [@failed, second, second, @failed], reduce: connecting_socket() do
+        socket -> message |> Index.handle_info(socket) |> elem(1)
+      end
+
+    assert socket.assigns.flash["error"] ==
+             "10.0.0.8:1, motor:go: too hot\n10.0.0.9:1, motor:stop: failed"
   end
 
   test "an error stays when another module is opened", %{conn: conn, node_id: node_id, path: path} do
     connect_and_wait(node_id, @desc_a)
     view = open_dashboard(conn, path)
 
-    send(view.pid, {:put_flash, [:error, "stop failed"]})
-    assert has_element?(view, "#flash-error", "stop failed")
+    # with the equipment it is of: other equipment can have the same module
+    send(view.pid, {:command_failed, node_id, "temp:stop: failed"})
+    name = SecantService.Util.display_name("eq-#{elem(node_id, 1)}")
+    assert has_element?(view, "#flash-error", "#{name}, temp:stop: failed")
 
     render_click(view, "select_module", %{"module" => "press"})
     assert_patch(view)
     render_async(view)
-    assert has_element?(view, "#flash-error", "stop failed")
+    assert has_element?(view, "#flash-error", "temp:stop: failed")
   end
 
   test "a failed connect with no form on screen is reported in a flash" do

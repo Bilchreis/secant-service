@@ -557,10 +557,17 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   # CommandDisplay reports how a command ended (done, error, not sent). An
-  # error stays until it is closed: whoever sent it may be looking elsewhere.
+  # error stays until it is closed: whoever sent it may be looking elsewhere,
+  # also at another node with a module of the same name.
   @impl true
-  def handle_info({:put_flash, [:error, message]}, socket) do
-    {:noreply, put_lasting_error(socket, message)}
+  def handle_info({:command_failed, node_id, message}, socket) do
+    name =
+      case socket.assigns.active_nodes |> Map.take([node_id]) |> NodeGroups.from_nodes() do
+        [node] -> NodeGroups.display_name(node)
+        [] -> Topics.node_address(node_id)
+      end
+
+    {:noreply, put_lasting_error(socket, "#{name}, #{message}")}
   end
 
   def handle_info({:put_flash, [type, message]}, socket) do
@@ -1128,10 +1135,15 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     |> put_flash(type, message)
   end
 
+  # Below those that are still there, one per line: a failed stop must not
+  # go because another command failed after it.
   defp put_lasting_error(socket, message) do
+    message = String.replace(message, ~r/\s*\n\s*/, " ")
+    lines = String.split(lasting_error(socket) || "", "\n", trim: true)
+
     socket
     |> update(:flash_timers, &Map.delete(&1, :error))
-    |> put_flash(:error, message)
+    |> put_flash(:error, Enum.join(List.delete(lines, message) ++ [message], "\n"))
   end
 
   defp lasting_error(%{assigns: %{flash: flash, flash_timers: timers}}),

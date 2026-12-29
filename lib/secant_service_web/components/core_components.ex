@@ -156,7 +156,15 @@ defmodule SecantServiceWeb.CoreComponents do
         <.icon :if={@kind == :error} name="hero-exclamation-circle-mini" class="size-4 shrink-0" />
         {@title}
       </p>
-      <p class={["text-sm leading-5", @title && "mt-1.5"]}>{msg}</p>
+      <%!-- a text can be several messages, one per line --%>
+      <p
+        phx-no-format
+        class={[
+          "text-sm leading-5",
+          is_binary(msg) && "max-h-[50vh] overflow-y-auto whitespace-pre-line",
+          @title && "mt-1.5"
+        ]}
+      >{msg}</p>
       <button
         type="button"
         class="btn btn-ghost btn-xs btn-circle absolute top-2 right-2 text-muted hover:text-base-content"

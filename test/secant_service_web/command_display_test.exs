@@ -10,6 +10,7 @@ defmodule SecantServiceWeb.CommandDisplayTest do
       assigns: %{
         __changed__: %{},
         id_str: "cmd",
+        node_id: {~c"127.0.0.1", 10_767},
         module_name: "mod",
         command: %{name: "go"}
       }
@@ -54,6 +55,9 @@ defmodule SecantServiceWeb.CommandDisplayTest do
              CommandDisplay.update(%{return_value: {:error, :not_connected}}, socket())
 
     assert socket.assigns.last_result == {:error, "Not sent: node not connected"}
+
+    # the page adds the name of the node
+    assert_received {:command_failed, {~c"127.0.0.1", 10_767}, "mod:go: not sent, " <> _}
   end
 
   test "button variant exposes command description as hover title and uses primary tone for custom commands" do
