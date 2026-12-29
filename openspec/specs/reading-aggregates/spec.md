@@ -56,7 +56,7 @@ For each parameter of type `enum` or `bool`, the system SHALL store per bucket o
 - **THEN** they appear only in the number aggregates, never as states
 
 ### Requirement: Array element aggregates
-For a parameter that is an array of `double`, `int`, `scaled`, `enum` or `bool`, the system SHALL aggregate every element on its own, as for a scalar of the element type, for any array length. Elements SHALL be identified by their 1-based position.
+For a parameter that is an array of `double`, `int`, `scaled`, `enum` or `bool`, the system SHALL aggregate every element on its own, as for a scalar of the element type, when the array's datainfo declares a `maxlen` from 0 to 100. Elements SHALL be identified by their 1-based position. For any other declared `maxlen`, or none, the system SHALL aggregate only the array's length, whatever the length of a single reading.
 
 #### Scenario: Per-element extremes
 - **WHEN** a 3-element `double` array reads [1, 5, 9] and then [3, 2, 9] within one bucket
@@ -66,15 +66,31 @@ For a parameter that is an array of `double`, `int`, `scaled`, `enum` or `bool`,
 - **WHEN** a bucket holds a 2-element reading and a 3-element reading of the same parameter
 - **THEN** elements 1 and 2 count both readings and element 3 counts one
 
+#### Scenario: Spectrum
+- **WHEN** a `double` array with maxlen 3600 is recorded
+- **THEN** only element 0, its length, has aggregates
+
+#### Scenario: Short reading of a long array
+- **WHEN** a `double` array with maxlen 10000 reads [1, 2, 3]
+- **THEN** element 0 counts the reading with length 3, and no other element has aggregates
+
+#### Scenario: Array at the limit
+- **WHEN** a `double` array with maxlen 100 reads 100 numbers
+- **THEN** elements 0 to 100 have aggregates
+
+#### Scenario: Unusable maxlen
+- **WHEN** one parameter's array datainfo has no `maxlen`, or one that is negative, not a number (text, or an array as a `matrix` has), or too large for an integer
+- **THEN** only that array's length is aggregated, and the refresh succeeds for all parameters
+
 ### Requirement: Array length aggregates
-For every aggregated array, at top level or as a struct or tuple member, the system SHALL store the length of each reading as element 0 in the number aggregates (min, max, mean, first and last, with timestamps, and count). This SHALL include enum and bool arrays, whose elements are otherwise state aggregates.
+For every array of `double`, `int`, `scaled`, `enum` or `bool`, at top level or as a struct or tuple member, the system SHALL store the length of each reading as element 0 in the number aggregates (min, max, mean, first and last, with timestamps, and count). This SHALL include enum and bool arrays, whose elements are otherwise state aggregates, and arrays too long for element aggregates.
 
 #### Scenario: Ragged array shrinks within a bucket
 - **WHEN** a `double` array with minlen 1 and maxlen 3 reads [1, 2, 3] at t1 and then [4, 5] at t2 within one bucket
 - **THEN** element 0 reads min 2, max 3, first 3 at t1, last 2 at t2 and count 2, and element 3's last value is 3 at t1
 
 #### Scenario: Enum array length
-- **WHEN** an array of `enum` reads [0, 1] and then [1] within one bucket
+- **WHEN** an array of `enum` with maxlen 2 reads [0, 1] and then [1] within one bucket
 - **THEN** element 0 is in the number aggregates with min 1 and max 2, and elements 1 and 2 are in the state aggregates
 
 #### Scenario: Fixed-length array
@@ -90,10 +106,10 @@ For every aggregated array, at top level or as a struct or tuple member, the sys
 - **THEN** that reading is in no aggregate, element 0 included
 
 ### Requirement: Struct and tuple member aggregates
-For a `struct` or `tuple` parameter, the system SHALL aggregate each direct member that is a number, an enum, a bool, or an array of those, as it would that type on its own. Struct members SHALL be keyed by name, and tuple members by 0-based position. Members nested deeper SHALL NOT be aggregated.
+For a `struct` or `tuple` parameter, the system SHALL aggregate each direct member that is a number, an enum, a bool, or an array of those, as it would that type on its own, with the same limit for arrays. Struct members SHALL be keyed by name, and tuple members by 0-based position. Members nested deeper SHALL NOT be aggregated.
 
 #### Scenario: Struct with number, enum and array members
-- **WHEN** a struct has members `temperature` (double), `mode` (enum), `spectrum` (array of double) and `limits` (struct)
+- **WHEN** a struct has members `temperature` (double), `mode` (enum), `spectrum` (array of double, maxlen 50) and `limits` (struct)
 - **THEN** `temperature` gets number aggregates, `mode` gets state aggregates, `spectrum` gets per-element number aggregates, and `limits` and its members get none
 
 #### Scenario: Tuple member
@@ -147,7 +163,7 @@ The system SHALL keep the aggregates at a 1-minute tier and a 1-hour tier, refre
 - **THEN** none of the tiers return buckets for that parameter
 
 ### Requirement: Reading aggregates for a window
-The system SHALL return a parameter's aggregates for a time window at a requested bucket width that is a whole multiple of a tier, rolled up from the coarsest tier that divides it. Widths not a multiple of 1 minute SHALL be rejected, and so SHALL a request for a kind of aggregate the parameter does not have.
+The system SHALL return a parameter's aggregates for a time window at a requested bucket width that is a whole multiple of a tier, rolled up from the coarsest tier that divides it. Widths not a multiple of 1 minute SHALL be rejected, and so SHALL a request for a kind of aggregate the parameter does not have, such as states of an enum array too long for element aggregates.
 
 #### Scenario: 15-minute buckets
 - **WHEN** 15-minute buckets are requested for a 72 h window of a `double` parameter
@@ -164,6 +180,10 @@ The system SHALL return a parameter's aggregates for a time window at a requeste
 #### Scenario: Kind of aggregate the parameter does not have
 - **WHEN** number aggregates are requested for a scalar `enum` or a `string` parameter
 - **THEN** the request is rejected as an error
+
+#### Scenario: States of a long enum array
+- **WHEN** state aggregates are requested for an array of `enum` with maxlen 500
+- **THEN** the request is rejected as an error, and number aggregates return its length
 
 ### Requirement: Window edges and completeness
 The request window SHALL be normalized by flooring both edges to the bucket width, giving the half-open window [floor(from), floor(to)), and only buckets that lie fully inside the normalized window SHALL be returned. Each result SHALL state the tier's materialization high-water mark and SHALL return no bucket past it. Late readings and deletes SHALL appear after the next successful refresh that covers them.
