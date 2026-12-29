@@ -1357,10 +1357,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :write, :any, required: true
 
   defp feedback(assigns) do
-    # The first element is always there, as a screen reader only announces what
-    # changes in one it knows; the others are what is seen.
+    # The first two are always there, as a screen reader only announces what
+    # changes in an element it knows, and two, so that a write's outcome is heard
+    # while an invalid edit waits; the others are what is seen.
     ~H"""
-    <span id={@id <> "-status"} role="status" class="sr-only">{outcome(@draft, @write)}</span>
+    <span id={@id <> "-draft-status"} role="status" class="sr-only">{@draft.error}</span>
+    <span id={@id <> "-status"} role="status" class="sr-only">{outcome(@write)}</span>
     <span
       :if={@draft.error}
       id={@id <> "-draft"}
@@ -1385,13 +1387,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  # there is no room for a text beside what is drawn: it goes into the name
-  defp rejection({:error, text}), do: ", not set: #{text}"
-  defp rejection(_write), do: ""
+  # There is no room for a text beside what is drawn: it goes into the name, as
+  # it is. After a write without an answer nobody knows whether it was applied.
+  defp failure({:error, text}), do: ", #{text}"
+  defp failure(_write), do: ""
 
-  defp outcome(%{error: error}, _write) when error not in [nil, ""], do: error
-  defp outcome(_draft, {tag, text}) when tag in [:ok, :error], do: text
-  defp outcome(_draft, _write), do: nil
+  defp outcome({tag, text}) when tag in [:ok, :error], do: text
+  defp outcome(_write), do: nil
 
   ## Plots
 
@@ -1910,7 +1912,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-write={write_state(@write)}
       role={@enabled && "button"}
       tabindex={@enabled && "0"}
-      aria-label={@enabled && name(@label, @role_path, @path, @param) <> rejection(@write)}
+      aria-label={@enabled && name(@label, @role_path, @path, @param) <> failure(@write)}
       aria-pressed={@enabled && @on}
       aria-busy={match?({:pending, _}, @write) && "true"}
       class={["sv-svg-state group transition-colors", @enabled && "cursor-pointer", @class]}

@@ -140,13 +140,14 @@ defmodule SecantServiceWeb.PulseLive do
       >
         <span class={["sc-pulse-dot size-2.5 shrink-0 rounded-full", dot(@pulse.level)]}></span>
         <span class="sr-only">All equipment:</span>
-        <span role="status" class="sc-pulse-text flex flex-col text-xs leading-tight">
-          <span class="font-semibold">{@pulse.title}</span>
-          <span class="text-[11px] text-spine-muted">{@pulse.text}</span>
-        </span>
-        <%!-- instead of the last state, while the page has lost the service --%>
-        <span class="sc-pulse-lost hidden text-xs leading-tight font-semibold">
-          Not connected
+        <%!-- around both, so that the change from one to the other is announced --%>
+        <span role="status" class="text-xs leading-tight">
+          <span class="sc-pulse-text flex flex-col">
+            <span class="font-semibold">{@pulse.title}</span>
+            <span class="text-[11px] text-spine-muted">{@pulse.text}</span>
+          </span>
+          <%!-- instead of the last state, while the page has lost the service --%>
+          <span class="sc-pulse-lost hidden font-semibold">Not connected</span>
         </span>
       </.link>
       <div
