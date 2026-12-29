@@ -558,16 +558,22 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   # CommandDisplay reports how a command ended (done, error, not sent). An
   # error stays until it is closed: whoever sent it may be looking elsewhere,
-  # also at another node with a module of the same name.
+  # also at another node with a module of the same name, or even of the same
+  # equipment: so with the address too.
   @impl true
   def handle_info({:command_failed, node_id, message}, socket) do
-    name =
-      case socket.assigns.active_nodes |> Map.take([node_id]) |> NodeGroups.from_nodes() do
-        [node] -> NodeGroups.display_name(node)
-        [] -> Topics.node_address(node_id)
+    address = Topics.node_address(node_id)
+
+    origin =
+      case socket.assigns.active_nodes[node_id] do
+        %{equipment_id: id} = node when id not in [nil, ""] ->
+          "#{NodeGroups.display_name(node)} (#{address})"
+
+        _unnamed ->
+          address
       end
 
-    {:noreply, put_lasting_error(socket, "#{name}, #{message}")}
+    {:noreply, put_lasting_error(socket, "#{origin}, #{message}")}
   end
 
   def handle_info({:put_flash, [type, message]}, socket) do

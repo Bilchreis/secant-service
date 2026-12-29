@@ -451,6 +451,21 @@ defmodule SecantServiceWeb.DashboardLiveTest do
              "10.0.0.8:1, motor:go: too hot\n10.0.0.9:1, motor:stop: failed"
   end
 
+  test "the same error of two nodes of one equipment is kept for each" do
+    nodes = for n <- 1..2, into: %{}, do: {{~c"10.0.0.#{n}", 1}, %{equipment_id: "lab"}}
+
+    socket =
+      for {node_id, _} <- nodes, reduce: connecting_socket(%{active_nodes: nodes}) do
+        socket ->
+          {:command_failed, node_id, "motor:stop: failed"}
+          |> Index.handle_info(socket)
+          |> elem(1)
+      end
+
+    assert socket.assigns.flash["error"] ==
+             "Lab (10.0.0.1:1), motor:stop: failed\nLab (10.0.0.2:1), motor:stop: failed"
+  end
+
   test "an error stays when another module is opened", %{conn: conn, node_id: node_id, path: path} do
     connect_and_wait(node_id, @desc_a)
     view = open_dashboard(conn, path)
@@ -458,7 +473,8 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     # with the equipment it is of: other equipment can have the same module
     send(view.pid, {:command_failed, node_id, "temp:stop: failed"})
     name = SecantService.Util.display_name("eq-#{elem(node_id, 1)}")
-    assert has_element?(view, "#flash-error", "#{name}, temp:stop: failed")
+    origin = "#{name} (#{topic(node_id)})"
+    assert has_element?(view, "#flash-error", "#{origin}, temp:stop: failed")
 
     render_click(view, "select_module", %{"module" => "press"})
     assert_patch(view)
