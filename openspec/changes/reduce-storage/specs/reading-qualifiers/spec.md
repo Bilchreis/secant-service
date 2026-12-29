@@ -32,6 +32,10 @@ Every qualifier a node sends with a value, except `t`, SHALL be recorded with th
 - **WHEN** a node sends a custom qualifier `"_json": "abc"` together with `"e": 0.01`
 - **THEN** both read back as sent
 
+#### Scenario: Names the service uses itself
+- **WHEN** a node sends qualifiers named `"$json"` or `"__struct__"`, at the top or inside a custom qualifier
+- **THEN** they read back as sent, and the node's other values keep being recorded
+
 ### Requirement: Readings without qualifiers
 A reading for which the node sent no qualifier other than `t` SHALL read back with an empty set of qualifiers, including readings recorded before this requirement.
 
@@ -40,7 +44,7 @@ A reading for which the node sent no qualifier other than `t` SHALL read back wi
 - **THEN** the reading's qualifiers read back as empty
 
 ### Requirement: Qualifiers tell readings apart
-A live value SHALL count as a repeat of the parameter's last recorded reading, and not be recorded again, only when its timestamp, its value and its qualifiers are all the same.
+A live value SHALL count as a repeat, and not be recorded again, only when its timestamp, its value and its qualifiers are all the same as those of the parameter's last received reading. After a restart, the recorded reading with the latest timestamp SHALL take that place. A value already known when recording starts SHALL still be recorded only if its timestamp is newer than that of every recorded reading of the parameter.
 
 #### Scenario: Changed uncertainty
 - **WHEN** a node sends `[21.5, {"t": 5.0, "e": 0.1}]` and then `[21.5, {"t": 5.0, "e": 0.2}]`
@@ -48,6 +52,10 @@ A live value SHALL count as a repeat of the parameter's last recorded reading, a
 
 #### Scenario: Resent after a reconnect
 - **WHEN** a node resends its last value with the same timestamp and qualifiers, also after the service was restarted
+- **THEN** it is not recorded again
+
+#### Scenario: Resent after an update of the service
+- **WHEN** the last reading was recorded without qualifiers by an earlier version, and the node resends it after the update
 - **THEN** it is not recorded again
 
 ### Requirement: Qualifiers in historical system views

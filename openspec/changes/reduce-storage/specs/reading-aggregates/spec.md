@@ -3,7 +3,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Array element aggregates
-For a parameter that is an array of `double`, `int`, `scaled`, `enum` or `bool`, the system SHALL aggregate every element on its own, as for a scalar of the element type, when the array's datainfo declares a `maxlen` of at most 100. Elements SHALL be identified by their 1-based position. For a longer declared `maxlen`, or none, the system SHALL aggregate only the array's length, whatever the length of a single reading.
+For a parameter that is an array of `double`, `int`, `scaled`, `enum` or `bool`, the system SHALL aggregate every element on its own, as for a scalar of the element type, when the array's datainfo declares a `maxlen` from 0 to 100. Elements SHALL be identified by their 1-based position. For any other declared `maxlen`, or none, the system SHALL aggregate only the array's length, whatever the length of a single reading.
 
 #### Scenario: Per-element extremes
 - **WHEN** a 3-element `double` array reads [1, 5, 9] and then [3, 2, 9] within one bucket
@@ -26,7 +26,7 @@ For a parameter that is an array of `double`, `int`, `scaled`, `enum` or `bool`,
 - **THEN** elements 0 to 100 have aggregates
 
 #### Scenario: Unusable maxlen
-- **WHEN** one parameter's array datainfo has no `maxlen`, or one that is not a number
+- **WHEN** one parameter's array datainfo has no `maxlen`, or one that is negative, not a number, or too large for an integer
 - **THEN** only that array's length is aggregated, and the refresh succeeds for all parameters
 
 ### Requirement: Array length aggregates
@@ -101,3 +101,7 @@ The system SHALL return a parameter's aggregates for a time window at a requeste
 #### Scenario: Kind of aggregate the parameter does not have
 - **WHEN** number aggregates are requested for a scalar `enum` or a `string` parameter
 - **THEN** the request is rejected as an error
+
+#### Scenario: States of a long enum array
+- **WHEN** state aggregates are requested for an array of `enum` with maxlen 500
+- **THEN** the request is rejected as an error, and number aggregates return its length

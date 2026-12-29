@@ -46,3 +46,18 @@ Cycles and their channel data SHALL belong to their session and SHALL be deleted
 #### Scenario: Purging a session
 - **WHEN** a trashed session with cycles is purged
 - **THEN** its cycles and channel data are deleted too
+
+### Requirement: Aligned rows
+For an aligned cycle with a `t` role channel, the service SHALL return chosen channels as rows `[t_us, v1, …, vn]`, one per sample index in index order, where `t_us` is the cycle's time origin plus the `t` channel's value in seconds, in microseconds since the Unix epoch. The time origin SHALL be the cycle's `acquisition` id when it has one, and its start otherwise. Unless full data is asked for, it SHALL return the thinned samples (see "Thinned copy").
+
+#### Scenario: Rows from a cycle
+- **WHEN** a cycle starting at 10:00:00 has `t = [0.0, 0.5]`, `u = [1.0, 1.1]`, `i = [2.0, 2.2]` and rows for `u` and `i` are requested
+- **THEN** the result is `[[t0, 1.0, 2.0], [t0 + 500000, 1.1, 2.2]]`, with `t0` 10:00:00 in microseconds
+
+#### Scenario: Acquisition id as origin
+- **WHEN** a cycle starting at 10:00:01 has the acquisition id of 10:00:00.200 and `t = [0.0]`
+- **THEN** the first row's time is 10:00:00.200
+
+#### Scenario: Not aligned
+- **WHEN** rows are requested for a cycle whose channels are not aligned, or which has no `t` channel
+- **THEN** an error is returned and no rows

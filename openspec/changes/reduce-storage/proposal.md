@@ -11,7 +11,7 @@ Measured on that database (TimescaleDB 2.32.1):
 | `reading_numbers_1m` | 22 GB | 20 GB in one uncompressed chunk: it spans 10 days and is compressed 2 days after it ends. Of its rows, 81 % (0.2 % sample) are elements of arrays longer than 100, which no plot reads |
 | `readings` | 20 GB | 17 GB in the three newest daily chunks, about 5 GB of it two indexes. The 34 compressed chunks take 3.7 GB |
 | `reading_numbers_1h` | 1 GB | never compressed |
-| `acquisition_channel_data` | 1.5 GB | samples stored uncompressed, and short channels stored twice |
+| `acquisition_channel_data` | 1.5 GB | samples stored uncompressed, and channels of up to 20 000 samples (58 % of them) stored twice |
 
 The issue's first two options are done already: `inserted_at`/`updated_at` are gone and `t` is not stored again. Every one of the 290 million `qualifiers` is `{}`. But qualifiers other than `t` are not kept reliably: a custom qualifier named `_json` breaks reading the row back, a reading that differs from the last one only in its qualifiers is dropped, and the historical views ignore stored qualifiers.
 
@@ -46,6 +46,7 @@ The issue's first two options are done already: `inserted_at`/`updated_at` are g
 
 - `reading-aggregates`: arrays with a declared length over 100 only have their length aggregated.
 - `acquisition-recording`: stored samples may be compressed as long as they read back identically, and the thinned copy is left out for short channels.
+- `acquisition-data-plotting`: overview plots read the samples of channels that have no thinned copy because they are short.
 
 ## Impact
 
