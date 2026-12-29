@@ -378,6 +378,10 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
+  /* no gap beside the dot for the words nobody sees */
+  .sc-pulse-dock :not(.phx-client-error, .phx-server-error) > [data-level="steady"] [role="status"] {
+    position: absolute;
+  }
 }
 @media (min-width: 48rem) {
   :root {
