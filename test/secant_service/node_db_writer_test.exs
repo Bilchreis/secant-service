@@ -233,13 +233,15 @@ defmodule SecantService.NodeDBWriterTest do
 
     test "a full buffer is written at once, also when one reading alone fills it",
          %{node_id: node_id, temp: temp} do
-      small_buffer(node_id, 130)
+      uuid = small_buffer(node_id, 130)
       # not a double, so it is stored as sent; weighs 1000
       big = Enum.to_list(1..1_000)
 
       send_value_update(node_id, "temp", "value", [2.0, %{t: 1_700_000_102.0}])
       send_value_update(node_id, "temp", "value", [big, %{t: 1_700_000_103.0}])
       eventually(fn -> length(stored(temp)) == 3 end)
+      # stored, but the writer may not know yet
+      idle(uuid)
 
       note = String.duplicate("x", 8_000)
       send_value_update(node_id, "temp", "value", [4.0, %{t: 1_700_000_104.0}])
@@ -250,6 +252,7 @@ defmodule SecantService.NodeDBWriterTest do
       ])
 
       eventually(fn -> length(stored(temp)) == 5 end)
+      idle(uuid)
 
       # empty lists take memory, too
       empty = List.duplicate([], 1_000)
