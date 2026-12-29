@@ -251,8 +251,7 @@ defmodule SecantService.MixProject do
         "ash.codegen --check",
         "dialyzer",
         "cmd node --test assets/js/*.test.mjs assets/js/charts/*.test.mjs",
-        # the tests, in parallel
-        "cmd test/partitions.sh"
+        "test"
       ],
       "assets.setup": ["tailwind.install --if-missing", "esbuild.install --if-missing"],
       "assets.build": ["tailwind secant_service", "esbuild secant_service"],

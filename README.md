@@ -110,10 +110,6 @@ during migrations.
 # format, credo --strict, ash.codegen --check, dialyzer, JavaScript and Elixir tests)
 mix precommit
 
-# Only the tests: split over four VMs, or in one
-test/partitions.sh
-mix test
-
 # JavaScript chart & timeline unit tests (no browser required)
 node --test assets/js/*.test.mjs assets/js/charts/*.test.mjs
 

@@ -109,6 +109,5 @@ jobs:
           docker logs postgres || true
           exit 1
 
-      # Four VMs side by side, each with its own database
       - name: Test
-        run: test/partitions.sh 4
+        run: mix test
