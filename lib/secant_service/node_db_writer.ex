@@ -1,9 +1,9 @@
 defmodule SecantService.NodeDBWriter do
   @batch_interval 10_000
   @max_batch_size 1000
-  # A reading costs @row_weight plus one per array element (or 8 bytes of
-  # text), so the buffer is bounded by memory, not count: about 50k scalar
-  # readings or 1k spectra of 1000 points.
+  # A reading costs @row_weight plus one per number (or 8 bytes of text) in
+  # its value and qualifiers, so the buffer is bounded by memory, not count:
+  # about 50k scalar readings or 1k spectra of 1000 points.
   @row_weight 20
   @max_buffered_weight 1_000_000
   @max_retry_delay 30_000
@@ -17,7 +17,7 @@ defmodule SecantService.NodeDBWriter do
   The record is faithful: a value is stored every time it arrives with a new
   timestamp, even if it did not change, and two different values with the
   same timestamp are both stored. Only an exact repeat of the last reading of
-  a parameter (same timestamp and same value) is skipped. Nodes resend their
+  a parameter (same timestamp, value and qualifiers) is skipped. Nodes resend their
   current values with the original timestamps when they are activated again,
   e.g. after a reconnect; those are repeats. The last stored reading of each
   parameter is loaded at start, so that also holds across restarts of the
@@ -46,8 +46,9 @@ defmodule SecantService.NodeDBWriter do
       no longer recorded: its buffered readings are dropped and later ones
       ignored.
     * The buffer is bounded by size (about 50k scalar readings, fewer for
-      arrays). During an outage long enough to fill it, the oldest readings
-      are dropped, and logged.
+      arrays). A full buffer is written at once. If it can't be, because a
+      write is in flight or failing, the oldest readings are dropped, and
+      logged.
     * On stop (e.g. a description change) the buffer is written before the
       writer exits, within #{div(@stop_budget, 1000)} s.
 
@@ -196,8 +197,6 @@ defmodule SecantService.NodeDBWriter do
   def handle_info(:write_initial_values, state) do
     case SecantService.NodeValues.get_values(state.node_id) do
       {:ok, values} ->
-        before = state.queued
-
         state =
           Enum.reduce(state.parameters, state, fn {{module, param}, _}, state ->
             case get_in(values, [module, param]) do
@@ -209,7 +208,7 @@ defmodule SecantService.NodeDBWriter do
             end
           end)
 
-        Logger.debug("Writing #{state.queued - before} initial values for #{state.equipment_id}")
+        Logger.debug("Writing the initial values for #{state.equipment_id}")
         {:noreply, flush(state)}
 
       {:error, reason} ->
@@ -346,38 +345,55 @@ defmodule SecantService.NodeDBWriter do
   defp keep?(:live, fingerprint, last), do: not Storage.same?(fingerprint, last)
 
   # a value known from before the writer started is only new if it is newer
-  defp keep?(:initial, {ts, _, _}, {last_ts, _, _}), do: DateTime.compare(ts, last_ts) == :gt
+  defp keep?(:initial, fingerprint, last),
+    do: DateTime.compare(elem(fingerprint, 0), elem(last, 0)) == :gt
 
   # How much a buffered reading costs, roughly in machine words
   defp weight(row) do
-    @row_weight +
-      case Enum.find_value(Reading.value_columns(), &Map.get(row, &1)) do
-        %{} = json -> json |> Map.values() |> Enum.map(&elements/1) |> Enum.sum()
-        value -> elements(value)
-      end
+    value = Enum.find_value(Reading.value_columns(), &Map.get(row, &1))
+    @row_weight + elements(value) + if(row.qualifiers, do: elements(row.qualifiers), else: 0)
   end
 
-  defp elements(list) when is_list(list), do: length(list)
-  defp elements(text) when is_binary(text), do: div(byte_size(text), 8)
+  defp elements(list) when is_list(list), do: 1 + Enum.sum_by(list, &elements/1)
+
+  # a list, because the node's names may include `__struct__`
+  defp elements(map) when is_map(map),
+    do:
+      1 +
+        (map
+         |> Map.to_list()
+         |> Enum.sum_by(fn {name, value} -> elements(name) + elements(value) end))
+
+  defp elements(text) when is_binary(text), do: 1 + div(byte_size(text), 8)
   defp elements(_other), do: 1
 
-  # Over the limit, drops the oldest readings down to 90% of it, so a full
-  # buffer trims (and logs) once per many readings, not on every one.
+  # Over the limit, writes what is buffered. If that is not possible now, drops
+  # the oldest readings down to 90% of the limit, so a full buffer trims (and
+  # logs) once per many readings, not on every one.
   defp limit_buffer(%{weight: weight, max_weight: max} = state) when weight > max do
-    {state, count} = drop_oldest(state, div(max * 9, 10), 0)
+    state = flush(state)
 
-    Logger.error(
-      "Readings of #{state.equipment_id} can't be written, dropped the oldest #{count}"
-    )
+    case if(state.weight > max, do: drop_oldest(state, div(max * 9, 10), 0), else: {state, 0}) do
+      {state, 0} ->
+        state
 
-    dropped(state, :overflow, count)
-    state
+      {state, count} ->
+        Logger.error(
+          "Readings of #{state.equipment_id} can't be written, dropped the oldest #{count}"
+        )
+
+        dropped(state, :overflow, count)
+        state
+    end
   end
 
   defp limit_buffer(state), do: state
 
   defp drop_oldest(%{weight: weight} = state, target, count) when weight <= target,
     do: {state, count}
+
+  # the newest is kept, even if it is over the limit on its own
+  defp drop_oldest(%{queued: 1} = state, _target, count), do: {state, count}
 
   defp drop_oldest(state, target, count) do
     {{:value, {row, w}}, queue} = :queue.out(state.queue)
@@ -455,8 +471,11 @@ defmodule SecantService.NodeDBWriter do
   defp written(state, {:ok, rejected}) do
     report_rejected(state, rejected)
     state = %{state | in_flight: nil, retry_delay: nil} |> forget_deleted(rejected)
-    # more than a batch was buffered (e.g. after an outage): keep going
-    if state.queued >= @max_batch_size, do: flush(state), else: state
+    # more than a batch was buffered (e.g. after an outage), or a reading that
+    # is over the limit alone: keep going
+    if state.queued >= @max_batch_size or state.weight > state.max_weight,
+      do: flush(state),
+      else: state
   end
 
   defp written(state, {:retry, rows, rejected}) do

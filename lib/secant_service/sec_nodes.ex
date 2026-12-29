@@ -301,7 +301,7 @@ defmodule SecantService.SecNodes do
   is, as between the steps of a timeline.
 
   Each is one query, a `LIMIT 1` per parameter (lateral join), so Postgres walks the
-  `(parameter_id, timestamp)` index backwards and TimescaleDB decompresses
+  primary key `(parameter_id, timestamp, id)` backwards and TimescaleDB decompresses
   only that parameter's segment, however long the history is. Plain Ecto on
   the resource's schema, because Ash queries can't express a lateral join.
   """
@@ -388,7 +388,7 @@ defmodule SecantService.SecNodes do
   @doc """
   The oldest stored reading of each of the given parameters, as
   `%{parameter_id => reading}`, the counterpart of `latest_readings/1` (one
-  query, a `LIMIT 1` per parameter on the `(parameter_id, timestamp)` index).
+  query, a `LIMIT 1` per parameter on the primary key).
   """
   def first_readings([]), do: %{}
 

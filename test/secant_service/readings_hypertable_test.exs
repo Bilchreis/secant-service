@@ -53,6 +53,25 @@ defmodule SecantService.ReadingsHypertableTest do
     assert policies == 1
   end
 
+  test "a day's chunk is compressed 2 hours after it ends, checked hourly" do
+    %{rows: rows} =
+      Repo.query!("""
+      SELECT config->>'compress_after', schedule_interval::text
+      FROM timescaledb_information.jobs
+      WHERE proc_name = 'policy_compression' AND hypertable_name = 'readings'
+      """)
+
+    assert rows == [["02:00:00", "01:00:00"]]
+  end
+
+  test "the primary key is the only index" do
+    %{rows: rows} =
+      Repo.query!("SELECT indexname, indexdef FROM pg_indexes WHERE tablename = 'readings'")
+
+    assert [["readings_pkey", definition]] = rows
+    assert definition =~ ~r/\(parameter_id, "?timestamp"?, id\)/
+  end
+
   test "values read back the same once compressed, scalars and spectra" do
     {_node, scalar} = node_with_parameter(node: [equipment_id: "sim_compress"])
 

@@ -144,6 +144,18 @@ defmodule SecantServiceWeb.SystemView.HistoryTest do
       assert values[{"voltage", "value"}] == values[{"current", "value"}]
     end
 
+    test "carry the qualifiers recorded with them, and the reading's time as t" do
+      value = %{id: 2, name: "value", datainfo: %{"type" => "double"}}
+      stored = %{reading(2, :value_float, 1.5) | qualifiers: %{"e" => 0.01, "_source" => "pt100"}}
+
+      assert %{data_report: [1.5, qualifiers]} = report = History.processed(stored, value)
+      t = DateTime.to_unix(~U[2026-03-02 10:00:00Z]) + 0.25
+      assert qualifiers == %{:t => t, "e" => 0.01, "_source" => "pt100"}
+
+      assert %{e: 0.01, qualifiers: %{"_source" => "pt100"}} =
+               SecantServiceWeb.ValueFreshness.extract(report)
+    end
+
     test "a stored status that is not [code, text] reads as unknown, like a live one" do
       status = %{id: 1, name: "status", datainfo: @status_info}
       readings = %{1 => reading(1, :value_json, %{"value" => "garbage"})}

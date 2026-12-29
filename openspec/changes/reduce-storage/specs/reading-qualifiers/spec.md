@@ -33,7 +33,7 @@ Every qualifier a node sends with a value, except `t`, SHALL be recorded with th
 - **THEN** both read back as sent
 
 #### Scenario: Names the service uses itself
-- **WHEN** a node sends qualifiers named `"$json"` or `"__struct__"`, at the top or inside a custom qualifier
+- **WHEN** a node sends qualifiers named `"$json"`, `"__struct__"` or `"nil"`, at the top or inside a custom qualifier
 - **THEN** they read back as sent, and the node's other values keep being recorded
 
 ### Requirement: Readings without qualifiers
@@ -59,7 +59,7 @@ A live value SHALL count as a repeat, and not be recorded again, only when its t
 - **THEN** it is not recorded again
 
 ### Requirement: Large qualifiers don't cost other readings
-While the database takes writes, a reading SHALL NOT be dropped because of the size of its qualifiers or value, nor because of the size of another reading's, unless readings arrive faster than they can be written.
+While the database takes writes, a reading SHALL NOT be dropped because of the size of its qualifiers or value, nor because of the size of another reading's, unless the write buffer fills up while a write is still running.
 
 #### Scenario: One huge qualifier
 - **WHEN** a node sends a value, and then another with a custom qualifier larger than the whole write buffer
