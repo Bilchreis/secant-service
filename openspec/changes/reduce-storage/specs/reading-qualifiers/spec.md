@@ -58,6 +58,13 @@ A live value SHALL count as a repeat, and not be recorded again, only when its t
 - **WHEN** the last reading was recorded without qualifiers by an earlier version, and the node resends it after the update
 - **THEN** it is not recorded again
 
+### Requirement: Large qualifiers don't cost other readings
+While the database takes writes, a reading SHALL NOT be dropped because of the size of its qualifiers or value, nor because of the size of another reading's, unless readings arrive faster than they can be written.
+
+#### Scenario: One huge qualifier
+- **WHEN** a node sends a value, and then another with a custom qualifier larger than the whole write buffer
+- **THEN** both readings are recorded
+
 ### Requirement: Qualifiers in historical system views
 A system view that shows a past time SHALL carry the qualifiers recorded with each reading, as a live view carries those received.
 

@@ -26,14 +26,14 @@ Each fetched channel SHALL be stored with its cycle: the `get_data` result datai
 - **THEN** its samples and thinned copy read as before
 
 ### Requirement: Thinned copy
-Each stored one-dimensional channel SHALL be readable as a thinned copy of at most about 20 000 points for plotting. The copy SHALL NOT be stored when it would hold every sample; the samples themselves are read instead. All one-dimensional channels of a cycle SHALL be thinned with the same stride, the smallest that keeps the longest of them within that limit, so thinned channels stay paired by index.
+Each stored one-dimensional channel SHALL be readable as a thinned copy of at most about 20 000 points for plotting. The copy SHALL NOT be stored when the cycle's stride is 1, since it would hold every sample; the samples themselves are read instead. All one-dimensional channels of a cycle SHALL be thinned with the same stride, the smallest that keeps the longest of them within that limit, so thinned channels stay paired by index.
 
 #### Scenario: Long channel
 - **WHEN** a channel of 1 000 000 samples is stored
 - **THEN** its thinned copy holds every 50th sample, starting at index 0, at most 20 000 points
 
 #### Scenario: Short channel
-- **WHEN** a channel of 5 000 samples is stored
+- **WHEN** a channel of 5 000 samples is stored, and no channel of its cycle has more than 20 000
 - **THEN** a plot reads all 5 000 samples, and no second copy of them is stored
 
 #### Scenario: Different lengths
@@ -48,7 +48,7 @@ Cycles and their channel data SHALL belong to their session and SHALL be deleted
 - **THEN** its cycles and channel data are deleted too
 
 ### Requirement: Aligned rows
-For an aligned cycle with a `t` role channel, the service SHALL return chosen channels as rows `[t_us, v1, …, vn]`, one per sample index in index order, where `t_us` is the cycle's time origin plus the `t` channel's value in seconds, in microseconds since the Unix epoch. The time origin SHALL be the cycle's `acquisition` id when it has one, and its start otherwise. Unless full data is asked for, it SHALL return the thinned samples (see "Thinned copy").
+For an aligned cycle with a `t` role channel, the service SHALL return chosen channels as rows `[t_us, v1, …, vn]`, one per sample index in index order, where `t_us` is the sample's time in microseconds since the Unix epoch. For a `t` channel of relative offsets that SHALL be the cycle's time origin plus the `t` value in seconds, the origin being the cycle's `acquisition` id when it has one, and its start otherwise. For absolute Unix times it SHALL be the `t` value itself. A sample whose `t` is not finite SHALL be left out. Unless full data is asked for, it SHALL return the thinned samples (see "Thinned copy").
 
 #### Scenario: Rows from a cycle
 - **WHEN** a cycle starting at 10:00:00 has `t = [0.0, 0.5]`, `u = [1.0, 1.1]`, `i = [2.0, 2.2]` and rows for `u` and `i` are requested
@@ -57,6 +57,10 @@ For an aligned cycle with a `t` role channel, the service SHALL return chosen ch
 #### Scenario: Acquisition id as origin
 - **WHEN** a cycle starting at 10:00:01 has the acquisition id of 10:00:00.200 and `t = [0.0]`
 - **THEN** the first row's time is 10:00:00.200
+
+#### Scenario: Absolute times
+- **WHEN** a cycle's `t` channel holds absolute Unix times, `[1700000100.25]`
+- **THEN** the first row's time is 1700000100.25 seconds, without the cycle's start added
 
 #### Scenario: Not aligned
 - **WHEN** rows are requested for a cycle whose channels are not aligned, or which has no `t` channel

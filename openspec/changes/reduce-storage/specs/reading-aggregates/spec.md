@@ -26,7 +26,7 @@ For a parameter that is an array of `double`, `int`, `scaled`, `enum` or `bool`,
 - **THEN** elements 0 to 100 have aggregates
 
 #### Scenario: Unusable maxlen
-- **WHEN** one parameter's array datainfo has no `maxlen`, or one that is negative, not a number, or too large for an integer
+- **WHEN** one parameter's array datainfo has no `maxlen`, or one that is negative, not a number (text, or an array as a `matrix` has), or too large for an integer
 - **THEN** only that array's length is aggregated, and the refresh succeeds for all parameters
 
 ### Requirement: Array length aggregates
@@ -37,7 +37,7 @@ For every array of `double`, `int`, `scaled`, `enum` or `bool`, at top level or 
 - **THEN** element 0 reads min 2, max 3, first 3 at t1, last 2 at t2 and count 2, and element 3's last value is 3 at t1
 
 #### Scenario: Enum array length
-- **WHEN** an array of `enum` reads [0, 1] and then [1] within one bucket
+- **WHEN** an array of `enum` with maxlen 2 reads [0, 1] and then [1] within one bucket
 - **THEN** element 0 is in the number aggregates with min 1 and max 2, and elements 1 and 2 are in the state aggregates
 
 #### Scenario: Fixed-length array

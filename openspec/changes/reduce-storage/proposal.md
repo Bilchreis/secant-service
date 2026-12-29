@@ -20,11 +20,12 @@ The issue's first two options are done already: `inserted_at`/`updated_at` are g
 - **Readings are compressed 2 hours after their day ends** instead of 24, checked every hour instead of every 12.
 - **`readings` gets one index instead of two:** the primary key becomes `(parameter_id, timestamp, id)`, and the separate `(parameter_id, timestamp)` index goes.
 - **Qualifiers:** `e` and every custom (`_`-prefixed) qualifier are recorded as sent and read back as sent, whatever their name or JSON type. A reading without any stores NULL. A reading that repeats the last one's time and value with other qualifiers is recorded. Historical system views show the recorded qualifiers.
+- **The write buffer** now counts qualifiers. A full buffer is written at once; until now it dropped readings even while the database was reachable, e.g. when three waveforms of 350 000 points arrived within 10 s.
 - **Reading aggregates:**
   - **BREAKING** (for the stored aggregates only): elements of arrays with a declared `maxlen` over 100 are no longer aggregated, only their length.
   - The results are stored as plain columns instead of `float8[]` keys.
   - The 1-minute views get 1-day chunks, compressed 6 hours after they end, and the 1-hour number view is compressed too.
-- **Acquisition channel data** is stored byte-shuffled and zstd-compressed, losslessly. The thinned copy is left out when it would hold every sample.
+- **Acquisition channel data** is stored byte-shuffled and zstd-compressed, losslessly. The thinned copy is left out when the cycle's stride is 1, as it would hold every sample.
 
 ### Out of scope
 

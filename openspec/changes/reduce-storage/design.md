@@ -45,6 +45,7 @@ Measured: up to 23 % less uncompressed space, depending on insert order (in one 
 - Qualifier names are made strings first, at every depth. The client turns names that exist as atoms into atoms, so without this the same qualifiers could differ between runs, a NUL or `$json` in an atom name would be missed, and `__struct__` would make a map look like an Elixir struct and crash the writer.
 - Postgres `jsonb` cannot hold a NUL character, so such qualifiers are kept as JSON text under one key. That key was `_json`, a legal custom qualifier. It becomes `$json`, which no SECoP name can be, and qualifiers that contain that key themselves are wrapped as well. So no name is reserved. A row wrapped by an earlier version reads back as one qualifier `_json` holding the text; the development database has none.
 - The fingerprint in `NodeDBWriter` gains the qualifiers as they read back: unwrapped, with string names, and empty for NULL and `{}` alike. They are compared only once time and value match. A float so large that `jsonb` returns it as an integer (`1.0e23`) counts as changed after a restart, as in `value_json` today. `latest_readings/2` already returns whole rows, so seeding it after a restart needs no other query. The writer's buffer weight counts qualifiers too, at every depth, since they can be of any size.
+- A buffer over its limit is written at once, and readings are dropped only if that is not possible (a write is in flight or failing). The newest reading is always kept, even if it is over the limit alone. Today the writer drops first, so one huge qualifier would discard the readings buffered before it, with a healthy database.
 - `SystemView.History.processed/2` merges the recorded qualifiers into the report it rebuilds. `t` still comes from the timestamp.
 
 *Alternative: the column type `json`,* which accepts escaped NULs, so no wrapper is needed. Rejected: extracting `e` in SQL later could then fail on a row with a NUL in another qualifier, and it needs a new column on a compressed hypertable.
@@ -53,7 +54,7 @@ Measured: up to 23 % less uncompressed space, depending on insert order (in one 
 
 ### 4. Element aggregates only for a declared `maxlen` up to 100
 
-The limit is that of the plots (`Traces`). It goes by the datainfo, not by each reading's length: a parameter then either has element aggregates or not, and a bucket never summarises only its shorter readings. `maxlen` comes from the node, so the SQL uses it only when it is a JSON number, compares it as `numeric` and wants it between 0 and 100; one bad description must not stop the refresh for everyone. `PlotDB.Aggregates` applies the same rule. SECoP requires `maxlen`, and every array in the development database declares it.
+The limit is that of the plots (`Traces`). It goes by the datainfo, not by each reading's length: a parameter then either has element aggregates or not, and a bucket never summarises only its shorter readings. `maxlen` comes from the node, so the SQL uses it only when it is a JSON number, compares it as `numeric` and wants it between 0 and 100 (in nested `CASE`s, since `AND` may be evaluated in any order, and a `matrix` has an array there); one bad description must not stop the refresh for everyone. `PlotDB.Aggregates` applies the same rule. SECoP requires `maxlen`, and every array in the development database declares it.
 
 The limit applies in all four 1-minute views, the member function included. The 1-hour views follow. `Aggregates.states/4` answers `:not_aggregated` for an enum or bool array over the limit; `numbers/4` still returns the length.
 
@@ -81,7 +82,7 @@ The intervals are set explicitly on every view: a view takes ten times its sourc
 
 ### 7. Acquisition samples: byte shuffle and zstd in the application
 
-`data` holds the samples with their bytes regrouped by position within the element (all first bytes, then all second bytes, …), compressed with OTP's `:zstd` at level 3. A new column `encoding` says so: `raw` (the default, and every existing row) or `shuffle-zstd`. When the result is not smaller, the samples are stored `raw`. Storing a channel again replaces `encoding` together with `data` (it belongs in the action's `upsert_fields`). The column stays `STORAGE EXTERNAL`, so Postgres doesn't try to compress it again.
+`data` holds the samples with their bytes regrouped by position within the element (all first bytes, then all second bytes, …), compressed with OTP's `:zstd` at level 3. A new column `encoding` says so: `raw` (the default, and every existing row) or `shuffle_zstd`. When the result is not smaller, the samples are stored `raw`. Storing a channel again replaces `encoding` together with `data` (it belongs in the action's `upsert_fields`). The column stays `STORAGE EXTERNAL`, so Postgres doesn't try to compress it again.
 
 Measured on a 9-channel cycle of 4.2 million samples each: 23 % of the raw size. For one channel (32 MB) writing takes about 0.5 s more and a full read 0.25–0.6 s more, on top of about 0.8 s to turn it into numbers. A full read happens only when zooming into a single long cycle. Writing runs in the recorder's own process.
 
