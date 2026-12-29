@@ -124,6 +124,27 @@ defmodule SecantService.PlotDB.AggregatesTest do
     end
   end
 
+  test "states of an array need a maxlen from 0 to 100, its length does not" do
+    for {maxlen, states} <- [
+          {0, :ok},
+          {100, :ok},
+          {101, :error},
+          {-1, :error},
+          {"5", :error},
+          {[5], :error},
+          {nil, :error}
+        ] do
+      flags = %{"type" => "array", "maxlen" => maxlen, "members" => %{"type" => "bool"}}
+
+      for datainfo <- [flags, %{"type" => "tuple", "members" => [flags]}] do
+        unboxed(fn ->
+          assert {:ok, _} = Aggregates.numbers(param(datainfo), 0, 1, @minute_ms)
+          assert {^states, _} = Aggregates.states(param(datainfo), 0, 1, @minute_ms)
+        end)
+      end
+    end
+  end
+
   test "a struct's members and an array's elements are read with their member and idx" do
     unboxed(fn ->
       start = ~U[2029-07-01 00:00:00.000000Z]
@@ -134,11 +155,11 @@ defmodule SecantService.PlotDB.AggregatesTest do
           "members" => %{
             "temperature" => @double,
             "mode" => %{"type" => "enum", "members" => %{"a" => 0, "b" => 1}},
-            "flags" => %{"type" => "array", "members" => %{"type" => "bool"}}
+            "flags" => %{"type" => "array", "maxlen" => 4, "members" => %{"type" => "bool"}}
           }
         })
 
-      array = parameter!(%{"type" => "array", "members" => @double})
+      array = parameter!(%{"type" => "array", "maxlen" => 2, "members" => @double})
 
       seed(
         struct,

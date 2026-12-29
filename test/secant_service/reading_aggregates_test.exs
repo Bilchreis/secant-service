@@ -16,34 +16,29 @@ defmodule SecantService.ReadingAggregatesTest do
 
   # a time `s` seconds into the test's minute bucket
   defp at(s), do: DateTime.add(@minute, s * 1_000_000, :microsecond)
-  defp us(%DateTime{} = t), do: DateTime.to_unix(t, :microsecond) * 1.0
+  defp us(%DateTime{} = t), do: DateTime.to_unix(t, :microsecond)
 
   @double %{"type" => "double"}
   @int %{"type" => "int"}
   @enum %{"type" => "enum", "members" => %{"off" => 0, "on" => 1, "error" => 2}}
-  defp array(member),
-    do: %{"type" => "array", "members" => member, "minlen" => 0, "maxlen" => 100}
+  defp array(member, maxlen \\ 100),
+    do: %{"type" => "array", "members" => member, "minlen" => 0, "maxlen" => maxlen}
 
-  # The number rows of a parameter, keyed by idx, with the keys decoded.
+  # The number rows of a parameter, keyed by idx.
   defp numbers(parameter) do
     for row <- rows("reading_numbers_1m", parameter), into: %{} do
-      [min, min_at, _] = row["lo"]
-      [max, neg_max_at, _] = row["hi"]
-      [first_at, _, first] = row["first_key"]
-      [last_at, _, last] = row["last_key"]
-
       {row["idx"],
        %{
-         min: min,
-         min_at: min_at,
-         max: max,
-         max_at: -neg_max_at,
+         min: row["lo"],
+         min_at: row["lo_us"],
+         max: row["hi"],
+         max_at: row["hi_us"],
          sum: row["sum"],
          count: row["count"],
-         first: first,
-         first_at: first_at,
-         last: last,
-         last_at: last_at
+         first: row["first"],
+         first_at: row["first_us"],
+         last: row["last"],
+         last_at: row["last_us"]
        }}
     end
   end
@@ -166,6 +161,55 @@ defmodule SecantService.ReadingAggregatesTest do
         assert numbers(bad_arr) == %{}
       end)
     end
+
+    test "elements only up to a declared maxlen of 100, else the length alone" do
+      unboxed(fn ->
+        at_limit = parameter!(array(@double, 100))
+        long = for type <- [@double, @int, @enum], do: parameter!(array(type, 101))
+
+        insert!(at_limit, [{List.duplicate(1.0, 100), at(1)}])
+        # by the declaration, not by the reading's length
+        for p <- long, do: insert!(p, [{[1, 2, 3], at(1)}])
+
+        refresh!("reading_numbers_1m")
+        refresh!("reading_states_1m")
+
+        assert at_limit |> numbers() |> Map.keys() |> Enum.sort() == Enum.to_list(0..100)
+
+        for p <- long do
+          assert %{0 => %{min: 3.0, max: 3.0, count: 1}} = n = numbers(p)
+          assert map_size(n) == 1
+          assert states(p) == %{}
+        end
+      end)
+    end
+
+    test "an unusable maxlen leaves the length, and the refresh works for every parameter" do
+      unboxed(fn ->
+        unusable = [-1, "5", nil, true, [3, 1000], %{}, Integer.pow(10, 400)]
+
+        declared = [
+          Map.delete(array(@double), "maxlen") | Enum.map(unusable, &array(@double, &1))
+        ]
+
+        odd = Enum.map(declared, &parameter!/1)
+        members = declared |> Enum.with_index() |> Map.new(fn {di, i} -> {"m#{i}", di} end)
+        struct = parameter!(%{"type" => "struct", "members" => members})
+        healthy = parameter!(array(@double))
+
+        for p <- [healthy | odd], do: insert!(p, [{[1.0, 2.0], at(1)}])
+        insert!(struct, [{Map.new(members, fn {name, _} -> {name, [1.0, 2.0]} end), at(1)}])
+
+        refresh!("reading_numbers_1m")
+        refresh!("reading_member_numbers_1m")
+
+        for p <- odd, do: assert([{0, %{min: 2.0}}] = p |> numbers() |> Map.to_list())
+        assert healthy |> numbers() |> Map.keys() |> Enum.sort() == [0, 1, 2]
+
+        assert struct |> member_numbers() |> Map.keys() |> Enum.sort() ==
+                 members |> Map.keys() |> Enum.sort() |> Enum.map(&{&1, 0})
+      end)
+    end
   end
 
   # The state rows of a parameter, keyed by {idx, state}.
@@ -180,9 +224,7 @@ defmodule SecantService.ReadingAggregatesTest do
   # for states.
   defp member_numbers(parameter) do
     for row <- rows("reading_member_numbers_1m", parameter), into: %{} do
-      [min, _, _] = row["lo"]
-      [max, _, _] = row["hi"]
-      {{row["member"], row["idx"]}, %{min: min, max: max, count: row["count"]}}
+      {{row["member"], row["idx"]}, %{min: row["lo"], max: row["hi"], count: row["count"]}}
     end
   end
 
@@ -241,7 +283,9 @@ defmodule SecantService.ReadingAggregatesTest do
       "temperature" => @double,
       "count" => @int,
       "mode" => @enum,
-      "spectrum" => %{"type" => "array", "members" => @double},
+      "spectrum" => %{"type" => "array", "members" => @double, "maxlen" => 50},
+      "waveform" => %{"type" => "array", "members" => @double, "maxlen" => 101},
+      "bits" => %{"type" => "array", "members" => %{"type" => "bool"}, "maxlen" => 101},
       "limits" => %{"type" => "struct", "members" => %{"lo" => @double}}
     }
   }
@@ -249,8 +293,8 @@ defmodule SecantService.ReadingAggregatesTest do
   @hour ~U[2026-01-05 10:00:00.000000Z]
   defp at_minute(m, s \\ 0), do: DateTime.add(@hour, m * 60 + s, :second)
 
-  # The 1-minute rows of a view rolled up to hours in Elixir, as decision 5
-  # of the design does it in SQL: min/max of the keys, sums of sum and count.
+  # The 1-minute rows of a view rolled up to hours in Elixir: the lowest of
+  # the minima, the earliest on a tie, and so on.
   defp hourly_from_minutes(rows, keys) do
     rows
     |> Enum.group_by(fn row ->
@@ -260,14 +304,19 @@ defmodule SecantService.ReadingAggregatesTest do
   end
 
   defp rollup([%{"lo" => _} | _] = rows) do
+    lo = Enum.min_by(rows, &{&1["lo"], &1["lo_us"]})
+    hi = Enum.max_by(rows, &{&1["hi"], -&1["hi_us"]})
+    first = Enum.min_by(rows, & &1["first_us"])
+    last = Enum.max_by(rows, & &1["last_us"])
+
     %{
-      "lo" => rows |> Enum.map(& &1["lo"]) |> Enum.min(),
-      "hi" => rows |> Enum.map(& &1["hi"]) |> Enum.max(),
       "sum" => rows |> Enum.map(& &1["sum"]) |> Enum.sum(),
-      "count" => rows |> Enum.map(& &1["count"]) |> Enum.sum(),
-      "first_key" => rows |> Enum.map(& &1["first_key"]) |> Enum.min(),
-      "last_key" => rows |> Enum.map(& &1["last_key"]) |> Enum.max()
+      "count" => rows |> Enum.map(& &1["count"]) |> Enum.sum()
     }
+    |> Map.merge(Map.take(lo, ["lo", "lo_us"]))
+    |> Map.merge(Map.take(hi, ["hi", "hi_us"]))
+    |> Map.merge(Map.take(first, ["first", "first_us"]))
+    |> Map.merge(Map.take(last, ["last", "last_us"]))
   end
 
   defp rollup(rows) do
@@ -303,7 +352,12 @@ defmodule SecantService.ReadingAggregatesTest do
         enum = parameter!(@enum)
         struct = parameter!(@struct)
 
-        insert!(double, for(m <- 0..119, do: {:math.sin(m / 7) * 10, at_minute(m, 7)}))
+        # rounded, so that minutes of an hour share their extremes
+        insert!(
+          double,
+          for(m <- 0..119, do: {Float.round(:math.sin(m / 7) * 10), at_minute(m, 7)})
+        )
+
         insert!(enum, for(m <- 0..119, do: {rem(m, 3), at_minute(m, 11)}))
 
         insert!(
@@ -333,25 +387,92 @@ defmodule SecantService.ReadingAggregatesTest do
       end)
     end
 
-    test "every view has a refresh policy, oldest first, and each 1-minute view a columnstore policy" do
+    test "every view has a refresh policy, oldest first, and the large ones a columnstore policy" do
       unboxed(fn ->
         %{rows: rows} =
           SecantService.Repo.query!("""
-          SELECT hypertable_name, proc_name, config ->> 'refresh_newest_first'
+          SELECT hypertable_name, proc_name, config ->> 'refresh_newest_first',
+            config ->> 'compress_after', schedule_interval::text
           FROM timescaledb_information.jobs
           WHERE hypertable_name LIKE 'reading\\_%'
           ORDER BY 1, 2
           """)
 
         views = AggregateViews.views()
-        refresh = for [v, "policy_refresh_continuous_aggregate", newest] <- rows, do: {v, newest}
-        columnstore = for [v, "policy_compression", _] <- rows, do: v
 
-        assert length(rows) == 12
+        refresh =
+          for [v, "policy_refresh_continuous_aggregate", newest, _, _] <- rows, do: {v, newest}
+
+        columnstore =
+          for [v, "policy_compression", _, after_, every] <- rows, do: {v, after_, every}
+
+        assert length(rows) == 13
         assert Enum.sort(refresh) == views |> Enum.sort() |> Enum.map(&{&1, "false"})
 
+        minute_views = Enum.filter(views, &String.ends_with?(&1, "_1m"))
+
         assert Enum.sort(columnstore) ==
-                 views |> Enum.filter(&String.ends_with?(&1, "_1m")) |> Enum.sort()
+                 Enum.sort([
+                   {"reading_numbers_1h", "1 day", "06:00:00"}
+                   | Enum.map(minute_views, &{&1, "06:00:00", "01:00:00"})
+                 ])
+      end)
+    end
+
+    test "1-minute views have 1-day chunks, 1-hour views 10-day chunks" do
+      unboxed(fn ->
+        %{rows: rows} =
+          SecantService.Repo.query!("""
+          SELECT c.view_name, extract(day FROM d.time_interval)::int
+          FROM timescaledb_information.continuous_aggregates c
+          JOIN timescaledb_information.dimensions d
+            ON d.hypertable_schema = c.materialization_hypertable_schema
+            AND d.hypertable_name = c.materialization_hypertable_name
+          WHERE c.view_name LIKE 'reading\\_%'
+          """)
+
+        assert Map.new(rows, &List.to_tuple/1) ==
+                 Map.new(
+                   AggregateViews.views(),
+                   &{&1, if(String.ends_with?(&1, "_1m"), do: 1, else: 10)}
+                 )
+      end)
+    end
+
+    test "a late reading reaches both tiers once they are compressed" do
+      unboxed(fn ->
+        p = parameter!(@double)
+        other = parameter!(@double)
+
+        refresh = fn ->
+          refresh!("reading_numbers_1m")
+          refresh!("reading_numbers_1h")
+        end
+
+        for q <- [p, other], do: insert!(q, for(m <- 0..59, do: {m * 1.0, at_minute(m)}))
+        refresh.()
+
+        for view <- ["reading_numbers_1m", "reading_numbers_1h"] do
+          %{num_rows: chunks} =
+            SecantService.Repo.query!(
+              "SELECT compress_chunk(c) FROM show_chunks($1::text::regclass) c",
+              [view]
+            )
+
+          assert chunks > 0
+        end
+
+        untouched = rows("reading_numbers_1m", other)
+        insert!(p, [{99.0, at_minute(5, 30)}])
+        refresh.()
+
+        minute = Enum.find(rows("reading_numbers_1m", p), &(&1["hi"] == 99.0))
+        assert %{"count" => 2, "lo" => 5.0, "first" => 5.0, "last" => 99.0} = minute
+        assert minute["last_us"] == us(at_minute(5, 30))
+
+        assert [%{"count" => 61, "hi" => 99.0, "last" => 59.0}] = rows("reading_numbers_1h", p)
+        assert rows("reading_numbers_1m", other) == untouched
+        assert [%{"count" => 60, "hi" => 59.0}] = rows("reading_numbers_1h", other)
       end)
     end
 
@@ -422,8 +543,8 @@ defmodule SecantService.ReadingAggregatesTest do
         refresh!("reading_numbers_1m")
         refresh!("reading_numbers_1h")
 
-        assert [%{"count" => 2, "hi" => [9.0 | _]}] = rows("reading_numbers_1m", p)
-        assert [%{"count" => 2, "hi" => [9.0 | _]}] = rows("reading_numbers_1h", p)
+        assert [%{"count" => 2, "hi" => 9.0}] = rows("reading_numbers_1m", p)
+        assert [%{"count" => 2, "hi" => 9.0}] = rows("reading_numbers_1h", p)
       end)
     end
   end
@@ -448,6 +569,8 @@ defmodule SecantService.ReadingAggregatesTest do
              "count" => 3,
              "mode" => 1,
              "spectrum" => [1.0, 2.0],
+             "waveform" => [1.0, 2.0, 3.0],
+             "bits" => [true, false],
              "limits" => %{"lo" => 0.0}
            }, at(1)}
         ])
@@ -459,11 +582,13 @@ defmodule SecantService.ReadingAggregatesTest do
         refresh!("reading_member_states_1m")
 
         assert member_numbers(struct_p) |> Map.keys() |> Enum.sort() == [
+                 {"bits", 0},
                  {"count", 1},
                  {"spectrum", 0},
                  {"spectrum", 1},
                  {"spectrum", 2},
-                 {"temperature", 1}
+                 {"temperature", 1},
+                 {"waveform", 0}
                ]
 
         assert %{min: 2.0, max: 2.0} = member_numbers(struct_p)[{"spectrum", 0}]

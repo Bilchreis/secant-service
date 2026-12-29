@@ -32,7 +32,8 @@
 # the double, array and struct, and for an array of BENCH_WIDE_LEN elements
 # with a reading a minute (a 1-minute view's size depends on its buckets and
 # elements, not on how often the parameter reads). It reports each view's size
-# and the timings with the 1-minute views uncompressed and compressed. The
+# and the timings with the views that get compressed (the 1-minute views and
+# `reading_numbers_1h`) uncompressed and compressed. The
 # views' policy jobs are paused, so the bench refreshes them itself.
 #
 # Environment variables (defaults in brackets):
@@ -59,13 +60,13 @@
 #   BENCH_RESEED       1 seeds this size's recording again [0]
 #   BENCH_AGGREGATES   0 skips the aggregates section [1]
 #   BENCH_PLOTS        0 skips the plot breakdown and benchee [1]
-#   BENCH_WIDE_LEN     elements of the aggregates section's wide array [1000]
+#   BENCH_WIDE_LEN     elements of the aggregates section's wide array; over
+#                      100 only its length is aggregated [100]
 #
 # The aggregates section ends with envelope windows: `History.window/4`
 # with `envelope: true` (bucket means and bands from the aggregates, head
 # and tail thinned) against the same window thinned as today, for the
-# double and the array over the whole recording and for the double over
-# 4 h in its middle. It raises if an envelope window comes back without
+# double over the whole recording and over 4 h in its middle. It raises if an envelope window comes back without
 # band rows, so a stale or empty view can't pass for a fast one.
 
 defmodule HistoryBench.Config do
@@ -90,7 +91,7 @@ defmodule HistoryBench.Config do
       reseed?: System.get_env("BENCH_RESEED") == "1",
       aggregates?: System.get_env("BENCH_AGGREGATES", "1") != "0",
       plots?: System.get_env("BENCH_PLOTS", "1") != "0",
-      wide_len: int("BENCH_WIDE_LEN", 1000)
+      wide_len: int("BENCH_WIDE_LEN", 100)
     }
   end
 
@@ -147,7 +148,7 @@ defmodule HistoryBench.Setup do
         # the pool the app runs on in production, not the test sandbox
         pool: DBConnection.ConnectionPool,
         pool_size: 10,
-        # the aggregates section reads a 1000-element array's 288,000 buckets
+        # the aggregates section reads a 100-element array's 29,000 buckets
         timeout: 120_000,
         log: false
       )
@@ -526,12 +527,12 @@ defmodule HistoryBench.Aggregates do
       |> Enum.reject(fn {_dtype, rec} -> rec == nil end)
 
     # an earlier run may have left them compressed
-    set_minute_storage("decompress_chunk(c, if_compressed => true)")
+    set_view_storage("decompress_chunk(c, if_compressed => true)")
     uncompressed = reads(params, config)
     before = sizes()
 
-    IO.write("\nCompressing the 1-minute views ... ")
-    set_minute_storage("compress_chunk(c, if_not_compressed => true)")
+    IO.write("\nCompressing the views ... ")
+    set_view_storage("compress_chunk(c, if_not_compressed => true)")
     IO.puts("done")
     compressed = reads(params, config)
     after_ = sizes()
@@ -562,14 +563,15 @@ defmodule HistoryBench.Aggregates do
     end
   end
 
-  # compresses or decompresses the 1-minute views, then vacuums them, as
-  # autovacuum would, so reads don't pay for the rows' first visibility check
-  defp set_minute_storage(call) do
+  # compresses or decompresses the views that have a columnstore, then vacuums
+  # them, as autovacuum would, so reads don't pay for the rows' first
+  # visibility check
+  defp set_view_storage(call) do
     %{rows: views} =
       Repo.query!("""
       SELECT view_name, format('%I.%I', materialization_hypertable_schema,
         materialization_hypertable_name)
-      FROM timescaledb_information.continuous_aggregates WHERE view_name LIKE '%\\_1m'
+      FROM timescaledb_information.continuous_aggregates WHERE compression_enabled
       """)
 
     for [view, hypertable] <- views do
@@ -599,13 +601,13 @@ defmodule HistoryBench.Aggregates do
     end
   end
 
-  # Envelope windows against today's thinning, with the 1-minute views as
+  # Envelope windows against today's thinning, with the views as
   # they are now (compressed by run/3 before this).
   defp envelopes(config, params) do
     span_ms = config.hours * 3_600_000
 
     cases =
-      for {dtype, rec} <- params, dtype in ~w(double array) do
+      for {"double" = dtype, rec} <- params do
         from = DateTime.to_unix(rec.t0, :millisecond)
         {"#{dtype} #{config.hours} h", rec.param, from, from + span_ms}
       end

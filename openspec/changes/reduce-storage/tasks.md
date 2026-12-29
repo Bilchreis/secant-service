@@ -11,12 +11,12 @@
 
 ## 2. Reading aggregates (second pull request)
 
-- [ ] 2.1 Limit element aggregates to a declared `maxlen` of 100 in the views and the member function, and answer `:not_aggregated` for states of longer arrays. Verify with `reading_aggregates_test` and `plot_db/aggregates_test`: maxlen 100 and 101, a short reading of a long array, the length of a long `double` array, unusable `maxlen` values (an array too) next to a healthy parameter, and the same for members. Fixtures that expect elements declare a `maxlen`
-- [ ] 2.2 Store the results as plain columns, in both tiers and in `PlotDB.Aggregates`. Verify that the existing expectations for ties, equal extremes, late readings, deletes and rollups still hold; only tests that read the old columns directly change
-- [ ] 2.3 Set the chunk intervals and compression policies of design decision 6. Extend the existing policy test, and verify with a test that compresses both tiers and refreshes a late reading into them
-- [ ] 2.4 Generate the migration and snapshot with `mix ash.codegen`, put the statements in order (drop the hourly views first) and verify it up, down and up again on a database with data
-- [ ] 2.5 Run `bench/history_plots.exs` before and after for the aggregates section, adapt its wide array and let it compress the hourly number view, and note size and query times in the pull request
-- [ ] 2.6 Update the "Aggregates" section of `Reading`'s moduledoc and run `mix precommit`
+- [x] 2.1 Limit element aggregates to a declared `maxlen` of 100 in the views and the member function, and answer `:not_aggregated` for states of longer arrays. Verify with `reading_aggregates_test` and `plot_db/aggregates_test`: maxlen 100 and 101, a short reading of a long array, the length of a long `double` array, unusable `maxlen` values (an array too) next to a healthy parameter, and the same for members. Fixtures that expect elements declare a `maxlen`
+- [x] 2.2 Store the results as plain columns, in both tiers and in `PlotDB.Aggregates`. Verify that the existing expectations for ties, equal extremes, late readings, deletes and rollups still hold; only tests that read the old columns directly change
+- [x] 2.3 Set the chunk intervals and compression policies of design decision 6. Extend the existing policy test, and verify with a test that compresses both tiers and refreshes a late reading into them
+- [x] 2.4 Generate the migration and snapshot with `mix ash.codegen`, put the statements in order (drop the hourly views first) and verify it up, down and up again on a database with data
+- [x] 2.5 Run `bench/history_plots.exs` before and after for the aggregates section, adapt its wide array and let it compress the hourly number view, and note size and query times in the pull request
+- [x] 2.6 Update the "Aggregates" section of `Reading`'s moduledoc and run `mix precommit`
 
 ## 3. Acquisition channel data (third pull request)
 
