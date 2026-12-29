@@ -80,18 +80,21 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert length(ids) == 2
 
     drawn =
-      for id <- ids do
+      for id <- ids, into: %{} do
         view |> with_target(~s([id="#{id}"])) |> render_hook("spark-ready", %{})
         assert_push_event(view, "spark-init-" <> ^id, history, 2_000)
 
-        Map.new(history, fn {series, points} -> {series, points |> List.last() |> List.last()} end)
+        module = Enum.find(["temp", "press"], &(id =~ &1))
+
+        {module,
+         Map.new(history, fn {series, p} -> {series, p |> List.last() |> List.last()} end)}
       end
 
     # each ends with its own reading
-    assert Enum.sort_by(drawn, &map_size/1) == [
-             %{"value" => 3.5},
-             %{"value" => 1.5, "target" => 2.5}
-           ]
+    assert drawn == %{
+             "temp" => %{"value" => 1.5, "target" => 2.5},
+             "press" => %{"value" => 3.5}
+           }
 
     # besides those of the open plot
     queries = queries()

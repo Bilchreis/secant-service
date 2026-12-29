@@ -14,8 +14,8 @@ const SPARK_WINDOW_MS = 10 * 60 * 1000;
 const SPARK_MAX_POINTS = 2000;
 
 const SparkDriver = createTickDriver(3000, (h) => {
-  // new readings have moved it along since the last tick
-  const moved = h._moved;
+  // new readings have moved it along since the last tick, or are about to
+  const moved = h._moved || h._frame;
   h._moved = false;
   if (moved) return;
   if (!document.hidden && h._visible && !h.stretch) h.draw();
