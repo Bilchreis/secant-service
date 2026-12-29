@@ -273,10 +273,14 @@ defmodule SecantService.AcquisitionRecorderTest do
       assert Enum.map(rows, & &1.role) == ["i", "t", "u"]
       t = Enum.find(rows, &(&1.role == "t"))
       assert {t.elementtype, t.len, t.thin_stride} == {"<f8", [4], 1}
-      assert Decode.to_numbers("<f8", t.data) == @data["queue_t"]
-      assert t.thin == t.data
+
+      assert Decode.to_numbers("<f8", Decode.decode(t.encoding, "<f8", t.data)) ==
+               @data["queue_t"]
+
+      # every sample is in data already
+      assert t.thin == nil
+      assert Enum.all?(rows, &(&1.byte_size == byte_size(&1.data)))
       assert cycle.data_bytes == Enum.sum(Enum.map(rows, & &1.byte_size))
-      assert cycle.data_bytes == 3 * 2 * 32
     end
 
     @tag :capture_log
@@ -741,8 +745,10 @@ defmodule SecantService.AcquisitionRecorderTest do
 
       assert %{state: :done, complete: true, truncated: false, sample_count: 3} = cycle
 
-      assert [%{elementtype: "<f8", len: [2, 3], data: ^floats, thin: nil} | _] =
+      assert [%{elementtype: "<f8", len: [2, 3], thin: nil, thin_stride: nil} = row | _] =
                channel_data(cycle.id)
+
+      assert Decode.decode(row.encoding, "<f8", row.data) == floats
     end
   end
 end

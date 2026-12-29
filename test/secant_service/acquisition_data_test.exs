@@ -3,6 +3,8 @@ defmodule SecantService.AcquisitionDataTest do
 
   alias SecantService.AcquisitionData
   alias SecantService.AcquisitionData.Decode
+  alias SecantService.AcquisitionRecorder.Common
+  alias SecantService.Repo
   alias SecantService.SecNodes
 
   @start ~U[2026-12-08 10:00:00.000000Z]
@@ -312,6 +314,83 @@ defmodule SecantService.AcquisitionDataTest do
       assert {:ok, [[@start_us, 10.0], [t2, 30.0]]} = AcquisitionData.aligned_rows(c.id, ["u"])
       assert t2 == @start_us + 1_000_000
     end
+  end
+
+  describe "channels as the recorder stores them" do
+    defp recorded_cycle(channels, stride) do
+      cycle =
+        SecNodes.record_acquisition_cycle!(%{
+          id: Ecto.UUID.generate(),
+          sec_node_id: generate(sec_node()).uuid,
+          controller: "queue",
+          started_at: @start,
+          ended_at: @start,
+          complete: true,
+          state: :done
+        })
+
+      for {role, {type, data}} <- channels do
+        channel = %{
+          role: role,
+          channel: "queue_#{role}",
+          result: %{"type" => "array"},
+          unit: nil
+        }
+
+        stored = %{elementtype: type, len: [div(byte_size(data), 8)], data: data}
+
+        cycle.id
+        |> Common.channel_row(channel, stored, stride)
+        |> SecNodes.store_acquisition_channel_data!()
+      end
+
+      cycle
+    end
+
+    defp f8(values), do: {"<f8", for(v <- values, into: <<>>, do: <<v::float-little-64>>)}
+
+    test "a short one is read from its data, integers as floats" do
+      nan = <<0, 0, 0, 0, 0, 0, 0xF8, 0x7F>>
+      t = f8(Enum.map(0..999, &(&1 * 1.0)))
+      n = {">i8", for(k <- 0..999, into: <<>>, do: <<k::signed-big-64>>)}
+      {"<f8", <<_::binary-size(8), rest::binary>>} = f8(Enum.map(0..999, &(&1 / 2)))
+
+      c = recorded_cycle(%{"t" => t, "n" => n, "u" => {"<f8", nan <> rest}}, 1)
+
+      assert {:ok, rows} = AcquisitionData.aligned_rows(c.id, ["n", "u"])
+      assert [[_, +0.0, nil], [_, 1.0, 0.5] | _] = rows
+      assert length(rows) == 1000
+      assert Enum.all?(rows, fn [_, n, _] -> is_float(n) end)
+
+      assert {:ok, [[_, 0, nil], [_, 1, 0.5] | _] = full} =
+               AcquisitionData.aligned_rows(c.id, ["n", "u"], full: true)
+
+      assert length(full) == 1000
+    end
+
+    test "a long one from its thinned copy, or in full" do
+      values = Enum.map(0..999, &(&1 * 1.0))
+      c = recorded_cycle(%{"t" => f8(values), "u" => f8(values)}, 100)
+
+      assert {:ok, rows} = AcquisitionData.aligned_rows(c.id, ["u"])
+      assert Enum.map(rows, &List.last/1) == Enum.map(0..9, &(&1 * 100.0))
+
+      assert {:ok, rows} = AcquisitionData.aligned_rows(c.id, ["u"], full: true)
+      assert Enum.map(rows, &List.last/1) == values
+    end
+  end
+
+  test "channels stored compressed cannot be read by earlier versions" do
+    # the block that `down` of the migration runs first
+    [file] = Path.wildcard("priv/repo/migrations/*_encode_acquisition_data.exs")
+    [_, guard] = Regex.run(~r/(DO \$\$.*?END\s+\$\$)/s, File.read!(file))
+
+    cycle(%{"t" => [0.0], "u" => [1.0]})
+    assert {:ok, _} = Repo.query(guard)
+
+    Repo.query!("UPDATE acquisition_channel_data SET thin = NULL WHERE role = 'u'")
+    assert {:error, %{postgres: %{message: message}}} = Repo.query(guard)
+    assert message =~ "earlier versions cannot read"
   end
 
   describe "time_window/4" do

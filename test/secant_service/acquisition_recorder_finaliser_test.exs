@@ -122,7 +122,9 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     |> Ash.Query.filter(cycle_id == ^cycle_id and role == ^role)
     |> Ash.Query.load([:data])
     |> Ash.read_one!()
-    |> then(&Decode.to_numbers(&1.elementtype, &1.data))
+    |> then(
+      &Decode.to_numbers(&1.elementtype, Decode.decode(&1.encoding, &1.elementtype, &1.data))
+    )
   end
 
   test "sweep finalises orphaned open cycles from stopped or archived sessions" do

@@ -5,13 +5,16 @@ defmodule SecantService.SecNodes.AcquisitionChannelData do
   the samples in `data`, in `elementtype` with `len` per dimension, the
   result datainfo as described (`datainfo`) and the unit.
 
+  `data` is compressed as `encoding` says: `Decode.decode/3` gives the
+  samples back. Rows of earlier versions are `:raw`. Postgres is told not to
+  compress it again (`STORAGE EXTERNAL`).
+
   One-dimensional channels also keep a thinned copy for plots, `thin`
-  (`"<f8"`, every `thin_stride`-th sample from 0, at most about 20 000).
+  (`"<f8"`, every `thin_stride`-th sample from 0, at most about 20 000). At
+  stride 1 it would hold every sample, so it is nil and plots read `data`.
 
   `data` and `thin` are not selected unless asked for (`Ash.Query.load/2`),
-  so listing cycles never reads samples. `data` is stored uncompressed
-  (`STORAGE EXTERNAL`), so a slice (`substring`) reads only its own TOAST
-  chunks.
+  so listing cycles never reads samples.
   """
   use Ash.Resource,
     domain: SecantService.SecNodes,
@@ -49,6 +52,7 @@ defmodule SecantService.SecNodes.AcquisitionChannelData do
         :elementtype,
         :len,
         :unit,
+        :encoding,
         :data,
         :thin,
         :thin_stride,
@@ -64,6 +68,7 @@ defmodule SecantService.SecNodes.AcquisitionChannelData do
         :elementtype,
         :len,
         :unit,
+        :encoding,
         :data,
         :thin,
         :thin_stride,
@@ -105,6 +110,14 @@ defmodule SecantService.SecNodes.AcquisitionChannelData do
       public? true
     end
 
+    attribute :encoding, :atom do
+      description "How `data` is compressed."
+      constraints one_of: [:raw, :shuffle_zstd]
+      allow_nil? false
+      default :raw
+      public? true
+    end
+
     attribute :data, :binary do
       allow_nil? false
       select_by_default? false
@@ -121,7 +134,7 @@ defmodule SecantService.SecNodes.AcquisitionChannelData do
     end
 
     attribute :byte_size, :integer do
-      description "Bytes of data and thin."
+      description "Bytes of data and thin, as stored."
       allow_nil? false
       default 0
       public? true

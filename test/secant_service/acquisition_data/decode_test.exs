@@ -108,6 +108,42 @@ defmodule SecantService.AcquisitionData.DecodeTest do
     end
   end
 
+  describe "encode and decode" do
+    test "give back the same bytes for every element size" do
+      for type <- ["<u1", "<i2", ">i4", "<f4", "<i8", ">f8"], n <- [0, 1, 2, 1000] do
+        {:ok, size} = Decode.element_size(type)
+        # slowly rising numbers, which compress
+        rising = for k <- 1..n//1, into: <<>>, do: <<k::size(size)-unit(8)>>
+        random = :crypto.strong_rand_bytes(n * size)
+
+        for data <- [rising, random] do
+          {encoding, encoded} = Decode.encode(%{elementtype: type, len: [n], data: data})
+          assert Decode.decode(encoding, type, encoded) == data
+        end
+
+        if n == 1000 do
+          stored = %{elementtype: type, len: [n], data: rising}
+          assert {:shuffle_zstd, _} = Decode.encode(stored)
+        end
+      end
+    end
+
+    test "compress samples that change slowly" do
+      data = for k <- 1..10_000, into: <<>>, do: <<k * 0.5::float-little-64>>
+
+      assert {:shuffle_zstd, encoded} =
+               Decode.encode(%{elementtype: "<f8", len: [10_000], data: data})
+
+      assert byte_size(encoded) < byte_size(data) / 10
+    end
+
+    test "leave samples as they are when compressing does not make them smaller" do
+      data = :crypto.strong_rand_bytes(8_000)
+      assert Decode.encode(%{elementtype: "<f8", len: [1_000], data: data}) == {:raw, data}
+      assert Decode.encode(%{elementtype: "<f8", len: [0], data: <<>>}) == {:raw, <<>>}
+    end
+  end
+
   describe "thin" do
     test "1 000 000 points thin to 20 000 at stride 50" do
       {:ok, stored} = Decode.normalise({:array, :i8}, array("int"), Enum.to_list(0..999_999))

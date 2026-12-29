@@ -172,7 +172,8 @@ defmodule SecantService.AcquisitionRecorder.Common do
   end
 
   def channel_row(cycle_id, channel, data, stride) do
-    {stride, thin} = Decode.thin(data, stride) || {nil, nil}
+    {encoding, encoded} = Decode.encode(data)
+    {stride, thin} = thinned(data, stride)
 
     %{
       cycle_id: cycle_id,
@@ -182,12 +183,17 @@ defmodule SecantService.AcquisitionRecorder.Common do
       elementtype: data.elementtype,
       len: data.len,
       unit: channel.unit,
-      data: data.data,
+      encoding: encoding,
+      data: encoded,
       thin: thin,
       thin_stride: stride,
-      byte_size: byte_size(data.data) + byte_size(thin || <<>>)
+      byte_size: byte_size(encoded) + byte_size(thin || <<>>)
     }
   end
+
+  # at stride 1 the copy would hold every sample: plots read `data` instead
+  defp thinned(%{len: [_]}, 1), do: {1, nil}
+  defp thinned(data, stride), do: Decode.thin(data, stride) || {nil, nil}
 
   def store_row(row, deadline) do
     what = "store #{row.role} of acquisition cycle #{row.cycle_id}"
