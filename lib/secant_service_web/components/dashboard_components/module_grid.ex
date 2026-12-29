@@ -55,12 +55,13 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       for {_label, _controllers, modules} <- groups,
           module <- modules,
           folded?(module, assigns.status_map[module.name], module.name == assigns.selected),
+          into: MapSet.new(),
           do: module.name
 
-    assigns = assign(assigns, groups: groups, folded: length(folded))
+    # a heading for each group once there are several; else each card names its
+    # group, if it has one
+    assigns = assign(assigns, groups: groups, folded: folded, headed: length(groups) > 1)
 
-    # one grid for all groups, so that small ones share a row; each card names
-    # its group
     ~H"""
     <div
       id="module-grid"
@@ -71,6 +72,12 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         class="contents"
         aria-label={label || "Modules"}
       >
+        <.group_heading
+          :if={@headed}
+          label={label}
+          count={length(controllers) + length(modules)}
+          folded={Enum.count(modules, &(&1.name in @folded))}
+        />
         <div :if={controllers != []} class="col-span-full flex flex-col gap-3">
           <.acquisition_card
             :for={controller <- controllers}
@@ -87,6 +94,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             match={@matches[module.name]}
             module={module}
             node={@node}
+            headed={@headed}
             selected={module.name == @selected}
             node_state={@node_state}
             status={Map.get(@status_map, module.name)}
@@ -95,16 +103,36 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             :if={!Systems.card(@matches[module.name])}
             module={module}
             node={@node}
+            headed={@headed}
             selected={module.name == @selected}
             node_state={@node_state}
             status={Map.get(@status_map, module.name)}
           />
         <% end %>
       </section>
-      <div :if={@folded > 0} class="sc-plain col-span-full">
-        <.folded_note id="grid-folded" count={@folded} what="module" />
+      <div :if={MapSet.size(@folded) > 0} class="sc-plain col-span-full">
+        <.folded_note id="grid-folded" count={MapSet.size(@folded)} what="module" />
       </div>
     </div>
+    """
+  end
+
+  attr :label, :string, required: true
+  attr :count, :integer, required: true
+  attr :folded, :integer, required: true, doc: "how many of them only Advanced shows"
+
+  # over the cards of a group; gone with them when only Advanced shows them
+  defp group_heading(assigns) do
+    ~H"""
+    <h2 class={[
+      "col-span-full mt-2 truncate text-sm font-semibold text-muted [section:first-child>&]:mt-0",
+      @count == @folded && "sc-adv"
+    ]}>
+      {@label}
+      <span class="font-normal">
+        · <span class="sc-plain">{@count - @folded}</span><span class="sc-adv">{@count}</span>
+      </span>
+    </h2>
     """
   end
 
@@ -348,6 +376,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   attr :selected, :boolean, default: false
   attr :node_state, :atom, default: :initialized
   attr :status, :atom, default: nil, doc: "SECoP status range: :idle, :busy, :warning, :error"
+  attr :headed, :boolean, default: false, doc: "a heading names the group"
 
   def module_card(assigns) do
     module = assigns.module
@@ -377,6 +406,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       node_state={@node_state}
       status={@status}
       other_commands={@other_commands}
+      headed={@headed}
     >
       <.live_component
         :if={@has_status}
@@ -452,6 +482,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   attr :selected, :boolean, default: false
   attr :node_state, :atom, default: :initialized
   attr :status, :atom, default: nil
+  attr :headed, :boolean, default: false
 
   # A module matched to a system role with a custom card: the shared chrome
   # around the role's body (see `SecantServiceWeb.SystemRole`). The card
@@ -473,6 +504,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       node_state={@node_state}
       status={@status}
       other_commands={length(@module.commands)}
+      headed={@headed}
       data-system={@reference}
       data-role={@binding.role}
     >
@@ -511,6 +543,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   attr :node_state, :atom, default: :initialized
   attr :status, :atom, default: nil
   attr :other_commands, :integer, default: 0, doc: "commands not shown on the card"
+  attr :headed, :boolean, default: false
   attr :rest, :global
   slot :badge
   slot :inner_block
@@ -548,7 +581,10 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           class="min-w-0 flex-1 cursor-pointer text-left"
           title={@module.description}
         >
-          <span :if={@module.group} class="block truncate text-xs font-semibold text-muted">
+          <span
+            :if={@module.group && !@headed}
+            class="block truncate text-xs font-semibold text-muted"
+          >
             {Util.display_name(@module.group)}
           </span>
           <span class="block truncate text-base leading-snug font-semibold hover:underline">

@@ -190,6 +190,50 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute has_element?(view, "#grid-folded")
   end
 
+  test "several groups have headings, and then the cards do not name theirs",
+       %{conn: conn, node_id: node_id, path: path} do
+    modules = Map.new(~w(heater valve pump expert), &{&1, ["value"]})
+
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(modules)
+      |> put_in([:modules, :heater, :group], "cryo_stage")
+      |> put_in([:modules, :valve, :group], "cryo_stage")
+      |> put_in([:modules, :valve, :visibility], "expert")
+      |> put_in([:modules, :expert, :group], "service")
+      |> put_in([:modules, :expert, :visibility], "expert")
+
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    view = open_dashboard(conn, path <> "&module=pump")
+
+    cryo = ~s(#module-grid section[aria-label="Cryo Stage"])
+    assert has_element?(view, cryo <> " h2:not(.sc-adv)", "Cryo Stage")
+    # one of its two is only shown with the advanced details
+    assert has_element?(view, cryo <> " h2 .sc-plain", "1")
+    assert has_element?(view, cryo <> " h2 .sc-adv", "2")
+    refute has_element?(view, "#card-heater header", "Cryo Stage")
+    assert has_element?(view, ~s(#module-grid section[aria-label="Ungrouped"] h2))
+
+    # nothing of this group shows without them, so its heading does not either
+    assert has_element?(view, ~s(#module-grid section[aria-label="Service"] h2.sc-adv))
+  end
+
+  test "a single group has no heading, its cards name it",
+       %{conn: conn, node_id: node_id, path: path} do
+    raw =
+      "eq-#{elem(node_id, 1)}"
+      |> raw_description(%{"heater" => ["value"]})
+      |> put_in([:modules, :heater, :group], "cryo_stage")
+
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    view = open_dashboard(conn, path)
+
+    refute has_element?(view, "#module-grid h2")
+    assert has_element?(view, "#card-heater header", "Cryo Stage")
+  end
+
   test "a folded module shows while its status is an alarm or cannot be read",
        %{conn: conn, node_id: node_id, path: path} do
     raw =
