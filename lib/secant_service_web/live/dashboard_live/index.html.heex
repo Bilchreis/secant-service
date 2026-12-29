@@ -2,7 +2,7 @@
   <%= if @active_nodes != %{} do %>
     <%!-- the equipment beside what is chosen of it from xl, above it before --%>
     <div class="flex flex-col gap-4 xl:flex-row xl:items-start">
-      <div class="sc-equipment flex flex-col gap-3 xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:w-72 xl:shrink-0 xl:overflow-y-auto">
+      <div class="sc-equipment flex flex-col gap-3 xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:w-72 xl:shrink-0">
         <div class="flex items-center gap-2">
           <h1 class="sc-title flex-1">Equipment</h1>
           <button
@@ -27,20 +27,31 @@
             <.icon name="hero-plus-micro" class="size-4" /> Connect
           </button>
         </div>
-        <.node_tabs
-          active_nodes={@active_nodes}
-          hidden_groups={@hidden_groups}
-          current_node_id={if(@current_node, do: @current_node.node_id, else: @selected_node_id)}
-        />
-        <.module_rail
-          :if={@current_node}
-          node={@current_node}
-          selected={@selected_module}
-          mode={:live}
-          node_state={conn_state(@active_nodes[@current_node.node_id])}
-          status_map={@status_map}
-          class="lg:max-xl:hidden xl:static xl:max-h-none xl:w-full"
-        />
+        <%!-- the lists scroll below the heading. They keep the width of the column,
+             and the scrollbar stands in the gap beside them, not on them --%>
+        <div
+          id="equipment-lists"
+          class="xl:-mr-3 xl:min-h-0 xl:overflow-y-auto xl:[scrollbar-width:thin]"
+        >
+          <div class="flex flex-col gap-3 xl:w-72">
+            <.node_tabs
+              active_nodes={@active_nodes}
+              hidden_groups={@hidden_groups}
+              current_node_id={
+                if(@current_node, do: @current_node.node_id, else: @selected_node_id)
+              }
+            />
+            <.module_rail
+              :if={@current_node}
+              node={@current_node}
+              selected={@selected_module}
+              mode={:live}
+              node_state={conn_state(@active_nodes[@current_node.node_id])}
+              status_map={@status_map}
+              class="lg:max-xl:hidden xl:static xl:max-h-none xl:w-full"
+            />
+          </div>
+        </div>
       </div>
 
       <%!-- the selected node has no data (yet) --%>
