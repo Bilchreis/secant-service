@@ -649,6 +649,14 @@ button.sc-chip:hover {
   color: var(--color-error);
 }
 
+/* a card opens its module wherever it has no other use (card_click.mjs) */
+[data-card] {
+  cursor: pointer;
+  :is(form, dialog) {
+    cursor: auto;
+  }
+}
+
 /* Compact form fields: <.input> wraps its control in a .fieldset with a
    bottom margin, which breaks single-line rows. */
 .form-row .fieldset {
