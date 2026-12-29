@@ -534,7 +534,7 @@ defmodule SecantService.NodeManager do
   end
 
   defp archive_record(uuid) do
-    with {:ok, %SecNode{state: :active} = node} <- SecNodes.get_sec_node(uuid) do
+    with {:ok, %SecNode{state: :active} = node} <- SecNodes.get_sec_node_state(uuid) do
       archive(node)
     end
 

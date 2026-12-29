@@ -56,6 +56,14 @@ defmodule SecantService.SecNodesTest do
       assert meta.total_count == Ash.count!(Ash.Query.filter(SecNode, state == :trashed))
       assert meta.total_count < Ash.count!(SecNode)
     end
+
+    test "leaves out the describe message, which can be very large" do
+      {%{uuid: uuid}, _} = node_with_parameter()
+      {:ok, {nodes, _meta}} = SecNodes.browse_sec_nodes(:active, %{"limit" => 100})
+
+      assert %{describe_message: %Ash.NotLoaded{}, describe_message_raw: %Ash.NotLoaded{}} =
+               Enum.find(nodes, &(&1.uuid == uuid))
+    end
   end
 
   test "get_sec_node loads the description; a parameter's node comes without it" do

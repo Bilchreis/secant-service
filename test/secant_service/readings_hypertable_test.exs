@@ -91,16 +91,14 @@ defmodule SecantService.ReadingsHypertableTest do
   end
 
   test "storage metrics still work on compressed data" do
-    {_node, parameter} = node_with_parameter(node: [equipment_id: "sim_metrics"])
+    {node, parameter} = node_with_parameter(node: [equipment_id: "sim_metrics"])
     rows = insert_readings(parameter)
     compress_all_chunks()
 
-    loaded =
-      parameter
-      |> Ash.reload!()
-      |> Ash.load!([:calculated_datapoint_count, :calculated_disk_size_bytes])
+    node |> Ash.Changeset.for_update(:refresh_storage) |> Ash.update!()
 
-    assert loaded.calculated_datapoint_count == length(rows)
-    assert loaded.calculated_disk_size_bytes > 0
+    stored = Ash.reload!(parameter)
+    assert stored.datapoint_count == length(rows)
+    assert stored.disk_size_bytes > 0
   end
 end
