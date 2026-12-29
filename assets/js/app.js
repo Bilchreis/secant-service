@@ -4,6 +4,7 @@ import { LiveSocket } from "phoenix_live_view";
 import { hooks as colocatedHooks } from "phoenix-colocated/secant_service";
 import topbar from "../vendor/topbar";
 
+import { cardButton } from "./card_click.mjs";
 import { EChartsChart } from "./charts/echarts_chart";
 import { ArraySpark, Sparkline } from "./charts/sparkline";
 import { XYChart } from "./charts/xy_chart";
@@ -107,6 +108,11 @@ window.addEventListener("phx:reveal-row", (e) => {
   if (!el) return;
   const { top, bottom } = el.getBoundingClientRect();
   if (top < 0 || bottom > window.innerHeight) el.scrollIntoView({ block: "start" });
+});
+
+document.addEventListener("click", (e) => {
+  if (e.defaultPrevented) return;
+  cardButton(e.target, window.getSelection()?.type === "Range")?.click();
 });
 
 Hooks.CopyToClipboard = {

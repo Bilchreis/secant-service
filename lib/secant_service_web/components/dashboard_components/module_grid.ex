@@ -138,6 +138,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     ~H"""
     <article
       id={"acq-" <> @module.name}
+      data-card
       class={[
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-3 overflow-hidden sc-panel p-3.5 transition-[color,background-color,border-color,opacity]",
         if(@module.name == @selected,
@@ -160,6 +161,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
+          data-card-open
           class="min-w-0 cursor-pointer text-left"
           title={@module.description}
         >
@@ -263,6 +265,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     ~H"""
     <div
       id={"acq-channel-" <> @module.name}
+      data-card
       class={[
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-box border bg-base-100 p-2.5 transition-colors",
         if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary"),
@@ -280,6 +283,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
+          data-card-open
           class="min-w-0 flex-1 cursor-pointer text-left"
           title={@module.description}
         >
@@ -518,6 +522,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     ~H"""
     <article
       id={"card-" <> @module.name}
+      data-card
       class={[
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-2 overflow-hidden sc-panel p-3.5 transition-[color,background-color,border-color,opacity]",
         if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary"),
@@ -539,6 +544,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           type="button"
           phx-click="select_module"
           phx-value-module={@module.name}
+          data-card-open
           class="min-w-0 flex-1 cursor-pointer text-left"
           title={@module.description}
         >

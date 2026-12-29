@@ -345,6 +345,21 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, ~s(#connect-node-modal-port[value="10800"]))
   end
 
+  # assets/js/card_click.mjs presses it for a click elsewhere on the card
+  test "each card has one button that a click on the card presses",
+       %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    for module <- ["temp", "press"] do
+      open = "#card-#{module}[data-card] [data-card-open]"
+      # `element/2` raises for more than one
+      view |> element(open) |> render_click()
+      assert assert_patch(view) =~ "&module=#{module}"
+      render_async(view)
+    end
+  end
+
   test "a manual connect reports its own failure in the form, others as a flash",
        %{conn: conn, node_id: node_id, path: path} do
     connect_and_wait(node_id, @desc_a)
