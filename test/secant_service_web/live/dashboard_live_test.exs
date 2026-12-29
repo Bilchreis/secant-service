@@ -5,6 +5,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
+  alias SecantService.SecNodes
   alias SecantServiceWeb.DashboardLive.Index
 
   @desc_a %{"temp" => ["value", "status", "target"], "press" => ["value", "status"]}
@@ -47,7 +48,14 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   end
 
   test "loads the trends of all cards in one query", %{conn: conn, node_id: node_id, path: path} do
-    connect_and_wait(node_id, @desc_a)
+    state = connect_and_wait(node_id, @desc_a)
+    at = DateTime.add(DateTime.utc_now(), -60)
+    stored = %{{"temp", "value"} => 1.5, {"temp", "target"} => 2.5, {"press", "value"} => 3.5}
+
+    for parameter <- SecNodes.parameters_of_node!(state.uuid),
+        value = stored[{parameter.module.name, parameter.name}],
+        do: insert_readings!(parameter, [{value, at}])
+
     test = self()
 
     :telemetry.attach(
@@ -71,10 +79,19 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     assert length(ids) == 2
 
-    for id <- ids do
-      view |> with_target(~s([id="#{id}"])) |> render_hook("spark-ready", %{})
-      assert_push_event(view, "spark-init-" <> ^id, %{"value" => _}, 2_000)
-    end
+    drawn =
+      for id <- ids do
+        view |> with_target(~s([id="#{id}"])) |> render_hook("spark-ready", %{})
+        assert_push_event(view, "spark-init-" <> ^id, history, 2_000)
+
+        Map.new(history, fn {series, points} -> {series, points |> List.last() |> List.last()} end)
+      end
+
+    # each ends with its own reading
+    assert Enum.sort_by(drawn, &map_size/1) == [
+             %{"value" => 3.5},
+             %{"value" => 1.5, "target" => 2.5}
+           ]
 
     # besides those of the open plot
     queries = queries()

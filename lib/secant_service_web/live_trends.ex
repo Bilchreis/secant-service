@@ -25,10 +25,14 @@ defmodule SecantServiceWeb.LiveTrends do
   @doc """
   Asks the page for the readings of the trend `id`: `params` as
   `%{id:, held:}`, see `SecantService.PlotDB.Trends.load/5`. They come as
-  `send_update(Sparkline, id: id, loaded: {params, points})`, with nil for the
-  points when the load failed.
+  `send_update(Sparkline, id: id, loaded: {ref, points})`, with the reference
+  returned here, and nil for the points when the load failed.
   """
-  def request(id, params), do: send(self(), {__MODULE__, :want, id, params})
+  def request(id, params) do
+    ref = make_ref()
+    send(self(), {__MODULE__, :want, id, {ref, params}})
+    ref
+  end
 
   def on_mount(:default, _params, _session, socket) do
     {:cont,
@@ -39,10 +43,10 @@ defmodule SecantServiceWeb.LiveTrends do
   end
 
   # The trends of one render have all asked before the page gets to `:load`.
-  defp handle_info({__MODULE__, :want, id, params}, socket) do
+  defp handle_info({__MODULE__, :want, id, want}, socket) do
     wants = socket.private.live_trends
     if wants == %{}, do: send(self(), {__MODULE__, :load})
-    {:halt, put_private(socket, :live_trends, Map.put(wants, id, params))}
+    {:halt, put_private(socket, :live_trends, Map.put(wants, id, want))}
   end
 
   defp handle_info({__MODULE__, :load}, socket) do
@@ -67,8 +71,8 @@ defmodule SecantServiceWeb.LiveTrends do
           nil
       end
 
-    for {id, params} <- wants,
-        do: send_update(Sparkline, id: id, loaded: {params, points})
+    for {id, {ref, _params}} <- wants,
+        do: send_update(Sparkline, id: id, loaded: {ref, points})
 
     {:halt, socket}
   end
@@ -76,7 +80,7 @@ defmodule SecantServiceWeb.LiveTrends do
   defp handle_async(_name, _result, socket), do: {:cont, socket}
 
   defp load(wants) do
-    params = wants |> Map.values() |> List.flatten()
+    params = for {_id, {_ref, params}} <- wants, param <- params, do: param
     ids = params |> Enum.map(& &1.id) |> Enum.uniq()
     held = for(%{id: id, held: true} <- params, uniq: true, do: id)
     now = System.os_time(:millisecond)

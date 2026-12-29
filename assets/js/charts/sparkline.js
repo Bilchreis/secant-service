@@ -155,8 +155,9 @@ export const Sparkline = {
     this.pushEventTo(this.el, "spark-ready", {});
   },
 
-  // Once for value and target of one batch, and not in a hidden tab, where the
-  // browser holds the frame back until the tab is shown.
+  // Once per frame, whatever arrived in it (mostly value and target of a batch),
+  // and not in a hidden tab, where the browser holds the frame back until the
+  // tab is shown.
   _drawSoon() {
     if (this._frame) return;
     this._frame = requestAnimationFrame(() => {

@@ -3,9 +3,10 @@ defmodule SecantServiceWeb.SparklineTest do
 
   alias SecantServiceWeb.Components.Sparkline
 
-  defp trend(params) do
+  # a live trend that waits for the request `ref`
+  defp trend(params, ref) do
     socket = %Phoenix.LiveView.Socket{
-      assigns: %{__changed__: %{}, at: nil, loading: true, params: params, client_ready: false}
+      assigns: %{__changed__: %{}, at: nil, loading: ref, params: params, client_ready: false}
     }
 
     fn update ->
@@ -15,24 +16,29 @@ defmodule SecantServiceWeb.SparklineTest do
   end
 
   test "a live trend takes what the page loaded, the last reading included" do
-    loaded = trend([{"value", %{id: 1, name: "value"}}, {"target", %{id: 2, name: "target"}}])
-    wanted = [%{id: 1, held: false}, %{id: 2, held: true}]
+    ref = make_ref()
+    params = [{"value", %{id: 1, name: "value"}}, {"target", %{id: 2, name: "target"}}]
+    loaded = trend(params, ref)
     points = for i <- 1..360, do: [i, rem(i, 3)]
 
-    assert %{loading: false, history: %{"value" => ^points, "target" => []}} =
-             loaded.({wanted, %{1 => points}})
+    assert %{loading: nil, history: %{"value" => ^points, "target" => []}} =
+             loaded.({ref, %{1 => points}})
 
     # a failed load: a trend of the readings that come from now on
-    assert %{loading: false, history: history} = loaded.({wanted, nil})
+    assert %{loading: nil, history: history} = loaded.({ref, nil})
     assert history == %{}
   end
 
-  test "a live trend ignores what was loaded for other parameters" do
-    loaded = trend([{"value", %{id: 1, name: "value"}}])
-    assignments = loaded.({[%{id: 7, held: false}], %{7 => [[1, 2.0]]}})
+  # a card that is left and opened again asks again, for the same parameters
+  test "a live trend ignores the answer to an earlier request, also a failed one" do
+    ref = make_ref()
+    loaded = trend([{"value", %{id: 1, name: "value"}}], ref)
 
-    assert assignments.loading
-    refute is_map_key(assignments, :history)
+    for points <- [%{1 => [[1, 2.0]]}, nil] do
+      assigns = loaded.({make_ref(), points})
+      assert assigns.loading == ref
+      refute is_map_key(assigns, :history)
+    end
   end
 
   test "limits come from datainfo; placeholder bounds are dropped" do

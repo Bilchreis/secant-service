@@ -51,11 +51,11 @@ defmodule SecantServiceWeb.Components.Sparkline do
   end
 
   # what the page loaded for a live trend (nil: it failed), unless the card has
-  # other parameters or another time by now
-  def update(%{loaded: {wanted, points}}, socket) do
+  # asked again or shows another time by now
+  def update(%{loaded: {ref, points}}, socket) do
     %{at: at, loading: loading, params: params} = socket.assigns
 
-    if at == nil and loading and wanted(params) == wanted,
+    if at == nil and loading == ref,
       do: {:ok, loaded(socket, if(points, do: lines(params, points), else: %{}))},
       else: {:ok, socket}
   end
@@ -95,7 +95,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
           |> assign(:at, at)
           |> assign(:history, nil)
           |> assign(:client_ready, false)
-          |> assign(loading: false, asked: false, stretch: nil)
+          |> assign(loading: nil, asked: false, stretch: nil)
 
         {:ok, if(at, do: follow(socket), else: load(socket))}
 
@@ -112,12 +112,14 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
   defp target_series(_none), do: []
 
-  # loads the last minutes of a live trend
+  # loads the last minutes of a live trend; `loading` is the request waited for
   defp load(socket) do
-    if connected?(socket),
-      do: LiveTrends.request(socket.assigns.id, wanted(socket.assigns.params))
-
-    assign(socket, :loading, true)
+    if connected?(socket) do
+      ref = LiveTrends.request(socket.assigns.id, wanted(socket.assigns.params))
+      assign(socket, :loading, ref)
+    else
+      socket
+    end
   end
 
   # asks the page for a stretch when the one the browser has does not hold the
@@ -204,7 +206,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
   end
 
   defp loaded(socket, history),
-    do: socket |> assign(history: history, loading: false) |> maybe_push_history()
+    do: socket |> assign(history: history, loading: nil) |> maybe_push_history()
 
   # the hook announces itself; history goes out once both sides are ready
   @impl true
@@ -214,7 +216,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
     case socket.assigns do
       %{history: %{}} -> {:noreply, maybe_push_history(socket)}
       # what was sent is no longer kept
-      %{at: nil, loading: false} -> {:noreply, load(socket)}
+      %{at: nil, loading: nil} -> {:noreply, load(socket)}
       %{at: nil} -> {:noreply, socket}
       _ -> {:noreply, socket |> assign(:stretch, nil) |> follow()}
     end
