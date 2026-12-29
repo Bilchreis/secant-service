@@ -7,9 +7,9 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
   The browser draws the lines (the `Sparkline` JS hook). The server only
   sends the history once, thinned out (the page loads it for all its trends
-  together, see `SecantServiceWeb.LiveTrends`), and afterwards the few new readings
-  of each 3 s plot-data batch, so it keeps no per-card buffer and re-sends
-  no SVG.
+  together, see `SecantServiceWeb.LiveTrends`), and afterwards the few new
+  readings of each 3 s plot-data batch, so it keeps no per-card buffer and
+  re-sends no SVG.
 
   ## Assigns
 

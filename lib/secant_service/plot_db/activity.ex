@@ -341,9 +341,9 @@ defmodule SecantService.PlotDB.Activity do
   @doc """
   The last status reading in `[bound, t)` whose class is one of `classes`, as
   `{ms, code, text}`, or nil. `search` is `{parameter id, watermark}`, the
-  latter being the time up to which the hourly aggregates are filled. Reads at most the current
-  hour and the not yet aggregated time raw; further back it finds the time
-  in the hourly aggregates.
+  latter being the time up to which the hourly aggregates are filled. Reads
+  at most the current hour and the not yet aggregated time raw; further back
+  it finds the time in the hourly aggregates.
   """
   def last_before({param_id, until}, t, bound, classes) do
     bound = bound || 0
