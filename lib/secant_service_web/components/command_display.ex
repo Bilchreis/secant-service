@@ -66,35 +66,21 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
           |> assign(:last_result, {:ok, result_text(data_report)})
 
         {:error, :do, _specifier, error_class, error_text, _error_dict} ->
-          send(
-            self(),
-            {:put_flash,
-             [
-               :error,
-               "#{socket.assigns.module_name}:#{socket.assigns.command.name}: #{error_class} #{error_text}"
-             ]}
-          )
+          report_error(socket, "#{error_class} #{error_text}")
 
           socket
           |> assign(:command_success, "error")
           |> assign(:last_result, {:error, "#{error_class}: #{error_text}"})
 
         {:error, reason} when reason in [:disconnected, :uninitialized, :not_connected] ->
-          send(
-            self(),
-            {:put_flash,
-             [
-               :error,
-               "#{socket.assigns.module_name}:#{socket.assigns.command.name}: not sent, node not connected"
-             ]}
-          )
+          report_error(socket, "not sent, node not connected")
 
           socket
           |> assign(:command_success, "error")
           |> assign(:last_result, {:error, "Not sent: node not connected"})
 
         other ->
-          send(self(), {:put_flash, [:error, inspect(other)]})
+          report_error(socket, inspect(other))
 
           socket
           |> assign(:command_success, "error")
@@ -142,11 +128,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
 
       false ->
         # e.g. the same command is still running from the card or the inspector
-        send(
-          self(),
-          {:put_flash,
-           [:error, "#{socket.assigns.module_name}:#{params["command"]} is still running"]}
-        )
+        report_error(socket, "still running")
 
         {:noreply, assign(socket, :last_result, {:error, "Already running"})}
     end
@@ -306,6 +288,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
                 datainfo={@arg_datainfo}
                 modal_form={@arg_form}
                 path={@arg_path}
+                name="Argument"
                 parameter_id={"cmd-" <> to_string(@command.id)}
                 location={@location}
               />
@@ -316,6 +299,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
                 datainfo={@arg_datainfo}
                 modal_form={@arg_form}
                 path={@arg_path}
+                name="Argument"
                 parameter_id={"cmd-" <> to_string(@command.id)}
                 location={@location}
               />
@@ -435,6 +419,12 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
       "module" => socket.assigns.module_name,
       "command" => socket.assigns.command.name
     }
+  end
+
+  # The message stays when another node is opened, so the page names the node.
+  defp report_error(socket, reason) do
+    %{node_id: node_id, module_name: module, command: command} = socket.assigns
+    send(self(), {:command_failed, node_id, "#{module}:#{command.name}: #{reason}"})
   end
 
   # stop must always go through, even while another stop is pending

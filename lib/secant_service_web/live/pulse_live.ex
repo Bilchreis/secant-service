@@ -136,18 +136,23 @@ defmodule SecantServiceWeb.PulseLive do
       <.link
         :if={@pulse}
         href={~p"/dashboard?#{address(@pulse.nodes)}"}
-        aria-label={"All equipment: " <> describe(@pulse)}
         class="flex items-center gap-2 rounded-xl bg-spine px-2.5 py-1.5 text-spine-content shadow-lg md:w-full md:flex-col md:gap-1.5 md:bg-white/8 md:px-1 md:py-2 md:text-center md:shadow-none"
       >
-        <span class={["size-2.5 shrink-0 rounded-full", dot(@pulse.level)]}></span>
-        <span role="status" class="sc-pulse-text flex flex-col text-xs leading-tight">
-          <span class="font-semibold">{@pulse.title}</span>
-          <span class="text-[11px] text-spine-muted">{@pulse.text}</span>
+        <span class={["sc-pulse-dot size-2.5 shrink-0 rounded-full", dot(@pulse.level)]}></span>
+        <span class="sr-only">All equipment:</span>
+        <%!-- around both, so that the change from one to the other is announced --%>
+        <span role="status" class="text-xs leading-tight">
+          <span class="sc-pulse-text flex flex-col">
+            <span class="font-semibold">{@pulse.title}</span>
+            <span class="text-[11px] text-spine-muted">{@pulse.text}</span>
+          </span>
+          <%!-- instead of the last state, while the page has lost the service --%>
+          <span class="sc-pulse-lost hidden font-semibold">Not connected</span>
         </span>
       </.link>
       <div
         :if={@pulse && @pulse.nodes != []}
-        class="invisible absolute right-0 bottom-full z-50 w-64 pb-2 opacity-0 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 md:right-auto md:bottom-0 md:left-full md:pb-0 md:pl-3"
+        class="sc-pulse-nodes invisible absolute right-0 bottom-full z-50 w-64 pb-2 opacity-0 transition-opacity group-focus-within:visible group-focus-within:opacity-100 group-hover:visible group-hover:opacity-100 md:right-auto md:bottom-0 md:left-full md:pb-0 md:pl-3"
       >
         <ul class="sc-panel p-2 text-sm text-base-content">
           <li :for={node <- Enum.take(@pulse.nodes, @listed)}>
@@ -168,8 +173,6 @@ defmodule SecantServiceWeb.PulseLive do
     </div>
     """
   end
-
-  defp describe(%{title: title, text: text}), do: title <> ", " <> text
 
   defp address([node | _]), do: [node: Topics.node_address(node.node_id)]
   defp address([]), do: []

@@ -4,11 +4,10 @@
     <div class="sc-panel">
       <%!-- State filter tabs & action buttons --%>
       <div class="flex flex-wrap items-center justify-between gap-2 border-b border-line p-3">
-        <div role="tablist" aria-label="Which recordings" class="sc-seg">
+        <div role="group" aria-label="Which recordings" class="sc-seg">
           <button
             type="button"
-            role="tab"
-            aria-selected={to_string(@state_filter == :active)}
+            aria-pressed={to_string(@state_filter == :active)}
             phx-click="filter_state"
             phx-value-state="active"
           >
@@ -16,8 +15,7 @@
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={to_string(@state_filter == :archived)}
+            aria-pressed={to_string(@state_filter == :archived)}
             phx-click="filter_state"
             phx-value-state="archived"
           >
@@ -25,8 +23,7 @@
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={to_string(@state_filter == :trashed)}
+            aria-pressed={to_string(@state_filter == :trashed)}
             phx-click="filter_state"
             phx-value-state="trashed"
           >
@@ -34,8 +31,7 @@
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={to_string(@state_filter == :favourite)}
+            aria-pressed={to_string(@state_filter == :favourite)}
             phx-click="filter_state"
             phx-value-state="favourite"
           >
@@ -43,8 +39,7 @@
           </button>
           <button
             type="button"
-            role="tab"
-            aria-selected={to_string(@state_filter == :all)}
+            aria-pressed={to_string(@state_filter == :all)}
             phx-click="filter_state"
             phx-value-state="all"
           >
@@ -150,9 +145,11 @@
               </div>
               <div class="flex min-w-0 items-center gap-1">
                 <.icon name="hero-information-circle" class="size-4 shrink-0 text-muted" />
-                <span class="truncate text-[15px] font-semibold">{SecantService.Util.display_name(
-                  sec_node.equipment_id
-                )}</span>
+                <.link
+                  navigate={~p"/browse/node/#{sec_node.uuid}"}
+                  id={"node-name-#{sec_node.uuid}"}
+                  class="truncate text-[15px] font-semibold hover:underline"
+                >{SecantService.Util.display_name(sec_node.equipment_id)}</.link>
               </div>
             </div>
             <p :if={first_line(sec_node.description)} class="max-w-xl truncate text-xs text-muted">
