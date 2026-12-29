@@ -21,7 +21,7 @@ env:
   MIX_ENV: test
 
 # The jobs run side by side, each with its own compile from the restored build
-# cache: seconds, unless mix.lock changed.
+# cache: seconds, unless mix.lock, config/config.exs or a tool version changed.
 jobs:
   lint:
     name: Lint
