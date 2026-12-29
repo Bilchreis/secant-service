@@ -21,24 +21,13 @@ env:
   MIX_ENV: test
 
 jobs:
-  checks:
-    name: Lint and test
+  lint:
+    name: Lint
     runs-on: ubuntu-24.04
     timeout-minutes: 30
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-      # Same image as the db services in docker-compose.yml and compose.dev.yml
-      # (Postgres + TimescaleDB), on the port config/test.exs expects. Started
-      # now rather than as a job service so it boots while Elixir is set up;
-      # waited for before the tests.
-      - name: Start Postgres with TimescaleDB
-        run: |
-          docker run -d --name postgres \
-            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
-            -e TIMESCALEDB_TELEMETRY=off \
-            -p 5435:5432 timescale/timescaledb:2.32.1-pg18
 
       - uses: ./.github/actions/setup-elixir
 
@@ -69,25 +58,56 @@ jobs:
       - name: Dialyzer
         run: mix dialyzer --format github
 
-      - name: Wait for Postgres
+      # The pure parts of the hooks; no npm packages needed.
+      - name: Test JavaScript
+        run: node --test assets/js/*.test.mjs assets/js/charts/*.test.mjs
+
+  test:
+    name: Test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Same image as the db services in docker-compose.yml and compose.dev.yml
+      # (Postgres + TimescaleDB), on the port config/test.exs expects. Pulled
+      # and started in the background while Elixir is set up; waited for before
+      # the tests. Its data need not survive a crash, so it does not sync.
+      - name: Start Postgres with TimescaleDB
         run: |
-          for _ in $(seq 60); do
-            # over TCP: the entrypoint's init-time server only listens on the socket
-            docker exec postgres pg_isready -h 127.0.0.1 -U postgres -q && exit 0
-            sleep 1
-          done
-          docker logs postgres
-          exit 1
+          (docker run -d --name postgres \
+            -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=postgres \
+            -e TIMESCALEDB_TELEMETRY=off \
+            -p 5435:5432 timescale/timescaledb:2.32.1-pg18 \
+            postgres -c fsync=off -c synchronous_commit=off -c full_page_writes=off \
+            || touch "$RUNNER_TEMP/postgres.failed") \
+            > "$RUNNER_TEMP/postgres.log" 2>&1 < /dev/null &
+
+      # The lint job saves the build cache, with the Dialyzer PLTs
+      - uses: ./.github/actions/setup-elixir
+        with:
+          save-cache: "false"
 
       # The end to end tests run a real SEC node: frappy's simulated cryostat.
       # Same version as in test/support/frappy_server.ex.
       - name: Install frappy
         run: pipx install frappy-core==0.20.9
 
+      - name: Compile
+        run: mix compile
+
+      - name: Wait for Postgres
+        run: |
+          for _ in $(seq 90); do
+            [ -e "$RUNNER_TEMP/postgres.failed" ] && break
+            # over TCP: the entrypoint's init-time server only listens on the socket
+            docker exec postgres pg_isready -h 127.0.0.1 -U postgres -q 2>/dev/null && exit 0
+            sleep 1
+          done
+          cat "$RUNNER_TEMP/postgres.log"
+          docker logs postgres || true
+          exit 1
+
       - name: Test
         run: mix test
-
-      # The pure parts of the chart hook (where lines break at recording
-      # gaps, how system plots' display labels show); no npm packages needed.
-      - name: Test chart hook
-        run: node --test assets/js/charts/activity.test.mjs assets/js/charts/gaps.test.mjs assets/js/charts/labels.test.mjs assets/js/charts/layout.test.mjs assets/js/charts/cursor.test.mjs assets/js/charts/follow.test.mjs assets/js/charts/interval.test.mjs assets/js/system_timeline.test.mjs assets/js/session_interval.test.mjs assets/js/view_prefs.test.mjs

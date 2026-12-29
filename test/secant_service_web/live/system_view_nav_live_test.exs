@@ -104,19 +104,13 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     refute has_element?(view, "#subsystem-menu " <> menu_entry(a, "solo"))
   end
 
-  test "a top-level system with only itself to open has no menu", %{conn: conn} do
-    a = unique_node_id()
-    start(a, @systems_a, @modules_a)
-
-    {:ok, view, _html} = live(conn, view_path(a, "solo"))
-    assert has_element?(view, tab(a, "solo") <> "[aria-current=page]")
-    refute has_element?(view, "#subsystem-menu")
-  end
-
   test "switching with a tab and with the menu", %{conn: conn} do
     a = unique_node_id()
     start(a, @systems_a, @modules_a)
     {:ok, view, _html} = live(conn, view_path(a, "solo"))
+    assert has_element?(view, tab(a, "solo") <> "[aria-current=page]")
+    # with only itself to open it has no menu
+    refute has_element?(view, "#subsystem-menu")
 
     # a viewless top-level system opens its first subsystem with a view
     assert {:error, {:live_redirect, %{to: to}}} =
@@ -362,7 +356,8 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
 
     # Change configured systems without broadcasting :system_definitions -> config_key changes
     Application.put_env(:secant_service, :systems, [])
-    assert {%{}, missing} = SystemNav.Cache.snapshot(exclude: a)
+    assert {cached, missing} = SystemNav.Cache.snapshot(exclude: a)
+    assert cached == %{}
     assert b in missing
 
     # Opening the view while uncached under [] fetches asynchronously and caches empty entries
@@ -373,7 +368,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
 
     # Restore PowerSupply -> cache miss again -> async fetch repopulates ETS and shows huge
     Application.put_env(:secant_service, :systems, [PowerSupply])
-    assert {%{}, [^b]} = SystemNav.Cache.snapshot(exclude: a)
+    assert SystemNav.Cache.snapshot(exclude: a) == {%{}, [b]}
 
     {:ok, view, _html} = live(conn, view_path(a, "solo"))
     render_async(view, 2_000)

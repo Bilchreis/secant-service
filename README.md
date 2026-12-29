@@ -107,15 +107,11 @@ during migrations.
 
 ```bash
 # Full precommit check (compile --warnings-as-errors, deps.unlock, usage_rules,
-# format, credo --strict, ash.codegen --check, dialyzer, mix test)
+# format, credo --strict, ash.codegen --check, dialyzer, JavaScript and Elixir tests)
 mix precommit
 
 # JavaScript chart & timeline unit tests (no browser required)
-node --test assets/js/charts/gaps.test.mjs \
-            assets/js/charts/labels.test.mjs \
-            assets/js/charts/layout.test.mjs \
-            assets/js/charts/cursor.test.mjs \
-            assets/js/system_timeline.test.mjs
+node --test assets/js/*.test.mjs assets/js/charts/*.test.mjs
 
 # Build ExDoc documentation locally (output in doc/index.html)
 mix docs --warnings-as-errors

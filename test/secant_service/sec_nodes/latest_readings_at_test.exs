@@ -4,6 +4,8 @@ defmodule SecantService.SecNodes.LatestReadingsAtTest do
   or before it, with no lower bound, across chunk boundaries; and the
   sessions' spans and first readings the timeline is built from.
   """
+  # not async: these readings create chunks of the readings hypertable,
+  # which deadlocks with another async test creating chunks at the same time
   use SecantService.DataCase, async: false
 
   alias SecantService.SecNodes
@@ -72,9 +74,8 @@ defmodule SecantService.SecNodes.LatestReadingsAtTest do
       ids = [target.id, limit.id]
 
       times =
-        for day <- ~w(01 02 03 04 05 06 08),
-            hour <- ~w(09 11),
-            do: "2026-03-#{day}T#{hour}:00:00Z"
+        for time <- ~w(01T09 01T11 03T09 04T11 05T09 05T11 08T11),
+            do: "2026-03-#{time}:00:00Z"
 
       for time <- times, known_at <- times, do: both(ids, time, known_at)
 

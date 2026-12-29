@@ -6,7 +6,7 @@ defmodule SecantService.WatchedRecords do
   alias SecantService.DistributedSystems
 
   def watch(pid, failing \\ []),
-    do: Application.put_env(:secant_service, __MODULE__, {pid, failing})
+    do: SecantService.Generators.put_env(__MODULE__, {pid, failing})
 
   def load, do: call(:load, [])
   def remember(root, known), do: call(:remember, [root, known])

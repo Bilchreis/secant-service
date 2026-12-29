@@ -205,7 +205,7 @@ defmodule SecantServiceWeb.SystemCardTest do
 
     defp option_series(option), do: Enum.map(option.series, & &1.name)
 
-    test "the matched role's lines replace the module plot", ctx do
+    test "the matched role's lines replace the module plot, and are extended live", ctx do
       view = open_module(ctx, "magcur_x")
       id = plot_id(ctx, "magcur_x")
 
@@ -213,12 +213,8 @@ defmodule SecantServiceWeb.SystemCardTest do
       assert option_series(option) == ~w(value target voltage_limit power_limit)
       assert option.legend.selected == %{"power_limit" => false}
       assert [_left, %{position: "right"}] = option.yAxis
-    end
 
-    test "a reading of a custom trace extends it live", ctx do
-      view = open_module(ctx, "magcur_x")
-      id = plot_id(ctx, "magcur_x")
-      assert_push_event(view, "echarts-data-" <> ^id, %{option: _})
+      # and a reading of one of them extends it
 
       send_value_update(ctx.node_id, "magcur_x", "voltage_limit", [12.0, %{t: @t}])
       # the broadcast is in the cache's mailbox before this call
@@ -272,6 +268,7 @@ defmodule SecantServiceWeb.SystemCardTest do
 
     view |> element("#rail-plain") |> render_click()
     refute has_element?(view, "#system-membership")
+    render_async(view, 2_000)
   end
 
   test "system references link to the schema defining them, both live and on fresh mount", ctx do

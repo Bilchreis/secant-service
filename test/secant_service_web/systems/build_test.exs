@@ -97,7 +97,7 @@ defmodule SecantServiceWeb.Systems.BuildTest do
       shared_source = fn value, more ->
         """
         defmodule #{inspect(shared)} do
-          Process.sleep(200)
+          Process.sleep(50)
           defstruct [:v#{value}]
           defmacro m, do: #{value}
           #{more}
@@ -146,7 +146,7 @@ defmodule SecantServiceWeb.Systems.BuildTest do
       helpers_source = fn value ->
         """
         defmodule #{inspect(helpers)} do
-          Process.sleep(200)
+          Process.sleep(50)
           @spec f(#{inspect(root)}.t()) :: #{inspect(root)}.t()
           @users [#{inspect(root)}]
           def users, do: @users
@@ -191,7 +191,7 @@ defmodule SecantServiceWeb.Systems.BuildTest do
       for value <- [1, 2] do
         write(dir, "shared.ex", """
         defmodule #{inspect(shared)} do
-          Process.sleep(200)
+          Process.sleep(50)
           @cards [#{inspect(card)}]
           def cards, do: @cards
           defmacro __before_compile__(_env), do: quote(do: def(value, do: #{value}))

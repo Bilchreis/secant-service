@@ -28,7 +28,10 @@ config :secant_service, SecantService.Repo,
   port: String.to_integer(System.get_env("PGPORT", "5435")),
   database: "secant_service_test#{System.get_env("MIX_TEST_PARTITION")}",
   pool: Ecto.Adapters.SQL.Sandbox,
-  pool_size: System.schedulers_online() * 2
+  pool_size: System.schedulers_online() * 2,
+  # processes of a test share its connection, and wait for each other
+  queue_target: 5_000,
+  queue_interval: 5_000
 
 # We don't run a server during test. If one is required,
 # you can enable the server option below.
@@ -55,6 +58,20 @@ config :phoenix_live_view,
 
 # NodeValues batches changed values; publish quickly so tests need not wait
 config :secant_service, values_publish_interval: 10
+
+# How long pages and services wait for nodes that do not answer, and how soon
+# they ask again: tests stall nodes on purpose, and need not wait as long
+config :secant_service,
+  snapshot_timeout: 200,
+  client_state_timeout: 250,
+  distributed_system_read_retry: 100,
+  pulse_refresh_after: 30,
+  pulse_ask_again_after: 100,
+  xy_plot_settled: 250
+
+# Generating the ophyd class runs Python for every connected node; the test of
+# the transformer turns it on
+config :secant_service, generate_ophyd_class: false
 
 # Tests drive the loader of runtime system definitions directly: no scanning
 config :secant_service, systems_poll_ms: false

@@ -106,16 +106,7 @@ from automatic cleanup.
 3. Run `mix setup` (fetches Elixir deps, runs `npm install` in `assets/`,
    creates and migrates the TimescaleDB database, and builds CSS/JS bundles).
 4. Start the dev server with `mix phx.server` and open <http://localhost:4000>.
-5. Before opening a PR, run `mix precommit` and the JS unit tests:
-
-   ```bash
-   mix precommit
-   node --test assets/js/charts/gaps.test.mjs \
-               assets/js/charts/labels.test.mjs \
-               assets/js/charts/layout.test.mjs \
-               assets/js/charts/cursor.test.mjs \
-               assets/js/system_timeline.test.mjs
-   ```
+5. Before opening a PR, run `mix precommit`. It runs all checks and tests.
 
 ## Troubleshooting
 

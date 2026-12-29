@@ -239,6 +239,7 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       click(view, close_one(shown))
       eventually(fn -> not has_element?(view, close_one(shown)) end)
       assert has_element?(view, "#close-nodes-hidden", "It is hidden in the node list.")
+      flush_node_manager()
     end
 
     test "its rows list the addresses and when each node disconnected", %{conn: conn} do
@@ -339,6 +340,7 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       eventually(fn -> not has_element?(view, "#close-nodes-request") end)
       assert has_element?(view, "#close-nodes-modal[data-show=false]")
       assert NodeSupervisor.services_running?(online.node_id)
+      flush_node_manager()
     end
 
     test "the rows of the dialog keep their order while nodes are closed", %{conn: conn} do
@@ -352,6 +354,7 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       click(view, close_one(first))
       eventually(fn -> not has_element?(view, close_one(first)) end)
       assert has_element?(view, "#close-nodes-counts > [data-equipment-id=xray]:first-child", "1")
+      flush_node_manager()
     end
 
     test "a node closed from another page leaves the dialog", %{conn: conn} do
@@ -365,6 +368,7 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
 
       eventually(fn -> not has_element?(view, close_one(first)) end)
       assert has_element?(view, close_one(second))
+      flush_node_manager()
     end
 
     test "every page follows; one showing the node switches to its group", %{conn: conn} do

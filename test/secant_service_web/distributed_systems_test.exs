@@ -186,7 +186,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     contributed_by([ctx.a, ctx.b])
 
     # longer than it waits
-    SecantService.FakeNodeStatem.set_delay(ctx.b, 700)
+    SecantService.FakeNodeStatem.set_delay(ctx.b, 400)
     restart()
     listed = contributed_by([ctx.a, ctx.b])
     assert Enum.map(listed.contributors, & &1.connected?) |> Enum.sort() == [false, true]
@@ -309,7 +309,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
       me = self()
 
       records = SecantService.HeldRecords
-      Application.put_env(:secant_service, records, me)
+      SecantService.Generators.put_env(records, me)
       SecantService.NodeCase.restart_distributed_systems(records)
       assert_receive {:loading, task}
       ref = Process.monitor(task)
