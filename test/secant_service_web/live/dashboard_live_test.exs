@@ -5,6 +5,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
+  alias SecantService.SecNodes
   alias SecantServiceWeb.DashboardLive.Index
 
   @desc_a %{"temp" => ["value", "status", "target"], "press" => ["value", "status"]}
@@ -44,6 +45,69 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     assert Registry.keys(SecantService.PubSub, self()) == before
     assert Registry.keys(:secant_client_pubsub, self()) == []
+  end
+
+  test "loads the trends of all cards in one query", %{conn: conn, node_id: node_id, path: path} do
+    state = connect_and_wait(node_id, @desc_a)
+    at = DateTime.add(DateTime.utc_now(), -60)
+    stored = %{{"temp", "value"} => 1.5, {"temp", "target"} => 2.5, {"press", "value"} => 3.5}
+
+    for parameter <- SecNodes.parameters_of_node!(state.uuid),
+        value = stored[{parameter.module.name, parameter.name}],
+        do: insert_readings!(parameter, [{value, at}])
+
+    test = self()
+
+    :telemetry.attach(
+      {__MODULE__, test},
+      [:secant_service, :repo, :query],
+      fn _event, _measurements, %{query: query}, _config -> send(test, {:query, query}) end,
+      nil
+    )
+
+    on_exit(fn -> :telemetry.detach({__MODULE__, test}) end)
+
+    view = open_dashboard(conn, path)
+
+    # value and target of one module, the value of the other
+    ids =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[phx-hook=Sparkline]")
+      |> LazyHTML.attribute("id")
+
+    assert length(ids) == 2
+
+    drawn =
+      for id <- ids, into: %{} do
+        view |> with_target(~s([id="#{id}"])) |> render_hook("spark-ready", %{})
+        assert_push_event(view, "spark-init-" <> ^id, history, 2_000)
+
+        module = Enum.find(["temp", "press"], &(id =~ &1))
+
+        {module,
+         Map.new(history, fn {series, p} -> {series, p |> List.last() |> List.last()} end)}
+      end
+
+    # each ends with its own reading
+    assert drawn == %{
+             "temp" => %{"value" => 1.5, "target" => 2.5},
+             "press" => %{"value" => 3.5}
+           }
+
+    # besides those of the open plot
+    queries = queries()
+    assert [_trends] = Enum.filter(queries, &(&1 =~ "time_bucket"))
+    refute Enum.any?(queries, &(&1 =~ ~r/count\(.*"readings"/s))
+  end
+
+  defp queries do
+    receive do
+      {:query, query} -> [query | queries()]
+    after
+      0 -> []
+    end
   end
 
   test "links the cfg file of the node and the class of a module",
@@ -573,6 +637,12 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     rerender(view)
 
     assert_push_event(view, "extend-chart-" <> ^id, %{seriesUpdates: [_ | _]})
+
+    # not while the table is there instead
+    view |> element(~s([id="#{id}-tab-table"])) |> render_click()
+    send(view.pid, {:plot_data, [{"temp", "value", [[3.0, %{t: System.os_time(:second)}]]}]})
+    render(view)
+    refute_push_event(view, "extend-chart-" <> id, _, 50)
 
     assert_push_event(view, "gap-chart-" <> ^id, %{
       kind: "open",

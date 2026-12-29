@@ -164,23 +164,31 @@ export const XYChart = {
     if (this._undrawn) return;
     const points = [...this.series.values()].reduce((n, s) => n + s.data.length, 0);
     this.empty.style.display = points > 0 ? "none" : "";
-    if (!this.chart) this.chart = echarts.init(this.box, isDarkTheme() ? "dark" : null, { renderer: "canvas" });
+    if (!this.chart) {
+      this.chart = echarts.init(this.box, isDarkTheme() ? "dark" : null, { renderer: "canvas" });
+      this._zoom = [];
+      this.chart.on("datazoom", () => (this._zoom = null));
+    }
     // live points replace only the series: the zoom and the legend's
     // selection stay as the user left them
     const fresh = this._fresh;
     this._fresh = false;
-    const option = this._option(fresh ? null : this._zoomed());
+    if (fresh) this._zoom = [];
+    const option = this._option(this._zoomed());
     this.chart.setOption(option, { ...(fresh ? { notMerge: true } : { replaceMerge: ["series"] }), lazyUpdate: true });
   },
 
   // the value window of each zoomed axis: the inside zoom settles a window
   // in percent, which the next option (by value) would otherwise drop, and
-  // which would drift as the data grows
+  // which would drift as the data grows. Read once after each zoom: the chart
+  // copies its whole option for it, every point included.
   _zoomed() {
-    const zooms = (this.chart && this.chart.getOption().dataZoom) || [];
-    return zooms.map((z) =>
+    if (this._zoom) return this._zoom;
+    const zooms = this.chart.getOption().dataZoom || [];
+    this._zoom = zooms.map((z) =>
       z.start > 0 || z.end < 100 ? { startValue: z.startValue, endValue: z.endValue } : {},
     );
+    return this._zoom;
   },
 
   // read on each draw: the attributes follow the server's names and units

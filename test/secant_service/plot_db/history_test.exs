@@ -7,6 +7,7 @@ defmodule SecantService.PlotDB.HistoryTest do
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.History
   alias SecantService.PlotDB.History.Channels
+  alias SecantService.PlotDB.Window
   alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
@@ -667,6 +668,34 @@ defmodule SecantService.PlotDB.HistoryTest do
       # only the first reading is pinned, to the second one
       assert timestamps == [ms(1) | Enum.map(1..19, &ms/1)]
       assert values == [0.0 | Enum.map(1..19, &(&1 * 1.0))]
+    end
+  end
+
+  describe "zooming a historical plot" do
+    test "takes where the plot starts from its load" do
+      parameter = generate(parameter(name: "value", datainfo: %{"type" => "double"}))
+      insert_readings(parameter, 20, &(&1 * 1.0))
+      # only the first reading is from before the session
+      start_session_at(parameter, DateTime.add(@start, 500, :millisecond))
+      from = ms(0) + 500
+
+      plot = PlotDB.init(parameter, :historical)
+      assert plot.starts == %{"value" => from}
+
+      points = fn plot ->
+        %{seriesUpdates: [%{data: data}]} =
+          Window.fetch_window(parameter, plot, from, ms(3), req: 1, gen: 1)
+
+        data
+      end
+
+      # the reading in force at the start is pinned to it
+      pinned = [[from, 0.0], [ms(1), 1.0], [ms(2), 2.0], [ms(3), 3.0]]
+      assert points.(plot) == pinned
+      assert points.(Map.delete(plot, :starts)) == pinned
+
+      # said to start earlier, nothing is pinned: it was not looked up again
+      assert points.(%{plot | starts: %{"value" => ms(-9)}}) == tl(pinned)
     end
   end
 

@@ -1,8 +1,8 @@
 defmodule SecantService.PlotDB.Trends do
   @moduledoc """
   The readings of many number parameters over one stretch of time, thinned
-  for small trend lines (the sparklines of a historical system view), in one
-  query.
+  for small trend lines (the sparklines of the cards and system views), in
+  one query.
 
   Each time bucket keeps the readings with its lowest and highest value, so a
   short spike survives, and its last one, which the line goes on from.

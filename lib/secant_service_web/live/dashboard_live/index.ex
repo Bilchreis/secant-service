@@ -27,6 +27,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   import SecantServiceWeb.DashboardComponents.ModuleGrid
   import SecantServiceWeb.DashboardComponents.ModuleDetail
 
+  on_mount SecantServiceWeb.LiveTrends
+
   # Only the connected LiveView subscribes. The first, static render runs in
   # the process of the HTTP request, which a keep-alive connection keeps
   # around: subscribed, it would collect every batch of a busy node unread.

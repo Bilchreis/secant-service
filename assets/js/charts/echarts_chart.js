@@ -346,6 +346,7 @@ export const EChartsChart = {
 
   // Opens or closes the time range slider under the (last) time axis.
   _setSlider(on) {
+    this._sliderOpen = on;
     // all time axes of a multi-grid (struct) plot move together
     const axes = this._xAxisCount > 1 ? [...Array(this._xAxisCount).keys()] : 0;
     const current = this._chart.getOption();
@@ -602,6 +603,7 @@ export const EChartsChart = {
   _applyInitialOption(echartsOption) {
     this._lastOption = echartsOption;
     this._gridBottom = null;
+    this._sliderOpen = false;
     this._sliderSaved = null;
     this._rebuild({ fresh: true });
     this._initCursor();

@@ -13,7 +13,6 @@ defmodule SecantService.PlotDB.Window do
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.Gaps
   alias SecantService.PlotDB.History
-  alias SecantService.SecNodes
 
   @earliest_window_ms -62_167_219_200_000
 
@@ -53,7 +52,7 @@ defmodule SecantService.PlotDB.Window do
 
     lines
     |> Enum.reduce_while({[], []}, fn %{param: param}, {acc, resolutions} ->
-      window = SecNodes.history_window!(param.id, from_ms, to_ms)
+      window = History.window(param, from_ms, to_ms)
       datapoints = Enum.zip(window.values, window.timestamps)
 
       if PlotDB.outgrown(plot, param.name, datapoints) do
@@ -111,9 +110,9 @@ defmodule SecantService.PlotDB.Window do
 
     windows =
       for line <- lines do
-        args = if envelope and Bands.eligible?(line), do: %{envelope: true}, else: %{}
-        window = SecNodes.history_window!(line.param.id, trunc(from_ms), trunc(to_ms), args)
-        {values, timestamps} = held_window(line, from_ms, window)
+        opts = [envelope: envelope and Bands.eligible?(line)]
+        window = History.window(line.param, trunc(from_ms), trunc(to_ms), opts)
+        {values, timestamps} = held_window(plot, line, from_ms, window)
         {line, values, timestamps, Map.take(window, [:aggregated, :bucket_ms, :envelope])}
       end
 
@@ -269,11 +268,17 @@ defmodule SecantService.PlotDB.Window do
     end
   end
 
-  defp held_window(%{param: param} = line, from_ms, window) do
-    if line.setpoint? or from_ms <= Builders.plot_start_ms(param) do
+  defp held_window(plot, %{param: param} = line, from_ms, window) do
+    if line.setpoint? or from_ms <= start_ms(plot, param) do
       Builders.hold_from(param, from_ms, window.values, window.timestamps)
     else
       {window.values, window.timestamps}
     end
   end
+
+  # where the plot starts, as its load found it (`Builders.put_starts/3`)
+  defp start_ms(%{starts: starts}, %{name: name}) when is_map_key(starts, name),
+    do: Map.fetch!(starts, name)
+
+  defp start_ms(_plot, param), do: Builders.plot_start_ms(param)
 end

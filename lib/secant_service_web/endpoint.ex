@@ -15,7 +15,8 @@ defmodule SecantServiceWeb.Endpoint do
   plug Plug.Static,
     at: "/",
     from: :secant_service,
-    gzip: false,
+    # the .gz files that `mix phx.digest` writes for a release; none in development
+    gzip: not code_reloading?,
     only: SecantServiceWeb.static_paths()
 
   if code_reloading? do
