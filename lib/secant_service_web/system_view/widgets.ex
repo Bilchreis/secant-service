@@ -1037,12 +1037,20 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :command, :string, required: true
   attr :key, :string, default: nil
   attr :label, :string, default: nil
+
+  attr :confirm, :string,
+    default: nil,
+    doc: "a question to ask before running the command; nil runs it at once"
+
   attr :class, :any, default: nil
 
   @doc """
   A button that runs a command the view declares, with a field for its
   argument when it takes one. `stop` is red and `go` green, as on the
   dashboard; every other command has the primary colour.
+
+  With `confirm`, for example `confirm="Reset the controller?"`, the browser
+  asks first, and without a yes nothing is run.
   """
   def sv_command(assigns) do
     assigns =
@@ -1098,6 +1106,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           id={@id <> "-run"}
           title={@blocked}
           data-offline={@offline}
+          data-confirm={@confirm}
           disabled={not @enabled or (@command != "stop" and match?({:pending, _}, @write))}
           class={["btn btn-sm btn-outline join-item", command_tone(@command)]}
         >

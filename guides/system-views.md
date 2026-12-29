@@ -211,6 +211,12 @@ current value that is not offered still shows as chosen, by its name. With
 cards and in plots. With `confirm="Set the gas to %{option}?"` the browser asks
 before it writes, for a choice that must not be made by accident.
 
+`sv_command` runs its command at the first click. With
+`confirm="Reset the controller?"` the browser asks before it runs, for a
+command that must not be run by accident. Leave it off `stop`, which should
+never wait for an answer. A control of the view's own can ask in the same way,
+with `data-confirm="…"` on its button.
+
 To show the same target twice on one page, give the second widget a
 `key="…"`: widget ids are built from the role, parameter and path.
 
