@@ -2,6 +2,8 @@ defmodule SecantService.RecordingTrackerTest do
   # the clock and interval are global application settings
   use SecantService.DataCase, async: false
 
+  import ExUnit.CaptureLog
+
   import SecantService.NodeFixtures,
     only: [unique_node_id: 0, send_value_update: 4, eventually: 1]
 
@@ -29,6 +31,7 @@ defmodule SecantService.RecordingTrackerTest do
     on_exit(fn ->
       Application.delete_env(:secant_service, :recording_tracker_clock)
       Application.delete_env(:secant_service, :recording_tracker_interval)
+      Application.delete_env(:secant_service, :recording_tracker_stop_budget)
       Application.delete_env(:secant_service, :record_span)
     end)
 
@@ -378,5 +381,75 @@ defmodule SecantService.RecordingTrackerTest do
     assert [%{ended_at: nil} = span] = spans(ctx, pid)
     assert ms(span.started_at) == @t0
     assert ms(span.alive_until) == @t0 + 60_000
+  end
+
+  @down {:error, %DBConnection.ConnectionError{message: "down"}}
+
+  # the session's spans as they are stored, in order
+  defp stored(ctx) do
+    RecordingSpan
+    |> Ash.Query.filter(sec_node_id == ^ctx.node.uuid)
+    |> Ash.Query.sort(started_at: :asc)
+    |> Ash.read!()
+  end
+
+  test "on stop, a write that fails is tried again", ctx do
+    start_statem(ctx)
+    pid = start_tracker(ctx)
+    assert [%{ended_at: nil}] = spans(ctx, pid)
+
+    # one failed answer, one crash, then the database is back
+    calls = start_supervised!({Agent, fn -> 0 end})
+
+    Application.put_env(:secant_service, :record_span, fn row ->
+      case Agent.get_and_update(calls, &{&1, &1 + 1}) do
+        0 -> @down
+        1 -> exit(:no_connection)
+        _ -> SecNodes.record_span(row)
+      end
+    end)
+
+    pass(ctx.clock, 5_000)
+    log = capture_log(fn -> stop_supervised!(:tracker) end)
+
+    assert Agent.get(calls, & &1) == 3
+    refute log =~ "Could not write"
+    assert [%{end_reason: :stopped} = span] = stored(ctx)
+    assert ms(span.ended_at) == @t0 + 5_000
+  end
+
+  test "on stop, a change the database refuses doesn't take the others with it", ctx do
+    Application.put_env(:secant_service, :record_span, fn _row -> @down end)
+    start_statem(ctx)
+    pid = start_tracker(ctx)
+
+    # a second span, while the first is not written yet
+    pass(ctx.clock, 10_000)
+    conn_state(ctx, pid, false)
+    pass(ctx.clock, 10_000)
+    conn_state(ctx, pid, true)
+    value(ctx, pid)
+    assert [%{id: refused}, %{id: kept}] = :sys.get_state(pid).pending
+
+    Application.put_env(:secant_service, :record_span, fn
+      %{id: ^refused} -> {:error, %RuntimeError{message: "refused"}}
+      row -> SecNodes.record_span(row)
+    end)
+
+    log = capture_log(fn -> stop_supervised!(:tracker) end)
+
+    assert log =~ "Dropped a recording span change of #{ctx.node.uuid}: refused"
+    assert [%{id: ^kept, end_reason: :stopped}] = stored(ctx)
+  end
+
+  test "on stop, it gives up in time and says why", ctx do
+    Application.put_env(:secant_service, :recording_tracker_stop_budget, 250)
+    Application.put_env(:secant_service, :record_span, fn _row -> @down end)
+    start_statem(ctx)
+    start_tracker(ctx)
+
+    log = capture_log(fn -> stop_supervised!(:tracker) end)
+
+    assert log =~ "Could not write 1 recording span changes of #{ctx.node.uuid} on stop: down"
   end
 end
