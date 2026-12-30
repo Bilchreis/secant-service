@@ -37,6 +37,10 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   each channel in turn, retrying a failed channel twice (after
   #{div(hd(@retry_delays), 1000)} s and #{div(List.last(@retry_delays), 1000)} s).
 
+  A controller's status is known once the node sent it on the current
+  connection. Activating a node sends the statuses before the node is reported
+  active, so after a pause they are known by then.
+
   Once every channel is fetched, the task asks this process whether it may
   store it (`{:may_store, ...}`). If the controller entered BUSY meanwhile,
   the task is stopped and its cycle is marked done without data. A task
@@ -48,6 +52,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   alias SecantService.Acquisition
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.Common
+  alias SecantService.ClientNode
   alias SecantService.DBErrors
   alias SecantService.SecNodes
   alias SecantService.Topics
@@ -87,6 +92,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   defp init_controllers(node_db, controllers, incremental_names) do
     Process.flag(:trap_exit, true)
     Phoenix.PubSub.subscribe(@client_pubsub, "state_change")
+    Phoenix.PubSub.subscribe(@client_pubsub, "descriptive_data_change")
     Phoenix.PubSub.subscribe(@client_pubsub, "secop_conn_state")
     Phoenix.PubSub.subscribe(@client_pubsub, Topics.value_update(node_db.node_id))
 
@@ -114,6 +120,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
       possible_since: nil,
       possible_since_mono: nil,
       started?: false,
+      statuses_missed?: false,
       settle_retry: nil,
       fetch: nil,
       writes: [],
@@ -156,12 +163,15 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
 
   def handle_info({:value_update, _module, _param, _report}, state), do: {:noreply, state}
 
-  def handle_info({:state_change, address, node_state}, %{address: address} = state) do
-    node = %{state: node_state.state, active: node_state.active, uuid: node_state.uuid}
+  def handle_info({report, address, node_state}, %{address: address} = state)
+      when report in [:state_change, :description_change] do
+    node = ClientNode.from_state(node_state)
     {:noreply, state |> put_node(node) |> Common.monitor() |> run()}
   end
 
-  def handle_info({:state_change, _other, _}, state), do: {:noreply, state}
+  def handle_info({report, _other, _}, state)
+      when report in [:state_change, :description_change],
+      do: {:noreply, state}
 
   def handle_info({:conn_state, address, active}, %{address: address, node: %{} = node} = state),
     do: {:noreply, state |> put_node(%{node | active: active}) |> run()}
@@ -243,22 +253,20 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   # -- the node ---------------------------------------------------------------------
 
   defp put_node(state, node) do
-    was? = Common.possible?(state)
+    was = state
+    was? = Common.possible?(was)
     state = %{state | node: node}
     now? = Common.possible?(state)
+    state = if Common.forget_statuses?(was, state), do: forget_statuses(state), else: state
 
     cond do
-      # the client reports the node active before `activate` resends statuses
       now? and not was? ->
         %{
           state
           | possible_since: DateTime.utc_now(),
-            possible_since_mono: System.monotonic_time(:millisecond),
-            controllers:
-              Map.new(state.controllers, fn {name, c} ->
-                {name, %{c | status: nil, status_text: nil, status_at: nil}}
-              end)
+            possible_since_mono: System.monotonic_time(:millisecond)
         }
+        |> read_missed_statuses()
 
       was? and not now? ->
         state = cancel_fetch(state)
@@ -273,6 +281,27 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
         state
     end
   end
+
+  defp forget_statuses(state) do
+    controllers =
+      Map.new(state.controllers, fn {name, c} ->
+        {name, %{c | status: nil, status_text: nil, status_at: nil}}
+      end)
+
+    %{state | controllers: controllers, statuses_missed?: false}
+  end
+
+  defp read_missed_statuses(%{statuses_missed?: true} = state) do
+    unknown = for {name, %{status: nil}} <- state.controllers, do: name
+
+    state.node_id
+    |> Common.current_statuses(unknown)
+    |> Enum.reduce(%{state | statuses_missed?: false}, fn {module, {code, text, at}}, acc ->
+      status(acc, module, code, text, at)
+    end)
+  end
+
+  defp read_missed_statuses(state), do: state
 
   defp catch_up_open(%{open: %{} = open} = c), do: %{c | open: %{open | catch_up: true}}
   defp catch_up_open(c), do: c
@@ -311,7 +340,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   end
 
   defp settled(state, records) do
-    statuses = Common.current_statuses(state.node_id, Map.keys(state.controllers))
+    statuses = Common.known_statuses(state, Map.keys(state.controllers))
 
     state =
       Enum.reduce(statuses, state, fn {module, {code, text, at}}, acc ->
@@ -333,7 +362,14 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
     state = Enum.reduce(stale, state, &finish_without_data(&2, from_record(&1)))
     state = Enum.reduce(kept, state, &adopt/2)
 
-    %{state | started?: true, settle_retry: nil}
+    Common.register_ready(state.uuid, Map.keys(state.controllers))
+
+    %{
+      state
+      | started?: true,
+        settle_retry: nil,
+        statuses_missed?: Common.statuses_missed?(state)
+    }
     |> open_busy_controllers()
   end
 
@@ -393,6 +429,13 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   defp status(%{started?: false} = state, _module, _code, _text, _at), do: state
 
   defp status(state, module, code, text, at) do
+    # of the session that follows this one
+    if Common.other_session?(state),
+      do: state,
+      else: put_status(state, module, code, text, at)
+  end
+
+  defp put_status(state, module, code, text, at) do
     c = state.controllers[module]
 
     if c.status == code do

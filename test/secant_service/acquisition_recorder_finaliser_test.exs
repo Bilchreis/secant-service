@@ -7,7 +7,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
 
   alias SecantService.AcquisitionData
   alias SecantService.AcquisitionData.Decode
-  alias SecantService.AcquisitionRecorder.Finaliser
+  alias SecantService.AcquisitionRecorder.{Common, Finaliser}
   alias SecantService.SecNodes
   alias SecantService.SecNodes.{AcquisitionChannelChunk, AcquisitionChannelData, AcquisitionCycle}
   alias SecantService.Topics
@@ -127,8 +127,11 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     )
   end
 
-  test "sweep finalises orphaned open cycles from stopped or archived sessions" do
-    node = node_with_incremental_controller()
+  # only the cycles of sessions that are over are orphaned
+  defp archived(node), do: SecNodes.archive_sec_node!(node)
+
+  test "sweep finalises orphaned open cycles from archived sessions" do
+    node = node_with_incremental_controller() |> archived()
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.acquisition_cycles(node.uuid))
 
     cycle =
@@ -161,7 +164,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
   end
 
   test "a channel with fewer samples does not cut the others" do
-    node = node_with_incremental_controller()
+    node = node_with_incremental_controller() |> archived()
 
     cycle =
       SecNodes.record_acquisition_cycle!(%{
@@ -205,8 +208,8 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
   end
 
   test "sweep_session finalises only the targeted session's orphaned cycles" do
-    node_a = node_with_incremental_controller()
-    node_b = node_with_incremental_controller()
+    node_a = node_with_incremental_controller() |> archived()
+    node_b = node_with_incremental_controller() |> archived()
 
     cycle_a =
       SecNodes.record_acquisition_cycle!(%{
@@ -269,7 +272,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
   end
 
   test "sweep skips cycles currently registered in Registry.AcquisitionPolling" do
-    node = node_with_incremental_controller()
+    node = node_with_incremental_controller() |> archived()
 
     cycle =
       SecNodes.record_acquisition_cycle!(%{
@@ -289,6 +292,75 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     refute cycle.id in Finaliser.sweep()
     assert %{state: :open} = cycle_by_id(cycle.id)
     assert length(chunks(cycle.id)) == 2
+  end
+
+  defp chunked_cycle(node, attrs) do
+    cycle =
+      SecNodes.record_acquisition_cycle!(
+        Map.merge(
+          %{
+            id: Ecto.UUID.generate(),
+            sec_node_id: node.uuid,
+            controller: "queue",
+            started_at: dt(@t0),
+            acquisition: @t0
+          },
+          Map.new(attrs)
+        )
+      )
+
+    store_chunks(cycle.id, 3)
+    cycle
+  end
+
+  test "sweep leaves the cycles of an active session that is not recorded yet, until it ends" do
+    node = node_with_incremental_controller()
+    open = chunked_cycle(node, state: :open)
+    pending = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
+    long_ago(pending)
+
+    assert Finaliser.sweep() == []
+    assert Finaliser.sweep_session(node.uuid) == []
+    assert length(chunks(open.id)) == 2
+
+    archived(node)
+    assert Enum.sort(Finaliser.sweep()) == Enum.sort([open.id, pending.id])
+    eventually(fn -> Finaliser.idle?() end)
+    assert %{state: :done, sample_count: 3} = cycle_by_id(open.id)
+    assert %{state: :done, sample_count: 3} = cycle_by_id(pending.id)
+  end
+
+  # last written longer ago than a pending cycle may wait
+  defp long_ago(cycle) do
+    import Ecto.Query, only: [from: 2]
+    at = DateTime.add(DateTime.utc_now(), -60)
+
+    {1, _} =
+      SecantService.Repo.update_all(from(c in AcquisitionCycle, where: c.id == ^cycle.id),
+        set: [updated_at: at]
+      )
+  end
+
+  test "sweep takes a pending cycle from running services once their recorder passed it by" do
+    node = node_with_incremental_controller()
+    open = chunked_cycle(node, state: :open)
+    pending = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
+
+    # services of the session run
+    {:ok, _} = Registry.register(Registry.NodeServices, {:finaliser_test, node.uuid}, node.uuid)
+    long_ago(pending)
+
+    # its recorder has not read its unfinished cycles yet, e.g. on a slow database
+    assert Finaliser.sweep() == []
+
+    # that of another controller has
+    Common.register_ready(node.uuid, ["other"])
+    assert Finaliser.sweep() == []
+
+    Common.register_ready(node.uuid, ["queue"])
+    assert Finaliser.sweep() == [pending.id]
+    eventually(fn -> Finaliser.idle?() end)
+    assert %{state: :open} = cycle_by_id(open.id)
   end
 
   test "sweep ignores end-of-cycle pending cycles without chunks or acquisition id" do

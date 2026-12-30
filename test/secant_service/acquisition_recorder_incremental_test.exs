@@ -209,6 +209,44 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     :sys.get_state(pid)
   end
 
+  # the node's state changes in the client, which reports it
+  defp report(ctx, overrides) do
+    state =
+      Map.merge(%{state: :initialized, active: true, uuid: ctx.node.uuid}, Map.new(overrides))
+
+    FakeNodeStatem.put_state(ctx.node_id, state)
+
+    Phoenix.PubSub.broadcast(
+      :secant_client_pubsub,
+      "state_change",
+      {:state_change, SecantService.Topics.node_address(ctx.node_id), state}
+    )
+  end
+
+  # the service starts again, and the node connects after that: it sends its
+  # values, and is active only then
+  defp restart_service(ctx, id) do
+    report(ctx, state: :disconnected, active: false)
+    pid = start_recorder(ctx, id)
+    report(ctx, state: :connected, active: false)
+    report(ctx, state: :initialized, active: false)
+    pid
+  end
+
+  # the session was recorded until the service stopped
+  defp recorded_before(ctx) do
+    at = DateTime.utc_now()
+
+    SecNodes.record_span!(%{
+      id: Ecto.UUID.generate(),
+      sec_node_id: ctx.node.uuid,
+      started_at: DateTime.add(at, -60),
+      alive_until: at,
+      ended_at: at,
+      end_reason: :stopped
+    })
+  end
+
   defp poll(pid) do
     send(pid, :poll)
     quiet(pid)
@@ -1097,15 +1135,143 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     status(ctx, pid, 300, @t0 + 1)
     node(ctx, n: 25)
     poll(pid)
+    [%{id: id}] = cycles(ctx, pid)
     stop_supervised!(:recorder)
+    recorded_before(ctx)
 
-    pid = start_recorder(ctx, :again)
+    # the services start before the node is connected
+    pid = restart_service(ctx, :again)
+    assert [%{id: ^id, state: :open, sample_count: 25}] = cycles(ctx, pid)
+    status(ctx, pid, 300, @t0 + 1)
     node(ctx, n: 27)
+    conn_state(ctx, pid, true)
     poll(pid)
 
-    assert [%{state: :open, sample_count: 27}] = cycles(ctx, pid)
+    assert [%{id: ^id, state: :open, sample_count: 27}] = cycles(ctx, pid)
     # initial poll on BUSY (n=0), then 0, 10, 20, and after restart continues from 25
     assert starts(ctx, "queue_u") == [0, 0, 10, 20, 25]
+  end
+
+  @tag :capture_log
+  test "an acquisition that ran around a restart is stored once", ctx do
+    # it began just before the service stopped, and has ended since
+    recorded_before(ctx)
+    node(ctx, n: 4, complete: true, fail: Map.values(@roles))
+
+    pid = restart_service(ctx, :recorder)
+    status(ctx, pid, 100, @t0 + 5)
+    assert starts(ctx, "queue_u") == []
+
+    # the first request fails
+    conn_state(ctx, pid, true)
+    assert cycles(ctx, pid) == []
+    assert starts(ctx, "queue_u") == [0]
+
+    node(ctx, fail: [])
+    poll(pid)
+
+    assert [%{id: id, state: :done, complete: true, sample_count: 4} = cycle] = cycles(ctx, pid)
+    assert cycle.acquisition == @t0
+    assert cycle.ended_at == dt(@t0 + 5)
+    poll(pid)
+    asked = length(starts(ctx, "queue_t"))
+
+    # another restart: the node still holds it, and it is known by its id
+    stop_supervised!(:recorder)
+    pid = restart_service(ctx, :again)
+    status(ctx, pid, 100, @t0 + 5)
+    conn_state(ctx, pid, true)
+    quiet(pid)
+    poll(pid)
+
+    assert [%{id: ^id}] = cycles(ctx, pid)
+    assert length(starts(ctx, "queue_t")) == asked + 1
+  end
+
+  test "a new session does not take an acquisition from before it", ctx do
+    node(ctx, n: 4, complete: true)
+    pid = restart_service(ctx, :recorder)
+    status(ctx, pid, 100, @t0 + 5)
+    conn_state(ctx, pid, true)
+    poll(pid)
+
+    assert cycles(ctx, pid) == []
+    assert starts(ctx, "queue_u") == []
+  end
+
+  # a cycle with every sample, stored but not joined when the service stopped
+  defp left_complete(ctx) do
+    cycle =
+      SecNodes.record_acquisition_cycle!(%{
+        id: Ecto.UUID.generate(),
+        sec_node_id: ctx.node.uuid,
+        controller: "queue",
+        started_at: dt(@t0),
+        ended_at: dt(@t0 + 3),
+        acquisition: @t0,
+        state: :pending,
+        complete: true
+      })
+
+    for {role, name} <- @roles do
+      SecNodes.store_acquisition_chunk!(%{
+        cycle_id: cycle.id,
+        role: role,
+        acquisition: @t0,
+        start: 0,
+        count: 3,
+        elementtype: "<f8",
+        len: [3],
+        data: for(k <- 0..2, into: <<>>, do: <<sample(name, k, 0)::float-little-64>>)
+      })
+    end
+
+    cycle
+  end
+
+  test "a complete cycle that waited to be joined stays complete with the node off", ctx do
+    %{id: id} = left_complete(ctx)
+    report(ctx, state: :disconnected, active: false)
+    pid = start_recorder(ctx)
+
+    assert [%{id: ^id, state: :done, complete: true, sample_count: 3}] = cycles(ctx, pid)
+    assert values(id, "u") == [0.0, 1.0, 2.0]
+    assert chunks(id) == []
+    assert starts(ctx, "queue_u") == []
+  end
+
+  test "a complete cycle that waited to be joined stays complete with the next one running",
+       ctx do
+    %{id: id} = left_complete(ctx)
+    node(ctx, acquisition: @t0 + 10, n: 2)
+    start_values(ctx, 300, @t0 + 10)
+    pid = start_recorder(ctx)
+
+    assert [%{id: ^id, state: :done, complete: true, sample_count: 3}, next] = cycles(ctx, pid)
+    assert %{state: :open, sample_count: 2} = next
+    assert next.acquisition == @t0 + 10
+  end
+
+  test "a status of the node's next session is ignored, also from before the start", ctx do
+    node(ctx, n: 4)
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+
+    # the description changed while these services still run
+    report(ctx, uuid: Ecto.UUID.generate())
+    status(ctx, pid, 300, @t0 + 1)
+    poll(pid)
+    assert cycles(ctx, pid) == []
+
+    stop_supervised!(:recorder)
+    start_values(ctx, 300, @t0 + 1)
+    pid = start_recorder(ctx, :again)
+    status(ctx, pid, 100, @t0 + 2)
+    status(ctx, pid, 300, @t0 + 3)
+    poll(pid)
+
+    assert cycles(ctx, pid) == []
+    assert starts(ctx, "queue_u") == []
   end
 
   test "an ended cycle whose channel never answers is finalised without it", ctx do

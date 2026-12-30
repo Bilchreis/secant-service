@@ -1,0 +1,40 @@
+defmodule SecantService.ClientNode do
+  @moduledoc """
+  What `secant_client` knows about a node, for the processes that record one
+  session of it.
+
+  They get a node's values by its address. When its description changes, the
+  client reports a new uuid and the values of the new description come at once,
+  while the services of the old session still run. Those values are not theirs
+  (`other_session?/2`).
+  """
+
+  @get_state_timeout 5_000
+
+  @doc """
+  The state machine of a node and its current `state`, `active` and `uuid`, or
+  `:error` when there is none or it doesn't answer (it is in a handshake, and
+  reports how that ended).
+  """
+  def snapshot(node_id) do
+    with [{pid, _}] <- Registry.lookup(SecantClient.Registry.NodeStatem, node_id),
+         {:ok, node_state} <- get_state(pid) do
+      {:ok, pid, from_state(node_state)}
+    else
+      _ -> :error
+    end
+  end
+
+  @doc "The part of the client's state for a node that a recording depends on."
+  def from_state(node_state), do: Map.take(node_state, [:state, :active, :uuid])
+
+  @doc "Whether the client has given the node a uuid other than this session's."
+  def other_session?(%{uuid: current}, uuid), do: current not in [nil, uuid]
+  def other_session?(_unknown, _uuid), do: false
+
+  defp get_state(pid) do
+    :gen_statem.call(pid, :get_state, @get_state_timeout)
+  catch
+    :exit, _ -> :error
+  end
+end

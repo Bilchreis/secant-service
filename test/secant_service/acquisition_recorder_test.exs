@@ -137,6 +137,20 @@ defmodule SecantService.AcquisitionRecorderTest do
     :sys.get_state(pid)
   end
 
+  # the client reports a state of the node
+  defp report(ctx, pid, overrides) do
+    state =
+      Map.merge(%{state: :initialized, active: true, uuid: ctx.node.uuid}, Map.new(overrides))
+
+    Phoenix.PubSub.broadcast(
+      :secant_client_pubsub,
+      "state_change",
+      {:state_change, Topics.node_address(ctx.node_id), state}
+    )
+
+    :sys.get_state(pid)
+  end
+
   # the session's cycles once nothing is being fetched or written
   defp cycles(ctx, pid) do
     eventually(fn ->
@@ -465,12 +479,87 @@ defmodule SecantService.AcquisitionRecorderTest do
       eventually(fn -> match?(%{writes: [], in_flight: nil}, :sys.get_state(pid)) end)
 
       # another client started an acquisition while this one was away
-      conn_state(ctx, pid, true)
+      report(ctx, pid, state: :disconnected)
+      # the client keeps `active` across a disconnect
+      report(ctx, pid, state: :initialized)
       assert %{fetch: nil} = :sys.get_state(pid)
       status(ctx, pid, 300, @t0 + 5)
 
       assert gets(ctx) == []
       assert [%{state: :done, sample_count: nil}, %{state: :open}] = cycles(ctx, pid)
+    end
+
+    # the service starts, then the node connects: it sends its values, and is
+    # active after that. An idle controller sends its status only once.
+    defp connects(ctx, pid, code, t) do
+      report(ctx, pid, state: :connected, active: false)
+      report(ctx, pid, state: :initialized, active: false)
+      status(ctx, pid, code, t)
+      assert gets(ctx) == []
+      conn_state(ctx, pid, true)
+    end
+
+    test "a cycle that ended while the service was down is fetched once", ctx do
+      %{id: id} = left(ctx, state: :open)
+      start_statem(ctx, state: :disconnected, active: false)
+      pid = start_recorder(ctx)
+      connects(ctx, pid, 100, @t0 + 5)
+
+      assert [%{id: ^id, state: :done, catch_up: true, complete: true} = cycle] =
+               cycles(ctx, pid)
+
+      assert cycle.ended_at == dt(@t0 + 5)
+      assert length(gets(ctx)) == 3
+    end
+
+    test "a cycle that ended before the stop without being fetched is fetched once", ctx do
+      %{id: id} = left(ctx, state: :pending, ended_at: dt(@t0 + 2), end_status_code: 100)
+      start_statem(ctx, state: :disconnected, active: false)
+      pid = start_recorder(ctx)
+      connects(ctx, pid, 100, @t0 + 2)
+
+      assert [%{id: ^id, state: :done, catch_up: true, complete: true} = cycle] =
+               cycles(ctx, pid)
+
+      assert cycle.ended_at == dt(@t0 + 2)
+      assert length(gets(ctx)) == 3
+    end
+
+    test "a status sent just before the recorder started is read once the node is active", ctx do
+      %{id: id} = left(ctx, state: :open)
+      start_statem(ctx, active: false)
+      start_values(ctx, 100, @t0 + 5)
+      pid = start_recorder(ctx)
+      assert [%{state: :open}] = cycles(ctx, pid)
+
+      conn_state(ctx, pid, true)
+      assert [%{id: ^id, state: :done, catch_up: true, complete: true}] = cycles(ctx, pid)
+    end
+
+    test "a status of the node's next session is ignored", ctx do
+      start_statem(ctx)
+      pid = start_recorder(ctx)
+      status(ctx, pid, 100, @t0)
+
+      # the description changed while these services still run
+      report(ctx, pid, uuid: Ecto.UUID.generate())
+      status(ctx, pid, 300, @t0 + 1)
+      status(ctx, pid, 100, @t0 + 2)
+
+      assert cycles(ctx, pid) == []
+      assert gets(ctx) == []
+    end
+
+    test "nor does one of a session that began before the recorder started count", ctx do
+      %{id: id} = left(ctx, state: :open)
+      start_statem(ctx, uuid: Ecto.UUID.generate())
+      start_values(ctx, 100, @t0 + 1)
+      pid = start_recorder(ctx)
+      status(ctx, pid, 300, @t0 + 2)
+      status(ctx, pid, 100, @t0 + 3)
+
+      assert [%{id: ^id, state: :open, ended_at: nil}] = cycles(ctx, pid)
+      assert gets(ctx) == []
     end
 
     test "a cycle that ended during a disconnect is caught up after it", ctx do

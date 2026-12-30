@@ -10,8 +10,8 @@ defmodule SecantService.NodeManager do
   services hold an outdated description and are restarted from the new record.
   The record they replace is archived.
 
-  When this fails (e.g. the database is briefly unavailable), all nodes are
-  synced again after a short delay, backing off up to a minute between tries.
+  When this fails (e.g. the database is briefly unavailable, or a node without
+  services does not say what it is), all nodes are synced again after a short delay, backing off up to a minute between tries.
 
   The services of every node are monitored. When they go down while the
   client still has the node (they crashed more often than their supervisor
@@ -335,10 +335,19 @@ defmodule SecantService.NodeManager do
 
     results = [
       reactivate_live_sessions(live),
-      close_ended_sessions(live, unreachable) | results
+      close_ended_sessions(live, unreachable),
+      recorded_or_retry(unreachable) | results
     ]
 
     if Enum.all?(results, &(&1 == :ok)), do: :ok, else: {:error, :incomplete}
+  end
+
+  # A node that did not answer may have been described: without services it is
+  # not recorded, and nothing else may trigger a sync once it answers.
+  defp recorded_or_retry(unreachable) do
+    if Enum.all?(unreachable, &NodeSupervisor.services_running?/1),
+      do: :ok,
+      else: {:error, :unreachable}
   end
 
   # A live session must be active, whatever moved it out (e.g. a second
@@ -594,6 +603,7 @@ defmodule SecantService.NodeManager do
       max_concurrency: @state_concurrency,
       timeout: timeout + 200,
       on_timeout: :kill_task,
+      zip_input_on_exit: true,
       ordered: false
     )
     |> Enum.reduce({%{}, MapSet.new()}, fn
@@ -606,8 +616,9 @@ defmodule SecantService.NodeManager do
       {:ok, {node_id, :error}}, {states, unreachable} ->
         {states, MapSet.put(unreachable, node_id)}
 
-      {:exit, _reason}, acc ->
-        acc
+      # cut off: it did not answer either
+      {:exit, {{node_id, _pid}, _reason}}, {states, unreachable} ->
+        {states, MapSet.put(unreachable, node_id)}
     end)
   end
 

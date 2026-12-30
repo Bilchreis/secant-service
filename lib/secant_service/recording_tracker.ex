@@ -31,8 +31,10 @@ defmodule SecantService.RecordingTracker do
   state machine reports `active`, so a value update less than
   #{div(@lookback, 1000)} s before arming counts too, if it came on the
   current connection (after the last `:initialized` report) and after the
-  last close. At start, a node that is already active opens a span at once:
-  its values were flowing before the services started.
+  last close. "After" goes by the order of the messages, as a fast node's
+  values can come in the same millisecond. At start, a node that is already
+  active opens a span at once: its values were flowing before the services
+  started.
 
   A span closes as `:disconnected` (the node left `:initialized`, or its
   state machine died), `:deactivated` (`active` turned false), `:stopped` (a
@@ -57,10 +59,13 @@ defmodule SecantService.RecordingTracker do
   ## Restarts
 
   At start the tracker reads its session's open span, if any, before it
-  opens one. One alive within the last #{div(@adopt_within, 1000)} s, with
-  recording still possible, is carried on (same id); any other is closed at
-  its `alive_until` as `:interrupted`. A crash of the tracker leaves its span
-  open for that. A clean stop (`:normal`, `:shutdown`, which is also how a
+  opens one. One that was opened in the current run (see `new_run/0`) and
+  alive within the last #{div(@adopt_within, 1000)} s, with recording still
+  possible, is carried on (same id); any other is closed at its `alive_until`
+  as `:interrupted`. A crash of the tracker leaves its span open for that:
+  the values were still stored. After a restart of the service they were
+  not, however short it was, so a span of an earlier run is never carried
+  on. A clean stop (`:normal`, `:shutdown`, which is also how a
   crashing sibling stops it) closes it as `:stopped`, writing what is
   pending within #{div(@stop_budget, 1000)} s; a write that fails because the
   database can't be reached is tried again until then.
@@ -71,8 +76,11 @@ defmodule SecantService.RecordingTracker do
   by one linked task at a time, so a slow database never delays a
   heartbeat or a clock check. Changes that fail because the database can't
   be reached are retried on the next heartbeat (`SecantService.DBErrors`).
-  An open refused by the one-open-span index re-reads the open span and
-  adopts or closes it. Other failures are logged and dropped.
+  An open refused by the one-open-span index re-reads the open span: one of
+  this run is carried on, one that is no longer alive is closed. One of
+  another run that is alive belongs to another copy of the service, which
+  opened it since: it is left alone, and the open is tried again on the next
+  heartbeat. Other failures are logged and dropped.
 
   Each start and end of recording is also passed to the node's plot cache
   (`SecantService.PlotCache.recording/4`, with the reason it stopped), for the live plots.
@@ -92,6 +100,35 @@ defmodule SecantService.RecordingTracker do
   alias SecantService.Topics
 
   @client_pubsub :secant_client_pubsub
+
+  # the ids of the spans opened in the current run
+  @run_table :secant_service_recording_run
+
+  @doc """
+  Starts a run: a time in which the services record without a pause. Only
+  spans opened in the current run are carried on.
+
+  Called by `SecantService.NodeRuntime` when it starts, which then owns the
+  table of their ids, so the table outlives a crash of a tracker.
+  """
+  def new_run do
+    case :ets.whereis(@run_table) do
+      :undefined -> :ets.new(@run_table, [:named_table, :public, :set])
+      _table -> :ets.delete_all_objects(@run_table)
+    end
+
+    :ok
+  end
+
+  @doc """
+  Whether a session was recorded before: in an earlier run, or in this one with
+  an interruption since.
+  """
+  def recorded_before?(uuid) do
+    with {:ok, false} <- SecNodes.closed_span?(uuid),
+         {:ok, span} <- SecNodes.open_span(uuid),
+         do: {:ok, span != nil and not this_run?(span.id)}
+  end
 
   def start_link(node_db), do: GenServer.start_link(__MODULE__, node_db)
 
@@ -118,9 +155,9 @@ defmodule SecantService.RecordingTracker do
       # or :recording
       status: :starting,
       span: nil,
+      # the last value update since the last :initialized report and the
+      # last close, whichever came later
       last_update_at: nil,
-      last_initialized_at: nil,
-      last_close_at: nil,
       clock: clock(),
       pending: [],
       in_flight: nil
@@ -157,13 +194,11 @@ defmodule SecantService.RecordingTracker do
 
   def handle_info({:state_change, address, node_state}, %{address: address} = state) do
     state = check_clock(state)
-    now = now_ms(state)
-
     node = %{state: node_state.state, active: node_state.active, uuid: node_state.uuid}
 
     state =
       if node.state == :initialized,
-        do: %{state | last_initialized_at: now},
+        do: %{state | last_update_at: nil},
         else: state
 
     {:noreply, %{state | node: node} |> monitor() |> evaluate() |> flush()}
@@ -296,7 +331,7 @@ defmodule SecantService.RecordingTracker do
           span ->
             alive = DateTime.to_unix(span.alive_until, :millisecond)
 
-            if possible?(state) and now - alive < @adopt_within do
+            if possible?(state) and this_run?(span.id) and now - alive < @adopt_within do
               Logger.info("Carrying on the recording span of #{state.uuid}")
               %{state | status: :recording, span: from_record(span)} |> beat_row()
             else
@@ -334,10 +369,8 @@ defmodule SecantService.RecordingTracker do
   end
 
   defp arm(state, now) do
-    since = max(state.last_initialized_at || 0, state.last_close_at || 0)
-
     case state.last_update_at do
-      at when is_integer(at) and at > since and now - at < @lookback -> open(state, at)
+      at when is_integer(at) and now - at < @lookback -> open(state, at)
       _ -> %{state | status: :armed}
     end
   end
@@ -348,6 +381,7 @@ defmodule SecantService.RecordingTracker do
 
   defp open(state, at) do
     span = %{id: Ecto.UUID.generate(), started_at: at, alive_until: max(at, now_ms(state))}
+    remember(span.id)
     PlotCache.recording(state.node_id, :resumed, at)
 
     %{state | status: :recording, span: span}
@@ -358,7 +392,7 @@ defmodule SecantService.RecordingTracker do
     if Keyword.get(opts, :notify?, true),
       do: PlotCache.recording(state.node_id, :stopped, at, reason)
 
-    %{state | status: :idle, span: nil, last_close_at: at}
+    %{state | status: :idle, span: nil, last_update_at: nil}
     |> enqueue(close_row(state.span, at, reason, state.uuid))
   end
 
@@ -400,6 +434,18 @@ defmodule SecantService.RecordingTracker do
       started_at: DateTime.to_unix(record.started_at, :millisecond),
       alive_until: DateTime.to_unix(record.alive_until, :millisecond)
     }
+  end
+
+  # Without the table (its owner is restarting, and stops us too) no span is
+  # of this run
+  defp this_run?(id), do: in_run_table(&:ets.member(&1, id))
+  defp remember(id), do: in_run_table(&:ets.insert(&1, {id}))
+  defp forget(id), do: in_run_table(&:ets.delete(&1, id))
+
+  defp in_run_table(fun) do
+    fun.(@run_table)
+  rescue
+    ArgumentError -> false
   end
 
   # -- clock -----------------------------------------------------------------------
@@ -468,6 +514,7 @@ defmodule SecantService.RecordingTracker do
 
     case result do
       {:ok, _} ->
+        if row.ended_at, do: forget(row.id)
         done(state, row)
 
       {:error, error} ->
@@ -477,7 +524,7 @@ defmodule SecantService.RecordingTracker do
             hold(state)
 
           open_conflict?(row, error) ->
-            state |> done(row) |> resolve_conflict(row)
+            resolve_conflict(state, row)
 
           true ->
             log_dropped(row, error)
@@ -501,31 +548,40 @@ defmodule SecantService.RecordingTracker do
 
   defp open_conflict?(_row, _error), do: false
 
-  # Another span of this session is open (written by an earlier tracker
-  # meanwhile): carried on, or closed before this one opens again.
+  # Another span of this session is open: carried on if it is of this run,
+  # left alone while another copy of the service records it, or closed before
+  # this one opens again. `row`, or a newer one of its span, is still pending.
   defp resolve_conflict(state, row) do
     case read_open_span(state.uuid) do
       {:ok, %{} = other} ->
         alive = DateTime.to_unix(other.alive_until, :millisecond)
-        other_span = from_record(other)
+        alive? = now_ms(state) - alive < @adopt_within
+        current? = state.span != nil and state.span.id == row.id
 
-        if (state.span && state.span.id == row.id) and now_ms(state) - alive < @adopt_within do
-          span = %{state.span | id: other.id, started_at: other_span.started_at}
-
-          pending =
-            Enum.map(state.pending, &if(&1.id == row.id, do: %{&1 | id: other.id}, else: &1))
-
-          %{state | span: span, pending: pending} |> beat_row()
-        else
-          state
-          |> Map.update!(:pending, &[close_row(other_span, alive, :interrupted, state.uuid) | &1])
-          |> enqueue(row)
+        case {alive?, this_run?(other.id)} do
+          {true, true} when current? -> carry_on(state, row, other)
+          {true, false} -> hold(state)
+          _ -> close_first(state, other, alive)
         end
 
       _ ->
-        # unreadable: try the open again on the next heartbeat
-        %{state | pending: [row | state.pending]} |> hold()
+        # unreadable, or closed meanwhile: try again on the next heartbeat
+        hold(state)
     end
+  end
+
+  # our span continues as `other`, with what is pending of it
+  defp carry_on(state, row, other) do
+    state = done(state, row)
+    span = %{state.span | id: other.id, started_at: from_record(other).started_at}
+    pending = Enum.map(state.pending, &if(&1.id == row.id, do: %{&1 | id: other.id}, else: &1))
+
+    beat_row(%{state | span: span, pending: pending})
+  end
+
+  defp close_first(state, other, alive) do
+    close_row = close_row(from_record(other), alive, :interrupted, state.uuid)
+    %{state | pending: [close_row | state.pending]}
   end
 
   # The open span of a session; an unreachable database (also as an exit,

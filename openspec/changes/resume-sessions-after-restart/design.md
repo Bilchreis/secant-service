@@ -168,7 +168,7 @@ The client therefore repeats the whole handshake on the open connection, first a
 - **Every error class is retried,** also those the spec calls persisting. There is nothing to fall back to without a description, and a node can be reconfigured or finish its start. One request a minute costs little.
 - **The node stays `:could_not_initialize` until the handshake succeeds.** Going through `:disconnected` and `:connected` with every attempt would make the pages flicker and set a new time of disconnection.
 - **The last error is kept in the node's state** (`handshake_error`: class and text, `nil` if there was no answer), so the dashboard can show it: in the connection steps of a node without data, and in the banner above the data of a known one. Today the steps say that the node did not answer, also when it did. Only a new error is logged as a warning, a repeated one at debug level.
-- **The request is `describe`, as the spec has it.** The client sends `describe .` today, in the handshake and in `describe/1`. The dot belongs only into the answer. frappy accepts both, but a strict node may refuse it, with exactly this error.
+- **The request is `describe`, as the spec has it.** The client sent `describe .` up to 0.5.4, in the handshake and in `describe/1`. The spec has the dot only in the answer. This makes the client correct, but solves no known problem: a node has to accept extra values after `describe` and ignore them, and frappy answers both forms.
 
 While an attempt waits for an answer, the state machine does not answer `NodeManager`, for up to 15 s per request. The sync handles this as in decision 3, and the pauses between the attempts are long enough for it to get an answer.
 

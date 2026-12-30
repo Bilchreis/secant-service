@@ -81,6 +81,18 @@ defmodule SecantService.NodeRuntimeTest do
     assert pid(SecantService.Supervisor) == app
   end
 
+  test "a new node runtime is a new run: the spans of the last one are forgotten", %{runtime: rt} do
+    table = :secant_service_recording_run
+    assert :ets.info(table, :owner) == rt
+    :ets.insert(table, {"a span"})
+
+    kill(SecantService.NodeRuntime)
+    settled()
+
+    assert :ets.info(table, :owner) == pid(SecantService.NodeRuntime)
+    assert :ets.tab2list(table) == []
+  end
+
   test "the client stopping restarts the registries and the NodeSupervisor",
        %{app: app, runtime: rt} do
     registry = pid(Registry.NodeServices)

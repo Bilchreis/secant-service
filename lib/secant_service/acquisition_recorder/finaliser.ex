@@ -1,4 +1,11 @@
 defmodule SecantService.AcquisitionRecorder.Finaliser do
+  @max_concurrency 2
+  @store_budget 600_000
+  @initial_sweep_delay 5_000
+  @default_sweep_interval :timer.minutes(5)
+  @stale_pending_seconds 30
+  @retry_delay 10_000
+
   @moduledoc """
   Database-only worker that joins stored `AcquisitionChannelChunk` rows into
   `AcquisitionChannelData`, marks the `AcquisitionCycle` `:done`, broadcasts
@@ -12,8 +19,17 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   In addition to explicit handoffs from `SecantService.AcquisitionRecorder.Incremental`,
   a startup and periodic sweep (plus `sweep_session/1` when a session is
   archived) finds any orphaned cycles with unjoined chunks — for example left
-  behind by a service restart during a run — and finalises them as well,
-  skipping any cycle currently registered in `Registry.AcquisitionPolling`.
+  behind by a service restart during a run — and finalises them as well.
+
+  A cycle is not orphaned, and the sweep skips it, while
+
+    * a recorder polls it (registered in `Registry.AcquisitionPolling`);
+    * its session is `:active` but has no running services: they are about to
+      start and carry the cycle on, or `SecantService.NodeManager` archives
+      the session, which sweeps it;
+    * the services run, unless the cycle has been `:pending` for
+      #{@stale_pending_seconds} s and the controller's recorder has read its
+      unfinished cycles (`recorder_ready?/2`) without taking this one up.
   """
   use GenServer
   require Logger
@@ -23,13 +39,6 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   alias SecantService.AcquisitionRecorder.Common
   alias SecantService.NodeSupervisor
   alias SecantService.SecNodes
-
-  @max_concurrency 2
-  @store_budget 600_000
-  @initial_sweep_delay 5_000
-  @default_sweep_interval :timer.minutes(5)
-  @stale_pending_seconds 30
-  @retry_delay 10_000
 
   # -- client API ----------------------------------------------------------------
 
@@ -76,10 +85,18 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   end
 
   @doc "Whether a live incremental recorder is currently polling `cycle_id`."
-  def polled?(cycle_id) do
+  def polled?(cycle_id), do: registered?(cycle_id)
+
+  @doc """
+  Whether the recorder of a controller runs and has read the unfinished cycles
+  of the session. Until then it may still take any of them up.
+  """
+  def recorder_ready?(uuid, controller), do: registered?({:ready, uuid, controller})
+
+  defp registered?(key) do
     case Process.whereis(Registry.AcquisitionPolling) do
       nil -> false
-      _pid -> Registry.lookup(Registry.AcquisitionPolling, cycle_id) != []
+      _pid -> Registry.lookup(Registry.AcquisitionPolling, key) != []
     end
   end
 
@@ -290,25 +307,23 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   defp sweepable?(%{state: :done}, _running_uuids, _now), do: true
 
   defp sweepable?(
-         %{id: id, sec_node_id: uuid, state: cycle_state, updated_at: updated_at},
+         %{id: id, sec_node_id: uuid} = cycle,
          running_uuids,
          now
        ) do
     cond do
-      polled?(id) ->
-        false
-
-      not MapSet.member?(running_uuids, uuid) ->
-        true
-
-      cycle_state == :pending and updated_at != nil and
-          DateTime.diff(now, updated_at, :second) >= @stale_pending_seconds ->
-        true
-
-      true ->
-        false
+      polled?(id) -> false
+      MapSet.member?(running_uuids, uuid) -> left_pending?(cycle, now)
+      true -> cycle.session_state != :active
     end
   end
+
+  defp left_pending?(%{state: :pending, updated_at: %{} = updated_at} = cycle, now) do
+    DateTime.diff(now, updated_at, :second) >= @stale_pending_seconds and
+      recorder_ready?(cycle.sec_node_id, cycle.controller)
+  end
+
+  defp left_pending?(_cycle, _now), do: false
 
   # -- finalisation logic (runs inside Task.Supervisor task) ---------------------
 

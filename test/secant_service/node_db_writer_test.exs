@@ -86,6 +86,33 @@ defmodule SecantService.NodeDBWriterTest do
            ]
   end
 
+  test "values of the node's next session are not stored, also not after a restart",
+       %{node_id: node_id, uuid: uuid, temp: temp} do
+    send_value_update(node_id, "temp", "value", [5.0, %{t: 1_700_000_100.0}])
+    stored = [{1_700_000_000, 1.0}, {1_700_000_100, 5.0}]
+    assert flush_and_read(uuid, temp, 2) == stored
+
+    # the client reports the new description while these services still run
+    [{client, _}] = Registry.lookup(SecantClient.Registry.NodeStatem, node_id)
+    {:ok, state} = GenServer.call(client, :get_state)
+    update_node(%{state | uuid: Ecto.UUID.generate()})
+    send_value_update(node_id, "temp", "value", [6.0, %{t: 1_700_000_200.0}])
+    assert %{queued: 0, in_flight: nil} = :sys.get_state(writer(uuid))
+
+    # a writer that starts only now finds the new value among the current ones
+    old = writer(uuid)
+    Process.exit(old, :kill)
+
+    eventually(fn ->
+      match?([{pid, _}] when pid != old, Registry.lookup(Registry.NodeDBWriter, uuid))
+    end)
+
+    assert {:ok, %{data_report: [6.0, _]}} = NodeValues.get_value(node_id, "temp", "value")
+    send_value_update(node_id, "temp", "value", [7.0, %{t: 1_700_000_300.0}])
+    assert %{queued: 0, in_flight: nil} = :sys.get_state(writer(uuid))
+    assert flush_and_read(uuid, temp, 2) == stored
+  end
+
   test "a reading that differs only in its qualifiers is stored, a repeat is not",
        %{node_id: node_id, uuid: uuid, temp: temp} do
     t = 1_700_000_100.0

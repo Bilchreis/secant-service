@@ -25,6 +25,8 @@ defmodule SecantService.NodeRuntime do
   """
   use Supervisor
 
+  alias SecantService.RecordingTracker
+
   # The named processes below, in start order
   @names [
     SecantClient.Supervisor,
@@ -50,6 +52,8 @@ defmodule SecantService.NodeRuntime do
   @impl true
   def init(_opts) do
     wait_for_previous_run()
+    # the table of the run is ours, so it is gone when we are
+    RecordingTracker.new_run()
 
     children =
       [
