@@ -17,6 +17,7 @@ defmodule SecantServiceWeb.DashboardComponents do
   """
   use Phoenix.Component
 
+  alias SecantService.Acquisition
   alias SecantService.SecNodes.Module
   alias SecantService.Util
   alias SecantService.Visibility
@@ -41,6 +42,24 @@ defmodule SecantServiceWeb.DashboardComponents do
       [] -> grouped
       mods -> grouped ++ [{if(grouped == [], do: nil, else: "Ungrouped"), mods}]
     end
+  end
+
+  @doc """
+  The module cards of the dashboard by group, in the order of `group_modules/1`:
+  `[{label, controllers, others}]`, acquisition controllers apart from the other
+  modules. The channels of an acquisition are left out, as they show inside
+  their controller's card.
+  """
+  def group_cards(modules) do
+    claimed = Acquisition.channel_names(modules)
+
+    modules
+    |> Enum.reject(&MapSet.member?(claimed, &1.name))
+    |> group_modules()
+    |> Enum.map(fn {label, mods} ->
+      {controllers, others} = Enum.split_with(mods, &Acquisition.controller?/1)
+      {label, controllers, others}
+    end)
   end
 
   # "contr10" sorts after "contr9"

@@ -44,7 +44,24 @@ defmodule SecantServiceWeb.AcquisitionCardTest do
     {:ok, view, _html} = live(conn, "/dashboard?node=#{topic(node_id)}&module=temp")
     render_async(view)
 
-    {:ok, view: view, node_id: node_id}
+    {:ok, view: view, node_id: node_id, raw: raw}
+  end
+
+  # Another node, with modules in groups: `%{"ctrl" => "detectors"}`.
+  defp open_grouped(conn, raw, groups) do
+    node_id = unique_node_id()
+
+    raw =
+      for {name, group} <- groups,
+          reduce: %{raw | equipment_id: "eq-acq-#{elem(node_id, 1)}"} do
+        raw -> put_module(raw, name, %{group: group})
+      end
+
+    connect_node(node_id, raw)
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    {:ok, view, _html} = live(conn, "/dashboard?node=#{topic(node_id)}&module=ctrl")
+    render_async(view)
+    view
   end
 
   defp put_module(raw, name, props),
@@ -76,6 +93,32 @@ defmodule SecantServiceWeb.AcquisitionCardTest do
     assert has_element?(view, "#card-temp")
     # the rail still lists every module
     assert has_element?(view, "#rail-timer")
+  end
+
+  test "names its group where the other cards do", %{conn: conn, raw: raw, view: view} do
+    refute has_element?(view, "#acq-ctrl [data-group-name]")
+
+    # several groups: when the user chose no headings
+    view = open_grouped(conn, raw, %{"ctrl" => "detectors"})
+    assert has_element?(view, "#module-groups")
+    assert has_element?(view, "#acq-ctrl > header [data-group-name].sc-ungrouped", "Detectors")
+
+    # a single one: always
+    view = open_grouped(conn, raw, %{"ctrl" => "detectors", "temp" => "detectors"})
+    refute has_element?(view, "#module-groups")
+
+    assert has_element?(
+             view,
+             "#acq-ctrl > header [data-group-name]:not(.sc-ungrouped)",
+             "Detectors"
+           )
+  end
+
+  test "the group of a channel alone makes no group of cards", %{conn: conn, raw: raw} do
+    view = open_grouped(conn, raw, %{"timer" => "clocks"})
+    assert has_element?(view, "#module-rail", "Clocks")
+    refute has_element?(view, "#module-groups")
+    refute has_element?(view, "#module-grid h2")
   end
 
   test "each channel shows its own status", %{view: view, node_id: node_id} do

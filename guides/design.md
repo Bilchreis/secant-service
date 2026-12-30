@@ -50,6 +50,18 @@ as `advanced` or `expert` (`ww-`, `w--`) are folded away as well, and a note
 says how many. A module with a warning or an error is never folded, and
 nothing may be reachable in the everyday look only.
 
+## Grouped and compact
+
+The module cards of a node with several groups have a heading for each group,
+or, when the user chooses Compact in the node's header, share one grid in the
+same order. Like the Advanced switch this is kept per browser and works in CSS
+alone, as `data-module-groups` on `<html>` (`on` unless chosen otherwise):
+
+| Class | |
+| --- | --- |
+| `sc-grouped` | shown with the headings only: the headings themselves |
+| `sc-ungrouped` | shown without them: the group's name on a card |
+
 ## Pieces
 
 | Class | For |
