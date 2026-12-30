@@ -89,6 +89,17 @@ When a node accepts the connection but answers the identification or the request
 - **WHEN** a node that does not answer properly is closed on the dashboard
 - **THEN** it is not asked again, and its session is archived
 
+### Requirement: A node whose connection keeps failing inside the service is tried again
+When the part of the service that talks to a node fails repeatedly and gives up, the service SHALL start it again by itself, with pauses that grow to no more than a minute, until it works or the node is closed. The session SHALL stay active meanwhile, and the time without a connection SHALL be a gap in the recording.
+
+#### Scenario: Works again
+- **WHEN** the connection of a node was given up, and the node then behaves properly with an unchanged description
+- **THEN** it is recorded into the same session within about a minute, without any action
+
+#### Scenario: Closed meanwhile
+- **WHEN** such a node is closed before it is started again
+- **THEN** it is not started again, and its session is archived
+
 ### Requirement: Closed nodes stay closed
 A node that was closed SHALL NOT be connected again because of its earlier session. Its session SHALL NOT continue.
 

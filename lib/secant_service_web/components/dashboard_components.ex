@@ -175,4 +175,21 @@ defmodule SecantServiceWeb.DashboardComponents do
   def conn_state(%{state: :initialized, active: false}), do: :paused
   def conn_state(%{state: state}), do: state
   def conn_state(_), do: :disconnected
+
+  # what a node sends can be of any length
+  @error_length 300
+
+  @doc """
+  What a node answered instead of its description, as `"class: text"`; nil if it
+  said nothing or answers as it should.
+  """
+  def handshake_error_text(%{state: :could_not_initialize, handshake_error: %{} = error}) do
+    [error[:class], error[:text]]
+    |> Enum.reject(&(&1 in [nil, ""]))
+    |> Enum.map_join(": ", &if(is_binary(&1), do: &1, else: inspect(&1)))
+    |> String.slice(0, @error_length)
+    |> String.trim_trailing(".")
+  end
+
+  def handshake_error_text(_node), do: nil
 end

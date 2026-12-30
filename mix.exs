@@ -205,7 +205,7 @@ defmodule SecantService.MixProject do
       {:jason, "~> 1.2"},
       {:dns_cluster, "~> 0.3.1"},
       {:bandit, "~> 1.5"},
-      {:secant_client, "~> 0.5.0"},
+      {:secant_client, "~> 0.6.0"},
       {:credo, "~> 1.7", only: [:dev, :test], runtime: false},
       {:sobelow, "~> 0.19", only: [:dev, :test], runtime: false},
       # test only, like precommit: a dev dependency would ask the running dev

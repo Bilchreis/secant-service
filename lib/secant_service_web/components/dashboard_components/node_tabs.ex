@@ -12,6 +12,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   alias SecantService.Util
 
   import SecantServiceWeb.CoreComponents
+  import SecantServiceWeb.DashboardComponents, only: [handshake_error_text: 1]
   import SecantServiceWeb.NodeGroupComponents
   import SecantServiceWeb.SECoPComponents
 
@@ -319,8 +320,8 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   The steps from finding a node to showing its data, each with a status:
   `:done`, `:current` (in progress), `:failed` (it hangs here) or `:pending`.
 
-  `node` is the client's state of the node. A discovered node has a leading
-  `:discover` step.
+  `node` is the client's state of the node. A node that was not entered by hand
+  has a leading `:discover` step.
   """
   def handshake_steps(node) do
     {at, status, note} = handshake_position(node)
@@ -344,14 +345,15 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
     discover_step(node) ++ steps
   end
 
-  # Nodes found by a discovery scan (not entered by hand) start one step earlier
+  # Nodes that were not entered by hand start one step earlier: discovery found
+  # them, or they were known when the service started
   defp discover_step(%{manual: false}) do
     [
       %{
         id: :discover,
-        title: "Discover",
+        title: "Find",
         status: :done,
-        detail: "The node answered a discovery scan."
+        detail: "Found by a discovery scan, or known from before."
       }
     ]
   end
@@ -369,9 +371,20 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   end
 
   defp handshake_position(%{state: :could_not_initialize} = node) do
-    if node[:idn],
-      do: {:describe, :failed, "The node did not answer the describe request."},
-      else: {:identify, :failed, "The node did not identify itself (no answer to *IDN?)."}
+    error = handshake_error_text(node)
+
+    cond do
+      error ->
+        {:describe, :failed,
+         "The node answered the describe request with an error: #{error}. It is asked again."}
+
+      node[:idn] ->
+        {:describe, :failed, "The node did not answer the describe request. It is asked again."}
+
+      true ->
+        {:identify, :failed,
+         "The node did not identify itself (no answer to *IDN?). It is asked again."}
+    end
   end
 
   defp handshake_position(%{state: :initialized}),
