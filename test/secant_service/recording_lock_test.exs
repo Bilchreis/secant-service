@@ -161,7 +161,8 @@ defmodule SecantService.RecordingLockTest do
     start(:second, key)
     eventually(fn -> waits?(:second, :other_copy) end)
 
-    DBProxy.set(proxy, :silent)
+    # in the middle of a question, unless that is a single message
+    DBProxy.set(proxy, :cut_off)
     eventually(fn -> records?(:second) end, 5_000)
     # it does not know, and can't store either
     assert records?(:first)

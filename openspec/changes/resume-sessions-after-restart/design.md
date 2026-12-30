@@ -130,7 +130,7 @@ That is about 70 s with one controller, and 8 s more for each further controller
 
 A new process, `RecordingLock`, asks every 2 s for a Postgres advisory lock (`pg_try_advisory_lock`) with a fixed key. It uses a connection of its own: a Postgrex pool of one with the settings of the `Repo`, a limit of 5 s for connecting and for an answer, and at most 2 s between attempts to connect. Asking again on the connection that has the lock succeeds. So one query takes the lock, checks it, and takes it back after a lost connection.
 
-Postgres keeps the lock until the connection ends, separately for each database. Nothing is left to clean up after a kill, and labs with a database each on one server don't get in each other's way. The connection sets `idle_session_timeout` to 15 s, so Postgres also ends it when the host of the copy is gone, cut off or frozen.
+Postgres keeps the lock until the connection ends, separately for each database. Nothing is left to clean up after a kill, and labs with a database each on one server don't get in each other's way. The connection sets `idle_session_timeout` to 15 s, so Postgres also ends it when the host of the copy is gone, cut off or frozen. That counts only between questions, so the question is prepared once for each connection and is a single message from then on.
 
 | | The copy records | The copy waits |
 |---|---|---|

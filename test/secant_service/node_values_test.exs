@@ -10,10 +10,11 @@ defmodule SecantService.NodeValuesTest do
   setup do
     Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
     node_id = unique_node_id()
+    Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.processed_values(node_id))
     connect_node(node_id, raw_description("eq-#{elem(node_id, 1)}", @desc))
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
-
-    Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.processed_values(node_id))
+    # the values known at the start, for pages that are open already
+    assert_receive {:value_updates, ^node_id, %{{"temp", "value"} => %{data_report: [1.0, _]}}}
     {:ok, node_id: node_id, values_pid: values_pid(node_id)}
   end
 

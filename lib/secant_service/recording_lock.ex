@@ -252,8 +252,12 @@ defmodule SecantService.RecordingLock do
     # no connection has the number 0
     only = %{any: nil, none: 0}
     params = [Map.get(only, ask_on, ask_on), state.key]
+    # Prepared once for each connection, so a question is a single message. In
+    # the middle of one with several, Postgres would wait for the rest without
+    # taking the connection for idle.
+    opts = [timeout: state.timeout, cache_statement: "secant_recording_lock"]
 
-    case Postgrex.query(state.connection, @query, params, timeout: state.timeout) do
+    case Postgrex.query(state.connection, @query, params, opts) do
       {:ok, %{rows: [[backend, got?]]}} -> {backend, got?}
       {:error, _reason} -> :no_answer
     end

@@ -6,6 +6,7 @@ defmodule SecantService.DBProxy do
     * `:open`: it passes everything on
     * `:away`: connections are closed on both sides, and new ones refused
     * `:silent`: connections stay, but nothing is passed on
+    * `:cut_off`: the next message of a client is passed on, then as `:silent`
     * `:lost`: the present connections are closed on the side of the client
       only, so the database still counts them as open; new ones are passed on
   """
@@ -63,7 +64,7 @@ defmodule SecantService.DBProxy do
     %{state | peers: %{}, clients: MapSet.new(), held: []}
   end
 
-  defp change(%{mode: :silent} = state), do: state
+  defp change(%{mode: mode} = state) when mode in [:silent, :cut_off], do: state
 
   defp change(%{mode: :lost} = state) do
     for client <- state.clients, do: :gen_tcp.close(client)
@@ -90,7 +91,8 @@ defmodule SecantService.DBProxy do
 
       %{peers: %{^socket => to}} ->
         :gen_tcp.send(to, data)
-        {:noreply, state}
+        last? = state.mode == :cut_off and MapSet.member?(state.clients, socket)
+        {:noreply, if(last?, do: %{state | mode: :silent}, else: state)}
 
       _closed ->
         {:noreply, state}
