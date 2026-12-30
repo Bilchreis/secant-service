@@ -23,8 +23,15 @@ defmodule SecantServiceWeb.DashboardWaitingLiveTest do
 
     render_hook(view, "connect-node", %{"host" => "127.0.0.1", "port" => "1"})
     assert has_element?(view, "#flash-error")
-    render_hook(view, "trigger-node-scan", %{})
-    refute has_element?(view, "#scan-btn .loading")
+
+    for event <- ["trigger-node-scan", "open_connect_modal"] do
+      render_hook(view, "lv:clear-flash", %{"key" => "error"})
+      refute has_element?(view, "#flash-error")
+      render_hook(view, event, %{})
+      assert has_element?(view, "#flash-error")
+    end
+
+    refute has_element?(view, "#connect-node-modal")
     assert NodeSupervisor.remembered() == []
   end
 
@@ -39,6 +46,19 @@ defmodule SecantServiceWeb.DashboardWaitingLiveTest do
       assert has_element?(view, "#not-recording", unquote(text))
       assert_refused(view)
     end
+  end
+
+  test "connects to nothing before the known nodes are there", %{conn: conn} do
+    view = open(conn)
+    :ok = Supervisor.terminate_child(SecantService.Recording, SecantService.NodeSupervisor)
+
+    on_exit(fn ->
+      Supervisor.restart_child(SecantService.Recording, SecantService.NodeSupervisor)
+    end)
+
+    render_hook(view, "connect-node", %{"host" => "127.0.0.1", "port" => "1"})
+    assert has_element?(view, "#flash-error", "about to start")
+    assert NodeSupervisor.remembered() == []
   end
 
   test "an open page follows when recording starts and stops", %{conn: conn} do

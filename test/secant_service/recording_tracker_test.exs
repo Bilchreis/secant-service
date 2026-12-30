@@ -5,7 +5,13 @@ defmodule SecantService.RecordingTrackerTest do
   import ExUnit.CaptureLog
 
   import SecantService.NodeFixtures,
-    only: [unique_node_id: 0, send_value_update: 4, eventually: 1]
+    only: [
+      unique_node_id: 0,
+      send_value_update: 4,
+      eventually: 1,
+      set_recording_status: 1,
+      set_recording_status: 2
+    ]
 
   require Ash.Query
 
@@ -144,6 +150,19 @@ defmodule SecantService.RecordingTrackerTest do
     value(ctx, pid)
     assert [%{ended_at: nil} = span] = spans(ctx, pid)
     assert ms(span.started_at) == @t0 + 6_000
+  end
+
+  test "a node in a handshake at start is recorded from its first value, without a wait", ctx do
+    pid = start_tracker(ctx)
+    pass(ctx.clock, 3_000)
+    # `active` can be of the connection before
+    report(ctx, pid, [])
+    assert spans(ctx, pid) == []
+
+    pass(ctx.clock, 500)
+    value(ctx, pid)
+    assert [%{ended_at: nil} = span] = spans(ctx, pid)
+    assert ms(span.started_at) == @t0 + 3_500
   end
 
   test "a reconnect opens at the first value update, not at the stale active report", ctx do
@@ -330,6 +349,20 @@ defmodule SecantService.RecordingTrackerTest do
     })
 
     id
+  end
+
+  test "a span of another run is left alone while another copy may be recording it", ctx do
+    other = write_span(ctx, @t0)
+    set_recording_status(:recording, confirmed?: false)
+    pass(ctx.clock, 5_000)
+    start_statem(ctx)
+    pid = start_tracker(ctx)
+    beat(pid)
+    assert [%{id: ^other, ended_at: nil}] = spans(ctx, pid)
+
+    set_recording_status(:recording)
+    beat(pid)
+    assert [%{id: ^other, end_reason: :interrupted}, %{ended_at: nil}] = spans(ctx, pid)
   end
 
   test "an open refused because a span of this run is open carries that one on", ctx do

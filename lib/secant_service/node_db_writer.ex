@@ -151,12 +151,7 @@ defmodule SecantService.NodeDBWriter do
   # The description may have changed before the subscription: known before any
   # value is handled
   @impl true
-  def handle_continue(:check_session, state) do
-    case ClientNode.snapshot(state.node_id) do
-      {:ok, _pid, node} -> {:noreply, check_session(state, node)}
-      :error -> {:noreply, state}
-    end
-  end
+  def handle_continue(:check_session, state), do: {:noreply, read_session(state)}
 
   @impl true
   def handle_call({:pending, ids}, _from, state) do
@@ -230,8 +225,12 @@ defmodule SecantService.NodeDBWriter do
   def handle_info(:write_initial_values, state) do
     case SecantService.NodeValues.get_values(state.node_id) do
       {:ok, values} ->
+        # they can be those of a new description already
+        state = read_session(state)
+        parameters = if state.other_session?, do: [], else: state.parameters
+
         state =
-          Enum.reduce(state.parameters, state, fn {{module, param}, _}, state ->
+          Enum.reduce(parameters, state, fn {{module, param}, _}, state ->
             case get_in(values, [module, param]) do
               %{data_report: [value, qualifiers]} ->
                 add(state, module, param, value, qualifiers, :initial)
@@ -345,6 +344,13 @@ defmodule SecantService.NodeDBWriter do
     do: %{progress | settled: progress.settled + count, rejected: progress.rejected ++ rejected}
 
   defp remaining(deadline), do: max(deadline - System.monotonic_time(:millisecond), 0)
+
+  defp read_session(state) do
+    case ClientNode.snapshot(state.node_id) do
+      {:ok, _pid, node} -> check_session(state, node)
+      :error -> state
+    end
+  end
 
   defp check_session(state, node),
     do: %{state | other_session?: ClientNode.other_session?(node, state.uuid)}

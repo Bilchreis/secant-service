@@ -141,6 +141,20 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert has_element?(view, "#sv-body input[name=value][disabled]")
   end
 
+  test "a node that was closed while connected is shown as disconnected", ctx do
+    view = open(ctx)
+    assert has_element?(view, ~s(#system-connection[data-connected="true"]))
+
+    Phoenix.PubSub.broadcast(
+      SecantService.PubSub,
+      SecantService.Topics.node_services(),
+      {:node_closed, ctx.node_id}
+    )
+
+    assert has_element?(view, ~s(#system-connection[data-connected="false"]))
+    assert has_element?(view, "#sv-body input[name=value][disabled]")
+  end
+
   test "a definitions load re-mounts the page with the new body", ctx do
     view = open(ctx)
 

@@ -8,6 +8,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   alias SecantService.Model
   alias SecantService.NodeGroups
   alias SecantService.NodeManager
+  alias SecantService.Recording
   alias SecantService.RecordingLock
   alias SecantServiceWeb.Components.AcquisitionGoal
 
@@ -82,7 +83,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.recording_status())
     end
 
-    model = Model.get_initial_model()
+    {active_nodes, silent} = Model.node_states()
+    model = %Model{active_nodes: active_nodes}
+    if connected?(socket), do: ask_silent_later(silent)
 
     if model.active_nodes == %{} do
       Logger.debug("No active nodes detected")
@@ -97,6 +100,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> sync_acquisition_subscription()
       |> assign_systems()
       |> assign(:recording_status, RecordingLock.status())
+      # nodes in a handshake: they are listed once they say what they are
+      |> assign(:silent, silent)
       |> assign(:show_connect_modal, false)
       |> assign(:hidden_groups, MapSet.new())
       |> assign(:close_request, nil)
@@ -117,6 +122,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     {:ok, socket}
   end
+
+  # A handshake that fails as the one before is not announced
+  @ask_silent_after_ms Application.compile_env(:secant_service, :pulse_ask_again_after, 1_000)
+
+  defp ask_silent_later([]), do: :ok
+  defp ask_silent_later(_ids), do: Process.send_after(self(), :ask_silent, @ask_silent_after_ms)
 
   # Subscribe before reading the generation, so a load in between is not missed.
   defp follow_system_definitions(socket) do
@@ -469,6 +480,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   # The client no longer has the node, whoever closed it.
   def handle_info({:node_closed, node_id}, socket) do
+    socket = update(socket, :silent, &List.delete(&1, node_id))
     {closed, active_nodes} = Map.pop(socket.assigns.active_nodes, node_id)
     socket = socket |> assign(:active_nodes, active_nodes) |> drop_close_request([node_id])
 
@@ -483,6 +495,10 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         {:noreply, socket}
     end
   end
+
+  # it holds up nothing: a silent node takes a moment to be given up on
+  def handle_info(:ask_silent, socket),
+    do: {:noreply, start_async(socket, :ask_silent, &Model.node_states/0)}
 
   def handle_info(:leave_closed, socket), do: {:noreply, leave_closed(socket)}
 
@@ -741,6 +757,20 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, socket}
   end
 
+  @impl true
+  def handle_async(:ask_silent, {:ok, {states, still_silent}}, socket) do
+    # what was announced meanwhile is newer
+    active_nodes =
+      states |> Map.take(socket.assigns.silent) |> Map.merge(socket.assigns.active_nodes)
+
+    silent = Enum.filter(socket.assigns.silent, &(&1 in still_silent))
+    ask_silent_later(silent)
+    {:noreply, assign(socket, active_nodes: active_nodes, silent: silent)}
+  end
+
+  def handle_async(:ask_silent, {:exit, _reason}, socket), do: {:noreply, socket}
+
+  @impl true
   def handle_event("toggle-conn-state", _unsigned_params, socket) do
     with %{node_id: node_id} <- socket.assigns.current_node,
          %{node_id: node_id, active: active} <- socket.assigns.active_nodes[node_id] do
@@ -841,14 +871,17 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_event("open_connect_modal", _params, socket) do
-    {:noreply,
-     assign(socket,
-       show_connect_modal: true,
-       connect_error: nil,
-       connecting: nil,
-       connect_ref: nil,
-       connect_input: %{}
-     )}
+    if accepts_nodes?(),
+      do:
+        {:noreply,
+         assign(socket,
+           show_connect_modal: true,
+           connect_error: nil,
+           connecting: nil,
+           connect_ref: nil,
+           connect_input: %{}
+         )},
+      else: {:noreply, refuse(socket)}
   end
 
   @impl true
@@ -866,7 +899,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   @scan_window_ms 3_000
 
   def handle_event("trigger-node-scan", _params, %{assigns: %{scanning: nil}} = socket) do
-    if RecordingLock.may_record?() do
+    if accepts_nodes?() do
       Logger.debug("Triggering node scan...")
       NodeDiscover.scan()
       known = socket.assigns.active_nodes |> Map.keys() |> MapSet.new()
@@ -882,14 +915,23 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   @connect_timeout_ms 20_000
 
   def handle_event("connect-node", params, socket) do
-    if RecordingLock.may_record?(),
+    if accepts_nodes?(),
       do: connect_node_at(params, socket),
       else: {:noreply, refuse(socket)}
   end
 
+  defp accepts_nodes?, do: RecordingLock.may_record?() and Recording.accepts_nodes?()
+
   # the page shows no button for it then, but may not know it yet
-  defp refuse(socket),
-    do: put_timed_flash(socket, :error, RecordingStatus.reason(RecordingLock.status()))
+  defp refuse(socket) do
+    status =
+      case RecordingLock.status() do
+        :recording -> {:waiting, :soon}
+        waiting -> waiting
+      end
+
+    put_timed_flash(socket, :error, RecordingStatus.reason(status))
+  end
 
   defp connect_node_at(params, socket) do
     host = String.trim(params["host"] || "")

@@ -135,19 +135,20 @@ Postgres keeps the lock until the connection ends, separately for each database.
 | | The copy records | The copy waits |
 |---|---|---|
 | **It gets the lock** | goes on | starts recording; if it has seen another copy with the lock, after 25 s |
-| **Another connection has it** | goes on, and stops after 20 s without a break | waits |
+| **Its own lost connection has it** | goes on | |
+| **Another copy has it** | goes on, and stops at most 20 s after it last had it | waits |
 | **No answer** | goes on, as today when the database is away | waits |
 
-- **Why 20 s:** the other connection can be this copy's own, lost in a network failure. Postgres ends such a connection after 15 s. So a copy that is alone never stops because of itself.
-- **Why 25 s:** the previous copy has stopped by then.
+- **Its own lost connection:** after a network failure the lock can still be held by the connection that was lost, until Postgres ends it after 15 s. Each copy has a random id in the name of its connection (`application_name`), which outlives a crash of `RecordingLock`. A copy that does not get the lock looks up the name of the connection that has it. So a copy that is alone never stops because of itself. If the name can't be read, the copy goes on for 20 s, longer than its own connection can last.
+- **Why 20 s and 25 s:** another copy can only get the lock after this one last had it, and starts 25 s later. By then this one has stopped. A copy that was cut off for longer than 20 s stops with the first answer.
 - **A copy asks at once on its first connection after its start.** If that fails, or once it has seen another copy with the lock, it is a waiting copy.
 - **A waiting copy asks only after 10 s on the same connection.** After a restart of the database, the copy that was recording comes first. Postgrex reconnects by itself and quickly, so the query itself has to compare `pg_backend_pid` before it takes the lock. Waiting for an answer to fail would not notice every restart.
 
 A copy whose first query gets the lock starts at once. That is the normal case. A waiting copy starts about 27 s after the other one was stopped or killed, and about 42 s after its host was lost.
 
-`RecordingLock` alone decides whether this copy may record, and keeps the answer and the reason where everybody can read them without asking the process, which may be waiting for the database. It reports changes over PubSub. After a crash of its own it goes on from its last answer: a copy that recorded still counts as recording, and may find the lock held by its own closing connection for a moment.
+`RecordingLock` alone decides whether this copy may record, and keeps the answer and the reason where everybody can read them without asking the process, which may be waiting for the database. It reports changes over PubSub. It also keeps whether the last answer was that this copy has the lock. Only then are sessions archived, chunks swept, and spans of another run closed: a copy that was cut off may find the work of the one that took over. After a crash of its own it goes on from its last answer: a copy that recorded still counts as recording, and may find the lock held by its own closing connection for a moment.
 
-**What a waiting copy does.** It serves its pages with the stored data. The dashboard, and the pulse on every page, say that another copy is recording, that the database can't be reached, or that recording is about to start. Connecting a node, scanning, and forgetting nodes of a distributed system are refused, as it would take every node for disconnected. The finaliser does not sweep: it could join chunks that the other copy is deleting. Jobs already handed to it go on, as they only join stored data. Oban's jobs run in both copies, as Oban is made for that.
+**What a waiting copy does.** It serves its pages with the stored data. The dashboard, and the pulse on every page, say that another copy is recording, that the database can't be reached, or that recording is about to start. Connecting a node, scanning, and forgetting nodes of a distributed system are refused, as it would take every node for disconnected. Connecting and scanning are also refused until the known nodes have been started, as a known node connected by hand before that would lose its session. The finaliser does not sweep: it could join chunks that the other copy is deleting. Jobs already handed to it go on, as they only join stored data. Oban's jobs run in both copies, as Oban is made for that.
 
 **Before recording starts,** `DistributedSystems` reads its records again. It reads them only once today, and would write back what the other copy has changed since. When the service starts, that process is not there yet and reads them by itself.
 
@@ -156,7 +157,8 @@ A copy whose first query gets the lock starts at once. That is the normal case. 
 In tests the lock is off and counts as held. Tests of the lock use their own keys.
 
 *Alternatives:*
-- **Recognising the own lost connection** by its process id in Postgres. It needs a memory that outlives a crash, and fails when an answer is lost or an id is used again.
+- **Recognising the own lost connection** by its process id in Postgres. It fails when an answer is lost or an id is used again.
+- **Only the 20 s, without a name.** A copy that was cut off for minutes would go on for another 20 s next to the one that took over.
 - **`Postgrex.SimpleConnection`,** which reports a lost connection at once. Its queries have no time limit, so an answer that never comes would block it for good.
 - **Checking the lock with every write.** This would make it a strict guarantee, at the cost of every write path. Two copies on one database are a mistake or a short moment during an update, not normal operation.
 - **A row with a heartbeat.** It needs a time after which the row counts as abandoned. After every kill the service would wait for that long.

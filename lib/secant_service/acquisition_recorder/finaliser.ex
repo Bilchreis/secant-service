@@ -21,8 +21,9 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   archived) finds any orphaned cycles with unjoined chunks — for example left
   behind by a service restart during a run — and finalises them as well.
 
-  While another copy of the service records (`SecantService.RecordingLock`)
-  nothing is swept: that copy may be working on the same cycles.
+  While another copy of the service records, or may do so
+  (`SecantService.RecordingLock.confirmed?/0`), nothing is swept: that copy may
+  be working on the same cycles.
 
   A cycle is not orphaned, and the sweep skips it, while
 
@@ -284,7 +285,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   # -- sweeping orphaned cycles --------------------------------------------------
 
   defp do_sweep(state, query_opts) do
-    if RecordingLock.may_record?(), do: sweep_orphans(state, query_opts), else: {[], state}
+    if RecordingLock.confirmed?(), do: sweep_orphans(state, query_opts), else: {[], state}
   end
 
   defp sweep_orphans(state, query_opts) do
@@ -319,11 +320,14 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
          running_uuids,
          now
        ) do
-    cond do
-      polled?(id) -> false
-      MapSet.member?(running_uuids, uuid) -> left_pending?(cycle, now)
-      true -> cycle.session_state != :active
-    end
+    left? =
+      if MapSet.member?(running_uuids, uuid),
+        do: left_pending?(cycle, now),
+        else: cycle.session_state != :active
+
+    # Last: a recorder registers the cycles it takes up before it says that it
+    # has read them all
+    left? and not polled?(id)
   end
 
   defp left_pending?(%{state: :pending, updated_at: %{} = updated_at} = cycle, now) do

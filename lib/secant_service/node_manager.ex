@@ -69,6 +69,7 @@ defmodule SecantService.NodeManager do
   alias SecantService.DescribeMessageTransformer
   alias SecantService.KnownNodes
   alias SecantService.NodeSupervisor
+  alias SecantService.RecordingLock
   alias SecantService.SecNodes
   alias SecantService.SecNodes.SecNode
 
@@ -129,7 +130,8 @@ defmodule SecantService.NodeManager do
 
     schedule_missing_check()
 
-    # `missing`: node_id => {pause, when it may be started again}
+    # `missing`: node_id => %{pause:, due:, started_at:}. `due`: when it may be
+    # started again, nil once it was
     {:ok, %{retry_delay: nil, restarts: %{}, missing: %{}}}
   end
 
@@ -156,7 +158,8 @@ defmodule SecantService.NodeManager do
       send(caller, {:nodes_closed, close_clients(node_ids)})
     end)
 
-    {:noreply, state}
+    # not started again while they are being closed
+    {:noreply, %{state | missing: Map.drop(state.missing, node_ids)}}
   end
 
   def handle_cast(_message, state) do
@@ -302,28 +305,35 @@ defmodule SecantService.NodeManager do
   defp schedule_missing_check, do: Process.send_after(self(), :check_missing, retry_interval())
 
   # A node the client has just lost may come back by itself, so the first pause
-  # passes before it is started here. Nodes that run well again, or that the
+  # passes before it is started here, and one that was started here is started
+  # again only after a longer pause. Nodes that run well again, or that the
   # client was told to stop, are dropped from the list.
   defp start_missing(state) do
     now = System.monotonic_time(:millisecond)
     missing = MapSet.new(KnownNodes.missing())
 
     recent =
-      Map.filter(state.missing, fn {node_id, {_pause, due}} ->
-        node_id in missing or now < due + @stable_after
+      Map.filter(state.missing, fn {node_id, %{started_at: started_at}} ->
+        node_id in missing or (started_at != nil and now < started_at + @stable_after)
       end)
 
     Enum.reduce(missing, %{state | missing: recent}, fn node_id, state ->
       case state.missing[node_id] do
-        {pause, due} when now >= due ->
-          pause = min(pause * 2, @max_retry_interval)
-          start_again(node_id, pause, put_in(state.missing[node_id], {pause, now + pause}))
-
-        {_pause, _due} ->
-          state
-
         nil ->
-          put_in(state.missing[node_id], {retry_interval(), now + retry_interval()})
+          pause = retry_interval()
+          put_in(state.missing[node_id], %{pause: pause, due: now + pause, started_at: nil})
+
+        # gone again since it was started here
+        %{due: nil, pause: pause} ->
+          put_in(state.missing[node_id].due, now + pause)
+
+        %{due: due, pause: pause} when now >= due ->
+          pause = min(pause * 2, @max_retry_interval)
+          started = %{pause: pause, due: nil, started_at: now}
+          start_again(node_id, pause, put_in(state.missing[node_id], started))
+
+        _not_due ->
+          state
       end
     end)
   end
@@ -441,18 +451,23 @@ defmodule SecantService.NodeManager do
   # and the client does not report them as current. The live set is taken
   # after (re)starting services, and this process is the only one that starts
   # them. Records of nodes whose state machine did not answer are left alone
-  # until it does: their current uuid is unknown.
+  # until it does: their current uuid is unknown. And a copy of the service that
+  # was cut off from the database may find the sessions of another one.
   defp close_ended_sessions(live, unreachable) do
     with {:ok, active} <- SecNodes.active_sec_nodes() do
-      active
-      |> Enum.reject(
-        &(MapSet.member?(live, &1.uuid) or
-            MapSet.member?(unreachable, {String.to_charlist(&1.host), &1.port}))
-      )
-      |> Enum.map(&archive/1)
-      |> all_ok()
+      ended =
+        Enum.reject(
+          active,
+          &(MapSet.member?(live, &1.uuid) or MapSet.member?(unreachable, address(&1)))
+        )
+
+      if ended == [] or RecordingLock.confirmed?(),
+        do: ended |> Enum.map(&archive/1) |> all_ok(),
+        else: {:error, :recording_lock_unconfirmed}
     end
   end
+
+  defp address(record), do: {String.to_charlist(record.host), record.port}
 
   defp all_ok(results) do
     Enum.find(results, :ok, &(&1 != :ok))
@@ -535,7 +550,8 @@ defmodule SecantService.NodeManager do
   end
 
   # The client no longer has the node. `uuid` is the session it last reported,
-  # which has no services when they were down just then.
+  # which has no services when they were down just then. Of a node the client had
+  # given up neither may be known, only its address.
   defp drop_node(node_id, uuid \\ nil) do
     running = NodeSupervisor.running_uuid(node_id)
 
@@ -545,7 +561,16 @@ defmodule SecantService.NodeManager do
     end
 
     broadcast({:node_closed, node_id})
-    [running, uuid] |> Enum.uniq() |> Enum.reject(&is_nil/1) |> Enum.each(&archive_record/1)
+
+    case [running, uuid] |> Enum.uniq() |> Enum.reject(&is_nil/1) do
+      [] -> archive_records_at(node_id)
+      uuids -> Enum.each(uuids, &archive_record/1)
+    end
+  end
+
+  defp archive_records_at(node_id) do
+    with {:ok, active} <- SecNodes.active_sec_nodes(),
+         do: active |> Enum.filter(&(address(&1) == node_id)) |> Enum.map(&archive/1) |> all_ok()
   end
 
   # The client stopped the node and has it again. Its old session ends here and

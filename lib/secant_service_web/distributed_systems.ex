@@ -422,7 +422,7 @@ defmodule SecantServiceWeb.DistributedSystems do
   def handle_info(:recording_status, state) do
     if RecordingLock.may_record?(),
       do: {:noreply, state |> forget_records() |> sync()},
-      else: {:noreply, state}
+      else: {:noreply, answer_all(state, {:error, :not_recording})}
   end
 
   def handle_info(:retry_db, state), do: {:noreply, sync(%{state | failed?: false})}

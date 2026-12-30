@@ -141,15 +141,18 @@ defmodule SecantService.RecordingLockTest do
 
   test "a copy goes on when its own lost connection still has the lock", %{key: key} do
     proxy = start_supervised!(DBProxy)
-    lock = start_behind(proxy, :alone, key)
+    # longer than it would go on with the lock at another copy
+    start(:alone, key, connection: to(proxy), idle_timeout: 1_500)
     eventually(fn -> records?(:alone) end)
+    assert RecordingLock.confirmed?(:alone)
 
     DBProxy.set(proxy, :lost)
     # it is refused, by itself
-    eventually(fn -> :sys.get_state(lock).refused_since end)
-    assert watch([:alone], 1_000) == [[:recording]]
+    eventually(fn -> not RecordingLock.confirmed?(:alone) end)
+    assert watch([:alone], 1_200) == [[:recording]]
     # and has it again
-    assert :sys.get_state(lock).refused_since == nil
+    eventually(fn -> RecordingLock.confirmed?(:alone) end, 5_000)
+    assert records?(:alone)
   end
 
   test "a copy that was cut off stops once another one has taken over", %{key: key} do
@@ -163,10 +166,31 @@ defmodule SecantService.RecordingLockTest do
     eventually(fn -> records?(:second) end, 5_000)
     # it does not know, and can't store either
     assert records?(:first)
+    refute RecordingLock.confirmed?(:first)
 
     DBProxy.set(proxy, :open)
+    back = now()
     eventually(fn -> waits?(:first, :other_copy) end, 5_000)
+    # at once, and not only after the time for a short failure
+    assert now() - back < 500
     assert records?(:second)
+  end
+
+  test "a copy that loses the lock for a moment stops before the other starts", %{key: key} do
+    proxy = start_supervised!(DBProxy)
+    start_behind(proxy, :first, key)
+    eventually(fn -> records?(:first) end)
+    start(:second, key)
+    eventually(fn -> waits?(:second, :other_copy) end)
+
+    # the second gets the lock meanwhile
+    DBProxy.set(proxy, :away)
+    eventually(fn -> waits?(:second, :soon) end)
+    DBProxy.set(proxy, :open)
+
+    statuses = watch([:first, :second], 1_500)
+    assert List.last(statuses) == [{:waiting, :other_copy}, :recording]
+    refute [:recording, :recording] in statuses
   end
 
   test "a copy that starts without the database records once it is back", %{key: key} do
@@ -195,8 +219,11 @@ defmodule SecantService.RecordingLockTest do
     start(:second, key)
     eventually(fn -> waits?(:second, :other_copy) end)
 
+    id = :sys.get_state(:first).id
     crash.(:first)
     crash.(:second)
+    # so it knows its own connection
+    assert :sys.get_state(:first).id == id
     assert :sys.get_state(:second).seen_other?
 
     assert [:first, :second] |> watch(300) |> Enum.map(&hd/1) |> Enum.uniq() == [:recording]

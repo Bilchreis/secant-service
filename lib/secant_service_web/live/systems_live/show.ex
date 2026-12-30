@@ -1030,6 +1030,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       when node_id != own,
       do: {:noreply, drop_nav_node(socket, node_id)}
 
+  # it is stopped while it is connected when another copy of the service records
+  def handle_info({:node_closed, node_id}, %{assigns: %{node_id: node_id}} = socket),
+    do: {:noreply, own_state_change(socket, nil)}
+
   def handle_info({:state_change, pubsub_topic, state}, %{assigns: %{node_id: node_id}} = socket)
       when node_id != nil do
     if pubsub_topic == Topics.node_address(node_id) do

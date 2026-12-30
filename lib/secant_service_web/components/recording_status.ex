@@ -28,14 +28,12 @@ defmodule SecantServiceWeb.RecordingStatus do
   end
 
   @doc "Why this copy does not record, as a sentence."
-  @spec reason(RecordingLock.status()) :: String.t()
+  @spec reason({:waiting, RecordingLock.reason()}) :: String.t()
   def reason({:waiting, :other_copy}),
     do: "Another copy of the service is recording into this database."
 
   def reason({:waiting, :database}), do: "Not recording: the database can't be reached."
   def reason({:waiting, :soon}), do: "Recording is about to start."
-  # it changed meanwhile
-  def reason(:recording), do: "Recording has just started."
 
   defp explanation({:waiting, :other_copy}),
     do: "This one takes over by itself when the other has ended."

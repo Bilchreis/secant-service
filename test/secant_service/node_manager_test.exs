@@ -536,6 +536,18 @@ defmodule SecantService.NodeManagerTest do
       writer_idle(state.uuid)
     end
 
+    @tag :capture_log
+    test "no session is archived while another copy may have taken over" do
+      session = known_session()
+      set_recording_status(:recording, confirmed?: false)
+      assert {:error, :incomplete} = NodeManager.sync_nodes!()
+      assert record_state(session.uuid) == :active
+
+      set_recording_status(:recording)
+      assert :ok = NodeManager.sync_nodes!()
+      assert record_state(session.uuid) != :active
+    end
+
     # logs the expected timeout
     @tag :capture_log
     test "the session of a node that does not answer is left alone", %{node_id: node_id} do
@@ -584,6 +596,7 @@ defmodule SecantService.NodeManagerTest do
 
     test "a node the client gives up again and again is started after longer pauses" do
       {node_id, _session} = connect_known()
+      started = System.monotonic_time(:millisecond)
 
       log =
         ExUnit.CaptureLog.capture_log(fn ->
@@ -597,12 +610,26 @@ defmodule SecantService.NodeManagerTest do
 
       pauses = Regex.scan(~r/not again within (\d+) ms/, log, capture: :all_but_first)
       assert pauses == [["200"], ["400"], ["800"]]
+      # 100 ms at first, and then as announced
+      assert System.monotonic_time(:millisecond) - started >= 100 + 200 + 400
     end
 
     @tag :capture_log
     test "a node closed after the client gave it up stays closed" do
       {node_id, session} = connect_known()
       lose_node(node_id)
+      assert_stays_closed(node_id, session)
+    end
+
+    @tag :capture_log
+    test "a given up node that has no services either stays closed" do
+      {node_id, session} = connect_known()
+      lose_node(node_id)
+      NodeSupervisor.stop_node_services(node_id)
+      assert_stays_closed(node_id, session)
+    end
+
+    defp assert_stays_closed(node_id, session) do
       NodeManager.close_nodes([node_id])
 
       assert_receive {:nodes_closed, %{closed: [^node_id]}}, 5_000

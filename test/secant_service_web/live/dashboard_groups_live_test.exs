@@ -176,13 +176,28 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert has_element?(view, "#handshake-error", "InternalError: still starting.")
       assert has_element?(view, "#handshake-error", "asked again until it answers")
 
-      fail_handshake(state, nil)
-      assert has_element?(view, "#handshake-error", "sends no description")
+      # an error without words is none
+      for error <- [%{class: "", text: "."}, nil] do
+        fail_handshake(state, error)
+        assert has_element?(view, "#handshake-error", "sends no description")
+      end
+
       refute has_element?(view, "#handshake-error", "InternalError")
 
       update_node(state)
       refute has_element?(view, "#stale-banner")
       assert on_screen?(view, state)
+    end
+
+    test "is listed once it answers, also when nothing announces it", %{conn: conn} do
+      shown = start("lab")
+      silent = start("other")
+      SecantService.FakeNodeStatem.set_delay(silent.node_id, 400)
+      view = open(conn, shown)
+      refute has_element?(view, button(silent))
+
+      SecantService.FakeNodeStatem.set_delay(silent.node_id, 0)
+      eventually(fn -> has_element?(view, button(silent)) end)
     end
 
     test "says so in the connection steps while it has no data", %{conn: conn} do

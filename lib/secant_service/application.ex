@@ -7,6 +7,9 @@ defmodule SecantService.Application do
 
   @impl true
   def start(_type, _args) do
+    # of an earlier start in the same VM, which has given the lock back
+    SecantService.RecordingLock.forget()
+
     children =
       [
         SecantServiceWeb.Telemetry,

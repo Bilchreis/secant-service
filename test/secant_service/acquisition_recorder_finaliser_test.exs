@@ -177,6 +177,9 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
       })
 
     store_chunks(cycle.id, 4)
+    # or may have taken over
+    SecantService.NodeFixtures.set_recording_status(:recording, confirmed?: false)
+    assert Finaliser.sweep() == []
     SecantService.NodeFixtures.set_recording_status({:waiting, :other_copy})
 
     assert Finaliser.sweep() == []
@@ -391,7 +394,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
   end
 
   test "sweep ignores end-of-cycle pending cycles without chunks or acquisition id" do
-    node = node_with_incremental_controller()
+    node = node_with_incremental_controller() |> archived()
 
     end_of_cycle =
       SecNodes.record_acquisition_cycle!(%{

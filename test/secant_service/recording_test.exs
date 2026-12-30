@@ -322,7 +322,7 @@ defmodule SecantService.RecordingTest do
       eventually(fn -> client_pid(session) == nil end)
       assert state(session) == :active
 
-      RecordingLock.store(:recording, false)
+      set_recording_status(:recording)
       recording()
       eventually(fn -> continued?(session) end)
       assert_received :sessions_read
