@@ -20,7 +20,6 @@ defmodule SecantService.RecordingLockTest do
     timeout: 150,
     idle_timeout: 400,
     settle: 250,
-    give_up_after: 600,
     take_over_after: 800
   ]
 
@@ -141,7 +140,7 @@ defmodule SecantService.RecordingLockTest do
 
   test "a copy goes on when its own lost connection still has the lock", %{key: key} do
     proxy = start_supervised!(DBProxy)
-    # longer than it would go on with the lock at another copy
+    # so it is refused for a while
     start(:alone, key, connection: to(proxy), idle_timeout: 1_500)
     eventually(fn -> records?(:alone) end)
     assert RecordingLock.confirmed?(:alone)
@@ -171,7 +170,7 @@ defmodule SecantService.RecordingLockTest do
     DBProxy.set(proxy, :open)
     back = now()
     eventually(fn -> waits?(:first, :other_copy) end, 5_000)
-    # at once, and not only after the time for a short failure
+    # with the first answer
     assert now() - back < 500
     assert records?(:second)
   end

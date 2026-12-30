@@ -882,6 +882,8 @@ defmodule SecantServiceWeb.DistributedSystems do
     connected = Enum.filter(nodes, &connected?(state, &1))
 
     cond do
+      # it has changed since they asked
+      not RecordingLock.may_record?() -> {:error, :not_recording}
       nodes == [] or (name != :all and name not in nodes) -> {:error, :unknown}
       name == :all and length(connected) > 1 -> {:error, :connected}
       name in connected -> {:error, :connected}

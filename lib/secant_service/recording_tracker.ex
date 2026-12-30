@@ -573,10 +573,11 @@ defmodule SecantService.RecordingTracker do
         alive? = now_ms(state) - alive < @adopt_within
         current? = state.span != nil and state.span.id == row.id
 
-        case {alive?, this_run?(other.id)} do
-          {true, true} when current? -> carry_on(state, row, other)
-          {true, false} -> hold(state)
-          _ -> close_first(state, other, alive)
+        cond do
+          this_run?(other.id) and alive? and current? -> carry_on(state, row, other)
+          this_run?(other.id) -> close_first(state, other, alive)
+          alive? or not RecordingLock.confirmed?() -> hold(state)
+          true -> close_first(state, other, alive)
         end
 
       _ ->

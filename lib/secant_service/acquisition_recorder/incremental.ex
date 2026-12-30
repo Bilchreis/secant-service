@@ -302,7 +302,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp read_missed_status(%{statuses_missed?: true, status: nil} = state) do
     state = %{state | statuses_missed?: false}
 
-    case Common.current_statuses(state.node_id, [state.controller]) do
+    case Common.current_statuses(state, [state.controller]) do
       statuses when map_size(statuses) == 0 ->
         state
 

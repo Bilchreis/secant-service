@@ -6,9 +6,7 @@ defmodule SecantService.RecordingLock do
   @timeout 5_000
   # Postgres ends the connection of a copy that is not heard of any more
   @idle_timeout 15_000
-  # a copy that lost the lock stops this long after it last had it
-  @give_up_after 20_000
-  # the copy that had the lock has given up by then
+  # the copy that had the lock has noticed and has stopped by then
   @take_over_after 25_000
   # how long a waiting copy leaves the lock to the copy that recorded, once the
   # database is back
@@ -29,18 +27,16 @@ defmodule SecantService.RecordingLock do
   |---|---|---|
   | **It gets the lock** | goes on | starts recording; if it has seen another copy with the lock, after #{div(@take_over_after, 1000)} s |
   | **Its own lost connection has it** | goes on | |
-  | **Another copy has it** | goes on, and stops at most #{div(@give_up_after, 1000)} s after it last had it | waits |
+  | **Another copy has it** | stops | waits |
   | **No answer** | goes on | waits |
 
   A copy that lost its connection in a network failure may find the lock held by
   that connection, until Postgres ends it. So each copy has an id, which is part
   of the name its connection has in Postgres, and a copy that is alone never
-  stops because of itself. If Postgres does not say whose connection it is, the
-  copy stops after #{div(@give_up_after, 1000)} s without the lock.
+  stops because of itself.
 
-  Another copy can only have taken the lock after this one last had it. So when
-  it starts to record, this one has stopped; and one that was cut off for longer
-  stops with the first answer.
+  Another copy never gives the lock back, so there is nothing to wait for. If it
+  was waiting before, it starts so late that this one has stopped by then.
 
   A copy asks at once on its first connection. If that fails, or once another
   copy had the lock, it asks only after #{div(@settle, 1000)} s on the same
@@ -99,8 +95,8 @@ defmodule SecantService.RecordingLock do
 
   @doc """
   Options, for tests: `:name`, `:key`, `:connection` (options for Postgrex) and
-  the times `:interval`, `:timeout`, `:idle_timeout`, `:give_up_after`,
-  `:take_over_after` and `:settle`.
+  the times `:interval`, `:timeout`, `:idle_timeout`, `:take_over_after` and
+  `:settle`.
   """
   def start_link(opts \\ []) do
     GenServer.start_link(__MODULE__, opts, name: Keyword.get(opts, :name, __MODULE__))
@@ -177,7 +173,6 @@ defmodule SecantService.RecordingLock do
         key: Keyword.get(opts, :key, @key),
         interval: Keyword.get(opts, :interval, @interval),
         timeout: Keyword.get(opts, :timeout, @timeout),
-        give_up_after: Keyword.get(opts, :give_up_after, @give_up_after),
         take_over_after: Keyword.get(opts, :take_over_after, @take_over_after),
         settle: Keyword.get(opts, :settle, @settle),
         id: known.id,
@@ -188,10 +183,6 @@ defmodule SecantService.RecordingLock do
         first?: stored == nil,
         # the connection that answered last, and since when it is that one
         backend: nil,
-        # while we record: when we last had the lock, and since when somebody
-        # unknown has it
-        held_at: now(),
-        refused_since: nil,
         # while we wait: since when we have the lock
         granted_since: nil
       }
@@ -270,35 +261,24 @@ defmodule SecantService.RecordingLock do
   defp holder(%{id: id} = state) do
     case Postgrex.query(state.connection, @holder, [state.key], timeout: state.timeout) do
       {:ok, %{rows: [[@application <> ^id]]}} -> :own
-      {:ok, %{rows: [[@application <> _id]]}} -> :other_copy
-      # released just now, not ours to see, or no answer
+      {:ok, %{rows: [[_other]]}} -> :other_copy
+      # released just now, or no answer
       _ -> :unknown
     end
   end
 
   # What an answer means: `{connection, got it?}`, with nil if the lock was not
-  # asked for, or `:no_answer`. `asked_at` is before the answer, so a time taken
-  # from it is never too late. See the table above.
-  defp judge(%{status: :recording} = state, {_backend, true}, asked_at),
-    do: %{state | confirmed?: true, held_at: asked_at, refused_since: nil}
+  # asked for, or `:no_answer`. See the table above.
+  defp judge(%{status: :recording} = state, {_backend, true}, _asked_at),
+    do: %{state | confirmed?: true}
 
   defp judge(%{status: :recording} = state, :no_answer, _asked_at),
-    do: %{state | confirmed?: false, refused_since: nil}
+    do: %{state | confirmed?: false}
 
-  defp judge(%{status: :recording} = state, {_backend, false}, asked_at) do
-    state = %{state | confirmed?: false}
-
-    case holder(state) do
-      :own ->
-        %{state | refused_since: nil}
-
-      :other_copy ->
-        stop_after(state, state.held_at)
-
-      :unknown ->
-        since = state.refused_since || asked_at
-        stop_after(%{state | refused_since: since}, since)
-    end
+  defp judge(%{status: :recording} = state, {_backend, false}, _asked_at) do
+    if holder(state) == :other_copy,
+      do: wait(state, :other_copy),
+      else: %{state | confirmed?: false}
   end
 
   defp judge(state, :no_answer, _asked_at),
@@ -314,13 +294,6 @@ defmodule SecantService.RecordingLock do
     end
   end
 
-  # one more question would come too late
-  defp stop_after(state, since) do
-    if now() + state.interval - since > state.give_up_after,
-      do: wait(%{state | refused_since: nil}, :other_copy),
-      else: state
-  end
-
   defp backend({pid, since}, pid, _now), do: {pid, since}
   defp backend(_previous, pid, now), do: {pid, now}
 
@@ -332,7 +305,6 @@ defmodule SecantService.RecordingLock do
         state
         | status: :recording,
           confirmed?: true,
-          held_at: asked_at,
           seen_other?: false,
           granted_since: nil
       },

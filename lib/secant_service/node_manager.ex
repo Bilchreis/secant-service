@@ -211,9 +211,16 @@ defmodule SecantService.NodeManager do
 
     # The message is a snapshot; when it is processed the node may already have
     # moved on to yet another description, so act on the current state. When
-    # the state machine does not answer, the retry sync picks the change up:
-    # restarting from the snapshot could end the session that is live.
-    {:noreply, attempt(fn -> sync_node(node_state.node_id) end, state)}
+    # the state machine does not answer, it is asked again: restarting from the
+    # snapshot could end the session that is live, and a sync leaves a node that
+    # does not answer alone as long as it has services.
+    {:noreply, change_description(state, node_state.node_id, retry_interval())}
+  end
+
+  def handle_info({:retry_description, node_id, delay}, state) do
+    if client_node?(node_id),
+      do: {:noreply, change_description(state, node_id, delay)},
+      else: {:noreply, state}
   end
 
   # The services of a node went down. Stopped on purpose they are either
@@ -290,6 +297,18 @@ defmodule SecantService.NodeManager do
     end
   end
 
+  defp change_description(state, node_id, delay) do
+    case guarded(fn -> sync_node(node_id) end) do
+      {:error, :unreachable} ->
+        next = min(delay * 2, @max_retry_interval)
+        Process.send_after(self(), {:retry_description, node_id, next}, delay)
+        state
+
+      result ->
+        maybe_retry(result, state)
+    end
+  end
+
   defp restart_later(state, node_id) do
     {delay, state} = next_restart_delay(state, node_id)
 
@@ -313,8 +332,12 @@ defmodule SecantService.NodeManager do
     missing = MapSet.new(KnownNodes.missing())
 
     recent =
-      Map.filter(state.missing, fn {node_id, %{started_at: started_at}} ->
+      state.missing
+      |> Map.filter(fn {node_id, %{started_at: started_at}} ->
         node_id in missing or (started_at != nil and now < started_at + @stable_after)
+      end)
+      |> Map.new(fn {node_id, entry} ->
+        {node_id, if(node_id in missing, do: entry, else: %{entry | due: nil})}
       end)
 
     Enum.reduce(missing, %{state | missing: recent}, fn node_id, state ->
@@ -451,19 +474,13 @@ defmodule SecantService.NodeManager do
   # and the client does not report them as current. The live set is taken
   # after (re)starting services, and this process is the only one that starts
   # them. Records of nodes whose state machine did not answer are left alone
-  # until it does: their current uuid is unknown. And a copy of the service that
-  # was cut off from the database may find the sessions of another one.
+  # until it does: their current uuid is unknown.
   defp close_ended_sessions(live, unreachable) do
     with {:ok, active} <- SecNodes.active_sec_nodes() do
-      ended =
-        Enum.reject(
-          active,
-          &(MapSet.member?(live, &1.uuid) or MapSet.member?(unreachable, address(&1)))
-        )
-
-      if ended == [] or RecordingLock.confirmed?(),
-        do: ended |> Enum.map(&archive/1) |> all_ok(),
-        else: {:error, :recording_lock_unconfirmed}
+      active
+      |> Enum.reject(&(MapSet.member?(live, &1.uuid) or MapSet.member?(unreachable, address(&1))))
+      |> Enum.map(&archive/1)
+      |> all_ok()
     end
   end
 
@@ -490,7 +507,7 @@ defmodule SecantService.NodeManager do
         :ok
 
       old_uuid ->
-        with {:ok, node_db} <- ensure_record(node_state) do
+        with :ok <- lock_confirmed(), {:ok, node_db} <- ensure_record(node_state) do
           if NodeSupervisor.services_running?(node_id) do
             Logger.info(
               "Node #{inspect(node_id)} changed uuid #{inspect(old_uuid)} -> #{uuid}, restarting services"
@@ -505,6 +522,12 @@ defmodule SecantService.NodeManager do
         end
     end
   end
+
+  # Required before a session is started or changes its state: when this copy of
+  # the service was cut off from the database, another one may have taken over,
+  # and the sessions are its. The failure leads to another try.
+  defp lock_confirmed,
+    do: if(RecordingLock.confirmed?(), do: :ok, else: {:error, :recording_lock_unconfirmed})
 
   defp ensure_record(node_state) do
     case SecNodes.get_sec_node(node_state.uuid) do
@@ -564,7 +587,7 @@ defmodule SecantService.NodeManager do
 
     case [running, uuid] |> Enum.uniq() |> Enum.reject(&is_nil/1) do
       [] -> archive_records_at(node_id)
-      uuids -> Enum.each(uuids, &archive_record/1)
+      uuids -> uuids |> Enum.map(&archive_record/1) |> all_ok()
     end
   end
 
@@ -646,20 +669,18 @@ defmodule SecantService.NodeManager do
   end
 
   defp archive_record(uuid) do
-    with {:ok, %SecNode{state: :active} = node} <- SecNodes.get_sec_node_state(uuid) do
-      archive(node)
+    case SecNodes.get_sec_node_state(uuid) do
+      {:ok, %SecNode{state: :active} = node} -> archive(node)
+      _ended_or_unknown -> :ok
     end
-
-    :ok
   end
 
   defp archive(node) do
-    case SecNodes.archive_sec_node(node) do
-      {:ok, _} ->
-        Logger.info("NodeManager: archived node record #{node.uuid}")
-        Finaliser.sweep_session(node.uuid)
-        :ok
-
+    with :ok <- lock_confirmed(), {:ok, _} <- SecNodes.archive_sec_node(node) do
+      Logger.info("NodeManager: archived node record #{node.uuid}")
+      Finaliser.sweep_session(node.uuid)
+      :ok
+    else
       {:error, error} ->
         Logger.warning("NodeManager: failed to archive node #{node.uuid}: #{inspect(error)}")
         {:error, error}
@@ -673,10 +694,9 @@ defmodule SecantService.NodeManager do
       "NodeManager: session #{node_db.uuid} is #{node_db.state} but still live, reactivating"
     )
 
-    case SecNodes.reactivate_sec_node(node_db) do
-      {:ok, _} ->
-        :ok
-
+    with :ok <- lock_confirmed(), {:ok, _} <- SecNodes.reactivate_sec_node(node_db) do
+      :ok
+    else
       {:error, error} ->
         Logger.warning("NodeManager: failed to reactivate #{node_db.uuid}: #{inspect(error)}")
         {:error, error}

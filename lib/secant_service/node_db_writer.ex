@@ -9,6 +9,8 @@ defmodule SecantService.NodeDBWriter do
   @max_retry_delay 30_000
   # what terminate/2 may take; the child's shutdown is a little longer
   @stop_budget 25_000
+  # after the client did not say which session a node is in
+  @ask_client_again 1_000
 
   @moduledoc """
   Records what a node sends: every value update becomes a `Reading`, written
@@ -151,7 +153,12 @@ defmodule SecantService.NodeDBWriter do
   # The description may have changed before the subscription: known before any
   # value is handled
   @impl true
-  def handle_continue(:check_session, state), do: {:noreply, read_session(state)}
+  def handle_continue(:check_session, state) do
+    case ClientNode.snapshot(state.node_id) do
+      {:ok, _pid, node} -> {:noreply, check_session(state, node)}
+      :error -> {:noreply, state}
+    end
+  end
 
   @impl true
   def handle_call({:pending, ids}, _from, state) do
@@ -223,25 +230,30 @@ defmodule SecantService.NodeDBWriter do
   def handle_info(:write_initial_values, %{other_session?: true} = state), do: {:noreply, state}
 
   def handle_info(:write_initial_values, state) do
-    case SecantService.NodeValues.get_values(state.node_id) do
-      {:ok, values} ->
-        # they can be those of a new description already
-        state = read_session(state)
-        parameters = if state.other_session?, do: [], else: state.parameters
+    with {:ok, values} <- SecantService.NodeValues.get_values(state.node_id),
+         # asked after they were read: they can be those of a new description
+         {:ok, _pid, node} <- ClientNode.snapshot(state.node_id) do
+      state = check_session(state, node)
+      parameters = if state.other_session?, do: [], else: state.parameters
 
-        state =
-          Enum.reduce(parameters, state, fn {{module, param}, _}, state ->
-            case get_in(values, [module, param]) do
-              %{data_report: [value, qualifiers]} ->
-                add(state, module, param, value, qualifiers, :initial)
+      state =
+        Enum.reduce(parameters, state, fn {{module, param}, _}, state ->
+          case get_in(values, [module, param]) do
+            %{data_report: [value, qualifiers]} ->
+              add(state, module, param, value, qualifiers, :initial)
 
-              _ ->
-                state
-            end
-          end)
+            _ ->
+              state
+          end
+        end)
 
-        Logger.debug("Writing the initial values for #{state.equipment_id}")
-        {:noreply, flush(state)}
+      Logger.debug("Writing the initial values for #{state.equipment_id}")
+      {:noreply, flush(state)}
+    else
+      # the node is in a handshake: whose values they are is not known yet
+      :error ->
+        Process.send_after(self(), :write_initial_values, @ask_client_again)
+        {:noreply, state}
 
       {:error, reason} ->
         Logger.warning(
@@ -344,13 +356,6 @@ defmodule SecantService.NodeDBWriter do
     do: %{progress | settled: progress.settled + count, rejected: progress.rejected ++ rejected}
 
   defp remaining(deadline), do: max(deadline - System.monotonic_time(:millisecond), 0)
-
-  defp read_session(state) do
-    case ClientNode.snapshot(state.node_id) do
-      {:ok, _pid, node} -> check_session(state, node)
-      :error -> state
-    end
-  end
 
   defp check_session(state, node),
     do: %{state | other_session?: ClientNode.other_session?(node, state.uuid)}

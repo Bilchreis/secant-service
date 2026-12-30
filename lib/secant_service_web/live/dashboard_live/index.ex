@@ -84,6 +84,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
 
     {active_nodes, silent} = Model.node_states()
+    active_nodes = Enum.reduce(silent, active_nodes, &Map.put(&2, &1, Model.silent_node(&1)))
     model = %Model{active_nodes: active_nodes}
     if connected?(socket), do: ask_silent_later(silent)
 
@@ -100,7 +101,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> sync_acquisition_subscription()
       |> assign_systems()
       |> assign(:recording_status, RecordingLock.status())
-      # nodes in a handshake: they are listed once they say what they are
+      # nodes in a handshake, which have not said what they are
       |> assign(:silent, silent)
       |> assign(:show_connect_modal, false)
       |> assign(:hidden_groups, MapSet.new())
@@ -761,7 +762,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_async(:ask_silent, {:ok, {states, still_silent}}, socket) do
     # what was announced meanwhile is newer
     active_nodes =
-      states |> Map.take(socket.assigns.silent) |> Map.merge(socket.assigns.active_nodes)
+      Map.new(socket.assigns.active_nodes, fn {id, node} ->
+        {id, if(node == Model.silent_node(id), do: Map.get(states, id, node), else: node)}
+      end)
 
     silent = Enum.filter(socket.assigns.silent, &(&1 in still_silent))
     ask_silent_later(silent)

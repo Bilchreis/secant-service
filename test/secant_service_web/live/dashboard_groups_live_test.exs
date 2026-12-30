@@ -189,15 +189,18 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert on_screen?(view, state)
     end
 
-    test "is listed once it answers, also when nothing announces it", %{conn: conn} do
-      shown = start("lab")
-      silent = start("other")
-      SecantService.FakeNodeStatem.set_delay(silent.node_id, 400)
-      view = open(conn, shown)
-      refute has_element?(view, button(silent))
+    test "is shown with its data while it is asked, and its state once it answers",
+         %{conn: conn} do
+      state = start("lab")
+      # published before the page is opened, and not again
+      fail_handshake(state, %{class: "InternalError", text: "still starting"})
+      SecantService.FakeNodeStatem.set_delay(state.node_id, 400)
+      view = open(conn)
+      assert on_screen?(view, state)
+      refute has_element?(view, "#handshake-error")
 
-      SecantService.FakeNodeStatem.set_delay(silent.node_id, 0)
-      eventually(fn -> has_element?(view, button(silent)) end)
+      SecantService.FakeNodeStatem.set_delay(state.node_id, 0)
+      eventually(fn -> has_element?(view, "#handshake-error", "still starting") end)
     end
 
     test "says so in the connection steps while it has no data", %{conn: conn} do
