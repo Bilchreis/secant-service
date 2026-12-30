@@ -27,11 +27,11 @@ These work with the current client.
 
 ## 3. One copy records
 
-- [ ] 3.1 Add `RecordingLock` with its connection and the rules and times of design.md, decision 7; verify with tests with two of them on the test database and shortened times: a copy that is alone may record without a wait, only one may record, the other may after the first has ended, neither changes while the database can't be reached or does not answer, a copy goes on when its own lost connection still has the lock, and the first keeps the lock when the connections of both are ended
-- [ ] 3.2 Start and stop the group by the lock, and the client's nodes with it; verify with tests that a waiting copy starts no node and archives no session, that it reads the active sessions only when it may record, that the copy that has to stop stores its buffered readings and forgets its nodes, and that a crash of `RecordingLock` does not interrupt recording
-- [ ] 3.3 Let the finaliser sweep only while this copy records; verify with a test that a waiting copy leaves an unfinished cycle of an archived session alone
-- [ ] 3.4 Read the records of `DistributedSystems` again before the group starts, and refuse to forget while waiting, with the reason; verify with a test that a node remembered by another copy meanwhile is kept
-- [ ] 3.5 Say on the dashboard and in the pulse why a copy does not record, and refuse connecting and scanning, also when the event is sent by hand; verify with LiveView tests for the reasons, and for open pages, also the one of a recorded session, on which recording starts and stops
+- [x] 3.1 Add `RecordingLock` with its connection and the rules and times of design.md, decision 7; verify with tests with two of them on the test database and shortened times: a copy that is alone may record without a wait, only one may record, the other may after the first has ended, neither changes while the database can't be reached or does not answer, a copy goes on when its own lost connection still has the lock, and the first keeps the lock when the connections of both are ended
+- [x] 3.2 Start and stop the group by the lock, and the client's nodes with it; verify with tests that a waiting copy starts no node and archives no session, that it reads the active sessions only when it may record, that the copy that has to stop stores its buffered readings and forgets its nodes, and that a crash of `RecordingLock` does not interrupt recording
+- [x] 3.3 Let the finaliser sweep only while this copy records; verify with a test that a waiting copy leaves an unfinished cycle of an archived session alone
+- [x] 3.4 Read the records of `DistributedSystems` again before the group starts, and refuse to forget while waiting, with the reason; verify with a test that a node remembered by another copy meanwhile is kept
+- [x] 3.5 Say on the dashboard and in the pulse why a copy does not record, and refuse connecting and scanning, also when the event is sent by hand; verify with LiveView tests for the reasons, and for open pages, also the one of a recorded session, on which recording starts and stops
 
 ## 4. Stopping
 

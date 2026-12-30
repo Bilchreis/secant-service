@@ -21,6 +21,9 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   archived) finds any orphaned cycles with unjoined chunks — for example left
   behind by a service restart during a run — and finalises them as well.
 
+  While another copy of the service records (`SecantService.RecordingLock`)
+  nothing is swept: that copy may be working on the same cycles.
+
   A cycle is not orphaned, and the sweep skips it, while
 
     * a recorder polls it (registered in `Registry.AcquisitionPolling`);
@@ -38,6 +41,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.Common
   alias SecantService.NodeSupervisor
+  alias SecantService.RecordingLock
   alias SecantService.SecNodes
 
   # -- client API ----------------------------------------------------------------
@@ -280,6 +284,10 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   # -- sweeping orphaned cycles --------------------------------------------------
 
   defp do_sweep(state, query_opts) do
+    if RecordingLock.may_record?(), do: sweep_orphans(state, query_opts), else: {[], state}
+  end
+
+  defp sweep_orphans(state, query_opts) do
     case SecNodes.cycles_needing_finalisation(query_opts) do
       {:ok, candidates} ->
         now = DateTime.utc_now()

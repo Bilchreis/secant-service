@@ -13,6 +13,21 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
     assert has_element?(view, ~s(#nexus-export[href="/export/node/#{node.uuid}"][download]))
   end
 
+  test "stays open when the node is closed" do
+    node = generate(sec_node(equipment_id: "closed"))
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+
+    for message <- [{:node_services_stopped, node.node_id}, {:node_closed, node.node_id}],
+        do:
+          Phoenix.PubSub.broadcast(
+            SecantService.PubSub,
+            SecantService.Topics.node_services(),
+            message
+          )
+
+    assert has_element?(view, "#nexus-export")
+  end
+
   test "without a module in the address, the first module with a value to plot is shown" do
     node = generate(sec_node(equipment_id: "default module"))
 

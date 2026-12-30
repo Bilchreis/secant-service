@@ -12,7 +12,9 @@ defmodule SecantServiceWeb.PulseLive do
   alias SecantService.Model
   alias SecantService.NodeGroups
   alias SecantService.NodeSupervisor
+  alias SecantService.RecordingLock
   alias SecantService.Topics
+  alias SecantServiceWeb.RecordingStatus
 
   @refresh_after_ms Application.compile_env(:secant_service, :pulse_refresh_after, 300)
   @ask_again_after_ms Application.compile_env(:secant_service, :pulse_ask_again_after, 1_000)
@@ -25,6 +27,7 @@ defmodule SecantServiceWeb.PulseLive do
           do: Phoenix.PubSub.subscribe(:secant_client_pubsub, topic)
 
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.recording_status())
     end
 
     # nodes that do not answer hold up nothing but this
@@ -45,7 +48,13 @@ defmodule SecantServiceWeb.PulseLive do
     # nothing announces that it answers again
     refresh = if silent != [], do: refresh_in(@ask_again_after_ms)
 
-    {:noreply, assign(socket, pulse: pulse(Map.values(states)), known: states, refresh: refresh)}
+    pulse =
+      case RecordingLock.status() do
+        :recording -> pulse(Map.values(states))
+        waiting -> waiting(waiting)
+      end
+
+    {:noreply, assign(socket, pulse: pulse, known: states, refresh: refresh)}
   end
 
   # any other message says that something changed
@@ -125,6 +134,11 @@ defmodule SecantServiceWeb.PulseLive do
     end
   end
 
+  # this copy of the service does not record, and so has no nodes
+  defp waiting(status) do
+    %{level: :waiting, title: "Not recording", text: RecordingStatus.short(status), nodes: []}
+  end
+
   defp recording?(node), do: node.state == :initialized and node.active != false
 
   @impl true
@@ -179,7 +193,7 @@ defmodule SecantServiceWeb.PulseLive do
 
   defp dot(:steady), do: "bg-[#3ecf8e] text-[#3ecf8e] sc-beat"
   defp dot(:away), do: "bg-[#ff7a88]"
-  defp dot(level) when level in [:paused, :joining], do: "bg-[#f3c04b]"
+  defp dot(level) when level in [:paused, :joining, :waiting], do: "bg-[#f3c04b]"
   defp dot(_none), do: "bg-spine-muted"
 
   defp word(:away), do: "offline"

@@ -8,7 +8,9 @@ defmodule SecantService.RecordingTest do
 
   import ExUnit.CaptureLog
   import SecantService.Generators
-  import SecantService.NodeFixtures, only: [eventually: 1, raw_description: 2]
+
+  import SecantService.NodeFixtures,
+    only: [eventually: 1, raw_description: 2, send_value_update: 4, set_recording_status: 1]
 
   alias Ecto.Adapters.SQL.Sandbox
   alias SecantClient.NodeDiscover
@@ -18,6 +20,7 @@ defmodule SecantService.RecordingTest do
   alias SecantService.NodeSupervisor
   alias SecantService.Recording
   alias SecantService.RecordingControl
+  alias SecantService.RecordingLock
   alias SecantService.Repo
   alias SecantService.SecNodes
 
@@ -279,6 +282,105 @@ defmodule SecantService.RecordingTest do
       Registry.unregister(SecantClient.Registry.NodeStatem, node_id(late))
       eventually(fn -> continued?(late) and continued?(ctx.session) end)
       assert state(late) == :active
+    end
+  end
+
+  describe "beside another copy of the service" do
+    # how often the active sessions are read
+    defp count_reads do
+      test = self()
+      id = make_ref()
+
+      :telemetry.attach(
+        id,
+        [:secant_service, :repo, :query],
+        fn _event, _measured, %{query: query}, _config ->
+          if query =~ "describe_message_raw", do: send(test, :sessions_read)
+        end,
+        nil
+      )
+
+      on_exit(fn -> :telemetry.detach(id) end)
+    end
+
+    test "a copy that waits starts no node, reads and ends no session, and then takes over" do
+      session = session()
+      count_reads()
+      set_recording_status({:waiting, :other_copy})
+      restart_runtime()
+
+      control = Process.whereis(RecordingControl)
+      for _ <- 1..3, do: send(control, :compare)
+      assert %{status: :waiting} = :sys.get_state(control)
+      refute_received :sessions_read
+      assert Process.whereis(Recording) == nil
+      assert SecantClient.NodeSupervisor.remembered() == []
+
+      # connected by a page that did not know it yet
+      {:ok, _} = SecantClient.NodeSupervisor.start_child(%{host: @host, port: session.port})
+      eventually(fn -> SecantClient.NodeSupervisor.remembered() == [] end)
+      eventually(fn -> client_pid(session) == nil end)
+      assert state(session) == :active
+
+      RecordingLock.store(:recording, false)
+      recording()
+      eventually(fn -> continued?(session) end)
+      assert_received :sessions_read
+      assert state(session) == :active
+    end
+
+    test "a copy that has to stop stores what it has and leaves the sessions active" do
+      session = session()
+      module = generate(sec_module(sec_node_id: session.uuid, name: "temp"))
+      parameter = generate(parameter(module_id: module.id, name: "value"))
+
+      restart_runtime()
+      recording()
+      eventually(fn -> continued?(session) end)
+      idle()
+
+      Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
+      now = System.os_time(:second)
+      for i <- 1..5, do: send_value_update(node_id(session), "temp", "value", [i, %{t: now + i}])
+      set_recording_status({:waiting, :other_copy})
+
+      node_id = node_id(session)
+      assert_receive {:node_services_stopped, ^node_id}, 5_000
+      assert_receive {:node_closed, ^node_id}, 5_000
+      eventually(fn -> :sys.get_state(RecordingControl).status == :waiting end)
+
+      values = parameter.id |> SecNodes.readings!() |> Enum.map(& &1.value_float)
+      assert Enum.sort(values) == [1.0, 2.0, 3.0, 4.0, 5.0]
+      assert Process.whereis(Recording) == nil
+      assert SecantClient.NodeSupervisor.remembered() == []
+      assert client_pid(session) == nil
+      assert state(session) == :active
+    end
+
+    test "a crash of the lock does not interrupt recording" do
+      Application.put_env(:secant_service, :recording_lock, true)
+
+      on_exit(fn ->
+        Application.put_env(:secant_service, :recording_lock, false)
+        RecordingLock.forget()
+      end)
+
+      session = session()
+      restart_runtime()
+      assert Process.whereis(Recording) == nil
+
+      start_supervised!({RecordingLock, key: System.unique_integer([:positive]), interval: 50})
+      group = recording()
+      eventually(fn -> continued?(session) end)
+      idle()
+
+      lock = Process.whereis(RecordingLock)
+      Process.exit(lock, :kill)
+      eventually(fn -> Process.whereis(RecordingLock) not in [nil, lock] end)
+      :sys.get_state(RecordingLock)
+      :sys.get_state(RecordingControl)
+      assert Process.whereis(Recording) == group
+      assert continued?(session)
     end
   end
 

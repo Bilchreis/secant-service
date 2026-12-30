@@ -9,6 +9,8 @@ config :secant_client, start_node_discover: false
 
 config :secant_service,
   start_node_manager: false,
+  # tests run side by side on a database, and each would wait for the other
+  recording_lock: false,
   node_state_timeout: 200,
   node_retry_interval: 100,
   recording_control_interval: 50

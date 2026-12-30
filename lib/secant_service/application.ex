@@ -13,6 +13,9 @@ defmodule SecantService.Application do
         SecantService.Repo,
         {DNSCluster, query: Application.get_env(:secant_service, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: SecantService.PubSub},
+        # whether this copy may record. Before all that stores, so on a stop
+        # another copy can only take over once everything is stored
+        SecantService.RecordingLock,
         {Finch, name: SecantService.Finch},
         # the NodeDBWriters' writes, finaliser joins, and loads of the system definitions directory
         {Task.Supervisor, name: SecantService.TaskSupervisor},

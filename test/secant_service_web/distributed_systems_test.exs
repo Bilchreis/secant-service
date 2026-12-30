@@ -442,6 +442,40 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
       assert DistributedSystems.list() == []
     end
 
+    test "is refused while another copy of the service records", ctx do
+      stop(ctx.b)
+      contributed_by([ctx.a])
+      set_recording_status({:waiting, :other_copy})
+
+      for forget <- [
+            fn -> DistributedSystems.forget("magnet") end,
+            fn -> DistributedSystems.forget_node("magnet", name(ctx.b)) end
+          ],
+          do: assert(forget.() == {:error, :not_recording})
+
+      assert magnet().missing == [name(ctx.b)]
+    end
+
+    test "what another copy changed while it recorded is read before this one goes on", ctx do
+      stop(ctx.a)
+      stop(ctx.b)
+      stored()
+      set_recording_status({:waiting, :other_copy})
+
+      # the other copy
+      {:ok, %{"magnet" => known}, _} = SecantService.DistributedSystems.load()
+      node = %{address: "10.0.0.1:1", roles: ["magnet.Y"]}
+      nodes = known.nodes |> Map.delete(name(ctx.b)) |> Map.put("eq-other", node)
+      :ok = SecantService.DistributedSystems.remember("magnet", %{known | nodes: nodes})
+
+      set_recording_status(:recording)
+      both = Enum.sort([name(ctx.a), "eq-other"])
+      eventually(fn -> magnet() && magnet().missing == both end)
+      stored()
+      {:ok, %{"magnet" => known}, _} = SecantService.DistributedSystems.load()
+      assert known.nodes |> Map.keys() |> Enum.sort() == both
+    end
+
     @tag :capture_log
     test "fails when it cannot be stored, and then forgets nothing", ctx do
       stop(ctx.b)

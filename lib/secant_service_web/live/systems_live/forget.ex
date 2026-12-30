@@ -35,6 +35,7 @@ defmodule SecantServiceWeb.SystemsLive.Forget do
     reason =
       case result do
         {:ok, {:error, :connected}} -> "it is connected"
+        {:ok, {:error, :not_recording}} -> "this copy of the service does not record"
         {:ok, {:error, :unknown}} -> "it is not known any more"
         _ -> "the database does not answer. Try again later"
       end

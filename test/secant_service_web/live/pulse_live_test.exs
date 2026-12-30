@@ -79,6 +79,24 @@ defmodule SecantServiceWeb.PulseLiveTest do
     end)
   end
 
+  test "says why this copy of the service does not record, and when it does", %{conn: conn} do
+    {:ok, view, _html} = live_isolated(conn, PulseLive)
+
+    for {reason, text} <- [
+          other_copy: "Another copy records",
+          database: "Database away",
+          soon: "Starting"
+        ] do
+      set_recording_status({:waiting, reason})
+      waiting = "#pulse[data-level=waiting] [role=status]"
+      eventually(fn -> has_element?(view, waiting, text) end)
+      assert has_element?(view, waiting, "Not recording")
+    end
+
+    set_recording_status(:recording)
+    eventually(fn -> has_element?(view, "#pulse[data-level=none]") end)
+  end
+
   test "is not steady while a connected node is not recorded", %{conn: conn} do
     node_id = unique_node_id()
     connect_node(node_id, raw_description("eq-pulse", %{"temp" => ["value"]}))

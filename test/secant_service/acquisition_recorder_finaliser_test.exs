@@ -163,6 +163,33 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert_receive {:acquisition_cycle, ^uuid, ^cycle_id}
   end
 
+  test "nothing is swept while another copy of the service records" do
+    node = node_with_incremental_controller() |> archived()
+
+    cycle =
+      SecNodes.record_acquisition_cycle!(%{
+        id: Ecto.UUID.generate(),
+        sec_node_id: node.uuid,
+        controller: "queue",
+        started_at: dt(@t0),
+        acquisition: @t0,
+        state: :open
+      })
+
+    store_chunks(cycle.id, 4)
+    SecantService.NodeFixtures.set_recording_status({:waiting, :other_copy})
+
+    assert Finaliser.sweep() == []
+    assert Finaliser.sweep_session(node.uuid) == []
+    assert %{state: :open} = cycle_by_id(cycle.id)
+
+    # it takes over
+    SecantService.NodeFixtures.set_recording_status(:recording)
+    assert cycle.id in Finaliser.sweep()
+    eventually(fn -> Finaliser.idle?() end)
+    assert %{state: :done} = cycle_by_id(cycle.id)
+  end
+
   test "a channel with fewer samples does not cut the others" do
     node = node_with_incremental_controller() |> archived()
 

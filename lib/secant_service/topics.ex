@@ -31,6 +31,8 @@ defmodule SecantService.Topics do
       system-view tabs of a node change, from `SecantServiceWeb.SystemNav.Cache`
     * `distributed_systems/0`: `:distributed_systems` when the systems spread
       over several nodes change, from `SecantServiceWeb.DistributedSystems`
+    * `recording_status/0`: `:recording_status` when `SecantService.RecordingLock.status/0`
+      changes: whether this copy of the service may record
     * `acquisition_cycles/1`: `{:acquisition_cycle, uuid, cycle_id}` after a
       change of a session's acquisition cycle is stored, from
       `SecantService.AcquisitionRecorder`
@@ -70,6 +72,9 @@ defmodule SecantService.Topics do
 
   @spec distributed_systems() :: String.t()
   def distributed_systems, do: "distributed_systems"
+
+  @spec recording_status() :: String.t()
+  def recording_status, do: "recording_status"
 
   @spec acquisition_cycles(String.t()) :: String.t()
   def acquisition_cycles(uuid), do: "acquisition_cycles:" <> uuid

@@ -8,11 +8,13 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   alias SecantService.Model
   alias SecantService.NodeGroups
   alias SecantService.NodeManager
+  alias SecantService.RecordingLock
   alias SecantServiceWeb.Components.AcquisitionGoal
 
   alias SecantService.Topics
   alias SecantServiceWeb.DashboardComponents
   alias SecantServiceWeb.DistributedSystems
+  alias SecantServiceWeb.RecordingStatus
   alias SecantServiceWeb.SECoPComponents
   alias SecantServiceWeb.SystemNav
   require Logger
@@ -26,6 +28,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   import SecantServiceWeb.DashboardComponents.ModuleRail
   import SecantServiceWeb.DashboardComponents.ModuleGrid
   import SecantServiceWeb.DashboardComponents.ModuleDetail
+  import SecantServiceWeb.RecordingStatus, only: [recording_notice: 1]
 
   on_mount SecantServiceWeb.LiveTrends
 
@@ -76,6 +79,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.schemata())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
+      Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.recording_status())
     end
 
     model = Model.get_initial_model()
@@ -92,6 +96,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> Model.to_socket(model)
       |> sync_acquisition_subscription()
       |> assign_systems()
+      |> assign(:recording_status, RecordingLock.status())
       |> assign(:show_connect_modal, false)
       |> assign(:hidden_groups, MapSet.new())
       |> assign(:close_request, nil)
@@ -439,6 +444,22 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   # no node on screen, or its services are still starting
   def handle_info(:distributed_systems, socket), do: {:noreply, socket}
+
+  # its nodes are closed or connected by `SecantService.RecordingControl`
+  def handle_info(:recording_status, socket) do
+    socket = assign(socket, :recording_status, RecordingLock.status())
+
+    if socket.assigns.recording_status == :recording,
+      do: {:noreply, socket},
+      else:
+        {:noreply,
+         assign(socket,
+           show_connect_modal: false,
+           connecting: nil,
+           connect_ref: nil,
+           close_request: nil
+         )}
+  end
 
   def handle_info({:node_services_stopped, _node_id}, socket) do
     # They may be about to start again (see :node_closed for a node that is
@@ -845,11 +866,15 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   @scan_window_ms 3_000
 
   def handle_event("trigger-node-scan", _params, %{assigns: %{scanning: nil}} = socket) do
-    Logger.debug("Triggering node scan...")
-    NodeDiscover.scan()
-    known = socket.assigns.active_nodes |> Map.keys() |> MapSet.new()
-    Process.send_after(self(), {:scan_done, known}, @scan_window_ms)
-    {:noreply, assign(socket, :scanning, known)}
+    if RecordingLock.may_record?() do
+      Logger.debug("Triggering node scan...")
+      NodeDiscover.scan()
+      known = socket.assigns.active_nodes |> Map.keys() |> MapSet.new()
+      Process.send_after(self(), {:scan_done, known}, @scan_window_ms)
+      {:noreply, assign(socket, :scanning, known)}
+    else
+      {:noreply, refuse(socket)}
+    end
   end
 
   def handle_event("trigger-node-scan", _params, socket), do: {:noreply, socket}
@@ -857,6 +882,16 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   @connect_timeout_ms 20_000
 
   def handle_event("connect-node", params, socket) do
+    if RecordingLock.may_record?(),
+      do: connect_node_at(params, socket),
+      else: {:noreply, refuse(socket)}
+  end
+
+  # the page shows no button for it then, but may not know it yet
+  defp refuse(socket),
+    do: put_timed_flash(socket, :error, RecordingStatus.reason(RecordingLock.status()))
+
+  defp connect_node_at(params, socket) do
     host = String.trim(params["host"] || "")
     port = String.trim(params["port"] || "")
     # rendered back into the form, so an error doesn't wipe what was typed
@@ -909,7 +944,16 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         node: closed,
         # already waiting: the result of closing may have arrived meanwhile
         message:
-          if(leaving, do: leaving.message, else: "Node #{closed.pubsub_topic} was closed."),
+          cond do
+            leaving != nil ->
+              leaving.message
+
+            not RecordingLock.may_record?() ->
+              "Recording has stopped, the nodes are disconnected."
+
+            true ->
+              "Node #{closed.pubsub_topic} was closed."
+          end,
         timer: Process.send_after(self(), :leave_closed, @leave_after_ms)
       })
 

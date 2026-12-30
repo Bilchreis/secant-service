@@ -20,6 +20,11 @@ defmodule SecantServiceWeb.DistributedSystems do
   running node whose description no longer has the system leaves it, and a
   system without any node is gone.
 
+  Of several copies of the service on one database only the one that records
+  (`SecantService.RecordingLock`) writes what it remembers, and forgets on
+  request. A copy that begins to record reads the records again first, as the
+  one before may have changed them.
+
   ## Conflicts
 
   When two nodes provide one role, or disagree on the type or version of a
@@ -46,6 +51,7 @@ defmodule SecantServiceWeb.DistributedSystems do
   alias SecantService.NodeControl
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
+  alias SecantService.RecordingLock
   alias SecantService.Systems.Distributed
   alias SecantService.Topics
   alias SecantServiceWeb.ClientSubscription
@@ -211,7 +217,8 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   @doc """
   The node `name` no longer belongs to the system `root`: it was retired.
-  Refused with `:connected` while it is there. It belongs to it again once it
+  Refused with `:connected` while it is there, and with `:not_recording` while
+  this copy of the service does not record. It belongs to it again once it
   connects with its part.
   """
   @spec forget_node(String.t(), String.t()) :: :ok | {:error, forget_error()}
@@ -219,12 +226,13 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   @doc """
   Forgets the system `root`. Refused with `:connected` while two of its nodes
-  are, since it would be remembered again at once.
+  are, since it would be remembered again at once, and with `:not_recording`
+  as in `forget_node/2`.
   """
   @spec forget(String.t()) :: :ok | {:error, forget_error()}
   def forget(root), do: call_forget({root, :all})
 
-  @type forget_error :: :connected | :unknown | :unavailable
+  @type forget_error :: :connected | :unknown | :not_recording | :unavailable
 
   # waits for the database
   defp call_forget(what) do
@@ -314,6 +322,7 @@ defmodule SecantServiceWeb.DistributedSystems do
 
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
+    Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.recording_status())
 
     state = %{
       # %{node_id => {description, connected?}}
@@ -347,8 +356,11 @@ defmodule SecantServiceWeb.DistributedSystems do
   end
 
   @impl true
-  def handle_call({:forget, what}, from, state),
-    do: {:noreply, sync(%{state | forgets: state.forgets ++ [{what, from}]})}
+  def handle_call({:forget, what}, from, state) do
+    if RecordingLock.may_record?(),
+      do: {:noreply, sync(%{state | forgets: state.forgets ++ [{what, from}]})},
+      else: {:reply, {:error, :not_recording}, state}
+  end
 
   @impl true
   # a task told to shut down ends at once, in the middle of a query
@@ -404,6 +416,14 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{db: {what, %{ref: ref}}} = state),
     do: {:noreply, stored(%{state | db: nil}, what, {:error, reason})}
+
+  # Before the first node is recorded: this message was sent before the group
+  # that records was started
+  def handle_info(:recording_status, state) do
+    if RecordingLock.may_record?(),
+      do: {:noreply, state |> forget_records() |> sync()},
+      else: {:noreply, state}
+  end
 
   def handle_info(:retry_db, state), do: {:noreply, sync(%{state | failed?: false})}
 
@@ -723,6 +743,19 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   ## The database, used by one task at a time
 
+  # to be read again: another copy of the service may have changed them
+  defp forget_records(state) do
+    with {what, task} <- state.db do
+      # what it finds is of before
+      Process.demonitor(task.ref, [:flush])
+
+      with {:forget, _root, _name, from} <- what,
+           do: GenServer.reply(from, {:error, :unavailable})
+    end
+
+    %{state | db: nil, stored: nil, known: %{}, failed?: false}
+  end
+
   defp sync(%{db: nil, stored: nil, failed?: false} = state),
     do: use_db(state, :load, & &1.load())
 
@@ -748,7 +781,7 @@ defmodule SecantServiceWeb.DistributedSystems do
     changed = Map.reject(state.known, fn {root, known} -> stored[root] == known end)
     gone = Map.keys(stored) -- Map.keys(state.known)
 
-    if changed == %{} and gone == [] do
+    if (changed == %{} and gone == []) or not RecordingLock.may_record?() do
       state
     else
       # one that cannot be stored holds up no other

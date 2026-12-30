@@ -169,6 +169,23 @@ defmodule SecantService.NodeFixtures do
   """
   def flush_node_manager, do: :sys.get_state(NodeManager)
 
+  @doc """
+  Whether this copy of the service may record, as the lock would say it, until
+  the end of the test: `t:SecantService.RecordingLock.status/0`.
+  """
+  def set_recording_status(status) do
+    alias SecantService.RecordingLock
+
+    ExUnit.Callbacks.on_exit(:recording_status, fn ->
+      RecordingLock.store(:recording, false)
+      RecordingLock.forget()
+      # the group that a waiting copy stops is back for the next test
+      eventually(fn -> Process.whereis(SecantService.NodeSupervisor) end)
+    end)
+
+    RecordingLock.store(status, false)
+  end
+
   @doc "Modules and their parameters as served by the running node services."
   def served_modules(node_id) do
     {:ok, {node_db, values}} = SecantService.NodeValues.get_snapshot(node_id)
