@@ -703,8 +703,8 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     # the node restarts with its clock set back, then runs another acquisition
     conn_state(ctx, pid, false)
-    conn_state(ctx, pid, true)
     node(ctx, acquisition: @t0 + 10, n: 0, complete: false)
+    conn_state(ctx, pid, true)
     status(ctx, pid, 300, @t0 + 11)
     node(ctx, n: 4)
     poll(pid)
