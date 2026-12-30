@@ -236,7 +236,9 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
     """
   end
 
-  defp stale_reason(:connected), do: "Reconnecting to the node."
+  defp stale_reason(state) when state in [:connecting, :connected],
+    do: "Reconnecting to the node."
+
   defp stale_reason(:could_not_initialize), do: "The node does not answer properly."
   defp stale_reason(_state), do: "Node disconnected."
 

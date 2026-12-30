@@ -480,22 +480,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   # The client no longer has the node, whoever closed it.
-  def handle_info({:node_closed, node_id}, socket) do
-    socket = update(socket, :silent, &List.delete(&1, node_id))
-    {closed, active_nodes} = Map.pop(socket.assigns.active_nodes, node_id)
-    socket = socket |> assign(:active_nodes, active_nodes) |> drop_close_request([node_id])
-
-    cond do
-      closed != nil and node_id == socket.assigns.selected_node_id ->
-        {:noreply, leave_later(socket, closed)}
-
-      leaving = socket.assigns.leaving ->
-        {:noreply, leave_later(socket, leaving.node)}
-
-      true ->
-        {:noreply, socket}
-    end
-  end
+  def handle_info({:node_closed, node_id}, socket), do: {:noreply, drop_node(socket, node_id)}
 
   # it holds up nothing: a silent node takes a moment to be given up on
   def handle_info(:ask_silent, socket),
@@ -768,7 +753,11 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     silent = Enum.filter(socket.assigns.silent, &(&1 in still_silent))
     ask_silent_later(silent)
-    {:noreply, assign(socket, active_nodes: active_nodes, silent: silent)}
+    socket = assign(socket, active_nodes: active_nodes, silent: silent)
+
+    # one that could not be connected at all is gone without a word
+    gone = for {id, node} <- active_nodes, id not in silent, node == Model.silent_node(id), do: id
+    {:noreply, Enum.reduce(gone, socket, &drop_node(&2, &1))}
   end
 
   def handle_async(:ask_silent, {:exit, _reason}, socket), do: {:noreply, socket}
@@ -967,6 +956,23 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
       :error ->
         {:noreply, assign(socket, :connect_error, "Enter a host and a port between 1 and 65535.")}
+    end
+  end
+
+  defp drop_node(socket, node_id) do
+    socket = update(socket, :silent, &List.delete(&1, node_id))
+    {closed, active_nodes} = Map.pop(socket.assigns.active_nodes, node_id)
+    socket = socket |> assign(:active_nodes, active_nodes) |> drop_close_request([node_id])
+
+    cond do
+      closed != nil and node_id == socket.assigns.selected_node_id ->
+        leave_later(socket, closed)
+
+      leaving = socket.assigns.leaving ->
+        leave_later(socket, leaving.node)
+
+      true ->
+        socket
     end
   end
 

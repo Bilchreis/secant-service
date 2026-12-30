@@ -1001,10 +1001,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       else: {:noreply, socket}
   end
 
-  def handle_info({:node_services_ready, node_id, uuid}, %{assigns: %{node_id: node_id}} = socket) do
-    current = socket.assigns.node && socket.assigns.node.uuid
-    {:noreply, if(uuid != current, do: socket |> load() |> leave_part(), else: socket)}
-  end
+  # Also in the same session: the values that came before the services started
+  # again are not announced
+  def handle_info({:node_services_ready, node_id, _}, %{assigns: %{node_id: node_id}} = socket),
+    do: {:noreply, socket |> load() |> leave_part()}
 
   def handle_info(
         {:system_nav_updated, node_id, config_key, nav},

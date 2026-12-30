@@ -212,12 +212,12 @@ defmodule SecantService.NodeManager do
     # The message is a snapshot; when it is processed the node may already have
     # moved on to yet another description, so act on the current state. When
     # the state machine does not answer, it is asked again: restarting from the
-    # snapshot could end the session that is live, and a sync leaves a node that
-    # does not answer alone as long as it has services.
+    # snapshot could end the session that is live.
     {:noreply, change_description(state, node_state.node_id, retry_interval())}
   end
 
   def handle_info({:retry_description, node_id, delay}, state) do
+    # one the client gave up is started again, which syncs it
     if client_node?(node_id),
       do: {:noreply, change_description(state, node_id, delay)},
       else: {:noreply, state}
@@ -297,16 +297,16 @@ defmodule SecantService.NodeManager do
     end
   end
 
+  # Tried again for this node until it is done. A sync of all is not enough: it
+  # leaves a node that does not answer alone as long as it has services, also
+  # those of its previous description.
   defp change_description(state, node_id, delay) do
-    case guarded(fn -> sync_node(node_id) end) do
-      {:error, :unreachable} ->
-        next = min(delay * 2, @max_retry_interval)
-        Process.send_after(self(), {:retry_description, node_id, next}, delay)
-        state
-
-      result ->
-        maybe_retry(result, state)
+    if guarded(fn -> sync_node(node_id) end) != :ok do
+      next = min(delay * 2, @max_retry_interval)
+      Process.send_after(self(), {:retry_description, node_id, next}, delay)
     end
+
+    state
   end
 
   defp restart_later(state, node_id) do
@@ -369,10 +369,9 @@ defmodule SecantService.NodeManager do
 
     case KnownNodes.start_again(node_id) do
       :ok ->
-        # they are not started again while the client does not have the node
-        if NodeSupervisor.services_running?(node_id),
-          do: state,
-          else: attempt(fn -> sync_node(node_id) end, state)
+        # its services are not started again while the client does not have the
+        # node, and can be those of its previous description
+        change_description(state, node_id, retry_interval())
 
       {:error, reason} ->
         Logger.warning("NodeManager: could not start #{inspect(node_id)}: #{inspect(reason)}")

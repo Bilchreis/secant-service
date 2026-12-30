@@ -528,6 +528,9 @@ defmodule SecantService.RecordingTracker do
     state = %{state | in_flight: nil}
 
     case result do
+      {:ok, %{ended_at: %DateTime{}}} when row.ended_at == nil ->
+        ended_elsewhere(state, row)
+
       {:ok, _} ->
         if row.ended_at, do: forget(row.id)
         done(state, row)
@@ -545,6 +548,21 @@ defmodule SecantService.RecordingTracker do
             log_dropped(row, error)
             done(state, row)
         end
+    end
+  end
+
+  # Another copy of the service had taken over meanwhile and closed our span, and
+  # a closed one is left as it is. What is recorded now needs a new one.
+  defp ended_elsewhere(state, row) do
+    forget(row.id)
+    state = %{state | pending: Enum.reject(state.pending, &(&1.id == row.id))}
+
+    case state do
+      %{span: %{id: id}} when id == row.id ->
+        start(%{state | status: :idle, span: nil}, now_ms(state))
+
+      _ended_since ->
+        state
     end
   end
 

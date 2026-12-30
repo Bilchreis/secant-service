@@ -230,7 +230,8 @@ defmodule SecantService.NodeDBWriter do
   def handle_info(:write_initial_values, %{other_session?: true} = state), do: {:noreply, state}
 
   def handle_info(:write_initial_values, state) do
-    with {:ok, values} <- SecantService.NodeValues.get_values(state.node_id),
+    with {:ok, values} when values != %{} <-
+           SecantService.NodeValues.get_values(state.node_id),
          # asked after they were read: they can be those of a new description
          {:ok, _pid, node} <- ClientNode.snapshot(state.node_id) do
       state = check_session(state, node)
@@ -250,6 +251,9 @@ defmodule SecantService.NodeDBWriter do
       Logger.debug("Writing the initial values for #{state.equipment_id}")
       {:noreply, flush(state)}
     else
+      {:ok, _no_values} ->
+        {:noreply, state}
+
       # the node is in a handshake: whose values they are is not known yet
       :error ->
         Process.send_after(self(), :write_initial_values, @ask_client_again)

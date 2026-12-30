@@ -206,6 +206,8 @@ defmodule SecantService.RecordingLock do
 
     Repo.config()
     |> Keyword.take(@connection)
+    # as Ecto does; Postgrex would take it from the environment
+    |> Keyword.put_new(:port, 5432)
     |> Keyword.merge(Keyword.get(opts, :connection, []))
     |> Keyword.update(:parameters, parameters, &Keyword.merge(&1, parameters))
     |> Keyword.merge(

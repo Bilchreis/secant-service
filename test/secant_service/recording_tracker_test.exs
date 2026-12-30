@@ -365,6 +365,32 @@ defmodule SecantService.RecordingTrackerTest do
     assert [%{id: ^other, end_reason: :interrupted}, %{ended_at: nil}] = spans(ctx, pid)
   end
 
+  test "a span another copy has closed meanwhile is followed by a new one", ctx do
+    start_statem(ctx)
+    pid = start_tracker(ctx)
+    [%{id: id} = span] = spans(ctx, pid)
+
+    # another copy took over, and has ended
+    SecNodes.record_span!(%{
+      id: id,
+      sec_node_id: ctx.node.uuid,
+      started_at: span.started_at,
+      alive_until: span.alive_until,
+      ended_at: span.alive_until,
+      end_reason: :interrupted
+    })
+
+    pass(ctx.clock, 60_000)
+    beat(pid)
+    assert [%{id: ^id, end_reason: :interrupted}, %{ended_at: nil} = new] = spans(ctx, pid)
+    assert ms(new.started_at) == @t0 + 60_000
+
+    pass(ctx.clock, 10_000)
+    beat(pid)
+    assert [_, %{ended_at: nil} = beaten] = spans(ctx, pid)
+    assert ms(beaten.alive_until) == @t0 + 70_000
+  end
+
   test "an open refused because a span of this run is open carries that one on", ctx do
     # the first write of a tracker that is killed arrives only after the
     # next tracker has looked for an open span

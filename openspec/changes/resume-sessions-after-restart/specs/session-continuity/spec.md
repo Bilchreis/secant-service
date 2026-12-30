@@ -167,7 +167,7 @@ When the recording copy has ended, a waiting copy SHALL start recording by itsel
 - **THEN** the other one takes over, and the spans left open are closed at their last heartbeat with reason `interrupted`
 
 ### Requirement: Losing the database does not stop recording
-A recording copy that loses its connection to the database SHALL keep recording into its buffers. Once the database is back it SHALL go on, unless another copy records by then. In that case it SHALL store what it has received, stop recording and wait.
+A recording copy that loses its connection to the database SHALL keep recording into its buffers. Once the database is back it SHALL go on, unless another copy has the right to record by then. In that case it SHALL store what it has received, stop recording and wait.
 
 #### Scenario: Database restarts
 - **WHEN** the database is away for up to a minute while one copy records and another one waits
