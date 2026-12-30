@@ -38,18 +38,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     doc: "module name → system match (`SecantServiceWeb.Systems.matches/2`)"
 
   def module_grid(assigns) do
-    modules = assigns.node.modules
-    # channels show inside their controller's card, not as cards of their own
-    claimed = Acquisition.channel_names(modules)
-
-    groups =
-      modules
-      |> Enum.reject(&MapSet.member?(claimed, &1.name))
-      |> group_modules()
-      |> Enum.map(fn {label, mods} ->
-        {controllers, others} = Enum.split_with(mods, &Acquisition.controller?/1)
-        {label, controllers, others}
-      end)
+    groups = group_cards(assigns.node.modules)
 
     folded =
       for {_label, _controllers, modules} <- groups,
@@ -58,8 +47,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           into: MapSet.new(),
           do: module.name
 
-    # a heading for each group once there are several; else each card names its
-    # group, if it has one
+    # with several groups, headings or the cards name them, whichever the user
+    # chose (`group_switch/1`); a single one has no heading, its cards name it
     assigns = assign(assigns, groups: groups, folded: folded, headed: length(groups) > 1)
 
     ~H"""
@@ -83,6 +72,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             :for={controller <- controllers}
             module={controller}
             node={@node}
+            headed={@headed}
             selected={@selected}
             node_state={@node_state}
             status_map={@status_map}
@@ -117,6 +107,42 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     """
   end
 
+  @doc """
+  Chooses between a heading for each group of module cards and one compact grid.
+  Kept per browser and applied in CSS alone, like the Advanced switch. Nothing
+  for a node whose cards are all in one group.
+  """
+  attr :node, :map, required: true
+
+  def group_switch(assigns) do
+    ~H"""
+    <div
+      :if={match?([_, _ | _], group_cards(@node.modules))}
+      id="module-groups"
+      class="sc-seg sc-seg-sm shrink-0"
+      role="group"
+      aria-label="Arrangement of the module cards"
+    >
+      <button
+        :for={
+          {value, label, title} <- [
+            {"on", "Grouped", "A heading for each group of modules"},
+            {"off", "Compact", "All modules in one grid, each with the name of its group"}
+          ]
+        }
+        id={"module-groups-" <> value}
+        type="button"
+        phx-hook="ViewChoice"
+        data-choice="groups"
+        data-value={value}
+        title={title}
+      >
+        {label}
+      </button>
+    </div>
+    """
+  end
+
   attr :label, :string, required: true
   attr :count, :integer, required: true
   attr :folded, :integer, required: true, doc: "how many of them only Advanced shows"
@@ -125,7 +151,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   defp group_heading(assigns) do
     ~H"""
     <h2 class={[
-      "col-span-full mt-2 truncate text-sm font-semibold text-muted [section:first-child>&]:mt-0",
+      "sc-grouped col-span-full mt-2 truncate text-sm font-semibold text-muted [section:first-child>&]:mt-0",
       @count == @folded && "sc-adv"
     ]}>
       {@label}
@@ -136,6 +162,21 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     """
   end
 
+  attr :group, :string, required: true
+  attr :headed, :boolean, required: true, doc: "a heading names it too, unless Compact is chosen"
+
+  defp group_name(assigns) do
+    ~H"""
+    <span
+      :if={@group}
+      data-group-name
+      class={["block truncate text-xs font-semibold text-muted", @headed && "sc-ungrouped"]}
+    >
+      {Util.display_name(@group)}
+    </span>
+    """
+  end
+
   @acquisition_commands ["prepare", "go", "hold", "stop"]
 
   attr :module, :map, required: true, doc: "the AcquisitionController module"
@@ -143,6 +184,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   attr :selected, :string, default: nil
   attr :node_state, :atom, default: :initialized
   attr :status_map, :map, default: %{}
+  attr :headed, :boolean, default: false, doc: "a heading names the group"
 
   # An AcquisitionController with its channels (its `acquisition_channels`
   # property) as tiles. The channel tiles reuse the component ids of a plain
@@ -193,6 +235,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           class="min-w-0 cursor-pointer text-left"
           title={@module.description}
         >
+          <.group_name group={@module.group} headed={@headed} />
           <span class="block truncate text-base leading-snug font-semibold hover:underline">
             {Util.display_name(@module.name)}
           </span>
@@ -581,12 +624,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           class="min-w-0 flex-1 cursor-pointer text-left"
           title={@module.description}
         >
-          <span
-            :if={@module.group && !@headed}
-            class="block truncate text-xs font-semibold text-muted"
-          >
-            {Util.display_name(@module.group)}
-          </span>
+          <.group_name group={@module.group} headed={@headed} />
           <span class="block truncate text-base leading-snug font-semibold hover:underline">
             {Util.display_name(@module.name)}
           </span>

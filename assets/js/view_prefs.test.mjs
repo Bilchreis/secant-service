@@ -74,6 +74,18 @@ test("the advanced details are off until switched on, in every window", () => {
   }
 });
 
+test("the module cards are grouped until compact is chosen, in every window", () => {
+  for (const width of [375, 2560]) {
+    const { prefs, attrs, stored } = page({ width });
+    assert.equal(attrs["data-module-groups"], "on");
+    prefs.toggle("groups");
+    assert.equal(attrs["data-module-groups"], "off");
+    assert.equal(stored["secant:module-groups"], "off");
+    // before the first paint of the next page
+    assert.equal(runInline({ width, stored }).attrs["data-module-groups"], "off");
+  }
+});
+
 test("the first toggle acts, with either default", () => {
   for (const [width, after] of [[2560, "collapsed"], [1536, "open"]]) {
     const { prefs, attrs, stored } = page({ width });

@@ -83,6 +83,7 @@
             schemata={@schemata}
           >
             <:actions>
+              <.group_switch node={@current_node} />
               <.link
                 navigate={~p"/browse/node/#{@current_node.uuid}?#{%{module: @selected_module}}"}
                 class="btn btn-sm sc-btn"

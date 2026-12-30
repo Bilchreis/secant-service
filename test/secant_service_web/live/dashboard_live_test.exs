@@ -190,7 +190,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute has_element?(view, "#grid-folded")
   end
 
-  test "several groups have headings, and then the cards do not name theirs",
+  test "several groups have headings, or their names on the cards, as the user chose",
        %{conn: conn, node_id: node_id, path: path} do
     modules = Map.new(~w(heater valve pump expert), &{&1, ["value"]})
 
@@ -203,20 +203,39 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       |> put_in([:modules, :expert, :group], "service")
       |> put_in([:modules, :expert, :visibility], "expert")
 
-    connect_node(node_id, raw)
+    state = connect_node(node_id, raw)
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
     view = open_dashboard(conn, path <> "&module=pump")
 
     cryo = ~s(#module-grid section[aria-label="Cryo Stage"])
-    assert has_element?(view, cryo <> " h2:not(.sc-adv)", "Cryo Stage")
+    # the classes show one or the other in the browser, which knows the choice
+    assert has_element?(view, cryo <> " h2.sc-grouped:not(.sc-adv)", "Cryo Stage")
     # one of its two is only shown with the advanced details
     assert has_element?(view, cryo <> " h2 .sc-plain", "1")
     assert has_element?(view, cryo <> " h2 .sc-adv", "2")
-    refute has_element?(view, "#card-heater header", "Cryo Stage")
-    assert has_element?(view, ~s(#module-grid section[aria-label="Ungrouped"] h2))
+    assert has_element?(view, "#card-heater header .sc-ungrouped", "Cryo Stage")
+    assert has_element?(view, ~s(#module-grid section[aria-label="Ungrouped"] h2.sc-grouped))
+    refute has_element?(view, "#card-pump [data-group-name]")
+
+    for value <- ~w(on off) do
+      switch = ~s(#module-groups button[data-choice="groups"][data-value="#{value}"])
+      assert has_element?(view, switch)
+    end
 
     # nothing of this group shows without them, so its heading does not either
-    assert has_element?(view, ~s(#module-grid section[aria-label="Service"] h2.sc-adv))
+    assert has_element?(view, ~s(#module-grid section[aria-label="Service"] h2.sc-grouped.sc-adv))
+
+    # the list at the side keeps its groups either way
+    assert has_element?(
+             view,
+             "#module-rail [data-module-group] > div:not([class*=grouped])",
+             "Cryo"
+           )
+
+    {:ok, history, _html} = live(conn, "/browse/node/#{state.uuid}")
+    render_async(history)
+    assert has_element?(history, "#node-header")
+    refute has_element?(history, "#module-groups")
   end
 
   test "a single group has no heading, its cards name it",
@@ -231,7 +250,19 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     view = open_dashboard(conn, path)
 
     refute has_element?(view, "#module-grid h2")
-    assert has_element?(view, "#card-heater header", "Cryo Stage")
+    refute has_element?(view, "#module-groups")
+    assert has_element?(view, "#card-heater [data-group-name]:not(.sc-ungrouped)", "Cryo Stage")
+  end
+
+  test "without groups there is neither a heading nor a switch",
+       %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path)
+
+    assert has_element?(view, "#module-grid [data-card]")
+    refute has_element?(view, "#module-grid h2")
+    refute has_element?(view, "#module-groups")
+    refute has_element?(view, "[data-group-name]")
   end
 
   test "a folded module shows while its status is an alarm or cannot be read",

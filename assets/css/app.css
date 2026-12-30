@@ -435,6 +435,15 @@ html[data-advanced="on"] .sc-plain {
   display: none !important;
 }
 
+/* The module cards of the dashboard under a heading for each group, or in one
+   compact grid where the cards name their group: `data-module-groups` on
+   <html>, chosen in the node's header. `sc-grouped` is shown with headings,
+   `sc-ungrouped` without them. */
+html[data-module-groups="off"] .sc-grouped,
+html:not([data-module-groups="off"]) .sc-ungrouped {
+  display: none !important;
+}
+
 /* ---- The common pieces ---- */
 /* a panel: what belongs together. In a layer, so that a utility beside it
    (the border of what is selected, the tint of a warning) wins. */
