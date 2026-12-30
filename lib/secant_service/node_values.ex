@@ -135,7 +135,8 @@ defmodule SecantService.NodeValues do
 
   defp reported(values) do
     for {module, parameters} <- values,
-        {parameter, %{data_report: [_ | _]} = processed} <- parameters,
+        {parameter, processed} <- parameters,
+        processed[:data_report] || processed[:error_report],
         into: %{},
         do: {{module, parameter}, processed}
   end

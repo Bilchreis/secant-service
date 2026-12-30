@@ -65,6 +65,19 @@ defmodule SecantService.NodeValuesTest do
     assert NodeSupervisor.services_running?(node_id)
   end
 
+  test "an error that came while the services were down is published at the start",
+       %{node_id: node_id, values_pid: pid} do
+    {:ok, :inserted} =
+      SecantClient.NodeTable.insert(
+        node_id,
+        {:data_report, :temp, :value},
+        {:error_report, @error}
+      )
+
+    Process.exit(pid, :kill)
+    assert_receive {:value_updates, _, %{{"temp", "value"} => %{error_report: @error}}}, 5_000
+  end
+
   test "an error report without qualifiers is stored too", %{node_id: node_id} do
     send_error_update(node_id, "temp", "status", ["HardwareError", "no answer"])
 

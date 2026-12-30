@@ -299,9 +299,13 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
   end
 
   test "the values of a node that is always slow come, but not over newer ones", ctx do
+    b = ctx.b
+    Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.processed_values(b))
     start_a(ctx)
     start_b(ctx)
     assembled(2)
+    # what it publishes at its start would be one more message below
+    assert_receive {:value_updates, ^b, _}, 1_000
     [{slow, _}] = Registry.lookup(Registry.NodeValues, ctx.b)
     reading = %{data_report: [7.5, %{t: @t}], datainfo: %{"type" => "double"}}
 
