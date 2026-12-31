@@ -116,7 +116,9 @@ defmodule SecantService.StartCheckTest do
         File.write!(broken, content)
 
         assert refused(https(broken, key)) =~ ~r/#{broken} (has no certificate|is damaged)/
-        assert refused(https(cert, broken)) =~ ~r/#{broken} (has no private key|can't be read)/
+
+        assert refused(https(cert, broken)) =~
+                 ~r/#{broken} (has no private key|can't be read|is damaged)/
       end
     end
 
@@ -126,6 +128,14 @@ defmodule SecantService.StartCheckTest do
       File.write!(cert, damaged, [:append])
 
       assert refused(https(cert, key)) =~ "Certificate number 2 in #{cert} is damaged"
+    end
+
+    test "warns when the next one does not begin on a new line", %{tmp_dir: dir} do
+      {cert, key} = self_signed(dir, "lab")
+      File.write!(cert, String.trim(File.read!(cert)) <> File.read!(cert))
+
+      assert {:ok, log} = run(https(cert, key))
+      assert log =~ "Only 1 of the 2 certificates in #{cert} can be read"
     end
 
     test "whose key has a password ends the start", %{tmp_dir: dir} do

@@ -115,13 +115,33 @@ defmodule SecantService.StartCheck do
   # the paths are settings of the operator
   # sobelow_skip ["Traversal.FileModule"]
   defp pem_entries(path, what) do
-    case File.read(path) do
-      {:ok, content} ->
-        {:ok, decode(fn -> :public_key.pem_decode(content) end) || []}
+    with {:ok, content} <- File.read(path),
+         entries when is_list(entries) <- decode(fn -> :public_key.pem_decode(content) end) do
+      {:ok, warn_if_skipped(entries, content, path)}
+    else
+      nil ->
+        {:error, "The #{what} file #{path} is damaged or incomplete."}
 
       {:error, reason} ->
         {:error, "The #{what} file #{path} can't be read: #{:file.format_error(reason)}."}
     end
+  end
+
+  # Two files joined where the first has no line break at its end: Erlang skips
+  # the second one without an error. The service works, but browsers may miss an
+  # intermediate certificate.
+  defp warn_if_skipped(entries, content, path) do
+    in_file = length(String.split(content, ~r/-----BEGIN [A-Z ]*CERTIFICATE-----/)) - 1
+    read = Enum.count(entries, &match?({:Certificate, _der, _cipher}, &1))
+
+    if in_file > read do
+      Logger.warning(
+        "Only #{read} of the #{in_file} certificates in #{path} can be read. " <>
+          "Each has to begin on a new line, with -----BEGIN CERTIFICATE-----."
+      )
+    end
+
+    entries
   end
 
   # All of them, as the web server sends all: browsers refuse the connection if

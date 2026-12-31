@@ -59,6 +59,6 @@ done
 
 # on no other port either
 listener=$(docker exec "$name" /app/bin/secant_service rpc \
-  'IO.inspect(SecantServiceWeb.Endpoint.config(:http), label: "plain HTTP")' 2>/dev/null)
+  'IO.inspect(SecantServiceWeb.Endpoint.config(:http), label: "plain HTTP")' 2>/dev/null) || listener=
 [[ $listener == *"plain HTTP: false"* ]] || fail "The image has a listener for plain HTTP: $listener"
 echo "The dashboard is served over HTTPS, and nothing over plain HTTP."

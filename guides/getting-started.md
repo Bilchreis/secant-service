@@ -143,13 +143,16 @@ service read them again. Recordings and open pages are not affected:
 docker compose exec secop-service /app/bin/secant_service rpc ':ssl.clear_pem_cache()'
 ```
 
-Then check which certificate it uses. Always do this: if a new file can't be used,
-no new page can be opened, and the service would not start the next time.
+Then check that it works, and with the new date. Always do this: if a new file
+can't be used, or the key is not the one of the certificate, no new page can be
+opened, and the service would not start the next time.
 
 ```bash
-openssl s_client -connect localhost:4001 </dev/null 2>/dev/null |
-  openssl x509 -noout -subject -enddate
+curl -kvsS -o /dev/null https://localhost:4001/dashboard 2>&1 |
+  grep -E "expire date|< HTTP|curl:"
 ```
+
+It has to show the new `expire date` and `200`. A line with `curl:` is an error.
 
 ### Scripts
 
@@ -193,9 +196,17 @@ docker compose restart secop-service
 ### Behind a proxy
 
 A proxy can serve the standard port 443, ask for a login, or get certificates by
-itself. It has to talk HTTPS to the service, pass on the host name of the request,
-and allow WebSockets. In nginx, which does not check the certificate of the
-service by default:
+itself. It has to pass on the host name of the request and allow WebSockets, and
+**use the same for the service as browsers use for the proxy**. Otherwise pages
+open, but stay disconnected:
+
+- Browsers open the proxy with `https://`: use `https://` for the service.
+- Browsers open the proxy with `http://`: better change that to `https://`. If you
+  can't, set `HTTPS=off` in `.env`. Everything is then sent unencrypted, which the
+  service warns about in its log at every start.
+
+For `https://` in nginx, which does not check the certificate of the service by
+default:
 
 ```nginx
 location / {
@@ -209,11 +220,6 @@ location / {
 
 If the proxy asks for a login, block port 4001 for other computers. They could
 get around the login there.
-
-A proxy that browsers open with `https://` has to use `https://` for the service
-too: otherwise the service refuses the live connection, and pages open but stay
-disconnected. Only if browsers also use `http://` can `HTTPS=off` in `.env` turn
-encryption off. The service warns about it in its log at every start.
 
 ## Connecting SECoP nodes
 
@@ -277,9 +283,9 @@ same port, but only talks HTTPS. It starts without a change to `.env`,
 - **Accept the warning** about the certificate, see
   [HTTPS and certificates](#https-and-certificates). Scripts need the certificate,
   see [Scripts](#scripts).
-- **A proxy in front** has to use `https://` for the service, see
-  [Behind a proxy](#behind-a-proxy). If browsers open the proxy itself with
-  `http://`, `HTTPS=off` leaves all as it was.
+- **A proxy in front** that browsers open with `https://` has to use `https://` for
+  the service. For one that they open with `http://`, set `HTTPS=off`, which leaves
+  all as it was. See [Behind a proxy](#behind-a-proxy).
 - **Take over `stop_grace_period: 90s`** from the supplied `docker-compose.yml` if
   yours does not have it. Docker otherwise kills the service after 10 s, and one
   browser that is connected can make a stop take longer. The last readings are

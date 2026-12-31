@@ -60,8 +60,8 @@ fi
 
 # Written to disk and then renamed, so there is never half of a pair.
 # Only these files: a sync of everything waits for each file system of the host.
-sync "$tmp/key.pem" "$tmp/cert.pem" "$tmp"
+sync "$tmp/key.pem" "$tmp/cert.pem" "$tmp" || true
 mv "$tmp" "$dir/self-signed"
-sync "$dir"
+sync "$dir" || true
 
 echo "Made a self-signed certificate for $names in $dir/self-signed"

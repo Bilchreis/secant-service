@@ -76,6 +76,7 @@ defmodule SecantService.RuntimeConfigTest do
     endpoint = endpoint(settings)
 
     assert endpoint[:http][:port] == 4001
+    assert endpoint[:url][:scheme] == "http"
     refute endpoint[:https]
     assert config(settings)[:https] == :off
   end

@@ -105,7 +105,7 @@ if config_env() == :prod do
       config :secant_service, :https, :off
 
       config :secant_service, SecantServiceWeb.Endpoint,
-        url: [host: host, port: 443, scheme: "https"],
+        url: [host: host, port: port, scheme: "http"],
         http: listener
 
     other ->
