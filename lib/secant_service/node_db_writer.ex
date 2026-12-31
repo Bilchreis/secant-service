@@ -28,6 +28,9 @@ defmodule SecantService.NodeDBWriter do
   timestamp of the last *change*, so after a restart of the writer alone it
   can hold an older reading of a value that has been stored since.
 
+  Values that come once the client reports the node under another uuid belong to
+  the session of its new description, and are ignored (`SecantService.ClientNode`).
+
   ## Writing
 
   One write is in flight at a time, in a task, so a slow database neither
@@ -66,6 +69,7 @@ defmodule SecantService.NodeDBWriter do
   use GenServer
   require Logger
 
+  alias SecantService.ClientNode
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading
   alias SecantService.SecNodes.Reading.Storage
@@ -105,6 +109,8 @@ defmodule SecantService.NodeDBWriter do
     # services are shut down, e.g. on a description change.
     Process.flag(:trap_exit, true)
     Phoenix.PubSub.subscribe(@pubsub_name, Topics.value_update(node_db.node_id))
+    Phoenix.PubSub.subscribe(@pubsub_name, "state_change")
+    Phoenix.PubSub.subscribe(@pubsub_name, "descriptive_data_change")
 
     parameters = build_parameter_cache(node_db.uuid)
 
@@ -119,6 +125,10 @@ defmodule SecantService.NodeDBWriter do
      %{
        equipment_id: node_db.equipment_id,
        node_id: node_db.node_id,
+       uuid: node_db.uuid,
+       address: Topics.node_address(node_db.node_id),
+       # the client reports the node under another uuid
+       other_session?: false,
        parameters: parameters,
        last: load_last_readings(parameters),
        # ids of parameters deleted while recording
@@ -135,7 +145,17 @@ defmodule SecantService.NodeDBWriter do
        # delay of the last retry while writes fail, nil once one succeeds
        retry_delay: nil,
        retry_pending?: false
-     }}
+     }, {:continue, :check_session}}
+  end
+
+  # The description may have changed before the subscription: known before any
+  # value is handled
+  @impl true
+  def handle_continue(:check_session, state) do
+    case ClientNode.snapshot(state.node_id) do
+      {:ok, _pid, node} -> {:noreply, check_session(state, node)}
+      :error -> {:noreply, state}
+    end
   end
 
   @impl true
@@ -150,9 +170,20 @@ defmodule SecantService.NodeDBWriter do
   end
 
   @impl true
+  def handle_info({:value_update, _, _, _}, %{other_session?: true} = state),
+    do: {:noreply, state}
+
   def handle_info({:value_update, module, parameter, [value, qualifiers]}, state) do
     {:noreply, state |> add(module, parameter, value, qualifiers, :live) |> maybe_flush()}
   end
+
+  def handle_info({report, address, node}, %{address: address} = state)
+      when report in [:state_change, :description_change],
+      do: {:noreply, check_session(state, node)}
+
+  def handle_info({report, _other, _node}, state)
+      when report in [:state_change, :description_change],
+      do: {:noreply, state}
 
   def handle_info(:flush_parameter_batch, state) do
     schedule_batch_flush()
@@ -194,6 +225,8 @@ defmodule SecantService.NodeDBWriter do
   # The node services start after the node was described; whatever the node
   # reported before that is in NodeValues. Buffered first, so it is written
   # before anything that arrives later.
+  def handle_info(:write_initial_values, %{other_session?: true} = state), do: {:noreply, state}
+
   def handle_info(:write_initial_values, state) do
     case SecantService.NodeValues.get_values(state.node_id) do
       {:ok, values} ->
@@ -312,6 +345,9 @@ defmodule SecantService.NodeDBWriter do
     do: %{progress | settled: progress.settled + count, rejected: progress.rejected ++ rejected}
 
   defp remaining(deadline), do: max(deadline - System.monotonic_time(:millisecond), 0)
+
+  defp check_session(state, node),
+    do: %{state | other_session?: ClientNode.other_session?(node, state.uuid)}
 
   # -- batching ----------------------------------------------------------------
 

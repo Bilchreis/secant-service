@@ -198,6 +198,27 @@ defmodule SecantService.RecordingTrackerTest do
     assert ms(second.started_at) == @t0 + 40_000
   end
 
+  test "a value in the same millisecond as the initialised connection opens a span", ctx do
+    start_statem(ctx, state: :connected, active: false)
+    pid = start_tracker(ctx)
+
+    # from before the connection: it doesn't count
+    value(ctx, pid)
+    report(ctx, pid, state: :initialized, active: false)
+    conn_state(ctx, pid, true)
+    assert spans(ctx, pid) == []
+
+    # a fast node: all its values come before the answer to `activate`, and
+    # none after it
+    report(ctx, pid, state: :connected, active: false)
+    report(ctx, pid, state: :initialized, active: false)
+    value(ctx, pid)
+    conn_state(ctx, pid, true)
+
+    assert [%{ended_at: nil} = span] = spans(ctx, pid)
+    assert ms(span.started_at) == @t0
+  end
+
   # -- closing ---------------------------------------------------------------------
 
   test "the state machine dying closes as disconnected, also after a restart", ctx do
@@ -279,29 +300,119 @@ defmodule SecantService.RecordingTrackerTest do
     assert ms(new.started_at) == @t0 + 130_000
   end
 
-  test "an open refused because another span is open adopts that span", ctx do
-    start_statem(ctx, active: false)
+  test "a span of an earlier run is closed at its heartbeat, however recent that is", ctx do
+    start_statem(ctx)
     pid = start_tracker(ctx)
+    beat(pid)
+    [%{id: id}] = spans(ctx, pid)
 
-    # written meanwhile by an earlier tracker of the session
-    other = Ecto.UUID.generate()
-    at = DateTime.from_unix!(@t0, :millisecond)
+    # the service is killed and is back 10 s later
+    Process.exit(pid, :kill)
+    RecordingTracker.new_run()
+    pass(ctx.clock, 10_000)
+    pid = start_tracker(ctx, :restarted)
+
+    assert [%{id: ^id, end_reason: :interrupted} = old, %{ended_at: nil} = new] = spans(ctx, pid)
+    assert ms(old.ended_at) == @t0
+    assert ms(new.started_at) == @t0 + 10_000
+  end
+
+  # a span of the session written to the database directly, as by another
+  # copy of the service
+  defp write_span(ctx, alive_until) do
+    id = Ecto.UUID.generate()
 
     SecNodes.record_span!(%{
-      id: other,
+      id: id,
       sec_node_id: ctx.node.uuid,
-      started_at: at,
-      alive_until: at
+      started_at: DateTime.from_unix!(@t0, :millisecond),
+      alive_until: DateTime.from_unix!(alive_until, :millisecond)
     })
+
+    id
+  end
+
+  test "an open refused because a span of this run is open carries that one on", ctx do
+    # the first write of a tracker that is killed arrives only after the
+    # next tracker has looked for an open span
+    test = self()
+
+    Application.put_env(:secant_service, :record_span, fn row ->
+      send(test, {:row, row})
+      {:error, %DBConnection.ConnectionError{message: "down"}}
+    end)
+
+    start_statem(ctx)
+    first = start_tracker(ctx)
+    assert_receive {:row, %{id: id} = row}
+    Process.exit(first, :kill)
+    Application.delete_env(:secant_service, :record_span)
+    stop_supervised!(FakeNodeStatem.child_spec({ctx.node_id, nil, []}).id)
+
+    start_statem(ctx, active: false)
+    pid = start_tracker(ctx, :restarted)
+    SecNodes.record_span!(row)
 
     conn_state(ctx, pid, true)
     value(ctx, pid)
     pass(ctx.clock, 1_000)
     beat(pid)
 
-    assert [%{id: ^other, ended_at: nil} = span] = spans(ctx, pid)
+    assert [%{id: ^id, ended_at: nil} = span] = spans(ctx, pid)
     assert ms(span.alive_until) == @t0 + 1_000
   end
+
+  test "an open refused by a live span of another run leaves that one alone", ctx do
+    start_statem(ctx, active: false)
+    pid = start_tracker(ctx)
+    other = write_span(ctx, @t0)
+
+    conn_state(ctx, pid, true)
+    value(ctx, pid)
+    held(pid)
+    pass(ctx.clock, 1_000)
+    beat(pid)
+    held(pid)
+
+    assert [%{id: ^other, ended_at: nil} = span] = stored(ctx)
+    assert ms(span.alive_until) == @t0
+
+    # the other copy is done: ours is written, from where it began
+    SecNodes.record_span!(%{
+      id: other,
+      sec_node_id: ctx.node.uuid,
+      started_at: span.started_at,
+      alive_until: span.alive_until,
+      ended_at: span.alive_until,
+      end_reason: :stopped
+    })
+
+    pass(ctx.clock, 1_000)
+    beat(pid)
+
+    assert [%{id: ^other, end_reason: :stopped}, %{ended_at: nil} = ours] = spans(ctx, pid)
+    assert ms(ours.started_at) == @t0
+    assert ms(ours.alive_until) == @t0 + 2_000
+  end
+
+  test "an open refused by a stale span of another run closes that one first", ctx do
+    start_statem(ctx, active: false)
+    pid = start_tracker(ctx)
+    other = write_span(ctx, @t0)
+
+    pass(ctx.clock, 60_000)
+    conn_state(ctx, pid, true)
+    value(ctx, pid)
+
+    assert [%{id: ^other, end_reason: :interrupted} = old, %{ended_at: nil} = ours] =
+             spans(ctx, pid)
+
+    assert ms(old.ended_at) == @t0
+    assert ms(ours.started_at) == @t0 + 60_000
+  end
+
+  # the refused open waits for the next heartbeat
+  defp held(pid), do: eventually(fn -> :sys.get_state(pid).in_flight == :held end)
 
   # -- suspend ---------------------------------------------------------------------
 

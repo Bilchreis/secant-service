@@ -197,6 +197,13 @@ defmodule SecantService.SecNodes do
     |> Ash.exists()
   end
 
+  @doc "Whether the session has a recording span that has ended."
+  def closed_span?(sec_node_id) do
+    SecantService.SecNodes.RecordingSpan
+    |> Ash.Query.filter(sec_node_id == ^sec_node_id and not is_nil(ended_at))
+    |> Ash.exists()
+  end
+
   @doc """
   Whether `(sec_node_id, controller)` has any acquisition cycle with stored
   samples (either `sample_count > 0`, chunks, or finalised channel data).
@@ -236,8 +243,9 @@ defmodule SecantService.SecNodes do
   has rows in `acquisition_channel_chunks`, plus any `:pending` incremental
   cycle (`acquisition` is not nil).
 
-  Returns `{:ok, [%{id, sec_node_id, state, updated_at}]}` (optionally
-  filtered to one `sec_node_id`).
+  Returns `{:ok, [%{id, sec_node_id, session_state, controller, state,
+  updated_at}]}` (optionally filtered to one `sec_node_id`); `session_state` is
+  the state of the cycle's session.
   """
   def cycles_needing_finalisation(opts \\ []) do
     sec_node_id = Keyword.get(opts, :sec_node_id)
@@ -251,10 +259,14 @@ defmodule SecantService.SecNodes do
     query =
       from(c in SecantService.SecNodes.AcquisitionCycle,
         as: :cycle,
+        join: s in SecNode,
+        on: s.uuid == c.sec_node_id,
         where: exists(has_chunks) or (c.state == :pending and not is_nil(c.acquisition)),
         select: %{
           id: c.id,
           sec_node_id: c.sec_node_id,
+          session_state: s.state,
+          controller: c.controller,
           state: c.state,
           updated_at: c.updated_at
         },

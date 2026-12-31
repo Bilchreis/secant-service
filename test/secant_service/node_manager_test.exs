@@ -578,6 +578,26 @@ defmodule SecantService.NodeManagerTest do
       refute_received {:node_services_stopped, _}
     end
 
+    # A node the client knows from before: it is asked in the first sync, and
+    # reports neither a new node nor a new description later.
+    @tag :capture_log
+    test "a node that answers only after the first sync is recorded without another one",
+         %{node_id: node_id} do
+      raw = raw_description("eq", @desc_a)
+      seed_node_table(node_id, raw)
+      state = node_state(node_id, raw)
+      start_supervised!({FakeNodeStatem, {node_id, state, []}})
+      FakeNodeStatem.hold(node_id, :get_state)
+
+      assert {:error, :incomplete} = NodeManager.sync_nodes!()
+      refute_received {:node_services_ready, ^node_id, _}
+
+      FakeNodeStatem.release(node_id, :get_state)
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+      assert uuid == state.uuid
+      writer_idle(uuid)
+    end
+
     # logs the expected timeout / start failure
     @tag :capture_log
     test "a failed restart is retried until the new services run", %{node_id: node_id} do

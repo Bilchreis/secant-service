@@ -37,9 +37,15 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   `BUSY`/`PREPARING` or leaving `BUSY` triggers an immediate poll, and
   leaving `BUSY`/`PREPARED` attaches `(ended_at, end_status_code,
   end_status_text)`. When recording becomes possible again after a reconnect,
-  cached status and `last_acq` are cleared and any active cycle becomes
-  unconfirmed (`confirmed?: false`) so a node restarted with its clock set
-  back is recognised cleanly.
+  `last_acq` is cleared and any active cycle becomes unconfirmed
+  (`confirmed?: false`) so a node restarted with its clock set back is
+  recognised cleanly. The status is cleared when the connection is lost; one
+  received since the new connection was initialised is kept.
+
+  An acquisition may have run while the node was not recorded, or began just
+  before. So when recording becomes possible in a session that was recorded
+  before (`SecantService.RecordingTracker.recorded_before?/1`), the node is
+  asked whatever its status, up to #{@poll_tries} times until it answers.
 
   ## Finalisation handoff
 
@@ -49,7 +55,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   writes the `:pending` row with `complete: whole?`, hands `cycle_id` to
   `SecantService.AcquisitionRecorder.Finaliser`, and immediately returns to
   idle (or starts polling the new acquisition) without waiting for Postgres
-  chunk joining.
+  chunk joining. A cycle that waited for that when the service stopped is handed
+  over at the start, and stays complete if it was.
   """
   use GenServer
   require Logger
@@ -58,7 +65,9 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.Common
   alias SecantService.AcquisitionRecorder.Finaliser
+  alias SecantService.ClientNode
   alias SecantService.DBErrors
+  alias SecantService.RecordingTracker
   alias SecantService.SecNodes
   alias SecantService.Topics
 
@@ -103,6 +112,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp init_controller(node_db, controller, channels) do
     Process.flag(:trap_exit, true)
     Phoenix.PubSub.subscribe(@client_pubsub, "state_change")
+    Phoenix.PubSub.subscribe(@client_pubsub, "descriptive_data_change")
     Phoenix.PubSub.subscribe(@client_pubsub, "secop_conn_state")
     Phoenix.PubSub.subscribe(@client_pubsub, Topics.value_update(node_db.node_id))
 
@@ -120,11 +130,15 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       last_acq: nil,
       # nil when :idle, or %{id, acquisition, ...} when recording
       active: nil,
-      # retries when BUSY -> IDLE happened while :idle and the first poll failed
+      # retries when BUSY -> IDLE happened while :idle and the first poll
+      # failed, or when an acquisition may have run while not recording
       idle_tries: 0,
       node: nil,
       monitor: nil,
       started?: false,
+      statuses_missed?: false,
+      # whether the session was recorded before recording is possible (again)
+      recorded?: false,
       settle_retry: nil,
       poll: nil,
       poll_due?: false,
@@ -166,12 +180,15 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   def handle_info({:value_update, _module, _param, _report}, state), do: {:noreply, state}
 
-  def handle_info({:state_change, address, node_state}, %{address: address} = state) do
-    node = %{state: node_state.state, active: node_state.active, uuid: node_state.uuid}
+  def handle_info({report, address, node_state}, %{address: address} = state)
+      when report in [:state_change, :description_change] do
+    node = ClientNode.from_state(node_state)
     {:noreply, state |> put_node(node) |> Common.monitor() |> run()}
   end
 
-  def handle_info({:state_change, _other, _}, state), do: {:noreply, state}
+  def handle_info({report, _other, _}, state)
+      when report in [:state_change, :description_change],
+      do: {:noreply, state}
 
   def handle_info({:conn_state, address, active}, %{address: address, node: %{} = node} = state),
     do: {:noreply, state |> put_node(%{node | active: active}) |> run()}
@@ -254,34 +271,57 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   # -- the node ------------------------------------------------------------------
 
   defp put_node(state, node) do
-    was? = Common.possible?(state)
+    was = state
+    was? = Common.possible?(was)
     state = %{state | node: node}
     now? = Common.possible?(state)
+    state = if Common.forget_statuses?(was, state), do: forget_status(state), else: state
 
     cond do
-      # the node may have restarted with its clock set back, and the client
-      # reports it active before `activate` resends statuses
+      # the node may have restarted with its clock set back
       now? and not was? ->
         active = state.active && %{state.active | confirmed?: false}
 
-        %{
-          state
-          | status: nil,
-            status_text: nil,
-            status_at: nil,
-            last_acq: nil,
-            active: active
-        }
+        %{state | last_acq: nil, active: active}
+        |> read_missed_status()
+        |> ask_for_missed()
 
       was? and not now? ->
         state = cancel_poll(state)
         active = state.active && %{state.active | pos: nil}
-        %{state | active: active, poll_due?: false}
+        %{state | active: active, poll_due?: false, recorded?: true}
 
       true ->
         state
     end
   end
+
+  defp forget_status(state),
+    do: %{state | status: nil, status_text: nil, status_at: nil, statuses_missed?: false}
+
+  defp read_missed_status(%{statuses_missed?: true, status: nil} = state) do
+    state = %{state | statuses_missed?: false}
+
+    case Common.current_statuses(state.node_id, [state.controller]) do
+      statuses when map_size(statuses) == 0 ->
+        state
+
+      statuses ->
+        Enum.reduce(statuses, state, fn {_, {c, text, at}}, s -> status(s, c, text, at) end)
+    end
+  end
+
+  defp read_missed_status(state), do: %{state | statuses_missed?: false}
+
+  # An acquisition may have run since the session was last recorded. One that is
+  # stored already is recognised by its id.
+  defp ask_for_missed(%{started?: true, recorded?: true, active: nil} = state) do
+    if Common.possible?(state),
+      do: %{state | poll_due?: true, idle_tries: @poll_tries},
+      else: state
+  end
+
+  defp ask_for_missed(state), do: state
 
   defp cancel_poll(%{poll: nil} = state), do: state
 
@@ -293,10 +333,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   # -- settling at start ---------------------------------------------------------
 
   defp settle(state) do
-    case read_unfinished(state.uuid, state.controller) do
-      {:ok, records} ->
-        settled(state, records)
-
+    with {:ok, records} <- read_unfinished(state.uuid, state.controller),
+         {:ok, recorded?} <- recorded_before(state) do
+      settled(%{state | recorded?: recorded?}, records)
+    else
       {:error, error} ->
         if Common.retry_read?(error) do
           delay = Common.next_settle_retry(state.settle_retry)
@@ -319,6 +359,11 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     end
   end
 
+  defp recorded_before(%{recorded?: true}), do: {:ok, true}
+
+  defp recorded_before(state),
+    do: Common.safely(fn -> RecordingTracker.recorded_before?(state.uuid) end)
+
   defp read_unfinished(uuid, controller) do
     case Application.get_env(:secant_service, :acquisition_read_unfinished) do
       nil ->
@@ -340,7 +385,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     controller = state.controller
 
     state =
-      case Common.current_statuses(state.node_id, [controller]) do
+      case Common.known_statuses(state, [controller]) do
         %{^controller => {code, text, at}} ->
           %{state | status: code, status_text: text, status_at: at}
 
@@ -348,21 +393,40 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
           state
       end
 
-    state = %{state | started?: true, settle_retry: nil}
+    state = %{
+      state
+      | started?: true,
+        settle_retry: nil,
+        statuses_missed?: Common.statuses_missed?(state)
+    }
 
-    case records do
-      [] ->
-        if Common.busy?(state.status), do: %{state | poll_due?: true}, else: state
+    state =
+      case records do
+        [] ->
+          poll_if_busy(state)
 
-      _ ->
-        latest = Common.latest_record(records)
+        _ ->
+          latest = Common.latest_record(records)
 
-        for old <- records, old.id != latest.id do
-          Finaliser.enqueue(old.id, channels: state.channels)
-        end
+          for old <- records, old.id != latest.id do
+            Finaliser.enqueue(old.id, channels: state.channels)
+          end
 
-        adopt_latest(state, latest)
-    end
+          adopt_latest(state, latest)
+      end
+
+    # those it goes on with are registered by now
+    Common.register_ready(state.uuid, [controller])
+    ask_for_missed(state)
+  end
+
+  defp poll_if_busy(state),
+    do: if(Common.busy?(state.status), do: %{state | poll_due?: true}, else: state)
+
+  # it has every sample and only waits to be joined
+  defp adopt_latest(state, %{state: :pending, complete: true} = record) do
+    Finaliser.enqueue(record.id, channels: state.channels)
+    poll_if_busy(state)
   end
 
   defp adopt_latest(state, record) do
@@ -442,6 +506,11 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp status(%{started?: false} = state, _code, _text, _at), do: state
 
   defp status(state, code, text, at) do
+    # of the session that follows this one
+    if Common.other_session?(state), do: state, else: put_status(state, code, text, at)
+  end
+
+  defp put_status(state, code, text, at) do
     prev = state.status
 
     if prev == code do

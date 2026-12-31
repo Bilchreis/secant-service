@@ -4,6 +4,7 @@ defmodule SecantService.AcquisitionRecorder.Common do
   require Logger
 
   alias SecantService.AcquisitionData.Decode
+  alias SecantService.ClientNode
   alias SecantService.DBErrors
   alias SecantService.NodeValues
   alias SecantService.SecNodes
@@ -45,19 +46,9 @@ defmodule SecantService.AcquisitionRecorder.Common do
   # -- node connection state -----------------------------------------------------
 
   def snapshot(%{node: nil} = state, put_node_fun) do
-    case Registry.lookup(SecantClient.Registry.NodeStatem, state.node_id) do
-      [{pid, _}] ->
-        case get_state(pid) do
-          {:ok, node_state} ->
-            node = %{state: node_state.state, active: node_state.active, uuid: node_state.uuid}
-            put_node_fun.(%{state | monitor: Process.monitor(pid)}, node)
-
-          :error ->
-            state
-        end
-
-      [] ->
-        state
+    case ClientNode.snapshot(state.node_id) do
+      {:ok, pid, node} -> put_node_fun.(%{state | monitor: Process.monitor(pid)}, node)
+      :error -> state
     end
   end
 
@@ -75,6 +66,28 @@ defmodule SecantService.AcquisitionRecorder.Common do
   def possible?(%{node: %{state: :initialized, active: true, uuid: uuid}, uuid: uuid}), do: true
   def possible?(_state), do: false
 
+  def other_session?(%{node: node, uuid: uuid}), do: ClientNode.other_session?(node, uuid)
+
+  # Whether the statuses known in `was` say nothing about the node as of `now`.
+  # They count from when the connection was initialised: activating a node
+  # sends all its values before it is reported active. Those from before a
+  # disconnect, or from before it was deactivated, are forgotten.
+  def forget_statuses?(was, now) do
+    not initialised?(was) or not initialised?(now) or (possible?(was) and not possible?(now))
+  end
+
+  # At start on a node that is being activated, its statuses may have come
+  # already: they are read from its values once it is active.
+  def statuses_missed?(state), do: initialised?(state) and not possible?(state)
+
+  defp initialised?(%{node: %{state: :initialized}}), do: true
+  defp initialised?(_state), do: false
+
+  # The current status of each controller, while the node is recorded
+  def known_statuses(state, controller_names) do
+    if possible?(state), do: current_statuses(state.node_id, controller_names), else: %{}
+  end
+
   def current_statuses(node_id, controller_names) do
     case NodeValues.get_values(node_id) do
       {:ok, values} when is_map(values) ->
@@ -89,16 +102,18 @@ defmodule SecantService.AcquisitionRecorder.Common do
     end
   end
 
-  defp get_state(pid) do
-    case :gen_statem.call(pid, :get_state, 5_000) do
-      {:ok, node_state} -> {:ok, node_state}
-      _ -> :error
-    end
-  catch
-    :exit, _ -> :error
-  end
-
   # -- settling helpers ----------------------------------------------------------
+
+  # The recorder of these controllers has read their unfinished cycles, and
+  # registered those it polls: see `Finaliser.recorder_ready?/2`
+  def register_ready(uuid, controller_names) do
+    if Process.whereis(Registry.AcquisitionPolling) do
+      for name <- controller_names,
+          do: Registry.register(Registry.AcquisitionPolling, {:ready, uuid, name}, nil)
+    end
+
+    :ok
+  end
 
   def latest_record(records) do
     Enum.find(records, &(&1.state == :open)) ||
