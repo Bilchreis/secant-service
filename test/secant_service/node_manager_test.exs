@@ -536,6 +536,26 @@ defmodule SecantService.NodeManagerTest do
       writer_idle(state.uuid)
     end
 
+    # logs the expected timeouts
+    @tag :capture_log
+    test "a new description is not lost when the node does not answer for long",
+         %{node_id: node_id} do
+      state = connect(node_id, @desc_a)
+      FakeNodeStatem.set_delay(node_id, 400)
+      new = change_description(node_id, raw_description("eq", @desc_b))
+      flush_node_manager()
+
+      # a sync finds its services running, and has nothing to repeat
+      assert :ok = NodeManager.sync_nodes!()
+      assert NodeSupervisor.running_uuid(node_id) == state.uuid
+
+      FakeNodeStatem.set_delay(node_id, 0)
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+      assert uuid == new.uuid
+      assert record_state(state.uuid) != :active
+      writer_idle(uuid)
+    end
+
     # logs the expected timeout
     @tag :capture_log
     test "the session of a node that does not answer is left alone", %{node_id: node_id} do
@@ -584,12 +604,16 @@ defmodule SecantService.NodeManagerTest do
 
     test "a node the client gives up again and again is started after longer pauses" do
       {node_id, _session} = connect_known()
+      started = System.monotonic_time(:millisecond)
 
       log =
         ExUnit.CaptureLog.capture_log(fn ->
           for _ <- 1..3 do
             lose_node(node_id)
             eventually(fn -> client_uuid(node_id) != nil end)
+            # seen as running, which does not shorten the next pause
+            send(NodeManager, :check_missing)
+            flush_node_manager()
           end
 
           flush_node_manager()
@@ -597,12 +621,26 @@ defmodule SecantService.NodeManagerTest do
 
       pauses = Regex.scan(~r/not again within (\d+) ms/, log, capture: :all_but_first)
       assert pauses == [["200"], ["400"], ["800"]]
+      # 100 ms at first, and then as announced
+      assert System.monotonic_time(:millisecond) - started >= 100 + 200 + 400
     end
 
     @tag :capture_log
     test "a node closed after the client gave it up stays closed" do
       {node_id, session} = connect_known()
       lose_node(node_id)
+      assert_stays_closed(node_id, session)
+    end
+
+    @tag :capture_log
+    test "a given up node that has no services either stays closed" do
+      {node_id, session} = connect_known()
+      lose_node(node_id)
+      NodeSupervisor.stop_node_services(node_id)
+      assert_stays_closed(node_id, session)
+    end
+
+    defp assert_stays_closed(node_id, session) do
       NodeManager.close_nodes([node_id])
 
       assert_receive {:nodes_closed, %{closed: [^node_id]}}, 5_000

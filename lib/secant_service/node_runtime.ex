@@ -45,6 +45,7 @@ defmodule SecantService.NodeRuntime do
     Registry.NodeServices,
     Registry.PlotCache,
     SecantService.RecordingSupervisor,
+    SecantService.RecordingControl,
     SecantService.Recording,
     SecantService.NodeSupervisor
   ]

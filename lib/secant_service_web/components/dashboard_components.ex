@@ -189,6 +189,7 @@ defmodule SecantServiceWeb.DashboardComponents do
     |> Enum.map_join(": ", &if(is_binary(&1), do: &1, else: inspect(&1)))
     |> String.slice(0, @error_length)
     |> String.trim_trailing(".")
+    |> then(&if(&1 != "", do: &1))
   end
 
   def handshake_error_text(_node), do: nil

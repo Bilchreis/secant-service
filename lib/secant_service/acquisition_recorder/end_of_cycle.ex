@@ -294,7 +294,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   defp read_missed_statuses(%{statuses_missed?: true} = state) do
     unknown = for {name, %{status: nil}} <- state.controllers, do: name
 
-    state.node_id
+    state
     |> Common.current_statuses(unknown)
     |> Enum.reduce(%{state | statuses_missed?: false}, fn {module, {code, text, at}}, acc ->
       status(acc, module, code, text, at)

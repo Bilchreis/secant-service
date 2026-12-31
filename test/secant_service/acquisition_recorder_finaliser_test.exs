@@ -364,7 +364,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
   end
 
   test "sweep ignores end-of-cycle pending cycles without chunks or acquisition id" do
-    node = node_with_incremental_controller()
+    node = node_with_incremental_controller() |> archived()
 
     end_of_cycle =
       SecNodes.record_acquisition_cycle!(%{

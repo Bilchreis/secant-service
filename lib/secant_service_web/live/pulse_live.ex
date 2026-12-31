@@ -39,7 +39,9 @@ defmodule SecantServiceWeb.PulseLive do
     known = Map.merge(socket.assigns.known, states)
 
     # a node that does not answer is there, but nothing says that it is fine
-    waiting = Map.new(silent, &{&1, Map.put(known[&1] || unknown(&1), :state, :connecting)})
+    waiting =
+      Map.new(silent, &{&1, Map.put(known[&1] || Model.silent_node(&1), :state, :connecting)})
+
     states = Map.merge(states, waiting)
 
     # nothing announces that it answers again
@@ -63,17 +65,6 @@ defmodule SecantServiceWeb.PulseLive do
   end
 
   defp recorded(node), do: node
-
-  defp unknown(node_id) do
-    %{
-      node_id: node_id,
-      pubsub_topic: Topics.node_address(node_id),
-      equipment_id: nil,
-      state: :connecting,
-      active: true,
-      disconnected_at: nil
-    }
-  end
 
   defp refresh_in(ms), do: Process.send_after(self(), :refresh, ms)
 

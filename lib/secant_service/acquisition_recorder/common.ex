@@ -85,10 +85,21 @@ defmodule SecantService.AcquisitionRecorder.Common do
 
   # The current status of each controller, while the node is recorded
   def known_statuses(state, controller_names) do
-    if possible?(state), do: current_statuses(state.node_id, controller_names), else: %{}
+    if possible?(state), do: current_statuses(state, controller_names), else: %{}
   end
 
-  def current_statuses(node_id, controller_names) do
+  # The client is asked after they were read: they can be of the session that
+  # follows this one. Without an answer the node is in a handshake or gone, and
+  # sends them again after it.
+  def current_statuses(%{node_id: node_id, uuid: uuid}, controller_names) do
+    statuses = read_statuses(node_id, controller_names)
+
+    if statuses != %{} and not match?({:ok, _pid, %{uuid: ^uuid}}, ClientNode.snapshot(node_id)),
+      do: %{},
+      else: statuses
+  end
+
+  defp read_statuses(node_id, controller_names) do
     case NodeValues.get_values(node_id) do
       {:ok, values} when is_map(values) ->
         for module <- controller_names,

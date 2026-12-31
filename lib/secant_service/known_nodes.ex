@@ -59,7 +59,12 @@ defmodule SecantService.KnownNodes do
   bring them back, or gave them up because their processes crashed too often.
   """
   @spec missing() :: [SecantService.Topics.node_id()]
-  def missing, do: Enum.reject(NodeSupervisor.remembered(), &running?/1)
+  def missing do
+    Enum.reject(NodeSupervisor.remembered(), &running?/1)
+  rescue
+    # the client's registry is restarting
+    ArgumentError -> []
+  end
 
   # `whereis_name/1` also checks that the process is alive
   defp running?(node_id),

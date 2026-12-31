@@ -44,10 +44,14 @@ defmodule SecantService.NodeRuntimeTest do
   # children a test expects.
   setup do
     settled()
+    restart_runtime()
+    {:ok, app: pid(SecantService.Supervisor), runtime: pid(SecantService.NodeRuntime)}
+  end
+
+  defp restart_runtime do
     :ok = Supervisor.terminate_child(SecantService.Supervisor, SecantService.NodeRuntime)
     {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, SecantService.NodeRuntime)
     settled()
-    {:ok, app: pid(SecantService.Supervisor), runtime: pid(SecantService.NodeRuntime)}
   end
 
   # A supervisor that is killed leaves its children behind for a moment,
@@ -89,8 +93,8 @@ defmodule SecantService.NodeRuntimeTest do
     assert :ets.info(table, :owner) == rt
     :ets.insert(table, {"a span"})
 
-    kill(SecantService.NodeRuntime)
-    settled()
+    # not killed: that would be the fourth restart (see above)
+    restart_runtime()
 
     assert :ets.info(table, :owner) == pid(SecantService.NodeRuntime)
     assert :ets.tab2list(table) == []

@@ -33,6 +33,12 @@ defmodule SecantService.Recording do
   @doc "Whether the group connects to nodes by itself, and not only on request."
   def automatic?, do: Application.get_env(:secant_service, :start_node_manager, true)
 
+  @doc """
+  Whether nodes can be connected on request: the known ones have been started,
+  so one of them is not taken for a new node and keeps its session.
+  """
+  def accepts_nodes?, do: Process.whereis(SecantService.NodeSupervisor) != nil
+
   @impl true
   def init(known_nodes) do
     RecordingTracker.new_run()

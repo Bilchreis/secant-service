@@ -126,9 +126,12 @@ defmodule SecantService.RecordingTracker do
   an interruption since.
   """
   def recorded_before?(uuid) do
-    with {:ok, false} <- SecNodes.closed_span?(uuid),
-         {:ok, span} <- SecNodes.open_span(uuid),
-         do: {:ok, span != nil and not this_run?(span.id)}
+    # in this order: the tracker may be closing the open one meanwhile
+    with {:ok, span} <- SecNodes.open_span(uuid) do
+      if span != nil and not this_run?(span.id),
+        do: {:ok, true},
+        else: SecNodes.closed_span?(uuid)
+    end
   end
 
   def start_link(node_db), do: GenServer.start_link(__MODULE__, node_db)
@@ -202,7 +205,10 @@ defmodule SecantService.RecordingTracker do
         do: %{state | last_update_at: nil},
         else: state
 
-    {:noreply, %{state | node: node} |> monitor() |> evaluate() |> flush()}
+    # the first report, when the snapshot got no answer: `active` can be stale,
+    # so only a value opens a span
+    state = settle_left_open(%{state | node: node}, fn state, _now -> state end)
+    {:noreply, state |> monitor() |> evaluate() |> flush()}
   end
 
   def handle_info({:state_change, _other, _}, state), do: {:noreply, state}
@@ -319,7 +325,9 @@ defmodule SecantService.RecordingTracker do
   # At start: the open span left by an earlier tracker of this session, if
   # any, is carried on or closed before a span opens. Waits for the snapshot
   # and for the database.
-  defp settle_left_open(%{status: :starting, node: %{}} = state) do
+  defp settle_left_open(state, start \\ &start/2)
+
+  defp settle_left_open(%{status: :starting, node: %{}} = state, start) do
     case read_open_span(state.uuid) do
       {:ok, left_open} ->
         state = %{state | status: :idle}
@@ -327,7 +335,7 @@ defmodule SecantService.RecordingTracker do
 
         case left_open do
           nil ->
-            start(state, now)
+            start.(state, now)
 
           span ->
             alive = DateTime.to_unix(span.alive_until, :millisecond)
@@ -338,7 +346,7 @@ defmodule SecantService.RecordingTracker do
             else
               state
               |> enqueue(close_row(from_record(span), alive, :interrupted, state.uuid))
-              |> start(now)
+              |> start.(now)
             end
         end
 
@@ -348,7 +356,7 @@ defmodule SecantService.RecordingTracker do
     end
   end
 
-  defp settle_left_open(state), do: state
+  defp settle_left_open(state, _start), do: state
 
   # at start, values were flowing already if the node is active
   defp start(state, now) do

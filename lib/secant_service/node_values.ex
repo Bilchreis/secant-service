@@ -9,6 +9,9 @@ defmodule SecantService.NodeValues do
   `{:value_updates, node_id, %{{module, parameter} => processed}}` on
   `SecantService.Topics.processed_values/1`. Every dashboard viewer of the
   node then handles a few messages per second instead of one per update.
+
+  The values known at the start are published too: a page that stayed open while
+  the services of its node were down has missed what came in between.
   """
   use GenServer
   alias SecantClient.NodeTable
@@ -111,19 +114,31 @@ defmodule SecantService.NodeValues do
     {:ok, table} = NodeTable.start({:service, state.node_db.node_id})
 
     values = get_val_map(state.node_db, table)
+    pending = reported(values)
+    now = System.monotonic_time(:millisecond)
 
     state =
       state
       |> Map.put(:table, table)
       |> Map.put(:values, values)
-      |> Map.put(:pending, %{})
-      |> Map.put(:last_published_at, %{})
+      |> Map.put(:pending, pending)
+      |> Map.put(:last_published_at, Map.new(pending, fn {key, _} -> {key, now} end))
+
+    if pending != %{}, do: Process.send_after(self(), :publish, publish_interval())
 
     Logger.debug(
       "Started NodeValues for Node: #{state.node_db.equipment_id} (#{state.node_db.uuid})"
     )
 
     {:ok, state}
+  end
+
+  defp reported(values) do
+    for {module, parameters} <- values,
+        {parameter, processed} <- parameters,
+        processed[:data_report] || processed[:error_report],
+        into: %{},
+        do: {{module, parameter}, processed}
   end
 
   @impl true
