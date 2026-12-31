@@ -116,6 +116,14 @@ RUN chown nobody /app
 # set runner ENV
 ENV MIX_ENV="prod"
 
+# `bin/secant_service rpc` and `remote` connect to the running service through
+# Erlang's distribution. Its default is to listen on every interface; both are
+# run in the container, so the loopback interface is enough.
+# An ELIXIR_ERL_OPTIONS in .env replaces the last line, so it has to repeat it.
+ENV RELEASE_NODE=secant_service@localhost
+ENV ERL_EPMD_ADDRESS=127.0.0.1
+ENV ELIXIR_ERL_OPTIONS="-kernel inet_dist_use_interface {127,0,0,1}"
+
 # Only copy the final release from the build stage
 COPY --from=builder --chown=nobody:root /app/_build/${MIX_ENV}/rel/secant_service ./
 

@@ -160,8 +160,7 @@ or `uvx` is on `PATH` and are skipped locally otherwise.
 | `PHX_SERVER` | unset (`true` in image) | release | Starts the HTTP endpoint when set |
 | `POOL_SIZE` | `10` | prod | Ecto database connection pool size |
 | `ECTO_IPV6` | unset | prod | Enable IPv6 database sockets (`true` or `1`) |
-| `DNS_CLUSTER_QUERY` | unset | prod | Optional DNS cluster discovery query; needs `RELEASE_DISTRIBUTION=name`, and `RELEASE_NODE` and `RELEASE_COOKIE` to match |
-| `RELEASE_COOKIE` | derived from `SECRET_KEY_BASE` | release | Password of `bin/secant_service rpc` and `remote`, which only work on the machine of the service unless `RELEASE_DISTRIBUTION=name` |
+| `DNS_CLUSTER_QUERY` | unset | prod | Optional DNS cluster discovery query |
 | `DATA_RETENTION_DAYS` | `30` | prod | Days before non-favourite archived sessions move to trash |
 | `TRASH_RETENTION_DAYS` | `7` | prod | Days before trashed sessions are permanently purged |
 | `SECANT_SYSTEMS_DIR` | unset | dev/prod | Directory of hot-reloaded SECoP system definition `.ex` files (empty string disables dev default) |
