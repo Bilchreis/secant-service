@@ -46,8 +46,15 @@ services:
       # ./systems/current on the host. The parent is mounted, read-only and readable
       # by nobody, so a new `current` swapped in by a rename is seen.
       # - SECANT_SYSTEMS_DIR=/systems/current
-    # volumes:
-    #   - ./systems:/systems:ro
+    volumes:
+      # The self-signed certificate, so users don't get a new warning after an
+      # update. For a certificate of your own see guides/getting-started.md.
+      - secant-tls:/app/tls
+      # - ./certificate:/certificate:ro
+      # - ./systems:/systems:ro
     depends_on:
       db:
         condition: service_healthy
+
+volumes:
+  secant-tls:

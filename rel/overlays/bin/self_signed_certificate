@@ -1,0 +1,67 @@
+#!/bin/sh
+# Makes the self-signed certificate the service uses when it has no other one,
+# in <directory>/self-signed. bin/server runs it at every start: an existing
+# certificate is kept, as every new one means a new warning in every browser.
+# To get a new one, remove <directory>/self-signed and restart the service.
+#
+#   self_signed_certificate /app/tls
+set -eu
+
+if [ "$#" -ne 1 ]; then
+  echo "usage: $0 <directory>" >&2
+  exit 2
+fi
+
+dir=$1
+
+if [ -e "$dir/self-signed" ]; then
+  exit 0
+fi
+
+umask 077
+
+if ! mkdir -p "$dir" 2>/dev/null || ! tmp=$(mktemp -d "$dir/.new.XXXXXX" 2>/dev/null); then
+  echo "The service can't start: it has to store its certificate in $dir," \
+    "but the user it runs as ($(id -u)) can't write there." >&2
+  exit 1
+fi
+
+trap 'rm -rf "$tmp"' EXIT
+
+# The host as the container sees it. The name with .local is the one that
+# works without a DNS server, if the host runs Avahi.
+host=$(hostname)
+names="DNS:localhost,IP:127.0.0.1"
+
+# openssl can't take a name with other characters in this list
+case $host in
+  "" | *[!A-Za-z0-9._-]*) ;;
+  *) names="DNS:$host,DNS:${host%%.*}.local,$names" ;;
+esac
+
+for address in $(hostname -I); do
+  case $address in
+    *:*) ;;
+    *) names="$names,IP:$address" ;;
+  esac
+done
+
+# The subject is a fixed text: it can't hold a name of more than 64 characters.
+# CA:FALSE, so a stolen key can't sign for other sites where it is trusted.
+if ! output=$(openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nodes \
+  -days 3650 -subj "/CN=secant-service" \
+  -addext "subjectAltName=$names" \
+  -addext "basicConstraints=critical,CA:FALSE" \
+  -addext "extendedKeyUsage=serverAuth" \
+  -keyout "$tmp/key.pem" -out "$tmp/cert.pem" 2>&1); then
+  printf '%s\n' "The service can't start: no certificate could be made for $names." "$output" >&2
+  exit 1
+fi
+
+# Written to disk and then renamed, so there is never half of a pair.
+# Only these files: a sync of everything waits for each file system of the host.
+sync "$tmp/key.pem" "$tmp/cert.pem" "$tmp" || true
+mv "$tmp" "$dir/self-signed"
+sync "$dir" || true
+
+echo "Made a self-signed certificate for $names in $dir/self-signed"

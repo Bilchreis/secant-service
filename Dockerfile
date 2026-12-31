@@ -129,6 +129,13 @@ COPY --from=builder --chown=nobody:root /app/_build/${MIX_ENV}/rel/secant_servic
 
 USER nobody
 
+# The self-signed certificate (see rel/overlays/bin/server). As a volume it is
+# kept when the container is replaced by one of a newer image, also if the
+# compose file doesn't name the volume. Created before it is declared, as the
+# volume takes over the owner and the mode.
+RUN mkdir -m 700 /app/tls
+VOLUME /app/tls
+
 # If using an environment that doesn't automatically reap zombie processes, it is
 # advised to add an init process such as tini via `apt-get install`
 # above and adding an entrypoint. See https://github.com/krallin/tini for details

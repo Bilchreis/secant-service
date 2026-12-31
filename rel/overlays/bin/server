@@ -2,4 +2,13 @@
 set -eu
 
 cd -P -- "$(dirname -- "$0")"
+
+# Without a certificate of its own, the service gets a self-signed one. Any other
+# combination of these settings is left to the service, which reports mistakes.
+if [ "${HTTPS:-on}" = on ] && [ -z "${SSL_CERT_PATH:-}" ] && [ -z "${SSL_KEY_PATH:-}" ]; then
+  tls=$(dirname -- "$PWD")/tls
+  ./self_signed_certificate "$tls"
+  export SSL_CERT_PATH="$tls/self-signed/cert.pem" SSL_KEY_PATH="$tls/self-signed/key.pem"
+fi
+
 PHX_SERVER=true exec ./secant_service start

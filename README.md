@@ -48,7 +48,11 @@ for interactive plotting and export.
    docker compose up -d
    ```
 
-3. Open <http://localhost:4001>.
+3. Open <https://localhost:4001>, or from another computer
+   `https://<host>:4001`. The browser warns about the certificate, as the service
+   has made it itself: continue anyway. What the warning means and how to use
+   your own certificate is described in
+   [HTTPS and certificates](guides/getting-started.md#https-and-certificates).
 
 Run only one `secant-service` per database: two would connect to the same nodes
 and record everything twice. A second one on the same port stops by itself; one
@@ -74,6 +78,12 @@ readings, so for this one update stop it yourself before `docker compose up -d`:
 ```bash
 docker compose stop -t 90 secop-service
 ```
+
+**Coming from a version that was opened with `http://`:** the address now starts
+with `https://`, on the same port. The old one shows an error. Bookmarks, scripts,
+wall displays and a proxy in front have to be changed, and `stop_grace_period`
+should be in your compose file, see
+[The change to HTTPS](guides/getting-started.md#the-change-to-https).
 
 What continues a recording and what ends it is described in
 [Restarts and updates](guides/getting-started.md#restarts-and-updates).
@@ -155,9 +165,12 @@ or `uvx` is on `PATH` and are skipped locally otherwise.
 | `DATABASE_URL` | *(required)* | prod | Postgres/TimescaleDB connection URI (`ecto://USER:PASS@HOST:PORT/DB`) |
 | `SECRET_KEY_BASE` | *(required)* | prod | Phoenix cookie/session signing secret (`mix phx.gen.secret`) |
 | `TOKEN_SIGNING_SECRET` | *(required)* | prod | AshAuthentication token signing secret |
-| `PORT` | `4000` (`4001` in Compose) | prod | HTTP listen port |
+| `PORT` | `4000` (`4001` in Compose) | prod | Port of the web UI, HTTPS only |
+| `HTTPS` | `on` | prod | `off` serves plain HTTP on `PORT` instead, unencrypted |
+| `SSL_CERT_PATH` | self-signed in the image | prod | Absolute path of your own certificate (PEM, followed by the intermediate ones) |
+| `SSL_KEY_PATH` | self-signed in the image | prod | Absolute path of its private key (PEM, without a password) |
 | `PHX_HOST` | `example.com` | prod | Public hostname used in generated URLs |
-| `PHX_SERVER` | unset (`true` in image) | release | Starts the HTTP endpoint when set |
+| `PHX_SERVER` | unset (`true` in image) | release | Starts the web server when set |
 | `POOL_SIZE` | `10` | prod | Ecto database connection pool size |
 | `ECTO_IPV6` | unset | prod | Enable IPv6 database sockets (`true` or `1`) |
 | `DNS_CLUSTER_QUERY` | unset | prod | Optional DNS cluster discovery query |

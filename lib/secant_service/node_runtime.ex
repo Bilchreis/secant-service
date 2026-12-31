@@ -2,8 +2,8 @@ defmodule SecantService.NodeRuntime do
   @moduledoc """
   Everything that connects to nodes and records them, under one supervisor:
   `secant_client`, the registries of the per-node services, and the recording
-  group (`SecantService.Recording`) with the `SecantService.RecordingControl`
-  that starts it.
+  group (`SecantService.Recording`). `SecantService.RecordingControl` starts
+  that group, from outside: only once the web server runs.
 
   The client is started without nodes and without discovery. Both come with the
   recording group. The client and the registries are always there, as the pages
@@ -45,7 +45,6 @@ defmodule SecantService.NodeRuntime do
     Registry.NodeServices,
     Registry.PlotCache,
     SecantService.RecordingSupervisor,
-    SecantService.RecordingControl,
     SecantService.Recording,
     SecantService.NodeSupervisor
   ]
@@ -71,8 +70,7 @@ defmodule SecantService.NodeRuntime do
       {Registry, keys: :unique, name: Registry.NodeServices},
       {Registry, keys: :unique, name: Registry.PlotCache},
       # holds the recording group
-      {DynamicSupervisor, name: SecantService.RecordingSupervisor},
-      SecantService.RecordingControl
+      {DynamicSupervisor, name: SecantService.RecordingSupervisor}
     ]
 
     Supervisor.init(children, strategy: :rest_for_one)

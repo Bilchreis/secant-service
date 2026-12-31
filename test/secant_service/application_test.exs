@@ -1,23 +1,32 @@
 defmodule SecantService.ApplicationTest do
-  use ExUnit.Case, async: true
+  use ExUnit.Case, async: false
 
-  import ExUnit.CaptureLog
+  # A supervisor starts its children in order, and ends when one can't start.
+  # So a web server without a port or certificate ends the service before it
+  # connects to a node, and the pages find all they need from the first request.
+  test "the web server starts before the recording, and after what its pages read" do
+    # the last one started comes first
+    started =
+      SecantService.Supervisor
+      |> Supervisor.which_children()
+      |> Enum.map(&elem(&1, 0))
+      |> Enum.reverse()
 
-  test "a service whose port is taken does not start, one whose port is free does" do
-    for {family, ip} <- [{:inet, {127, 0, 0, 1}}, {:inet6, {0, 0, 0, 0, 0, 0, 0, 1}}] do
-      {:ok, socket} = :gen_tcp.listen(0, [family, ip: ip])
-      {:ok, port} = :inet.port(socket)
+    position = fn id -> Enum.find_index(started, &(&1 == id)) end
 
-      log =
-        capture_log(fn ->
-          assert SecantService.Application.port_free(ip: ip, port: port) ==
-                   {:error, {:port_in_use, port}}
-        end)
+    assert List.last(started) == SecantService.RecordingControl
+    assert position.(SecantServiceWeb.Endpoint) < position.(SecantService.RecordingControl)
 
-      assert log =~ "Port #{port} is in use"
+    for id <- [
+          SecantService.Repo,
+          SecantService.NodeRuntime,
+          SecantServiceWeb.SystemNav.Cache,
+          SecantServiceWeb.DistributedSystems
+        ],
+        do: assert(position.(id) < position.(SecantServiceWeb.Endpoint))
 
-      :ok = :gen_tcp.close(socket)
-      assert SecantService.Application.port_free(ip: ip, port: port) == :ok
-    end
+    # which starts nothing that records or connects by itself
+    runtime = Supervisor.which_children(SecantService.NodeRuntime)
+    refute List.keymember?(runtime, SecantService.RecordingControl, 0)
   end
 end

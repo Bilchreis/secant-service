@@ -158,6 +158,10 @@ jobs:
           -v "$PWD/test/fixtures/systems_sample:/systems:ro"
           "$SCAN_TAG" /app/bin/check_systems /systems
 
+      # An image that serves its pages over plain HTTP must not be published.
+      - name: Check that the image serves only HTTPS
+        run: .github/scripts/check_image_https.sh "$SCAN_TAG"
+
       # Report-only: OS/base-image CVEs show up in the Security tab (and the
       # job log) without blocking deploys. Only fixable HIGH/CRITICAL issues.
       # The image is scanned once; the table and the SARIF report are both

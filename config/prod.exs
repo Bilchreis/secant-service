@@ -7,7 +7,6 @@ import Config
 # before starting your production server.
 config :secant_service, SecantServiceWeb.Endpoint,
   cache_static_manifest: "priv/static/cache_manifest.json",
-  http: [ip: {0, 0, 0, 0}, port: 4000],
   check_origin: :conn
 
 # Configures Swoosh API Client

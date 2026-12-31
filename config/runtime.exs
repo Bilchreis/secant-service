@@ -55,17 +55,69 @@ if config_env() == :prod do
       """
 
   host = System.get_env("PHX_HOST") || "example.com"
-  port = String.to_integer(System.get_env("PORT") || "4000")
+
+  port =
+    case Integer.parse(System.get_env("PORT") || "4000") do
+      {port, ""} when port in 1..65_535 -> port
+      _ -> raise "PORT must be a number from 1 to 65535, got: #{inspect(System.get_env("PORT"))}"
+    end
 
   config :secant_service, :dns_cluster_query, System.get_env("DNS_CLUSTER_QUERY")
 
-  config :secant_service, SecantServiceWeb.Endpoint,
-    url: [host: host, port: 443, scheme: "https"],
-    http: [
-      ip: {0, 0, 0, 0, 0, 0, 0, 0},
-      port: port
-    ],
-    secret_key_base: secret_key_base
+  setting = fn name -> if (value = System.get_env(name)) not in [nil, ""], do: value end
+
+  listener = [
+    ip: {0, 0, 0, 0, 0, 0, 0, 0},
+    port: port,
+    # A stop waits 15 s for the connections that have sent nothing, which browsers
+    # open in advance: for all together with one acceptor, for one after the
+    # other with several. It has to leave time to store the readings.
+    thousand_island_options: [num_acceptors: 1]
+  ]
+
+  case setting.("HTTPS") || "on" do
+    "on" ->
+      # Neither is needed here: bin/migrate and bin/check_systems work without a
+      # certificate, and the web server does not start with files it can't use.
+      certificate =
+        for {option, name} <- [certfile: "SSL_CERT_PATH", keyfile: "SSL_KEY_PATH"],
+            path = setting.(name) do
+          if Path.type(path) != :absolute do
+            raise "#{name} must be an absolute path, got: #{inspect(path)}"
+          end
+
+          {option, path}
+        end
+
+      if length(certificate) == 1 do
+        raise "SSL_CERT_PATH and SSL_KEY_PATH must be set both, or neither. " <>
+                "With neither, bin/server makes a self-signed certificate."
+      end
+
+      # Browsers break off the handshake to show their warning, and plain HTTP
+      # fails in it. Erlang would log each as a notice.
+      quiet = [transport_options: [log_level: :warning]]
+
+      https =
+        Keyword.update!(listener ++ certificate, :thousand_island_options, &(&1 ++ quiet))
+
+      config :secant_service, SecantServiceWeb.Endpoint,
+        url: [host: host, port: port, scheme: "https"],
+        http: false,
+        https: https
+
+    "off" ->
+      config :secant_service, :https, :off
+
+      config :secant_service, SecantServiceWeb.Endpoint,
+        url: [host: host, port: port, scheme: "http"],
+        http: listener
+
+    other ->
+      raise "HTTPS must be on or off, got: #{inspect(other)}"
+  end
+
+  config :secant_service, SecantServiceWeb.Endpoint, secret_key_base: secret_key_base
 
   config :secant_service,
     token_signing_secret:
