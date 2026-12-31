@@ -33,7 +33,7 @@ Out of scope:
 
 ## Impact
 
-- **Code**: `config/runtime.exs`, `SecantService.StartCheck` (checks at start), the release's `server` script.
+- **Code**: `config/runtime.exs`, `SecantService.Application` (the recording starts after the web server), the release's `server` script.
 - **Image**: `Dockerfile` declares a volume for the certificate. The image workflow gets a check of the running image.
 - **Deployment**: `docker-compose.yml` and `.env.example`. An existing compose file, port mapping and firewall keep working. A proxy in front of the service has to talk HTTPS to it.
 - **Users**: a certificate warning in every browser, which some browsers repeat after a while (Chrome after about a week). Settings a browser stores for the page's address, such as the theme, start from their defaults. Scripts that download exports need the new address and must accept the certificate.

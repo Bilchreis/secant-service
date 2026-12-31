@@ -67,23 +67,19 @@ When the operator sets the paths of a certificate and its key, the service SHALL
 - **THEN** new connections get the renewed certificate, open pages stay connected, and the recording spans go on
 
 ### Requirement: An unusable certificate is reported at the start
-When the certificate or key of the operator is missing, can't be read, is protected by a password, or the two don't belong together, the service SHALL end before it connects to a node or changes a session, and name the file and the reason in its log. An expired certificate SHALL be logged as a warning and SHALL NOT keep the service from starting.
+When the certificate or key of the operator is missing, can't be read or is protected by a password, the service SHALL end before it connects to a node or changes a session, and name the file in its log. A certificate that has expired or does not belong to the key SHALL NOT keep the service from starting and recording.
 
 #### Scenario: Key not readable
 - **WHEN** the service is started with a key file that the user it runs as can't read
-- **THEN** it ends, the log names the file and that it can't be read, and no session has changed
-
-#### Scenario: Key of another certificate
-- **WHEN** the key does not belong to the certificate
-- **THEN** the service ends and says so
+- **THEN** it ends, the log names the file, and no session has changed
 
 #### Scenario: Only one of the two is set
 - **WHEN** only one of `SSL_CERT_PATH` and `SSL_KEY_PATH` is set
-- **THEN** the service ends, names the missing setting, and makes no certificate of its own
+- **THEN** the service ends, says that both are needed, and makes no certificate of its own
 
 #### Scenario: Expired certificate
 - **WHEN** the host restarts after the certificate has expired
-- **THEN** the service starts and records, and logs a warning with the date of expiry
+- **THEN** the service starts and records, and browsers warn about the certificate
 
 ### Requirement: Plain HTTP only on request
 The service SHALL serve content over plain HTTP only when `HTTPS` is set to `off`. It SHALL then log a warning at every start. Any value other than `on` and `off` SHALL keep it from starting.

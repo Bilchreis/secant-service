@@ -132,9 +132,10 @@ the same file:
    SSL_KEY_PATH=/certificate/key.pem
    ```
 
-If the service can't use the files, it does not start and its log says why:
-`docker compose logs secop-service`. An expired certificate only gives a warning
-in the log, so it does not end a recording.
+If the service can't read the files, it does not start and its log names the
+file: `docker compose logs secop-service`. It does start with a key of another
+certificate or an expired one, and records, but browsers refuse or warn. So check
+it once with the command below.
 
 **To renew it**, replace both files with the two `install` commands and let the
 service read them again. Recordings and open pages are not affected:
@@ -145,7 +146,7 @@ docker compose exec secop-service /app/bin/secant_service rpc ':ssl.clear_pem_ca
 
 Then check that it works, and with the new date. Always do this: if a new file
 can't be used, or the key is not the one of the certificate, no new page can be
-opened, and the service would not start the next time.
+opened, and the service may not start the next time.
 
 ```bash
 curl -kvsS -o /dev/null https://localhost:4001/dashboard 2>&1 |
@@ -369,7 +370,7 @@ from automatic cleanup.
 
 - **The page can't be opened, or "invalid response"**: use `https://`, not
   `http://`. If that fails too, look at `docker compose logs secop-service`: the
-  service does not start when its port is taken or its certificate can't be used.
+  service does not start when its port is taken or its certificate can't be read.
 - **Migrations fail with `extension "timescaledb" is not available`**:
   `secant-service` requires TimescaleDB (`shared_preload_libraries = 'timescaledb'`),
   not plain Postgres. Use `compose.dev.yml` or a Postgres server with

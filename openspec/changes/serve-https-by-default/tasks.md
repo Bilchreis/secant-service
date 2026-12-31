@@ -3,9 +3,9 @@
 ## 1. HTTPS in the service
 
 - [x] 1.1 Read `HTTPS` (`on` by default, or `off`), `SSL_CERT_PATH` and `SSL_KEY_PATH` in `config/runtime.exs`, an empty one as not set. Raise for another `HTTPS`; and, only if it is on, for a path that is not absolute. The endpoint gets `https:` on `PORT` with the log level and `num_acceptors` from design.md and `http: false`, and `url:` this port; with `HTTPS=off` it is configured as today, with the same `num_acceptors`. Remove `http:` from `config/prod.exs`. Verify with a test that evaluates the production configuration with different environments, also without a certificate as `migrate` does
-- [x] 1.2 Check the certificate in `SecantService.Application` before the first child starts, if the web server is to run with HTTPS: a path not set, file missing, unreadable, unparsable or a key with a password, key of another certificate; warn about an expired one. Verify with tests on RSA and EC certificates made in the test, one with an intermediate certificate, for each scenario of "An unusable certificate is reported at the start"
-- [x] 1.3 Let the check of the port end the start with the port and the reason for every error, not only for a taken port, and for the HTTPS port as well. Verify with tests for a taken port and for one that can't be opened
-- [x] 1.4 Log a warning at the start with `HTTPS=off`. Verify with a test on the logged text
+- [x] 1.2 Start `SecantService.RecordingControl` last, after the web server, so that a certificate that can't be read ends the start before a node is connected; remove the check of the port. Raise in `config/runtime.exs` if only one of the two paths is set. Verify with a test on the order, and in a container with each scenario of "An unusable certificate is reported at the start"
+- [x] 1.3 Verify in a container that a taken port and one that can't be opened end the start with the reason, without a change to the sessions, and that recordings continue after a restart
+- [x] 1.4 Log a warning at the start with `HTTPS=off`. Verify in a container
 - [x] 1.5 Verify with a test on a server with the endpoint's settings that a plain HTTP request gets no content, and that with several connections open that have sent nothing it stops within one `shutdown_timeout`
 
 ## 2. The certificate of the image

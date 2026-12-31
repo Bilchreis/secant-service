@@ -77,8 +77,8 @@ if config_env() == :prod do
 
   case setting.("HTTPS") || "on" do
     "on" ->
-      # SecantService.StartCheck reports one that is missing or can't be used.
-      # Not here, as bin/migrate and bin/check_systems need no certificate.
+      # Neither is needed here: bin/migrate and bin/check_systems work without a
+      # certificate, and the web server does not start with files it can't use.
       certificate =
         for {option, name} <- [certfile: "SSL_CERT_PATH", keyfile: "SSL_KEY_PATH"],
             path = setting.(name) do
@@ -88,6 +88,11 @@ if config_env() == :prod do
 
           {option, path}
         end
+
+      if length(certificate) == 1 do
+        raise "SSL_CERT_PATH and SSL_KEY_PATH must be set both, or neither. " <>
+                "With neither, bin/server makes a self-signed certificate."
+      end
 
       # Browsers break off the handshake to show their warning, and plain HTTP
       # fails in it. Erlang would log each as a notice.

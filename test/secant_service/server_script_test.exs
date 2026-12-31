@@ -73,13 +73,9 @@ defmodule SecantService.ServerScriptTest do
     for {file, mode} <- [{made, 0o700}, {"#{made}/key.pem", 0o600}],
         do: assert(Bitwise.band(File.stat!(file).mode, 0o777) == mode)
 
-    assert SecantService.StartCheck.run(
-             https: [
-               ip: {127, 0, 0, 1},
-               certfile: "#{made}/cert.pem",
-               keyfile: "#{made}/key.pem"
-             ]
-           ) == :ok
+    # they belong together
+    assert openssl(~w(x509 -noout -pubkey -in #{made}/cert.pem)) ==
+             openssl(~w(pkey -pubout -in #{made}/key.pem))
   end
 
   test "uses the short name with .local, and names of any length", context do

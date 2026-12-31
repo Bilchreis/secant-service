@@ -2,29 +2,14 @@ defmodule SecantService.Application do
   @moduledoc false
 
   use Application
+  require Logger
 
-  alias SecantService.StartCheck
   alias SecantServiceWeb.Systems.Loader
 
   @impl true
   def start(_type, _args) do
-    with :ok <- check_web_server(), do: start_children()
-  end
+    warn_if_unencrypted()
 
-  # before the first child, so a service that can't serve its pages doesn't
-  # connect to the nodes; not for a release command or `mix run`
-  defp check_web_server do
-    if Phoenix.Endpoint.server?(:secant_service, SecantServiceWeb.Endpoint) do
-      StartCheck.run(
-        Application.get_env(:secant_service, SecantServiceWeb.Endpoint, []),
-        Application.get_env(:secant_service, :https)
-      )
-    else
-      :ok
-    end
-  end
-
-  defp start_children do
     children =
       [
         SecantServiceWeb.Telemetry,
@@ -49,18 +34,32 @@ defmodule SecantService.Application do
       ] ++
         systems_loader() ++
         [
-          # node connections and recording, restarted together
+          # what node connections and recording need, still without any node
           SecantService.NodeRuntime,
           # shared ETS cache of system-view tabs across all running nodes
           SecantServiceWeb.SystemNav.Cache,
           # the systems spread over several nodes, assembled
           SecantServiceWeb.DistributedSystems,
           SecantServiceWeb.Endpoint,
-          {AshAuthentication.Supervisor, [otp_app: :secant_service]}
+          {AshAuthentication.Supervisor, [otp_app: :secant_service]},
+          # Connects to the nodes and records. After the web server: if that can't
+          # start (port taken, no usable certificate), the service ends before it
+          # has touched a node or a session, however often it is started again.
+          SecantService.RecordingControl
         ]
 
     opts = [strategy: :one_for_one, name: SecantService.Supervisor]
     Supervisor.start_link(children, opts)
+  end
+
+  defp warn_if_unencrypted do
+    if Application.get_env(:secant_service, :https) == :off and
+         Phoenix.Endpoint.server?(:secant_service, SecantServiceWeb.Endpoint) do
+      Logger.warning(
+        "HTTPS is off: pages and data are sent unencrypted. " <>
+          "Remove HTTPS=off from the settings to turn it on."
+      )
+    end
   end
 
   # Loads SECoP system definitions from SECANT_SYSTEMS_DIR under its own

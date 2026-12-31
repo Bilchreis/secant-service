@@ -63,6 +63,14 @@ defmodule SecantService.RuntimeConfigTest do
     assert https[:keyfile] == "/tls/key.pem"
   end
 
+  test "refuses only one of the two paths" do
+    for name <- ~w(SSL_CERT_PATH SSL_KEY_PATH) do
+      assert_raise RuntimeError, ~r/SSL_CERT_PATH and SSL_KEY_PATH must be set both/, fn ->
+        config(%{name => "/tls/file.pem"})
+      end
+    end
+  end
+
   test "refuses a path that is not absolute" do
     for name <- ~w(SSL_CERT_PATH SSL_KEY_PATH) do
       assert_raise RuntimeError, ~r/#{name} must be an absolute path, got: "tls\/file.pem"/, fn ->

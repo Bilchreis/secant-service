@@ -12,6 +12,9 @@ defmodule SecantService.RecordingControl do
   The group is a temporary child of a DynamicSupervisor
   (`SecantService.NodeRuntime`), so it outlives a crash of this process, and a
   group that gives up takes nothing else with it.
+
+  The application starts this process last, after the web server. So a service
+  that can't serve its pages ends before it has connected to a node.
   """
   use GenServer
   require Logger
@@ -39,11 +42,17 @@ defmodule SecantService.RecordingControl do
   defp compare(state) do
     Process.send_after(self(), :compare, interval())
 
-    if Process.whereis(Recording) do
-      %{state | status: :running}
-    else
-      if state.status == :running, do: Logger.warning("Recording has ended, starting it again")
-      started(start_recording(), state)
+    cond do
+      Process.whereis(Recording) ->
+        %{state | status: :running}
+
+      # the node runtime is being restarted
+      Process.whereis(@supervisor) == nil ->
+        state
+
+      true ->
+        if state.status == :running, do: Logger.warning("Recording has ended, starting it again")
+        started(start_recording(), state)
     end
   end
 
@@ -67,6 +76,9 @@ defmodule SecantService.RecordingControl do
          {:ok, _pid} <- DynamicSupervisor.start_child(@supervisor, {Recording, known_nodes}) do
       :ok
     end
+  catch
+    # the supervisor has ended in between: again with the next comparison
+    :exit, reason -> {:error, reason}
   end
 
   defp known_nodes, do: if(Recording.automatic?(), do: KnownNodes.read(), else: {:ok, []})
