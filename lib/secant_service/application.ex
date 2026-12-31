@@ -2,38 +2,25 @@ defmodule SecantService.Application do
   @moduledoc false
 
   use Application
-  require Logger
 
+  alias SecantService.StartCheck
   alias SecantServiceWeb.Systems.Loader
 
   @impl true
   def start(_type, _args) do
-    server? = Phoenix.Endpoint.server?(:secant_service, SecantServiceWeb.Endpoint)
-    endpoint = Application.get_env(:secant_service, SecantServiceWeb.Endpoint, [])
-
-    with :ok <- if(server?, do: port_free(endpoint[:http] || []), else: :ok),
-         do: start_children()
+    with :ok <- check_web_server(), do: start_children()
   end
 
-  @doc false
-  # The web server starts last, so a service started a second time by mistake
-  # would connect to the nodes of the first, and record into its sessions, before
-  # it fails because the port is taken. Any other error is left to the web server.
-  def port_free(http) do
-    ip = Keyword.get(http, :ip, {0, 0, 0, 0})
-    family = if tuple_size(ip) == 8, do: :inet6, else: :inet
-
-    # as the web server does: the port of one that has just ended is free
-    case :gen_tcp.listen(http[:port] || 0, [family, ip: ip, reuseaddr: true]) do
-      {:ok, socket} ->
-        :gen_tcp.close(socket)
-
-      {:error, :eaddrinuse} ->
-        Logger.error("Port #{http[:port]} is in use. Is the service running already?")
-        {:error, {:port_in_use, http[:port]}}
-
-      {:error, _reason} ->
-        :ok
+  # before the first child, so a service that can't serve its pages doesn't
+  # connect to the nodes; not for a release command or `mix run`
+  defp check_web_server do
+    if Phoenix.Endpoint.server?(:secant_service, SecantServiceWeb.Endpoint) do
+      StartCheck.run(
+        Application.get_env(:secant_service, SecantServiceWeb.Endpoint, []),
+        Application.get_env(:secant_service, :https)
+      )
+    else
+      :ok
     end
   end
 
