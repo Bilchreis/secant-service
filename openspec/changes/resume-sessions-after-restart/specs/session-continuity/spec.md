@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Keeps one recording session per node and description across restarts of the service, so that an update, a crash or a reboot in the middle of an experiment costs a visible pause and not the session. Also keeps several copies of the service on one database from recording at the same time.
+Keeps one recording session per node and description across restarts of the service, so that an update, a crash or a reboot in the middle of an experiment costs a visible pause and not the session.
 
 ## ADDED Requirements
 
@@ -129,54 +129,16 @@ On a clean stop the service SHALL store the readings it has received before it e
 - **WHEN** the supplied container is stopped while a long export is being downloaded and nodes are recorded
 - **THEN** every reading received up to the end of the recording spans is stored, and the spans are closed
 
-### Requirement: One copy records per database
-Of several copies of the service that use the same database, one SHALL connect to nodes and record them. The others SHALL NOT connect to nodes, and SHALL NOT start, continue or end sessions, recording spans or acquisition cycles. Only when a copy is cut off or suspended while another takes over MAY both record, until the first reaches the database again. Copies that use different databases of one database server SHALL NOT affect each other.
+### Requirement: A second start on the same port does no harm
+When the service is started while its web port is taken, it SHALL end before it connects to a node or changes a session, a recording span or an acquisition cycle, and say why in its log.
 
-#### Scenario: Second copy started
-- **WHEN** a second copy of the service starts on the database of one that is recording
-- **THEN** the first keeps recording into its sessions without a gap, and the second connects to no node and archives no session
-
-#### Scenario: Second copy that can't run
-- **WHEN** a second copy starts on the same host and fails because its port is taken
-- **THEN** the sessions and recording spans of the first are unchanged
-
-#### Scenario: One database per lab
-- **WHEN** two copies use two databases on the same database server
-- **THEN** both record
-
-### Requirement: A waiting copy says so
-A copy that does not record SHALL serve its pages with the stored data. They SHALL say that it does not record, and why: another copy is recording, the database can't be reached, or recording is about to start. It SHALL refuse to connect to a node, to scan for nodes, and to forget nodes of a distributed system.
-
-#### Scenario: Dashboard of a waiting copy
-- **WHEN** a user opens the dashboard of a copy that waits for another one
-- **THEN** it says that another copy of the service is recording into this database, and nodes can't be connected or scanned for
-
-#### Scenario: Stored data in a waiting copy
-- **WHEN** a user opens a recorded session in a waiting copy
-- **THEN** its data is shown
-
-### Requirement: A waiting copy takes over
-When the recording copy has ended, a waiting copy SHALL start recording by itself and continue the active sessions, as after a restart. With the database reachable it SHALL start to connect within a minute after the recording copy has ended or its host was lost. The time between SHALL be recorded as a gap.
-
-#### Scenario: Recording copy stopped
-- **WHEN** the recording copy is stopped while another one waits
-- **THEN** the other one connects to the nodes within a minute and records them into the same sessions, and an open dashboard shows them without a reload
-
-#### Scenario: Recording copy killed
-- **WHEN** the recording copy is killed while another one waits
-- **THEN** the other one takes over, and the spans left open are closed at their last heartbeat with reason `interrupted`
+#### Scenario: Started twice
+- **WHEN** the service is started a second time on the same host and port
+- **THEN** the second one ends and names the port, and the sessions and recording spans of the first are unchanged
 
 ### Requirement: Losing the database does not stop recording
-A recording copy that loses its connection to the database SHALL keep recording into its buffers. Once the database is back it SHALL go on, unless another copy records by then. In that case it SHALL store what it has received, stop recording and wait.
+When the service loses its connection to the database, it SHALL keep recording into its buffers, and store them once the database is back.
 
 #### Scenario: Database restarts
-- **WHEN** the database is away for up to a minute while one copy records and another one waits
-- **THEN** the first copy keeps recording without a gap, and the second keeps waiting
-
-#### Scenario: Short network failure with one copy
-- **WHEN** the only copy loses its connection to the database for 10 seconds, and the database still counts the lost connection as open
-- **THEN** it keeps recording without a gap
-
-#### Scenario: Another copy took over
-- **WHEN** the recording copy can't reach the database, another copy takes over, and the first reaches the database again
-- **THEN** the first stores its buffered readings, disconnects from its nodes and shows that another copy is recording
+- **WHEN** the database is away for up to a minute while nodes are recorded
+- **THEN** the recording goes on without a gap

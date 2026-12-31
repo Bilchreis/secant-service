@@ -25,22 +25,20 @@ These work with the current client.
 - [x] 2.6 Correct the first connection step of a node so that it also fits nodes known from before
 - [x] 2.7 Show the error of a failed handshake, and that the node is asked again, in both places: the connection steps of a node without data, and the banner above the data of a known one, which says "Node disconnected" today; verify in both with tests for an error on `describe`, for no answer, and that the error is gone once the node has answered
 
-## 3. One copy records
+## 3. Started twice
 
-- [ ] 3.1 Add `RecordingLock` with its connection and the rules and times of design.md, decision 7; verify with tests with two of them on the test database and shortened times: a copy that is alone may record without a wait, only one may record, the other may after the first has ended, neither changes while the database can't be reached or does not answer, a copy goes on when its own lost connection still has the lock, and the first keeps the lock when the connections of both are ended
-- [ ] 3.2 Start and stop the group by the lock, and the client's nodes with it; verify with tests that a waiting copy starts no node and archives no session, that it reads the active sessions only when it may record, that the copy that has to stop stores its buffered readings and forgets its nodes, and that a crash of `RecordingLock` does not interrupt recording
-- [ ] 3.3 Let the finaliser sweep only while this copy records; verify with a test that a waiting copy leaves an unfinished cycle of an archived session alone
-- [ ] 3.4 Read the records of `DistributedSystems` again before the group starts, and refuse to forget while waiting, with the reason; verify with a test that a node remembered by another copy meanwhile is kept
-- [ ] 3.5 Say on the dashboard and in the pulse why a copy does not record, and refuse connecting and scanning, also when the event is sent by hand; verify with LiveView tests for the reasons, and for open pages, also the one of a recorded session, on which recording starts and stops
+- [x] 3.1 Check at the start that the web port is free, before anything else, and end with a clear message if it is not; verify with a test for IPv4 and IPv6
+- [x] 3.2 Refuse connecting and scanning on the dashboard until the known nodes are started, also when the event is sent by hand; verify with a LiveView test
+- [x] 3.3 Say in the README that a database is for one service
 
 ## 4. Stopping
 
 - [ ] 4.1 Set `stop_grace_period: 90s` for the service in `docker-compose.yml`, with a comment on what it is for; verify with `docker compose config`
-- [ ] 4.2 Describe in the README how to update and restart, with the longer timeout for the first time; describe in `guides/getting-started.md` what continues a session, what ends it, that nodes that are gone have to be closed, that one copy records per database and what a waiting one does, that a newer version must not be started next to a running one, that the lock needs a direct connection, and that a copy of the database makes the service connect to the nodes in it; correct the sentence in `guides/system-views.md` (lanes of a distributed system) that a restart of the service begins another session; verify that `mix docs` builds without warnings
+- [ ] 4.2 Describe in the README how to update and restart, with the longer timeout for the first time; describe in `guides/getting-started.md` what continues a session, what ends it, that nodes that are gone have to be closed, that a database is for one service, that a newer version must not be started next to a running one, and that a copy of the database makes the service connect to the nodes in it; correct the sentence in `guides/system-views.md` (lanes of a distributed system) that a restart of the service begins another session; verify that `mix docs` builds without warnings
 
 ## 5. The whole of it
 
 - [x] 5.1 Add an end to end test next to `test/e2e/node_reconnect_test.exs` that stops the group and the client's node while a simulated cryostat is recorded, starts the group again with the known nodes and the first sync, as in production, and checks that the client has a new process for the node, that there is one session, a gap, and no reading stored twice; verify that it passes with `frappy-server` available
 - [ ] 5.2 Run the built image in a copy, with its own port and database and without host networking, so that discovery can't reach real nodes, and with a simulated node connected by hand that counts up; check after `docker stop -t 90`, and after `docker kill`, followed by a start, that the node is recorded into the same session with a gap in its plots; after the stop, check that every number up to the end of the recording span is stored; repeat the stop during a running export
-- [ ] 5.3 In the same setup start a second container on the same database with another port; check that it waits and says so, that a restart of the database that takes 30 s leaves the recording with the first, and that the second continues the session with a gap after the first is stopped and after it is killed
+- [ ] 5.3 In the same setup start a second container on the same port and database; check that it ends with a message, and that the sessions and spans of the first are unchanged
 - [ ] 5.4 Run `mix precommit` and fix what it reports

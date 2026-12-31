@@ -9,7 +9,7 @@ See proposal.md for the motivation. What shapes the approach:
 - **What works below the session continues by itself.** `NodeDBWriter` loads the last stored readings and skips repeats. The acquisition recorders pick up the unfinished cycles of their uuid. They only never see that uuid again.
 - **`NodeManager` archives every active record the client does not know.** On boot that is all of them.
 - **The whole description is stored** as JSON text (`sec_nodes.describe_message_raw`).
-- **Nothing keeps a second copy of the service off a database.** It connects to the same nodes and archives the sessions it does not know. Recording starts before the web server, so even a copy that then fails because its port is taken can do this.
+- **Nothing keeps a second service off a database.** It connects to the same nodes and archives the sessions it does not know. Recording starts before the web server, so even one that then fails because its port is taken can do this.
 - **The pages need the client's processes.** They read the client's registry and subscribe to its PubSub without a guard. They fail if these are not there, and an open page ends with them.
 - **The first sync would come too early.** The client starts remembered nodes in a separate task, while `NodeManager` syncs as soon as it starts and archives every session whose node it does not find. Archiving also finalises the session's running acquisition.
 
@@ -21,11 +21,11 @@ This was read from the code of the service, of `secant_client` 0.5.4 and of Post
 - One path for a restart of the service, a kill, and a restart of `NodeRuntime` alone.
 - Use the client's existing way to continue a session, not a second one in the service.
 - Never hide a pause.
-- A second copy of the service that is started on a database does no harm. The lock is no strict guarantee: writes do not check it (decision 7).
+- A service started twice on the same port does no harm.
 
 **Non-Goals:**
 - Making the pause as short as possible. Migrations before the start are part of it, and belong to the change about updates.
-- Two versions recording at once, or a change of versions without a pause. A second copy only waits.
+- Several services on one database, two versions recording at once, or a change of versions without a pause.
 
 ## Decisions
 
@@ -52,11 +52,11 @@ Everything that makes the service record is moved into one supervisor, `Recordin
 2. `SecantService.NodeSupervisor` and `NodeManager`, whose first sync now finds every known node.
 3. The client's `NodeDiscover`, with the callback the client uses itself. A known node that answers a scan is running by then. The existing setting `config :secant_client, start_node_discover: false` still turns discovery off, for tests and for copies that must not reach real devices.
 
-The client without nodes and the registries stay in `NodeRuntime` and always run. So the pages work whether this copy records or not, and stay open when that changes.
+The client without nodes and the registries stay in `NodeRuntime` and always run. So the pages work whether the group runs or not, and stay open when that changes.
 
-`RecordingControl`, the last child of `NodeRuntime`, starts and stops the group. The group runs as a temporary child of a `DynamicSupervisor` before it, with no time limit for its stop. So it outlives a crash of `RecordingControl`, and its writers keep their time to store.
+`RecordingControl`, the last child of `NodeRuntime`, starts the group. It runs as a temporary child of a `DynamicSupervisor` before it, with no time limit for its stop. So it outlives a crash of `RecordingControl`, and its writers keep their time to store.
 
-Every 2 s, and when the lock reports a change, `RecordingControl` compares what should run with what runs. It starts the group when this copy may record (decision 7) and the active sessions could be read. When this copy may not record, neither the group nor any client node may run: it stops the group, then every node with `NodeServices.stop/1`, so that the client forgets it, and sends the two messages that `NodeManager` sends when a node is closed (`:node_services_stopped` and `:node_closed`), which the pages and caches follow. The page of a recorded session does not handle the second one and crashes on it, already today.
+Every 2 s `RecordingControl` compares what should run with what runs, and starts the group once the active sessions could be read. Until the known nodes are started, the dashboard refuses to connect to a node or to scan, as a known node connected by hand before that would lose its session.
 
 If the group gives up, the next comparison starts it again. So a database that is away never stops the application, and nothing waits inside the start of a supervisor. `RecordingControl` never calls the application supervisor, so it can't block a stop.
 
@@ -94,7 +94,7 @@ The tracker already accepts a value that came before `active`, if it came after 
 
 The tracker therefore only carries on a span that was opened in the current run of the recording group. The ids of these spans are kept in a table that `NodeRuntime` owns and that is emptied when the group starts. Any other open span is closed at its heartbeat as `:interrupted`. This needs no comparison of clocks, which would fail between two hosts.
 
-The tracker has a second place where it carries on a span: when opening one is refused because another is open. The same rule applies there. If that span is not of this run and still alive, another copy has opened it since: the tracker writes nothing and tries again at its next heartbeat. Closing it would leave a gap over everything the other copy records.
+The tracker has a second place where it carries on a span: when opening one is refused because another is open. The same rule applies there. If that span is not of this run and still alive, another service on this database has opened it since: the tracker writes nothing and tries again at its next heartbeat. Closing it would leave a gap over everything the other one records.
 
 A clean stop closes spans as `:stopped`, as today. The plots then show "Recording stopped", after a kill "Recording interrupted".
 
@@ -126,42 +126,16 @@ That is about 70 s with one controller, and 8 s more for each further controller
 
 *Alternative:* stopping the nodes before the web server. The pause would then include the wait for open requests.
 
-### 7. One copy records: a lock in the database
+### 7. The port is checked first
 
-A new process, `RecordingLock`, asks every 2 s for a Postgres advisory lock (`pg_try_advisory_lock`) with a fixed key. It uses a connection of its own: a Postgrex pool of one with the settings of the `Repo`, a limit of 5 s for connecting and for an answer, and at most 2 s between attempts to connect. Asking again on the connection that has the lock succeeds. So one query takes the lock, checks it, and takes it back after a lost connection.
+The web server starts last, after recording. So before anything else the application opens the web port once and closes it again. If the port is in use, it ends and says so in the log. This only happens when the web server is to run, so not in tests or tasks.
 
-Postgres keeps the lock until the connection ends, separately for each database. Nothing is left to clean up after a kill, and labs with a database each on one server don't get in each other's way. The connection sets `idle_session_timeout` to 15 s, so Postgres also ends it when the host of the copy is gone, cut off or frozen.
-
-| | The copy records | The copy waits |
-|---|---|---|
-| **It gets the lock** | goes on | starts recording; if it has seen another copy with the lock, after 25 s |
-| **Another connection has it** | goes on, and stops after 20 s without a break | waits |
-| **No answer** | goes on, as today when the database is away | waits |
-
-- **Why 20 s:** the other connection can be this copy's own, lost in a network failure. Postgres ends such a connection after 15 s. So a copy that is alone never stops because of itself.
-- **Why 25 s:** the previous copy has stopped by then.
-- **A copy asks at once on its first connection after its start.** If that fails, or once it has seen another copy with the lock, it is a waiting copy.
-- **A waiting copy asks only after 10 s on the same connection.** After a restart of the database, the copy that was recording comes first. Postgrex reconnects by itself and quickly, so the query itself has to compare `pg_backend_pid` before it takes the lock. Waiting for an answer to fail would not notice every restart.
-
-A copy whose first query gets the lock starts at once. That is the normal case. A waiting copy starts about 27 s after the other one was stopped or killed, and about 42 s after its host was lost.
-
-`RecordingLock` alone decides whether this copy may record, and keeps the answer and the reason where everybody can read them without asking the process, which may be waiting for the database. It reports changes over PubSub. After a crash of its own it goes on from its last answer: a copy that recorded still counts as recording, and may find the lock held by its own closing connection for a moment.
-
-**What a waiting copy does.** It serves its pages with the stored data. The dashboard, and the pulse on every page, say that another copy is recording, that the database can't be reached, or that recording is about to start. Connecting a node, scanning, and forgetting nodes of a distributed system are refused, as it would take every node for disconnected. The finaliser does not sweep: it could join chunks that the other copy is deleting. Jobs already handed to it go on, as they only join stored data. Oban's jobs run in both copies, as Oban is made for that.
-
-**Before recording starts,** `DistributedSystems` reads its records again. It reads them only once today, and would write back what the other copy has changed since. When the service starts, that process is not there yet and reads them by itself.
-
-**Position:** `RecordingLock` starts after the `Repo` and the PubSub, and before everything that stores. On a stop the lock is released only when everything is stored.
-
-In tests the lock is off and counts as held. Tests of the lock use their own keys.
+This covers the likely mistake, a service started twice on one host. The supplied deployment uses host networking and a fixed port. It does not cover two services on different ports or hosts. They would record every reading twice into the same sessions. The README says that a database is for one service.
 
 *Alternatives:*
-- **Recognising the own lost connection** by its process id in Postgres. It needs a memory that outlives a crash, and fails when an answer is lost or an id is used again.
-- **`Postgrex.SimpleConnection`,** which reports a lost connection at once. Its queries have no time limit, so an answer that never comes would block it for good.
-- **Checking the lock with every write.** This would make it a strict guarantee, at the cost of every write path. Two copies on one database are a mistake or a short moment during an update, not normal operation.
-- **A row with a heartbeat.** It needs a time after which the row counts as abandoned. After every kill the service would wait for that long.
-- **Refusing to start without the lock.** Simpler, but Docker would restart the second copy for ever, and only its log would say why. Nor could it take over.
-- **A lock per lab in a shared database.** Sessions, the sweep, jobs and pages would all have to know the lab. One database per lab needs none of this.
+- **A lock in the database, held while the service records** (`pg_try_advisory_lock`), with other services waiting and taking over. It was built and reviewed ([#324](https://github.com/Bilchreis/secant-service/pull/324)) and taken out again. A lost connection, a database restart and a service that comes back each need rules of their own, and every write of a session has to follow them. That is too much for what is a mistake and not normal operation.
+- **Oban's leader election** (`Oban.Peer.leader?/0`). Outside a release it knows a service only by its host name, so two on one host both lead. It gives up the lead when the database is away, which would stop recording.
+- **Starting the web server before recording.** On a stop it would then end after the nodes, and the pause would include the wait for open requests (decision 6).
 
 ### 8. A failed handshake is repeated
 
@@ -185,11 +159,9 @@ A missing answer to `activate` is a different case, as the values can then be po
 ## Risks / Trade-offs
 
 - **[Nodes that are gone stay in the list]** A restart used to clear them. Their sessions stay active and are exempt from the retention until closed. → The dashboard can close disconnected nodes, also a whole group at once. The guide says so.
-- **[Two copies record for a moment]** The lock does not guard the writes. A copy that is cut off or suspended while another takes over goes on until it reaches the database again, and then stores its buffer. The same can happen if a stop takes longer than a few seconds. Readings of that time can be stored twice. → It needs a second copy and a failure at the same time. The spans stay right, as neither copy touches a live span of the other. Dropping the buffer instead could lose values nobody else has.
 - **[The database is away when the container starts]** The migrations run before the service and fail, so there is no page that says so. Docker starts the container again until the database is there. → As today.
-- **[A version without the lock]** An older version next to this one ignores the lock and interferes as before. → The guide says to stop the old one first, which `docker compose` does.
-- **[Migrations are not locked]** A waiting copy of a newer version has already migrated the database under the one that records. → The guide says not to start a newer version next to a running one. The change about updates has to solve it.
-- **[A connection pooler]** One that shares connections between transactions, such as PgBouncer in that mode, breaks the lock. → The supplied deployment has none. The guide names it.
+- **[Two services on one database]** On different ports or hosts both record every reading into the same sessions. → The README says to run one per database.
+- **[Migrations are not locked]** A newer version started next to a running one migrates the database under it, also when it then ends because of the port. → The guide says to stop the old one first, which `docker compose` does. The change about updates has to solve it.
 - **[A session keeps the record an older version stored]** If a release stores more from a description, a continued session lacks it until its description changes. → The same is true of archived sessions today. A release that needs it has to fill it in with its migration.
 - **[Another device with the same address and an identical description]** It continues the session of the first. → This is so today when the service keeps running.
 - **[Several acquisitions during one pause]** A controller that is fetched at cycle end gives no id with its data. If another acquisition ended during the pause, its data is stored with the cycle that was open before. → This is so today after a disconnect. Such cycles are marked as caught up.
