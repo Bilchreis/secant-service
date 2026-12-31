@@ -33,12 +33,12 @@ These work with the current client.
 
 ## 4. Stopping
 
-- [ ] 4.1 Set `stop_grace_period: 90s` for the service in `docker-compose.yml`, with a comment on what it is for; verify with `docker compose config`
-- [ ] 4.2 Describe in the README how to update and restart, with the longer timeout for the first time; describe in `guides/getting-started.md` what continues a session, what ends it, that nodes that are gone have to be closed, that a database is for one service, that a newer version must not be started next to a running one, and that a copy of the database makes the service connect to the nodes in it; correct the sentence in `guides/system-views.md` (lanes of a distributed system) that a restart of the service begins another session; verify that `mix docs` builds without warnings
+- [x] 4.1 Set `stop_grace_period: 90s` for the service in `docker-compose.yml`, with a comment on what it is for; verify with `docker compose config`
+- [x] 4.2 Describe in the README how to update and restart, with the longer timeout for the first time; describe in `guides/getting-started.md` what continues a session, what ends it, that nodes that are gone have to be closed, that a database is for one service, that a newer version must not be started next to a running one, and that a copy of the database makes the service connect to the nodes in it; correct the sentence in `guides/system-views.md` (lanes of a distributed system) that a restart of the service begins another session; verify that `mix docs` builds without warnings
 
 ## 5. The whole of it
 
 - [x] 5.1 Add an end to end test next to `test/e2e/node_reconnect_test.exs` that stops the group and the client's node while a simulated cryostat is recorded, starts the group again with the known nodes and the first sync, as in production, and checks that the client has a new process for the node, that there is one session, a gap, and no reading stored twice; verify that it passes with `frappy-server` available
-- [ ] 5.2 Run the built image in a copy, with its own port and database and without host networking, so that discovery can't reach real nodes, and with a simulated node connected by hand that counts up; check after `docker stop -t 90`, and after `docker kill`, followed by a start, that the node is recorded into the same session with a gap in its plots; after the stop, check that every number up to the end of the recording span is stored; repeat the stop during a running export
-- [ ] 5.3 In the same setup start a second container on the same port and database; check that it ends with a message, and that the sessions and spans of the first are unchanged
-- [ ] 5.4 Run `mix precommit` and fix what it reports
+- [x] 5.2 Run the built image in a copy, with its own port and database and without host networking, so that discovery can't reach real nodes, and with a simulated node connected by hand that counts up; check after `docker stop -t 90`, and after `docker kill`, followed by a start, that the node is recorded into the same session with a gap in its plots; after the stop, check that every number up to the end of the recording span is stored; repeat the stop during a running export
+- [x] 5.3 In the same setup start a second container on the same port and database; check that it ends with a message, and that the sessions and spans of the first are unchanged
+- [x] 5.4 Run `mix precommit` and fix what it reports

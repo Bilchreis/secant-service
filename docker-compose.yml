@@ -26,6 +26,10 @@ services:
   secop-service:
     image: ghcr.io/bilchreis/secant-service:latest
     restart: always
+    # On a stop the service stores the readings it has received and closes the
+    # recordings. That usually takes a second or two, but over a minute when the
+    # database is slow. Docker would kill it after 10 s.
+    stop_grace_period: 90s
     env_file: ".env"
     # host networking is required for the SECoP UDP broadcast discovery (port 10767)
     # to reach the physical LAN — Docker's bridge network confines broadcasts to the

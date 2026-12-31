@@ -919,8 +919,8 @@ entries while the nodes' parts do not fit together.
   * **Lanes** above the timeline show when each node was recorded. The button
     with the number of nodes shows and hides them; other runs, and an address
     with `nodes=open`, open with them. A line marks
-    where another session of the node begins, as when its description changed
-    or the service restarted, and each leads to that node's own recording.
+    where another session of the node begins, as when its description changed,
+    and each leads to that node's own recording.
     Pauses too short to be seen are left out until the interval is shorter.
   * **A node that was off** at the chosen time keeps its last values, marked as
     not recorded, unless another took its address or one of its roles since.

@@ -59,8 +59,54 @@ networking does not bridge LAN UDP broadcasts. Instead:
   uvx --from frappy-core==0.20.9 frappy-server -c cryo -p 10769
   ```
 
-Each connection creates an **active** recording session. If a node's description
-changes on reconnect, the previous session is archived and a new session starts.
+The first connection creates an **active** recording session. It stays active
+while the node is disconnected, and continues when the node is back. If the
+node's description has changed by then, the previous session is archived and a new
+session starts.
+
+## Restarts and updates
+
+The service can be stopped, updated or killed while it records. When it starts
+again, it connects to the node of every active session by itself, also to those
+that were connected by hand, and records each into the **same session**. The time
+in between is a gap in the plots. Readings a node sent during it are not
+recorded, except for acquisition data that the node still holds.
+
+A session **ends** when
+
+- the node's description has changed, also while the service was stopped: a new
+  session starts;
+- the node is closed on `/dashboard`.
+
+**Close nodes that are gone.** A restart does not remove them: they stay on
+`/dashboard` as disconnected, the service keeps trying to reach them, and their
+sessions stay active and are never cleaned up. A node can only be closed while it
+is disconnected.
+
+**A clean stop** stores all readings received so far. The supplied
+`docker-compose.yml` allows 90 s for it (`stop_grace_period`). A container started
+in another way needs `docker stop -t 90`. If the service is killed, the readings
+it had not stored yet are lost, and the recording ends at most some seconds before
+that.
+
+**One service per database.** Two services on one database connect to the same
+nodes and record everything twice, into the same sessions. A second one on the
+same port stops by itself, but on another port or host nothing prevents it. Do not
+start a newer version next to a running one either: it changes the database
+before it notices the other. `docker compose up -d` stops the old one first.
+
+> #### A copy of the database connects to the real nodes {: .warning}
+>
+> A service started on a restored backup connects to the node of every active
+> session in it, also when discovery is off. To look at a backup on another
+> machine, archive these sessions before you start the service on it:
+>
+> ```sql
+> UPDATE sec_nodes SET state = 'processed' WHERE state = 'active';
+> ```
+>
+> Nodes in the network of that machine are still found by discovery, and then
+> recorded into new sessions.
 
 ## Exporting recorded data
 
@@ -80,9 +126,9 @@ downloaded at any time (even while a session is still active):
 
 Recorded sessions move through four states:
 
-1. **`active`**: Currently connected and recording.
-2. **`archived`**: Disconnected (or replaced by a new description) after
-   background storage-size calculation completes.
+1. **`active`**: Recording, or waiting for its node to come back.
+2. **`archived`**: The node was closed or has a new description, and the
+   background storage-size calculation is complete.
 3. **`trashed`**: Scheduled nightly (`02:00` UTC) for non-favourite archived
    sessions whose `updated_at` is older than `DATA_RETENTION_DAYS` (default `30`).
    Can also be triggered manually from `/browse`.
