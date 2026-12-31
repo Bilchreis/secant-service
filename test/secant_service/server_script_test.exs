@@ -92,6 +92,18 @@ defmodule SecantService.ServerScriptTest do
              "DNS:beamline.#{domain}, DNS:beamline.local, DNS:localhost, IP Address:127.0.0.1\n"
   end
 
+  test "leaves out a host name that openssl can't take", context do
+    for name <- ["", "a,b", "a$b", "a#b"] do
+      hostname(context.tmp_dir, String.replace(name, "$", "\\$"), "192.168.1.20")
+      assert {_, 0} = server(context)
+
+      assert text(context.made) =~
+               " DNS:localhost, IP Address:127.0.0.1, IP Address:192.168.1.20\n"
+
+      File.rm_rf!(context.made)
+    end
+  end
+
   test "keeps the certificate, also when the names have changed", %{made: made} = context do
     # what a start that was killed has left
     leftover = Path.join(context.tls, ".new.killed")

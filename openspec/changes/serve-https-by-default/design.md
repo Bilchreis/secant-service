@@ -65,7 +65,7 @@ The endpoint gets `num_acceptors: 1`. Browsers open connections in advance and s
 `VOLUME /app/tls`, created before that in the `Dockerfile` as `nobody` with mode 700. This keeps the certificate over updates for compose files that know nothing about it. The supplied compose file names the volume, so it also survives `docker compose down`. A bind mount would be created by Docker as root, and could not be written.
 
 ### Checked before anything starts
-`SecantService.Application.start/2` calls `SecantService.StartCheck`, which checks, before the first child starts and only if the web server is to run: the port can be opened, both files can be read and parsed, and the key belongs to the first certificate of the file. Today only a taken port stops the start and any other error is left to the web server, which starts after the nodes are connected. A port that isn't allowed (443) would then cut the recording into pieces, with a restart after each. So every error stops the start.
+`SecantService.Application.start/2` calls `SecantService.StartCheck`, which checks, before the first child starts and only if the web server is to run: the port can be opened, both files can be read and every certificate in them parsed (all are sent, and clients refuse the connection if one is damaged), and the key belongs to the first certificate of the file. Today only a taken port stops the start and any other error is left to the web server, which starts after the nodes are connected. A port that isn't allowed (443) would then cut the recording into pieces, with a restart after each. So every error stops the start.
 
 `runtime.exs` refuses values it can't use: another `HTTPS` and, only if it is on, paths that are not absolute (Plug would look for those in another directory than the check). It doesn't look at the files, as `migrate` and `check_systems` evaluate it too and need no certificate. The `http:` setting is removed from `config/prod.exs`, so there is nothing plain HTTP could fall back to.
 
@@ -75,7 +75,7 @@ An unusable certificate stops the service instead of falling back to a self-sign
 Browsers break off the handshake when they show the warning, and old `http://` addresses fail in it. Erlang logs each as a notice. The log level of the listener is raised to `:warning` (`thousand_island_options: [transport_options: [log_level: :warning]]`), so these don't bury the messages about nodes.
 
 ### The check of the image
-After the image is built and before it is published, the workflow starts it with a TimescaleDB container and requests `/dashboard` with `curl`: over HTTPS it has to get the page, and over plain HTTP no answer. It is next to the existing check of the system definitions. The check runs on pull requests as well. Discovery scans of the runner's own network find nothing.
+After the image is built and before it is published, the workflow starts it with a TimescaleDB container and requests `/dashboard` with `curl`: over HTTPS it has to get the page, and over plain HTTP no answer. It also asks the running service that it has no listener for plain HTTP on another port. It is next to the existing check of the system definitions. The check runs on pull requests as well. Discovery scans of the runner's own network find nothing.
 
 ### Database and queries
 No migration, and no change to stored data, queries or payloads. HTTPS adds encryption to exports and live updates.
@@ -94,6 +94,8 @@ No migration, and no change to stored data, queries or payloads. HTTPS adds encr
 - [The institute's domain uses HSTS for all its subdomains, so users can't accept the certificate] → The guide describes how to recognise it. Opening the service by its address avoids it.
 - [A compose file that sets another `user:` can't write the certificate, and the service doesn't start] → The message says which directory it needs. Mentioned in the update section.
 - [`docker run` without a named volume leaves unnamed volumes behind] → A few kB each.
+
+- [An old compose file has no `stop_grace_period`, so Docker kills the service after 10 s, while one idle browser connection makes a stop take 15 s: the last readings are lost] → As before this change. The update section and the release notes tell the operators to take over the line, and to stop with `-t 90` for this update.
 
 ## Migration Plan
 

@@ -47,12 +47,18 @@ address=$(docker port "$name" $port/tcp)
 for _ in $(seq 90); do
   [ "$(docker inspect --format '{{.State.Running}}' "$name")" = true ] ||
     fail "The service has ended."
-  https=$(curl --silent --insecure --max-time 10 "https://$address/dashboard" || true)
-  http=$(curl --silent --max-time 10 "http://$address/dashboard" || true)
+  https=$(curl --silent --fail --insecure --max-time 10 "https://$address/dashboard") || https=
+  # with the headers, as an answer without a body is one too
+  http=$(curl --silent --include --max-time 10 "http://$address/dashboard" || true)
   [ -z "$https$http" ] || break
   sleep 1
 done
 
 [ -z "$http" ] || fail "The image answers over plain HTTP: ${http:0:200}"
 [[ $https == *"<html"*"/assets/"* ]] || fail "The dashboard is not served over HTTPS: ${https:0:200}"
+
+# on no other port either
+listener=$(docker exec "$name" /app/bin/secant_service rpc \
+  'IO.inspect(SecantServiceWeb.Endpoint.config(:http), label: "plain HTTP")' 2>/dev/null)
+[[ $listener == *"plain HTTP: false"* ]] || fail "The image has a listener for plain HTTP: $listener"
 echo "The dashboard is served over HTTPS, and nothing over plain HTTP."

@@ -31,7 +31,13 @@ trap 'rm -rf "$tmp"' EXIT
 # The host as the container sees it. The name with .local is the one that
 # works without a DNS server, if the host runs Avahi.
 host=$(hostname)
-names="DNS:$host,DNS:${host%%.*}.local,DNS:localhost,IP:127.0.0.1"
+names="DNS:localhost,IP:127.0.0.1"
+
+# openssl can't take a name with other characters in this list
+case $host in
+  "" | *[!A-Za-z0-9._-]*) ;;
+  *) names="DNS:$host,DNS:${host%%.*}.local,$names" ;;
+esac
 
 for address in $(hostname -I); do
   case $address in
@@ -53,8 +59,9 @@ if ! output=$(openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:P-256 -nod
 fi
 
 # Written to disk and then renamed, so there is never half of a pair.
-sync
-mv -T "$tmp" "$dir/self-signed"
-sync
+# Only these files: a sync of everything waits for each file system of the host.
+sync "$tmp/key.pem" "$tmp/cert.pem" "$tmp"
+mv "$tmp" "$dir/self-signed"
+sync "$dir"
 
 echo "Made a self-signed certificate for $names in $dir/self-signed"

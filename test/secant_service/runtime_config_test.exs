@@ -80,6 +80,16 @@ defmodule SecantService.RuntimeConfigTest do
     assert config(settings)[:https] == :off
   end
 
+  test "refuses a port that does not exist" do
+    for port <- ["", "0", "65536", "-1", "4001x"] do
+      assert_raise RuntimeError,
+                   "PORT must be a number from 1 to 65535, got: #{inspect(port)}",
+                   fn ->
+                     config(%{"PORT" => port})
+                   end
+    end
+  end
+
   test "refuses any other value of HTTPS" do
     for value <- ~w(false ON 0) do
       assert_raise RuntimeError, "HTTPS must be on or off, got: #{inspect(value)}", fn ->
@@ -113,7 +123,7 @@ defmodule SecantService.RuntimeConfigTest do
 
     # as a browser opens connections in advance: encrypted, but without a request
     defp connect(:https, port) do
-      {:ok, socket} = :ssl.connect({127, 0, 0, 1}, port, verify: :verify_none)
+      {:ok, socket} = :ssl.connect({127, 0, 0, 1}, port, verify: :verify_none, active: false)
       socket
     end
 
@@ -155,12 +165,16 @@ defmodule SecantService.RuntimeConfigTest do
                  connect_options: [transport_opts: [verify: :verify_none]]
                ).body == "content"
 
+        for socket <- sockets, do: assert(waiting?(scheme, socket))
         {time, :ok} = :timer.tc(fn -> stop_supervised(:server) end, :millisecond)
         # one after the other they would take 5 s
         assert time < 3_000
-        assert length(sockets) == 5
       end
     end
+
+    # still open, and nothing has been received
+    defp waiting?(:https, socket), do: :ssl.recv(socket, 0, 0) == {:error, :timeout}
+    defp waiting?(:http, socket), do: :gen_tcp.recv(socket, 0, 0) == {:error, :timeout}
 
     defp receive_all(socket, received \\ "") do
       case :gen_tcp.recv(socket, 0, 5_000) do

@@ -23,7 +23,7 @@
 
 - [x] 4.1 In containers with simulated nodes: update from the current release while recording, with the previous compose file. Verify that the session continues, the stop loses no reading with a browser connected and an export running (the download itself is cut), the dashboard is served over HTTPS on the same port, and live values arrive behind a proxy that talks HTTPS to the service. Then replace an own certificate by files with an old modification time and run the reload command: new connections get the new one, and the recording spans go on
 - [x] 4.2 In Chrome and Firefox, over the host's name and its IPv4 address: accept the warning, then check live values and an export. Verify that no request fails and no second warning appears
-- [ ] 4.3 Run `mix precommit`
+- [x] 4.3 Run `mix precommit`
 
 ## Workflow follow-up
 

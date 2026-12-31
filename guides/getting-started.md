@@ -65,9 +65,12 @@ somebody in the network who pretends to be it.
 
 To continue, choose **Advanced** and then **Proceed** (Chrome, Edge) or **Accept
 the Risk** (Firefox). The warning comes again after a while (in Chrome after about
-a week), for every other address of the host, and in every other browser. To get
-rid of it, use [your own certificate](#your-own-certificate). Do that before many
-people use the service: users should not learn to click such warnings away.
+a week), for every other address of the host, and in every other browser. Chrome
+and Firefox are tested, Safari is not.
+
+To get rid of the warning, or if a browser does not let you continue, use
+[your own certificate](#your-own-certificate). Do that before many people use the
+service: users should not learn to click such warnings away.
 
 If the page of the warning has no way to continue and mentions **HSTS**, your
 institute only allows trusted certificates for its domain. Open the service by
@@ -108,7 +111,7 @@ the same file:
    files themselves, not links to them, as Certbot has in its `live` directory.
 
    ```bash
-   mkdir -p certificate
+   mkdir -p -m 755 certificate
    sudo install -o 65534 -m 444 cert.pem certificate/cert.pem
    sudo install -o 65534 -m 400 key.pem certificate/key.pem
    ```
@@ -204,9 +207,13 @@ location / {
 }
 ```
 
-A proxy that can only talk plain HTTP to the service needs `HTTPS=off` in `.env`.
-The service then sends everything unencrypted, and warns about it in its log at
-every start. Block its port for other computers.
+If the proxy asks for a login, block port 4001 for other computers. They could
+get around the login there.
+
+A proxy that browsers open with `https://` has to use `https://` for the service
+too: otherwise the service refuses the live connection, and pages open but stay
+disconnected. Only if browsers also use `http://` can `HTTPS=off` in `.env` turn
+encryption off. The service warns about it in its log at every start.
 
 ## Connecting SECoP nodes
 
@@ -259,8 +266,8 @@ before it notices the other. `docker compose up -d` stops the old one first.
 ### The change to HTTPS
 
 Earlier versions were opened with `http://`. After the update the service has the
-same port, but only talks HTTPS. It needs no change to `.env`, `docker-compose.yml`
-or the firewall, and recordings continue as after any update.
+same port, but only talks HTTPS. It starts without a change to `.env`,
+`docker-compose.yml` or the firewall, and recordings continue as after any update.
 
 - **Use `https://` in every address**, as in `https://<host>:4001`. The old address
   shows an error that does not say why (`ERR_INVALID_HTTP_RESPONSE`, "connection
@@ -271,7 +278,13 @@ or the firewall, and recordings continue as after any update.
   [HTTPS and certificates](#https-and-certificates). Scripts need the certificate,
   see [Scripts](#scripts).
 - **A proxy in front** has to use `https://` for the service, see
-  [Behind a proxy](#behind-a-proxy). Or set `HTTPS=off` to leave all as it was.
+  [Behind a proxy](#behind-a-proxy). If browsers open the proxy itself with
+  `http://`, `HTTPS=off` leaves all as it was.
+- **Take over `stop_grace_period: 90s`** from the supplied `docker-compose.yml` if
+  yours does not have it. Docker otherwise kills the service after 10 s, and one
+  browser that is connected can make a stop take longer. The last readings are
+  lost then. For this one update, stop the service with
+  `docker compose stop -t 90 secop-service` before `docker compose up -d`.
 - Take over `secant-tls` from the supplied `docker-compose.yml` in the same step:
   the line under `volumes:` of `secop-service` and the block at the end of the
   file. Without it the certificate is lost with `docker compose down`, and adding

@@ -115,9 +115,17 @@ defmodule SecantService.StartCheckTest do
         broken = Path.join(dir, "broken.pem")
         File.write!(broken, content)
 
-        assert refused(https(broken, key)) =~ "#{broken} has no valid certificate"
+        assert refused(https(broken, key)) =~ ~r/#{broken} (has no certificate|is damaged)/
         assert refused(https(cert, broken)) =~ ~r/#{broken} (has no private key|can't be read)/
       end
+    end
+
+    test "with a damaged one after it ends the start", %{tmp_dir: dir} do
+      {cert, key} = self_signed(dir, "lab")
+      damaged = "-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n"
+      File.write!(cert, damaged, [:append])
+
+      assert refused(https(cert, key)) =~ "Certificate number 2 in #{cert} is damaged"
     end
 
     test "whose key has a password ends the start", %{tmp_dir: dir} do
@@ -141,8 +149,7 @@ defmodule SecantService.StartCheckTest do
     end
 
     test "that has expired is used, with a warning", %{tmp_dir: dir} do
-      dates = ["-not_before", "20200101000000Z", "-not_after", "20210203000000Z"]
-      {cert, key} = self_signed(dir, "lab", ec(), dates)
+      {cert, key} = self_signed_between(dir, "lab", ~D[2020-01-01], ~D[2021-02-03])
 
       assert {:ok, log} = run(https(cert, key))
       assert log =~ "The certificate in #{cert} expired on 2021-02-03"

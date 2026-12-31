@@ -97,7 +97,7 @@ defmodule SecantService.StartCheck do
          {:ok, key_path} <- path(options[:keyfile], "SSL_KEY_PATH"),
          {:ok, cert_entries} <- pem_entries(cert_path, "certificate"),
          {:ok, key_entries} <- pem_entries(key_path, "key"),
-         {:ok, tbs} <- first_certificate(cert_entries, cert_path),
+         {:ok, [tbs | _]} <- certificates(cert_entries, cert_path),
          {:ok, key} <- private_key(key_entries, key_path),
          :ok <- pair(tbs, key, cert_path, key_path) do
       warn_if_expired(tbs, cert_path)
@@ -124,13 +124,24 @@ defmodule SecantService.StartCheck do
     end
   end
 
-  defp first_certificate(entries, path) do
-    with {:Certificate, der, _cipher} <- List.keyfind(entries, :Certificate, 0),
-         otp_certificate(tbsCertificate: tbs) <-
-           decode(fn -> :public_key.pkix_decode_cert(der, :otp) end) do
-      {:ok, tbs}
-    else
-      _ -> {:error, "The file #{path} has no valid certificate in PEM format."}
+  # All of them, as the web server sends all: browsers refuse the connection if
+  # one is damaged, also one that is not the service's own.
+  defp certificates(entries, path) do
+    certificates =
+      for {:Certificate, der, :not_encrypted} <- entries,
+          do: decode(fn -> :public_key.pkix_decode_cert(der, :otp) end)
+
+    damaged = Enum.find_index(certificates, &is_nil/1)
+
+    cond do
+      certificates == [] ->
+        {:error, "The file #{path} has no certificate in PEM format."}
+
+      damaged ->
+        {:error, "Certificate number #{damaged + 1} in #{path} is damaged."}
+
+      true ->
+        {:ok, for(otp_certificate(tbsCertificate: tbs) <- certificates, do: tbs)}
     end
   end
 

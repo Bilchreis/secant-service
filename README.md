@@ -81,7 +81,8 @@ docker compose stop -t 90 secop-service
 
 **Coming from a version that was opened with `http://`:** the address now starts
 with `https://`, on the same port. The old one shows an error. Bookmarks, scripts,
-wall displays and a proxy in front have to be changed, see
+wall displays and a proxy in front have to be changed, and `stop_grace_period`
+should be in your compose file, see
 [The change to HTTPS](guides/getting-started.md#the-change-to-https).
 
 What continues a recording and what ends it is described in
@@ -165,7 +166,7 @@ or `uvx` is on `PATH` and are skipped locally otherwise.
 | `SECRET_KEY_BASE` | *(required)* | prod | Phoenix cookie/session signing secret (`mix phx.gen.secret`) |
 | `TOKEN_SIGNING_SECRET` | *(required)* | prod | AshAuthentication token signing secret |
 | `PORT` | `4000` (`4001` in Compose) | prod | Port of the web UI, HTTPS only |
-| `HTTPS` | `on` | prod | `off` serves plain HTTP on `PORT` instead, for use behind a proxy |
+| `HTTPS` | `on` | prod | `off` serves plain HTTP on `PORT` instead, unencrypted |
 | `SSL_CERT_PATH` | self-signed in the image | prod | Absolute path of your own certificate (PEM, followed by the intermediate ones) |
 | `SSL_KEY_PATH` | self-signed in the image | prod | Absolute path of its private key (PEM, without a password) |
 | `PHX_HOST` | `example.com` | prod | Public hostname used in generated URLs |
