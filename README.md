@@ -54,6 +54,30 @@ Run only one `secant-service` per database: two would connect to the same nodes
 and record everything twice. A second one on the same port stops by itself; one
 on another port or host does not.
 
+### Updating and restarting
+
+```bash
+docker compose pull
+docker compose up -d
+```
+
+This stops the old version, then starts the new one. It can be done during an
+experiment: every node is connected again and recorded into the same session,
+with a gap for the time in between. Restart with
+`docker compose restart secop-service`.
+
+The time the service gets for a clean stop is set in `docker-compose.yml`
+(`stop_grace_period`). If yours does not have it yet, take over the line. The
+running container still has the old limit of 10 s, which can lose the last
+readings, so for this one update stop it yourself before `docker compose up -d`:
+
+```bash
+docker compose stop -t 90 secop-service
+```
+
+What continues a recording and what ends it is described in
+[Restarts and updates](guides/getting-started.md#restarts-and-updates).
+
 **Linux vs. macOS / Windows networking:** `docker-compose.yml` uses
 `network_mode: host` so SECoP UDP broadcast discovery (port `10767`) reaches the
 physical LAN. On Linux this exposes the web UI directly on host port `4001` and
