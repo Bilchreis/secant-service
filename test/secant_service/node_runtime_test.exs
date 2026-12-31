@@ -22,7 +22,10 @@ defmodule SecantService.NodeRuntimeTest do
     eventually(
       fn ->
         children = runtime_children()
-        children != [] and Enum.all?(children, fn {_, pid, _, _} -> is_pid(pid) end)
+
+        # the recording group is started from outside, once the rest runs
+        children != [] and Enum.all?(children, fn {_, pid, _, _} -> is_pid(pid) end) and
+          pid(SecantService.NodeSupervisor) != nil
       end,
       10_000
     )

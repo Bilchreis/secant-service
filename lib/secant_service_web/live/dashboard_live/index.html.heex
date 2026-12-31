@@ -69,7 +69,10 @@
         class="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-start lg:gap-4"
       >
         <div class="flex min-w-0 flex-1 flex-col gap-4">
-          <.stale_banner conn_state={conn_state(@active_nodes[@current_node.node_id])}>
+          <.stale_banner
+            conn_state={conn_state(@active_nodes[@current_node.node_id])}
+            error={handshake_error_text(@active_nodes[@current_node.node_id])}
+          >
             <:action><.close_button node={@active_nodes[@current_node.node_id]} /></:action>
           </.stale_banner>
           <.node_header

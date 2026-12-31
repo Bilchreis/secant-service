@@ -114,7 +114,9 @@ defmodule SecantService.Model do
     # how far the handshake got and where the node came from, for nodes
     # without data yet
     :idn,
-    :manual
+    :manual,
+    # what the node answered to a failed handshake, nil if nothing
+    :handshake_error
   ]
 
   @doc "The part of a SecantClient.NodeStatem state the node list needs."

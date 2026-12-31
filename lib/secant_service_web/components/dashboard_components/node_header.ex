@@ -188,6 +188,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   end
 
   attr :conn_state, :atom, required: true
+  attr :error, :string, default: nil, doc: "what a node that does not answer properly said"
   slot :action
 
   @doc "Warns that the values on screen are not live."
@@ -221,9 +222,12 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         </span>
       <% else %>
         <span>
-          <strong>{if @conn_state == :connected,
-            do: "Reconnecting to the node.",
-            else: "Node disconnected."}</strong>
+          <strong>{stale_reason(@conn_state)}</strong>
+          <span :if={@conn_state == :could_not_initialize} id="handshake-error">
+            {if @error,
+              do: "It sent an error: #{@error}.",
+              else: "It accepts the connection, but sends no description."} It is asked again until it answers. Nothing is recorded until then.
+          </span>
           Values below are the last received before the connection was lost and may be stale.
         </span>
       <% end %>
@@ -231,6 +235,10 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
     </div>
     """
   end
+
+  defp stale_reason(:connected), do: "Reconnecting to the node."
+  defp stale_reason(:could_not_initialize), do: "The node does not answer properly."
+  defp stale_reason(_state), do: "Node disconnected."
 
   # descriptions often contain blank lines; keep line breaks, drop the gaps
   defp compact_text(text) do

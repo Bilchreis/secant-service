@@ -75,6 +75,10 @@ With the description in the table, the client reports a node as described while 
 
 One case is missing today. A node whose state machine does not answer within 5 s is left alone by the sync, and the next one is 10 minutes later. When its description is unchanged, the client reports no new node or description that would trigger one before. So a sync counts as incomplete while a node that did not answer has no services, and is retried with the existing backoff. A node whose query was cut off counts as one that did not answer, which today gets lost. So does a node the client remembers but has not started again yet. Today a sync in that moment archives its session.
 
+A node can also stay in that state: when its processes crash more than 3 times in 5 s, for example over something the node sends, the client gives it up but still remembers it. Its session would stay active without being recorded, and the node would not be on the dashboard to be closed. `NodeManager` therefore starts such a node again, first after 2 s, then with pauses that double up to a minute, and start over once the node ran for a minute. This is how it treats its own services. The client continues the session it remembers, so there is only a gap. If the client brings the node back by itself, the request changes nothing.
+
+*Alternative:* archive the session after a time limit. That ends the recording in the middle of an experiment, and a node connected by hand would stay gone.
+
 Services that run before the node answers bring two cases that hardly occur today:
 
 - **The description has changed.** The client reports the new uuid and activates the node at once, while the old services still run. The writer and the recorders take values and statuses by address, and would store readings and cycles in the old session. They therefore ignore both once the client reports another uuid, and check it once when they start.

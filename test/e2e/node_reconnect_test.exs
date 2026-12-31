@@ -209,10 +209,6 @@ defmodule SecantService.E2E.NodeReconnectTest do
     state
   end
 
-  defp stop_client(node_id) do
-    case Registry.lookup(SecantClient.Registry.NodeServices, node_id) do
-      [{pid, _}] -> DynamicSupervisor.terminate_child(SecantClient.NodeSupervisor, pid)
-      [] -> :ok
-    end
-  end
+  # so that the client does not remember it either
+  defp stop_client(node_id), do: SecantClient.NodeServices.stop(node_id)
 end

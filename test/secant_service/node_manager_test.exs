@@ -8,6 +8,9 @@ defmodule SecantService.NodeManagerTest do
 
   require Ash.Query
 
+  import SecantService.Generators
+
+  alias SecantService.KnownNodes
   alias SecantService.SecNodes
 
   @desc_a %{"temp" => ["value", "status", "target"], "press" => ["value", "status"]}
@@ -450,7 +453,7 @@ defmodule SecantService.NodeManagerTest do
     # was busy or restarting it archived a session that kept recording, and
     # cleanup later deleted it.
 
-    test "a session left active by a previous run is archived" do
+    test "an active session whose node the client does not have is archived" do
       {:ok, stale} =
         SecNodes.upsert_sec_node(%{
           uuid: Ecto.UUID.generate(),
@@ -544,6 +547,126 @@ defmodule SecantService.NodeManagerTest do
 
       assert record_state(state.uuid) == :active
     end
+
+    @tag :capture_log
+    test "the session of a node that the client has not brought back yet is left alone" do
+      {node_id, session} = connect_known()
+      # it is not started again during this test
+      retry_interval(60_000)
+      lose_node(node_id)
+
+      # with its services, and without
+      NodeManager.sync_nodes!()
+      assert NodeSupervisor.running_uuid(node_id) == session.uuid
+      NodeSupervisor.stop_node_services(node_id)
+      assert {:error, :incomplete} = NodeManager.sync_nodes!()
+      assert record_state(session.uuid) == :active
+    end
+
+    @tag :capture_log
+    test "a node the client gave up is started again and continues its session" do
+      {node_id, session} = connect_known()
+      services = NodeSupervisor.get_services_pid(node_id)
+      lose_node(node_id)
+
+      eventually(fn -> client_uuid(node_id) == session.uuid end)
+      assert NodeSupervisor.get_services_pid(node_id) == services
+
+      # also if its services ended meanwhile
+      lose_node(node_id)
+      NodeSupervisor.stop_node_services(node_id)
+      eventually(fn -> client_uuid(node_id) == session.uuid end)
+      eventually(fn -> NodeSupervisor.running_uuid(node_id) == session.uuid end)
+
+      assert record_state(session.uuid) == :active
+      writer_idle(session.uuid)
+    end
+
+    test "a node the client gives up again and again is started after longer pauses" do
+      {node_id, _session} = connect_known()
+
+      log =
+        ExUnit.CaptureLog.capture_log(fn ->
+          for _ <- 1..3 do
+            lose_node(node_id)
+            eventually(fn -> client_uuid(node_id) != nil end)
+          end
+
+          flush_node_manager()
+        end)
+
+      pauses = Regex.scan(~r/not again within (\d+) ms/, log, capture: :all_but_first)
+      assert pauses == [["200"], ["400"], ["800"]]
+    end
+
+    @tag :capture_log
+    test "a node closed after the client gave it up stays closed" do
+      {node_id, session} = connect_known()
+      lose_node(node_id)
+      NodeManager.close_nodes([node_id])
+
+      assert_receive {:nodes_closed, %{closed: [^node_id]}}, 5_000
+      assert record_state(session.uuid) != :active
+      refute NodeSupervisor.services_running?(node_id)
+
+      # longer than the first pause
+      Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
+      address = SecantService.Topics.node_address(node_id)
+      refute_receive {:state_change, ^address, _}, 400
+      assert client_uuid(node_id) == nil
+    end
+  end
+
+  # A node of an active session, started as after a restart of the service
+  defp connect_known do
+    session = known_session()
+    node_id = {~c"127.0.0.1", session.port}
+    :ok = session |> known_nodes() |> KnownNodes.start()
+    on_exit(fn -> SecantClient.NodeServices.stop(node_id) end)
+    eventually(fn -> NodeManager.sync_nodes!() == :ok end)
+    assert NodeSupervisor.running_uuid(node_id) == session.uuid
+    {node_id, session}
+  end
+
+  # Gone without being stopped, as after too many crashes of its processes
+  defp lose_node(node_id) do
+    [{pid, _}] = Registry.lookup(SecantClient.Registry.NodeServices, node_id)
+    :ok = DynamicSupervisor.terminate_child(SecantClient.NodeSupervisor, pid)
+  end
+
+  defp client_uuid(node_id) do
+    with [{pid, _}] <- Registry.lookup(SecantClient.Registry.NodeStatem, node_id),
+         {:ok, state} <- SecantClient.NodeStatem.get_state(pid) do
+      state.uuid
+    else
+      _ -> nil
+    end
+  catch
+    :exit, _ -> nil
+  end
+
+  defp retry_interval(ms) do
+    previous = Application.fetch_env!(:secant_service, :node_retry_interval)
+    Application.put_env(:secant_service, :node_retry_interval, ms)
+    on_exit(fn -> Application.put_env(:secant_service, :node_retry_interval, previous) end)
+  end
+
+  # nothing listens at its address
+  defp known_session do
+    raw = raw_description("eq", @desc_a)
+
+    generate(
+      sec_node(
+        host: "127.0.0.1",
+        port: SecantService.FrappyServer.free_tcp_port(),
+        describe_message_raw: Jason.encode!(raw)
+      )
+    )
+  end
+
+  defp known_nodes(session) do
+    {:ok, known} = KnownNodes.read()
+    Enum.filter(known, &(&1.port == session.port))
   end
 
   defp end_session(uuid, state) do

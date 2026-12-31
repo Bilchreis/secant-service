@@ -17,13 +17,13 @@ These work with the current client.
 
 ## 2. Continue the sessions
 
-- [ ] 2.1 Require `secant_client ~> 0.6.0`; verify that `mix deps.get` resolves it and the whole test suite passes
-- [ ] 2.2 Read the active sessions as start options for the client, with only the needed columns; verify with tests for a stored session, two with the same address, one without a stored description, and archived and trashed ones
-- [ ] 2.3 Move the known nodes, `NodeSupervisor`, `NodeManager` and discovery into the group `Recording`, started and stopped by `RecordingControl` as in design.md, decision 2; verify with tests that every known node is running before the first sync and no session is archived, that the group starts once the active sessions can be read, that it comes back after it gave up, that it outlives a crash of `RecordingControl`, that no discovery starts with the client's setting off, and that the application supervisor survives all of it; adapt `NodeRuntimeTest`
-- [ ] 2.4 Count a node that the client remembers but has not started again as one that did not answer; verify with a test in which a sync runs while the client brings its nodes back, that no session is archived
-- [ ] 2.5 Update the module documentation of `NodeRuntime` and `NodeManager`, which says that a boot archives every session, and adapt its test; verify with a test that a known node that is off keeps its session active with running services
-- [ ] 2.6 Correct the first connection step of a node so that it also fits nodes known from before
-- [ ] 2.7 Show the error of a failed handshake, and that the node is asked again, in both places: the connection steps of a node without data, and the banner above the data of a known one, which says "Node disconnected" today; verify in both with tests for an error on `describe`, for no answer, and that the error is gone once the node has answered
+- [x] 2.1 Require `secant_client ~> 0.6.0`; verify that `mix deps.get` resolves it and the whole test suite passes
+- [x] 2.2 Read the active sessions as start options for the client, with only the needed columns; verify with tests for a stored session, two with the same address, one without a stored description, and archived and trashed ones
+- [x] 2.3 Move the known nodes, `NodeSupervisor`, `NodeManager` and discovery into the group `Recording`, started and stopped by `RecordingControl` as in design.md, decision 2; verify with tests that every known node is running before the first sync and no session is archived, that the group starts once the active sessions can be read, that it comes back after it gave up, that it outlives a crash of `RecordingControl`, that no discovery starts with the client's setting off, and that the application supervisor survives all of it; adapt `NodeRuntimeTest`
+- [x] 2.4 Count a node that the client remembers but has not started again as one that did not answer; verify with a test in which a sync runs while the client brings its nodes back, that no session is archived; start a node the client gave up again, with pauses that double up to a minute; verify with tests that it continues its session, that the pauses grow, and that it stays closed when it is closed meanwhile
+- [x] 2.5 Update the module documentation of `NodeRuntime` and `NodeManager`, which says that a boot archives every session, and adapt its test; verify with a test that a known node that is off keeps its session active with running services
+- [x] 2.6 Correct the first connection step of a node so that it also fits nodes known from before
+- [x] 2.7 Show the error of a failed handshake, and that the node is asked again, in both places: the connection steps of a node without data, and the banner above the data of a known one, which says "Node disconnected" today; verify in both with tests for an error on `describe`, for no answer, and that the error is gone once the node has answered
 
 ## 3. One copy records
 
@@ -40,7 +40,7 @@ These work with the current client.
 
 ## 5. The whole of it
 
-- [ ] 5.1 Add an end to end test next to `test/e2e/node_reconnect_test.exs` that stops the group and the client's node while a simulated cryostat is recorded, starts the group again with the known nodes and the first sync, as in production, and checks that the client has a new process for the node, that there is one session, a gap, and no reading stored twice; verify that it passes with `frappy-server` available
+- [x] 5.1 Add an end to end test next to `test/e2e/node_reconnect_test.exs` that stops the group and the client's node while a simulated cryostat is recorded, starts the group again with the known nodes and the first sync, as in production, and checks that the client has a new process for the node, that there is one session, a gap, and no reading stored twice; verify that it passes with `frappy-server` available
 - [ ] 5.2 Run the built image in a copy, with its own port and database and without host networking, so that discovery can't reach real nodes, and with a simulated node connected by hand that counts up; check after `docker stop -t 90`, and after `docker kill`, followed by a start, that the node is recorded into the same session with a gap in its plots; after the stop, check that every number up to the end of the recording span is stored; repeat the stop during a running export
 - [ ] 5.3 In the same setup start a second container on the same database with another port; check that it waits and says so, that a restart of the database that takes 30 s leaves the recording with the first, and that the second continues the session with a gap after the first is stopped and after it is killed
 - [ ] 5.4 Run `mix precommit` and fix what it reports

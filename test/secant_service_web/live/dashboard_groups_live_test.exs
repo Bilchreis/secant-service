@@ -155,6 +155,52 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
     end
   end
 
+  describe "a node that does not answer properly" do
+    defp fail_handshake(state, error) do
+      update_node(
+        Map.merge(state, %{state: :could_not_initialize, active: false, handshake_error: error})
+      )
+    end
+
+    test "says so above its data, with the error, until it answers", %{conn: conn} do
+      state = start("lab")
+      view = open(conn, state)
+      refute has_element?(view, "#stale-banner")
+
+      disconnect_node(state)
+      assert has_element?(view, "#stale-banner", "Node disconnected.")
+      refute has_element?(view, "#handshake-error")
+
+      fail_handshake(state, %{class: "InternalError", text: "still starting"})
+      assert has_element?(view, "#stale-banner", "does not answer properly")
+      assert has_element?(view, "#handshake-error", "InternalError: still starting.")
+      assert has_element?(view, "#handshake-error", "asked again until it answers")
+
+      fail_handshake(state, nil)
+      assert has_element?(view, "#handshake-error", "sends no description")
+      refute has_element?(view, "#handshake-error", "InternalError")
+
+      update_node(state)
+      refute has_element?(view, "#stale-banner")
+      assert on_screen?(view, state)
+    end
+
+    test "says so in the connection steps while it has no data", %{conn: conn} do
+      node = Map.put(never_connected(), :idn, %{version: "v1.0"})
+      view = open(conn, node)
+      failed = ~s(#handshake-step-describe[data-status="failed"])
+
+      fail_handshake(node, %{class: "InternalError", text: "still starting"})
+      assert has_element?(view, failed, "InternalError: still starting. It is asked again.")
+
+      fail_handshake(node, nil)
+      assert has_element?(view, failed, "did not answer the describe request")
+
+      update_node(Map.merge(node, %{state: :initialized, handshake_error: nil}))
+      refute has_element?(view, failed)
+    end
+  end
+
   describe "asking before nodes are closed" do
     test "nothing to close, no button", %{conn: conn} do
       state = start("lab")

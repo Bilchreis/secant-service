@@ -108,8 +108,9 @@ defmodule SecantService.RecordingTracker do
   Starts a run: a time in which the services record without a pause. Only
   spans opened in the current run are carried on.
 
-  Called by `SecantService.NodeRuntime` when it starts, which then owns the
-  table of their ids, so the table outlives a crash of a tracker.
+  Called by `SecantService.Recording` when it starts. `SecantService.NodeRuntime`
+  calls it before that, and so owns the table of their ids: it outlives a crash
+  of a tracker.
   """
   def new_run do
     case :ets.whereis(@run_table) do

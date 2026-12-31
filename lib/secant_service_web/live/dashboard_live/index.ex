@@ -19,7 +19,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   alias SecantClient.NodeStatem
   import SecantServiceWeb.SECoPComponents
-  import SecantServiceWeb.DashboardComponents, only: [conn_state: 1]
+  import SecantServiceWeb.DashboardComponents, only: [conn_state: 1, handshake_error_text: 1]
   import SecantServiceWeb.DashboardComponents.CloseNodes
   import SecantServiceWeb.DashboardComponents.NodeTabs
   import SecantServiceWeb.DashboardComponents.NodeHeader

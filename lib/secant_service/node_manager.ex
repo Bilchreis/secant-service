@@ -11,7 +11,8 @@ defmodule SecantService.NodeManager do
   The record they replace is archived.
 
   When this fails (e.g. the database is briefly unavailable, or a node without
-  services does not say what it is), all nodes are synced again after a short delay, backing off up to a minute between tries.
+  services does not say what it is), all nodes are synced again after a short
+  delay, backing off up to a minute between tries.
 
   The services of every node are monitored. When they go down while the
   client still has the node (they crashed more often than their supervisor
@@ -20,6 +21,12 @@ defmodule SecantService.NodeManager do
   as they keep going down. Without this the node would stay connected and
   active but unrecorded until the next periodic sync.
 
+  The client does the same for the processes of a node, but gives the node up
+  when they crash too often (more than 3 times in 5 s). It still remembers
+  such a node, and its session stays active, so it is started again here, with
+  pauses that double in the same way. The client continues the session, which
+  then only has a gap.
+
   The running services are the source of truth for "which uuid is live", so no
   separate bookkeeping is kept here that could drift out of sync.
 
@@ -27,8 +34,10 @@ defmodule SecantService.NodeManager do
   `:active`), and every sync checks the records against what runs:
 
     * an `:active` record whose services do not run, and that the client does
-      not report as current, is archived. On boot that is every record left
-      active by the previous run.
+      not report as current, is archived. After a restart of the service the
+      client has the nodes of all active records again before the first sync
+      (`SecantService.Recording`), and reports each under the uuid of its
+      record, also while it can't be reached. So its session continues.
     * a record the client still reports as current but that is no longer
       `:active` is reactivated before its services start, so a session that
       keeps recording is never cleaned up or purged.
@@ -58,6 +67,7 @@ defmodule SecantService.NodeManager do
 
   alias SecantService.AcquisitionRecorder.Finaliser
   alias SecantService.DescribeMessageTransformer
+  alias SecantService.KnownNodes
   alias SecantService.NodeSupervisor
   alias SecantService.SecNodes
   alias SecantService.SecNodes.SecNode
@@ -117,7 +127,10 @@ defmodule SecantService.NodeManager do
     # Monitor services that outlived a previous NodeManager
     for {node_id, pid} <- NodeSupervisor.list_services(), do: monitor_services(node_id, pid)
 
-    {:ok, %{retry_delay: nil, restarts: %{}}}
+    schedule_missing_check()
+
+    # `missing`: node_id => {pause, when it may be started again}
+    {:ok, %{retry_delay: nil, restarts: %{}, missing: %{}}}
   end
 
   @impl true
@@ -168,6 +181,12 @@ defmodule SecantService.NodeManager do
         Process.send_after(self(), :retry_sync, next)
         {:noreply, %{state | retry_delay: next}}
     end
+  end
+
+  def handle_info(:check_missing, state) do
+    state = start_missing(state)
+    schedule_missing_check()
+    {:noreply, state}
   end
 
   def handle_info({:new_node, _pubsub_topic, :connection_failed}, state) do
@@ -280,6 +299,54 @@ defmodule SecantService.NodeManager do
     state
   end
 
+  defp schedule_missing_check, do: Process.send_after(self(), :check_missing, retry_interval())
+
+  # A node the client has just lost may come back by itself, so the first pause
+  # passes before it is started here. Nodes that run well again, or that the
+  # client was told to stop, are dropped from the list.
+  defp start_missing(state) do
+    now = System.monotonic_time(:millisecond)
+    missing = MapSet.new(KnownNodes.missing())
+
+    recent =
+      Map.filter(state.missing, fn {node_id, {_pause, due}} ->
+        node_id in missing or now < due + @stable_after
+      end)
+
+    Enum.reduce(missing, %{state | missing: recent}, fn node_id, state ->
+      case state.missing[node_id] do
+        {pause, due} when now >= due ->
+          pause = min(pause * 2, @max_retry_interval)
+          start_again(node_id, pause, put_in(state.missing[node_id], {pause, now + pause}))
+
+        {_pause, _due} ->
+          state
+
+        nil ->
+          put_in(state.missing[node_id], {retry_interval(), now + retry_interval()})
+      end
+    end)
+  end
+
+  defp start_again(node_id, pause, state) do
+    Logger.warning(
+      "NodeManager: the client gave up on #{inspect(node_id)}, starting it again " <>
+        "(not again within #{pause} ms)"
+    )
+
+    case KnownNodes.start_again(node_id) do
+      :ok ->
+        # they are not started again while the client does not have the node
+        if NodeSupervisor.services_running?(node_id),
+          do: state,
+          else: attempt(fn -> sync_node(node_id) end, state)
+
+      {:error, reason} ->
+        Logger.warning("NodeManager: could not start #{inspect(node_id)}: #{inspect(reason)}")
+        state
+    end
+  end
+
   # `Registry.lookup/2` still finds a process that stopped a moment ago (the
   # Registry unregisters asynchronously); `whereis_name/1` checks it is alive.
   defp client_node?(node_id) do
@@ -315,6 +382,7 @@ defmodule SecantService.NodeManager do
   defp sync_all do
     Logger.info("Syncing nodes with database...")
     {node_states, unreachable} = fetch_node_states()
+    unreachable = MapSet.union(unreachable, not_back_yet(node_states))
 
     results =
       node_states
@@ -340,6 +408,16 @@ defmodule SecantService.NodeManager do
     ]
 
     if Enum.all?(results, &(&1 == :ok)), do: :ok, else: {:error, :incomplete}
+  end
+
+  # After a restart inside the client its nodes come back one after the other,
+  # and those it gave up are started again (`start_missing/1`). Until then they
+  # are nodes that do not answer, not nodes that are gone.
+  defp not_back_yet(node_states) do
+    for node_id <- SecantClient.NodeSupervisor.remembered(),
+        not is_map_key(node_states, node_id),
+        into: MapSet.new(),
+        do: node_id
   end
 
   # A node that did not answer may have been described: without services it is

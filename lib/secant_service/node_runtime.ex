@@ -1,8 +1,13 @@
 defmodule SecantService.NodeRuntime do
   @moduledoc """
   Everything that connects to nodes and records them, under one supervisor:
-  `secant_client`, the registries of the per-node services, the
-  `SecantService.NodeSupervisor` and the `SecantService.NodeManager`.
+  `secant_client`, the registries of the per-node services, and the recording
+  group (`SecantService.Recording`) with the `SecantService.RecordingControl`
+  that starts it.
+
+  The client is started without nodes and without discovery. Both come with the
+  recording group. The client and the registries are always there, as the pages
+  read them.
 
   These processes depend on each other in this order. The services of a node
   are registered in the registries and subscribed to the client's PubSub, and
@@ -39,6 +44,8 @@ defmodule SecantService.NodeRuntime do
     Registry.NodeValues,
     Registry.NodeServices,
     Registry.PlotCache,
+    SecantService.RecordingSupervisor,
+    SecantService.Recording,
     SecantService.NodeSupervisor
   ]
   @wait_for_previous_run 4_000
@@ -55,16 +62,17 @@ defmodule SecantService.NodeRuntime do
     # the table of the run is ours, so it is gone when we are
     RecordingTracker.new_run()
 
-    children =
-      [
-        # connections to the nodes, their value tables and the client's PubSub
-        SecantClient.Supervisor,
-        {Registry, keys: :unique, name: Registry.NodeDBWriter},
-        {Registry, keys: :unique, name: Registry.NodeValues},
-        {Registry, keys: :unique, name: Registry.NodeServices},
-        {Registry, keys: :unique, name: Registry.PlotCache},
-        {SecantService.NodeSupervisor, []}
-      ] ++ node_manager()
+    children = [
+      # connections to the nodes, their value tables and the client's PubSub
+      {SecantClient.Supervisor, discover: false},
+      {Registry, keys: :unique, name: Registry.NodeDBWriter},
+      {Registry, keys: :unique, name: Registry.NodeValues},
+      {Registry, keys: :unique, name: Registry.NodeServices},
+      {Registry, keys: :unique, name: Registry.PlotCache},
+      # holds the recording group
+      {DynamicSupervisor, name: SecantService.RecordingSupervisor},
+      SecantService.RecordingControl
+    ]
 
     Supervisor.init(children, strategy: :rest_for_one)
   end
@@ -85,12 +93,5 @@ defmodule SecantService.NodeRuntime do
       Process.sleep(10)
       wait_until_gone(deadline)
     end
-  end
-
-  # Tests start the NodeManager themselves (see SecantService.NodeCase)
-  defp node_manager do
-    if Application.get_env(:secant_service, :start_node_manager, true),
-      do: [SecantService.NodeManager],
-      else: []
   end
 end

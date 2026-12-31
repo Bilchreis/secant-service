@@ -28,12 +28,37 @@ defmodule SecantServiceWeb.HandshakeStepsTest do
              [connect: :done, identify: :done, describe: :failed, record: :pending]
   end
 
+  test "a node that answers with an error shows it, and that it is asked again" do
+    node = %{
+      state: :could_not_initialize,
+      idn: %{version: "v1.0"},
+      handshake_error: %{class: "InternalError", text: "still starting."}
+    }
+
+    describe = fn node ->
+      node |> NodeTabs.handshake_steps() |> Enum.find(&(&1.id == :describe))
+    end
+
+    assert %{status: :failed, detail: detail} = describe.(node)
+    assert detail =~ "with an error: InternalError: still starting. It is asked again."
+
+    # what a node sends need not be text, nor short
+    odd = %{node | handshake_error: %{class: nil, text: [1, %{"a" => 2}]}}
+    assert describe.(odd).detail =~ ~s([1, %{"a" => 2}])
+    long = %{node | handshake_error: %{class: "E", text: String.duplicate("x", 10_000)}}
+    assert String.length(describe.(long).detail) < 500
+
+    # no answer, and one that came at last
+    assert describe.(%{node | handshake_error: nil}).detail =~ "did not answer the describe"
+    assert %{status: :done} = describe.(%{node | state: :initialized})
+  end
+
   test "a described node is being stored" do
     assert statuses(%{state: :initialized, idn: %{version: "v1.0"}, equipment_id: "cryo"}) ==
              [connect: :done, identify: :done, describe: :done, record: :current]
   end
 
-  test "a discovered node starts with a done discover step" do
+  test "a node that was not entered by hand starts with a done discover step" do
     assert statuses(%{state: :disconnected, idn: nil, manual: false}) ==
              [
                discover: :done,
