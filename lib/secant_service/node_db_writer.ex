@@ -9,6 +9,8 @@ defmodule SecantService.NodeDBWriter do
   @max_retry_delay 30_000
   # what terminate/2 may take; the child's shutdown is a little longer
   @stop_budget 25_000
+  # after the client did not say which session a node is in
+  @ask_client_again 1_000
 
   @moduledoc """
   Records what a node sends: every value update becomes a `Reading`, written
@@ -228,21 +230,28 @@ defmodule SecantService.NodeDBWriter do
   def handle_info(:write_initial_values, %{other_session?: true} = state), do: {:noreply, state}
 
   def handle_info(:write_initial_values, state) do
-    case SecantService.NodeValues.get_values(state.node_id) do
-      {:ok, values} ->
-        state =
-          Enum.reduce(state.parameters, state, fn {{module, param}, _}, state ->
-            case get_in(values, [module, param]) do
-              %{data_report: [value, qualifiers]} ->
-                add(state, module, param, value, qualifiers, :initial)
+    with {:ok, values} <- SecantService.NodeValues.get_values(state.node_id),
+         [_ | _] = reports <- reports(values, state.parameters),
+         # asked after they were read: they can be those of a new description
+         {:ok, _pid, node} <- ClientNode.snapshot(state.node_id) do
+      state = check_session(state, node)
+      reports = if state.other_session?, do: [], else: reports
 
-              _ ->
-                state
-            end
-          end)
+      state =
+        Enum.reduce(reports, state, fn {module, param, [value, qualifiers]}, state ->
+          add(state, module, param, value, qualifiers, :initial)
+        end)
 
-        Logger.debug("Writing the initial values for #{state.equipment_id}")
-        {:noreply, flush(state)}
+      Logger.debug("Writing the initial values for #{state.equipment_id}")
+      {:noreply, flush(state)}
+    else
+      [] ->
+        {:noreply, state}
+
+      # the node is in a handshake: whose values they are is not known yet
+      :error ->
+        Process.send_after(self(), :write_initial_values, @ask_client_again)
+        {:noreply, state}
 
       {:error, reason} ->
         Logger.warning(
@@ -345,6 +354,12 @@ defmodule SecantService.NodeDBWriter do
     do: %{progress | settled: progress.settled + count, rejected: progress.rejected ++ rejected}
 
   defp remaining(deadline), do: max(deadline - System.monotonic_time(:millisecond), 0)
+
+  defp reports(values, parameters) do
+    for {{module, param}, _} <- parameters,
+        %{data_report: [_value, _qualifiers] = report} <- [get_in(values, [module, param])],
+        do: {module, param, report}
+  end
 
   defp check_session(state, node),
     do: %{state | other_session?: ClientNode.other_session?(node, state.uuid)}

@@ -179,6 +179,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
       ),
       do: {:noreply, refresh_session_state(socket)}
 
+  # its services stopped before
+  def handle_info({:node_closed, _node_id}, socket), do: {:noreply, socket}
   def handle_info({:node_services_stopped, _node_id}, socket), do: {:noreply, socket}
   def handle_info({:node_services_ready, _node_id, _uuid}, socket), do: {:noreply, socket}
 

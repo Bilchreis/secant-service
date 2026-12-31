@@ -50,6 +50,10 @@ for interactive plotting and export.
 
 3. Open <http://localhost:4001>.
 
+Run only one `secant-service` per database: two would connect to the same nodes
+and record everything twice. A second one on the same port stops by itself; one
+on another port or host does not.
+
 **Linux vs. macOS / Windows networking:** `docker-compose.yml` uses
 `network_mode: host` so SECoP UDP broadcast discovery (port `10767`) reaches the
 physical LAN. On Linux this exposes the web UI directly on host port `4001` and

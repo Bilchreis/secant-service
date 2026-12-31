@@ -176,13 +176,31 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert has_element?(view, "#handshake-error", "InternalError: still starting.")
       assert has_element?(view, "#handshake-error", "asked again until it answers")
 
-      fail_handshake(state, nil)
-      assert has_element?(view, "#handshake-error", "sends no description")
+      # an error without words is none
+      for error <- [%{class: "", text: "."}, nil] do
+        fail_handshake(state, error)
+        assert has_element?(view, "#handshake-error", "sends no description")
+      end
+
       refute has_element?(view, "#handshake-error", "InternalError")
 
       update_node(state)
       refute has_element?(view, "#stale-banner")
       assert on_screen?(view, state)
+    end
+
+    test "is shown with its data while it is asked, and its state once it answers",
+         %{conn: conn} do
+      state = start("lab")
+      # published before the page is opened, and not again
+      fail_handshake(state, %{class: "InternalError", text: "still starting"})
+      SecantService.FakeNodeStatem.set_delay(state.node_id, 400)
+      view = open(conn)
+      assert on_screen?(view, state)
+      refute has_element?(view, "#handshake-error")
+
+      SecantService.FakeNodeStatem.set_delay(state.node_id, 0)
+      eventually(fn -> has_element?(view, "#handshake-error", "still starting") end)
     end
 
     test "says so in the connection steps while it has no data", %{conn: conn} do
@@ -502,5 +520,27 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
     render_hook(view, "connect-node", %{"host" => "127.0.0.1", "port" => "1"})
     # tries, and fails since nothing listens there
     eventually(fn -> has_element?(view, "#flash-error", "Could not connect to 127.0.0.1:1") end)
+  end
+
+  test "connects to nothing before the known nodes are there", %{conn: conn} do
+    view = open(conn)
+    :ok = Supervisor.terminate_child(SecantService.Recording, SecantService.NodeSupervisor)
+
+    on_exit(fn ->
+      Supervisor.restart_child(SecantService.Recording, SecantService.NodeSupervisor)
+    end)
+
+    for {event, params} <- [
+          {"connect-node", %{"host" => "127.0.0.1", "port" => "1"}},
+          {"trigger-node-scan", %{}},
+          {"open_connect_modal", %{}}
+        ] do
+      render_hook(view, "lv:clear-flash", %{"key" => "error"})
+      render_hook(view, event, params)
+      assert has_element?(view, "#flash-error", "still being started")
+    end
+
+    refute has_element?(view, "#connect-node-modal")
+    assert SecantClient.NodeSupervisor.remembered() == []
   end
 end

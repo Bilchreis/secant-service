@@ -311,11 +311,14 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
          running_uuids,
          now
        ) do
-    cond do
-      polled?(id) -> false
-      MapSet.member?(running_uuids, uuid) -> left_pending?(cycle, now)
-      true -> cycle.session_state != :active
-    end
+    left? =
+      if MapSet.member?(running_uuids, uuid),
+        do: left_pending?(cycle, now),
+        else: cycle.session_state != :active
+
+    # Last: a recorder registers the cycles it takes up before it says that it
+    # has read them all
+    left? and not polled?(id)
   end
 
   defp left_pending?(%{state: :pending, updated_at: %{} = updated_at} = cycle, now) do

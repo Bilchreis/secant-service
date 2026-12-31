@@ -302,7 +302,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp read_missed_status(%{statuses_missed?: true, status: nil} = state) do
     state = %{state | statuses_missed?: false}
 
-    case Common.current_statuses(state.node_id, [state.controller]) do
+    case Common.current_statuses(state, [state.controller]) do
       statuses when map_size(statuses) == 0 ->
         state
 
@@ -444,6 +444,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp adopt_with_acquisition(state, record, acq) do
     active = active_from_record(record, acq)
     code = state.status
+    register_polling(active.id)
 
     cond do
       record.state == :open and status_ended?(code) ->
@@ -457,8 +458,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
             end_status_text: state.status_text
         }
 
-        register_polling(pending.id)
-
         %{state | active: pending, poll_due?: true}
         |> enqueue(row(state, pending, :pending), false)
 
@@ -466,7 +465,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
         state |> handoff(active, false) |> Map.put(:poll_due?, true)
 
       true ->
-        register_polling(active.id)
         %{state | active: active}
     end
   end
@@ -1225,9 +1223,9 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     handoff(state, pending, whole?)
   end
 
+  # It stays registered until the row is written: a sweep would finish it from
+  # the row as it was
   defp handoff(state, active, whole?) do
-    unregister_polling(active.id)
-
     %{state | active: nil}
     |> enqueue(row(state, active, :pending, %{complete: whole?}), true)
   end
@@ -1330,16 +1328,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       {:ok, _} ->
         Common.broadcast(state.uuid, row.id)
 
-        {handoff?, state} =
-          case state.writes do
-            [%{row: ^row, handoff: head_handoff?} | rest] ->
-              {in_flight_handoff? or head_handoff?, %{state | writes: rest}}
-
-            _ ->
-              {in_flight_handoff?, state}
-          end
+        {handoff?, state} = done_writing(state, row, in_flight_handoff?)
 
         if handoff? do
+          unregister_polling(row.id)
           Finaliser.enqueue(row.id, channels: state.channels)
         end
 
@@ -1351,13 +1343,19 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
           %{state | retry_pending?: true}
         else
           Logger.error("Dropped an acquisition cycle change: #{inspect(error, limit: 5)}")
-          done_writing(state, row)
+          {handoff?, state} = done_writing(state, row, in_flight_handoff?)
+          if handoff?, do: unregister_polling(row.id)
+          state
         end
     end
   end
 
-  defp done_writing(%{writes: [%{row: row} | rest]} = state, row), do: %{state | writes: rest}
-  defp done_writing(state, _row), do: state
+  # The head of the queue is done, unless a newer row replaced it meanwhile.
+  # With it: whether the cycle goes to the finaliser now.
+  defp done_writing(%{writes: [%{row: row, handoff: head?} | rest]} = state, row, handoff?),
+    do: {handoff? or head?, %{state | writes: rest}}
+
+  defp done_writing(state, _row, handoff?), do: {handoff?, state}
 
   defp drain(state, deadline) do
     state

@@ -11,6 +11,7 @@ defmodule SecantService.Model do
   alias SecantService.NodeGroups
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
+  alias SecantService.Topics
 
   # Define the struct at the top of the module
   defstruct [:active_nodes, :current_node, :values]
@@ -50,6 +51,25 @@ defmodule SecantService.Model do
       active_nodes: active_nodes,
       current_node: nil,
       values: nil
+    }
+  end
+
+  @doc """
+  What a node list shows of a node that did not answer yet: it is there, but
+  nothing says that it is fine.
+  """
+  @spec silent_node({charlist(), integer()}) :: map()
+  def silent_node({host, port} = node_id) do
+    %{
+      host: host,
+      port: port,
+      node_id: node_id,
+      equipment_id: nil,
+      pubsub_topic: Topics.node_address(node_id),
+      state: :connecting,
+      active: true,
+      uuid: nil,
+      disconnected_at: nil
     }
   end
 

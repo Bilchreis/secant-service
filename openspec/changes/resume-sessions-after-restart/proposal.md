@@ -6,7 +6,7 @@ Restarting the service in the middle of an experiment does more damage than the 
 
 A pause of some seconds is acceptable, as long as the recording continues in the same session and the plots show the pause.
 
-Once sessions continue, a second copy of the service on the same database would record into the sessions of the first. Nothing prevents that today, and already now such a copy archives the sessions of the first and closes its recording spans.
+Once sessions continue, a service started a second time on the same database would record into the sessions of the first. Already now it archives the sessions of the first and closes its recording spans, even if it then fails because its port is taken.
 
 ## What Changes
 
@@ -17,7 +17,7 @@ Once sessions continue, a second copy of the service on the same database would 
 - **Acquisitions continue.** A cycle that was running or not yet fetched is picked up again in its session. The cleanup at start no longer finalises such cycles before they are picked up.
 - **The pause is always recorded.** The plots show it like any other gap. A recording span left open by a killed service is never carried on by the next run, however quick the restart.
 - **A clean stop has time to finish.** The compose file gives the service 90 s instead of Docker's 10 s to store what it has received.
-- **Only one copy of the service records into a database.** It holds a lock in the database while it runs. Another copy on the same database serves its pages but connects to no node, says so, and takes over when the first is gone. This protects against a second copy started by mistake or during an update. It is no strict guarantee when connections fail at the same moment.
+- **A service started twice by mistake does no harm on the same port.** It checks its port first and ends before it connects to a node. Two services on different ports or hosts must not use one database. The README says so, nothing prevents it.
 - **`secant_client` 0.6** is needed. It takes the session to continue when a node is started, repeats a failed handshake, and sends `describe` as the spec has it.
 
 ### Out of scope
@@ -29,14 +29,14 @@ Once sessions continue, a second copy of the service on the same database would 
 - **Recognising a node under another address.** A session belongs to a host and port, as today.
 - **Nodes that send their description but don't confirm `activate`.** Trying again and polling such nodes is [secant-client#32](https://github.com/Bilchreis/secant-client/issues/32).
 - **Joining sessions that earlier restarts have split.**
-- **Several labs recording into one database.** The lock is for the whole database. A database server can hold one database per lab.
-- **Locking the migrations.** A newer version still migrates the database when its container starts, also next to a running older one. That belongs to `operator-approved-updates`.
+- **Several services on one database,** also for several labs. A database server can hold one database per lab.
+- **Locking the migrations.** A newer version migrates the database when its container starts, also next to a running older one. That belongs to `operator-approved-updates`.
 
 ## Capabilities
 
 ### New Capabilities
 
-- `session-continuity`: which session a node is recorded into after the service, or its recording part, restarted, which nodes it connects to at start, what a clean stop stores, and which copy of the service records when several use one database.
+- `session-continuity`: which session a node is recorded into after the service, or its recording part, restarted, which nodes it connects to at start, and what a clean stop stores.
 
 ### Modified Capabilities
 
@@ -46,8 +46,8 @@ Once sessions continue, a second copy of the service on the same database would 
 ## Impact
 
 - **`secant_client`** (own repository, released first): a start option for a known session, remembering the current one, and two small ones that let the service start nodes and discovery itself. Also two corrections of the handshake. See design.md, decisions 1 and 8.
-- **Code:** `NodeRuntime` is split, so that the part that records can be started and stopped by itself; new processes for this and for the lock. Changes to `NodeManager`, `NodeDBWriter`, `RecordingTracker`, the acquisition recorders and their finaliser, `DistributedSystems`, a read of the active sessions in `SecNodes`, the dashboard and the pulse.
-- **Database:** no migration. One more connection per copy of the service, which must not go through a pooler that shares connections between transactions.
+- **Code:** `NodeRuntime` is split, so that the part that records can be started and stopped by itself; a new process for this. Changes to `NodeManager`, `NodeDBWriter`, `RecordingTracker`, the acquisition recorders and their finaliser, the start of the application, a read of the active sessions in `SecNodes`, the dashboard and the pulse.
+- **Database:** no migration.
 - **Deployment:** `stop_grace_period` in `docker-compose.yml`. The first stop of a container created without it needs a longer timeout by hand.
 - **Behaviour to know about:** a restart no longer clears nodes that are gone. They stay on the dashboard as disconnected, and their sessions stay active, until someone closes them.
 - **Docs:** `guides/getting-started.md`, `guides/system-views.md`, README.

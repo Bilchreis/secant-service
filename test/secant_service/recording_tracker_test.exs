@@ -146,6 +146,19 @@ defmodule SecantService.RecordingTrackerTest do
     assert ms(span.started_at) == @t0 + 6_000
   end
 
+  test "a node in a handshake at start is recorded from its first value, without a wait", ctx do
+    pid = start_tracker(ctx)
+    pass(ctx.clock, 3_000)
+    # `active` can be of the connection before
+    report(ctx, pid, [])
+    assert spans(ctx, pid) == []
+
+    pass(ctx.clock, 500)
+    value(ctx, pid)
+    assert [%{ended_at: nil} = span] = spans(ctx, pid)
+    assert ms(span.started_at) == @t0 + 3_500
+  end
+
   test "a reconnect opens at the first value update, not at the stale active report", ctx do
     start_statem(ctx)
     pid = start_tracker(ctx)
