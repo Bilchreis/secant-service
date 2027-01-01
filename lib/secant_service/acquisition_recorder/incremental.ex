@@ -1,5 +1,4 @@
 defmodule SecantService.AcquisitionRecorder.Incremental do
-  @write_retry 5_000
   @stop_budget 5_000
   # how often channels with `_get_data_since` are fetched while a cycle runs
   @poll_interval 2_000
@@ -67,8 +66,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   alias SecantService.AcquisitionRecorder.Common
   alias SecantService.AcquisitionRecorder.Finaliser
   alias SecantService.ClientNode
-  alias SecantService.DBErrors
   alias SecantService.RecordingTracker
+  alias SecantService.RowQueue
   alias SecantService.SecNodes
   alias SecantService.Topics
 
@@ -144,9 +143,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       settle_retry: nil,
       poll: nil,
       poll_due?: false,
-      writes: [],
-      in_flight: nil,
-      retry_pending?: false
+      writes: %RowQueue{}
     }
 
     {:ok, state, {:continue, :start}}
@@ -230,11 +227,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     {:noreply, state |> polled(result) |> run()}
   end
 
-  def handle_info({ref, result}, %{in_flight: %{task: %{ref: ref}}} = state) do
-    Process.demonitor(ref, [:flush])
-    {:noreply, state |> written(result) |> run()}
-  end
-
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{poll: %{ref: ref}} = state) do
     Logger.error(
       "Polling acquisition data of #{state.uuid}/#{state.controller} crashed: #{inspect(reason)}"
@@ -243,31 +235,26 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     {:noreply, state |> polled(:crashed) |> run()}
   end
 
-  def handle_info(
-        {:DOWN, ref, :process, _pid, reason},
-        %{in_flight: %{task: %{ref: ref}}} = state
-      ) do
-    Logger.warning("Writing an acquisition cycle crashed: #{inspect(reason)}")
-    {:noreply, %{state | in_flight: nil} |> run()}
-  end
-
   def handle_info({:DOWN, ref, :process, _pid, _reason}, %{monitor: ref} = state) do
     node = state.node && %{state.node | state: :disconnected}
     {:noreply, %{state | monitor: nil} |> put_node(node) |> run()}
   end
 
-  def handle_info(:retry_write, state), do: {:noreply, %{state | retry_pending?: false} |> run()}
+  def handle_info(:retry_write, state),
+    do: {:noreply, run(%{state | writes: RowQueue.resume(state.writes)})}
 
   def handle_info({:EXIT, _pid, _reason}, state), do: {:noreply, state}
 
-  def handle_info(_msg, state), do: {:noreply, state}
+  def handle_info(message, state),
+    do: {:noreply, state |> Common.written(message, &left_queue/2) |> run()}
 
   @impl true
   def terminate(_reason, state) do
     if state.poll, do: Task.shutdown(state.poll, :brutal_kill)
     deadline = System.monotonic_time(:millisecond) + @stop_budget
-    drain(state, deadline)
-    :ok
+    {written, state} = Common.drain(state, deadline)
+    for row <- written, do: left_queue(row, :written)
+    Common.log_lost(state)
   end
 
   # -- the node ------------------------------------------------------------------
@@ -435,7 +422,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     do: if(Common.busy?(state.status), do: %{state | poll_due?: true}, else: state)
 
   # it is handed over once its row is written
-  defp waiting?(state, id), do: Enum.any?(state.writes, &(&1.row.id == id))
+  defp waiting?(state, id), do: Enum.any?(RowQueue.rows(state.writes), &(&1.id == id))
 
   # it has every sample and only waits to be joined
   defp adopt_latest(state, %{state: :pending, complete: true}), do: poll_if_busy(state)
@@ -468,7 +455,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
         }
 
         %{state | active: pending, poll_due?: true}
-        |> enqueue(row(state, pending, :pending), false)
+        |> enqueue(row(state, pending, :pending))
 
       record.state == :pending and plain_busy?(code) ->
         state |> handoff(active, false) |> Map.put(:poll_due?, true)
@@ -552,7 +539,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
           handoff(state, pending, true)
         else
           %{state | active: pending, poll_due?: true}
-          |> enqueue(row(state, pending, :pending), false)
+          |> enqueue(row(state, pending, :pending))
         end
 
       Common.preparing?(code) ->
@@ -622,9 +609,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   defp maybe_poll(state), do: state
 
-  defp handoff_in_flight?(state) do
-    match?(%{handoff: true}, state.in_flight) or Enum.any?(state.writes, & &1.handoff)
-  end
+  defp handoff_in_flight?(state), do: Enum.any?(RowQueue.rows(state.writes), & &1[:handoff])
 
   defp start_poll(state) do
     ctx = %{
@@ -1126,7 +1111,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       true ->
         updated = %{active | tries: active.tries + 1}
         state = %{state | active: updated}
-        if count_changed?, do: enqueue(state, row(state, updated, :pending), false), else: state
+        if count_changed?, do: enqueue(state, row(state, updated, :pending)), else: state
     end
   end
 
@@ -1149,10 +1134,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
         }
 
         %{state | active: pending}
-        |> enqueue(row(state, pending, :pending), false)
+        |> enqueue(row(state, pending, :pending))
 
       count_changed? ->
-        enqueue(state, row(state, active, :open), false)
+        enqueue(state, row(state, active, :open))
 
       true ->
         state
@@ -1229,7 +1214,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   # the row as it was
   defp handoff(state, active, whole?) do
     %{state | active: nil}
-    |> enqueue(row(state, active, :pending, %{complete: whole?}), true)
+    |> enqueue(row(state, active, :pending, %{complete: whole?, handoff: true}))
   end
 
   # -- cycle helpers -------------------------------------------------------------
@@ -1298,115 +1283,16 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   # -- writing cycle rows --------------------------------------------------------
 
-  defp enqueue(state, %{id: id} = row, handoff?) do
-    item = %{row: row, handoff: handoff?}
+  defp enqueue(state, row), do: %{state | writes: RowQueue.put(state.writes, row)}
 
-    writes =
-      if Enum.any?(state.writes, &(&1.row.id == id)) do
-        Enum.map(state.writes, fn
-          %{row: %{id: ^id}, handoff: prev} -> %{row: row, handoff: prev or handoff?}
-          other -> other
-        end)
-      else
-        state.writes ++ [item]
-      end
+  defp flush(state),
+    do: %{state | writes: RowQueue.flush(state.writes, &Common.write_cycle/1)}
 
-    %{state | writes: writes}
+  # The row of a cycle that is handed over (`handoff`) is always its last
+  defp left_queue(%{id: id, handoff: true}, outcome) do
+    unregister_polling(id)
+    if outcome == :written, do: Finaliser.enqueue(id)
   end
 
-  defp flush(%{in_flight: nil, retry_pending?: false, writes: [item | _]} = state) do
-    task =
-      Task.async(fn -> Common.safely(fn -> SecNodes.record_acquisition_cycle(item.row) end) end)
-
-    %{state | in_flight: %{task: task, row: item.row, handoff: item.handoff}}
-  end
-
-  defp flush(state), do: state
-
-  defp written(%{in_flight: %{row: row, handoff: in_flight_handoff?}} = state, result) do
-    state = %{state | in_flight: nil}
-
-    case result do
-      {:ok, _} ->
-        Common.broadcast(state.uuid, row.id)
-
-        {handoff?, state} = done_writing(state, row, in_flight_handoff?)
-
-        if handoff? do
-          unregister_polling(row.id)
-          Finaliser.enqueue(row.id)
-        end
-
-        state
-
-      {:error, error} ->
-        if DBErrors.transient?(error) do
-          Process.send_after(self(), :retry_write, @write_retry)
-          %{state | retry_pending?: true}
-        else
-          Logger.error("Dropped an acquisition cycle change: #{inspect(error, limit: 5)}")
-          {handoff?, state} = done_writing(state, row, in_flight_handoff?)
-          if handoff?, do: unregister_polling(row.id)
-          state
-        end
-    end
-  end
-
-  # The head of the queue is done, unless a newer row replaced it meanwhile.
-  # With it: whether the cycle goes to the finaliser now.
-  defp done_writing(%{writes: [%{row: row, handoff: head?} | rest]} = state, row, handoff?),
-    do: {handoff? or head?, %{state | writes: rest}}
-
-  defp done_writing(state, _row, handoff?), do: {handoff?, state}
-
-  defp drain(state, deadline) do
-    state
-    |> drain_in_flight(deadline)
-    |> Enum.each(&drain_item(&1, deadline))
-
-    %{state | writes: [], in_flight: nil}
-  end
-
-  defp drain_in_flight(
-         %{in_flight: %{task: task, row: row, handoff: in_flight_handoff?}} = state,
-         deadline
-       ) do
-    case Task.yield(task, Common.remaining(deadline)) || Task.shutdown(task, :brutal_kill) do
-      {:ok, {:ok, _}} ->
-        finish_drained_head(state, row, in_flight_handoff?)
-
-      _ ->
-        state.writes
-    end
-  end
-
-  defp drain_in_flight(state, _deadline), do: state.writes
-
-  defp finish_drained_head(
-         %{writes: [%{row: row, handoff: head_handoff?} | rest]},
-         row,
-         in_flight_handoff?
-       ) do
-    if in_flight_handoff? or head_handoff?,
-      do: Finaliser.enqueue(row.id)
-
-    rest
-  end
-
-  defp finish_drained_head(state, row, in_flight_handoff?) do
-    if in_flight_handoff?, do: Finaliser.enqueue(row.id)
-    state.writes
-  end
-
-  defp drain_item(%{row: row, handoff: handoff?}, deadline) do
-    task = Task.async(fn -> Common.safely(fn -> SecNodes.record_acquisition_cycle(row) end) end)
-
-    if match?(
-         {:ok, {:ok, _}},
-         Task.yield(task, Common.remaining(deadline)) || Task.shutdown(task, :brutal_kill)
-       ) and
-         handoff? do
-      Finaliser.enqueue(row.id)
-    end
-  end
+  defp left_queue(_row, _outcome), do: :ok
 end

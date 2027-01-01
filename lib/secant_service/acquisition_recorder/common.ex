@@ -9,9 +9,11 @@ defmodule SecantService.AcquisitionRecorder.Common do
   alias SecantService.ClientNode
   alias SecantService.DBErrors
   alias SecantService.NodeValues
+  alias SecantService.RowQueue
   alias SecantService.SecNodes
   alias SecantService.Topics
 
+  @write_retry 5_000
   @settle_retry 1_000
   @settle_retry_max 30_000
 
@@ -258,6 +260,56 @@ defmodule SecantService.AcquisitionRecorder.Common do
           :error
         end
     end
+  end
+
+  # -- writing cycle rows --------------------------------------------------------
+
+  # The rows wait in `state.writes`, a RowQueue. `handoff` in a row is a mark of
+  # the Incremental recorder, see there.
+  def write_cycle(row), do: row |> Map.delete(:handoff) |> SecNodes.record_acquisition_cycle()
+
+  # What a message says about the row being written. Once it is written or
+  # refused, `left` is called with the row and which of the two it was.
+  def written(state, message, left \\ fn _row, _outcome -> :ok end) do
+    case RowQueue.result(state.writes, message) do
+      :ignore ->
+        state
+
+      {:written, row, queue} ->
+        broadcast(state.uuid, row.id)
+        left.(row, :written)
+        %{state | writes: queue}
+
+      {:retry, _error, queue} ->
+        Process.send_after(self(), :retry_write, @write_retry)
+        %{state | writes: queue}
+
+      {:refused, row, error, queue} ->
+        log_refused(row, error)
+        left.(row, :refused)
+        %{state | writes: RowQueue.drop(queue, row)}
+    end
+  end
+
+  # before a stop: the rows that were written by then, the others stay
+  def drain(state, deadline) do
+    {done, queue} = RowQueue.drain(state.writes, &write_cycle/1, deadline)
+    for {row, error} <- done.refused, do: log_refused(row, error)
+    {done.written, %{state | writes: queue}}
+  end
+
+  def log_lost(state) do
+    with [_ | _] = rows <- RowQueue.rows(state.writes) do
+      Logger.warning(
+        "Could not write #{length(rows)} acquisition cycle changes of #{state.uuid} on stop"
+      )
+    end
+
+    :ok
+  end
+
+  defp log_refused(row, error) do
+    Logger.error("Dropped a change of acquisition cycle #{row.id}: #{inspect(error, limit: 5)}")
   end
 
   def safely(fun) do

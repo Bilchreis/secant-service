@@ -1,6 +1,5 @@
 defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   @retry_delays [5_000, 30_000]
-  @write_retry 5_000
   # how long a fetch task waits for leave to store
   @may_store_timeout 60_000
   # how long storing may wait for the database to come back
@@ -53,8 +52,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.Common
   alias SecantService.ClientNode
-  alias SecantService.DBErrors
-  alias SecantService.SecNodes
+  alias SecantService.RowQueue
   alias SecantService.Topics
 
   @client_pubsub :secant_client_pubsub
@@ -123,9 +121,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
       statuses_missed?: false,
       settle_retry: nil,
       fetch: nil,
-      writes: [],
-      in_flight: nil,
-      retry_pending?: false
+      writes: %RowQueue{}
     }
 
     {:ok, state, {:continue, :start}}
@@ -198,22 +194,9 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
     {:noreply, state |> fetched(result) |> run()}
   end
 
-  def handle_info({ref, result}, %{in_flight: %{task: %{ref: ref}}} = state) do
-    Process.demonitor(ref, [:flush])
-    {:noreply, state |> written(result) |> run()}
-  end
-
   def handle_info({:DOWN, ref, :process, _pid, reason}, %{fetch: %{task: %{ref: ref}}} = state) do
     Logger.error("Fetching acquisition data of #{state.uuid} crashed: #{inspect(reason)}")
     {:noreply, state |> fetched(:crashed) |> run()}
-  end
-
-  def handle_info(
-        {:DOWN, ref, :process, _pid, reason},
-        %{in_flight: %{task: %{ref: ref}}} = state
-      ) do
-    Logger.warning("Writing an acquisition cycle crashed: #{inspect(reason)}")
-    {:noreply, %{state | in_flight: nil} |> run()}
   end
 
   # the node's state machine died: no connection
@@ -222,18 +205,25 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
     {:noreply, %{state | monitor: nil} |> put_node(node) |> run()}
   end
 
-  def handle_info(:retry_write, state), do: {:noreply, %{state | retry_pending?: false} |> run()}
+  def handle_info(:retry_write, state),
+    do: {:noreply, run(%{state | writes: RowQueue.resume(state.writes)})}
 
   # exits of finished tasks (linked; we trap exits)
   def handle_info({:EXIT, _pid, _reason}, state), do: {:noreply, state}
 
-  def handle_info(_msg, state), do: {:noreply, state}
+  def handle_info(message, state), do: {:noreply, state |> Common.written(message) |> run()}
 
   @impl true
   def terminate(_reason, state) do
-    deadline = System.monotonic_time(:millisecond) + @stop_budget
-    state |> drain(deadline) |> stop_fetch(deadline) |> drain(deadline)
-    :ok
+    now = System.monotonic_time(:millisecond)
+    deadline = now + @stop_budget
+    # a fetch that is storing its cycle needs time as well
+    first =
+      if match?(%{granted?: true}, state.fetch), do: now + div(@stop_budget, 2), else: deadline
+
+    {_written, state} = Common.drain(state, first)
+    {_written, state} = state |> stop_fetch(deadline) |> Common.drain(deadline)
+    Common.log_lost(state)
   end
 
   defp stop_fetch(%{fetch: %{granted?: true, task: task}} = state, deadline) do
@@ -552,10 +542,12 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
 
   defp run(state), do: state |> maybe_fetch() |> flush()
 
-  defp maybe_fetch(%{fetch: nil, writes: [], in_flight: nil, pending: [_ | _]} = state) do
-    case Enum.find(state.pending, &fetchable?(state, &1)) do
-      nil -> state
-      cycle -> start_fetch(state, cycle)
+  defp maybe_fetch(%{fetch: nil, pending: [_ | _]} = state) do
+    with [] <- RowQueue.rows(state.writes),
+         %{} = cycle <- Enum.find(state.pending, &fetchable?(state, &1)) do
+      start_fetch(state, cycle)
+    else
+      _ -> state
     end
   end
 
@@ -687,61 +679,8 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
 
   # -- writing cycle rows -----------------------------------------------------------
 
-  defp enqueue(state, %{id: id} = row) do
-    writes =
-      if Enum.any?(state.writes, &(&1.id == id)),
-        do: Enum.map(state.writes, &if(&1.id == id, do: row, else: &1)),
-        else: state.writes ++ [row]
+  defp enqueue(state, row), do: %{state | writes: RowQueue.put(state.writes, row)}
 
-    %{state | writes: writes}
-  end
-
-  defp flush(%{in_flight: nil, retry_pending?: false, writes: [row | _]} = state) do
-    task = Task.async(fn -> Common.safely(fn -> SecNodes.record_acquisition_cycle(row) end) end)
-    %{state | in_flight: %{task: task, row: row}}
-  end
-
-  defp flush(state), do: state
-
-  defp written(%{in_flight: %{row: row}} = state, result) do
-    state = %{state | in_flight: nil}
-
-    case result do
-      {:ok, _} ->
-        Common.broadcast(state.uuid, row.id)
-        done_writing(state, row)
-
-      {:error, error} ->
-        if DBErrors.transient?(error) do
-          Process.send_after(self(), :retry_write, @write_retry)
-          %{state | retry_pending?: true}
-        else
-          Logger.error("Dropped an acquisition cycle change: #{inspect(error, limit: 5)}")
-          done_writing(state, row)
-        end
-    end
-  end
-
-  defp done_writing(%{writes: [row | rest]} = state, row), do: %{state | writes: rest}
-  defp done_writing(state, _row), do: state
-
-  defp drain(state, deadline) do
-    state
-    |> drain_in_flight(deadline)
-    |> Enum.each(fn row ->
-      task = Task.async(fn -> Common.safely(fn -> SecNodes.record_acquisition_cycle(row) end) end)
-      Task.yield(task, Common.remaining(deadline)) || Task.shutdown(task, :brutal_kill)
-    end)
-
-    %{state | writes: [], in_flight: nil}
-  end
-
-  defp drain_in_flight(%{in_flight: %{task: task, row: row}} = state, deadline) do
-    case Task.yield(task, Common.remaining(deadline)) || Task.shutdown(task, :brutal_kill) do
-      {:ok, {:ok, _}} -> done_writing(state, row).writes
-      _ -> state.writes
-    end
-  end
-
-  defp drain_in_flight(state, _deadline), do: state.writes
+  defp flush(state),
+    do: %{state | writes: RowQueue.flush(state.writes, &Common.write_cycle/1)}
 end

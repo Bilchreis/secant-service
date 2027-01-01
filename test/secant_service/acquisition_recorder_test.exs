@@ -12,8 +12,10 @@ defmodule SecantService.AcquisitionRecorderTest do
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder
   alias SecantService.AcquisitionRecorder.EndOfCycle
+  alias SecantService.CycleOutage
   alias SecantService.FakeNodeStatem
   alias SecantService.FakeNodeValues
+  alias SecantService.RowQueue
   alias SecantService.SecNodes
   alias SecantService.SecNodes.{AcquisitionChannelData, AcquisitionCycle}
   alias SecantService.Topics
@@ -155,7 +157,7 @@ defmodule SecantService.AcquisitionRecorderTest do
   defp cycles(ctx, pid) do
     eventually(fn ->
       state = :sys.get_state(pid)
-      state.fetch == nil and state.writes == [] and state.in_flight == nil
+      state.fetch == nil and RowQueue.rows(state.writes) == []
     end)
 
     AcquisitionCycle
@@ -476,7 +478,7 @@ defmodule SecantService.AcquisitionRecorderTest do
       status(ctx, pid, 100, @t0 + 2)
 
       # the rows are written: only the status could hold the fetch back
-      eventually(fn -> match?(%{writes: [], in_flight: nil}, :sys.get_state(pid)) end)
+      eventually(fn -> RowQueue.rows(:sys.get_state(pid).writes) == [] end)
 
       # another client started an acquisition while this one was away
       report(ctx, pid, state: :disconnected)
@@ -773,6 +775,50 @@ defmodule SecantService.AcquisitionRecorderTest do
                |> Ash.Query.filter(sec_node_id == ^ctx.node.uuid)
                |> Ash.Query.load(:channel_roles)
                |> Ash.read!()
+    end
+
+    test "on a stop, a write that fails is tried again", ctx do
+      start_statem(ctx)
+      pid = start_recorder(ctx)
+      status(ctx, pid, 100, @t0)
+      CycleOutage.fail_writes(2)
+      status(ctx, pid, 300, @t0 + 1)
+      eventually(fn -> :sys.get_state(pid).writes.paused? end)
+
+      GenServer.stop(pid)
+      assert CycleOutage.writes() == 3
+      assert [%{state: :open, started_at: at}] = Ash.read!(AcquisitionCycle)
+      assert at == dt(@t0 + 1)
+    end
+
+    test "on a stop, rows that wait for the database leave time for a fetch that is storing",
+         ctx do
+      start_statem(ctx)
+      test_pid = self()
+
+      Application.put_env(:secant_service, :acquisition_store_channel, fn row ->
+        send(test_pid, {:storing, self()})
+        receive do: (:go_on -> :ok)
+        SecNodes.store_acquisition_channel_data(row)
+      end)
+
+      on_exit(fn -> Application.delete_env(:secant_service, :acquisition_store_channel) end)
+      pid = start_recorder(ctx)
+      status(ctx, pid, 100, @t0)
+      status(ctx, pid, 300, @t0 + 1)
+      status(ctx, pid, 100, @t0 + 2)
+      assert_receive {:storing, task}
+
+      # the next cycle can't be written. It waits 0.1, 0.2, 0.4, 0.8 and 1 s
+      # between its attempts, more than half of the 5 s it has
+      CycleOutage.fail_writes(6)
+      status(ctx, pid, 300, @t0 + 3)
+      eventually(fn -> :sys.get_state(pid).writes.paused? end)
+      for _ <- 1..3, do: send(task, :go_on)
+      GenServer.stop(pid)
+
+      assert [%{state: :done, complete: true}, %{state: :open}] =
+               AcquisitionCycle |> Ash.Query.sort(started_at: :asc) |> Ash.read!()
     end
 
     @tag :capture_log

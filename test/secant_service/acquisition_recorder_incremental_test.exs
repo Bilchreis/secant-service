@@ -10,7 +10,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
   alias SecantService.AcquisitionData
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.Incremental
-  alias SecantService.{FakeNodeStatem, FinaliserJobs}
+  alias SecantService.{CycleOutage, FakeNodeStatem, FinaliserJobs, RowQueue}
   alias SecantService.SecNodes
   alias SecantService.SecNodes.{AcquisitionChannelChunk, AcquisitionChannelData, AcquisitionCycle}
 
@@ -281,7 +281,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     eventually(fn ->
       state = :sys.get_state(pid)
 
-      state.poll == nil and state.writes == [] and state.in_flight == nil and
+      state.poll == nil and RowQueue.rows(state.writes) == [] and
         not state.poll_due?
     end)
 
@@ -658,7 +658,8 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
         do: Repo.query!(sql)
 
     pid = start_recorder(ctx)
-    assert %{started?: false, writes: []} = :sys.get_state(pid)
+    assert %{started?: false} = state = :sys.get_state(pid)
+    assert RowQueue.rows(state.writes) == []
 
     Repo.query!("DROP VIEW acquisition_channel_chunks")
     Repo.query!("ALTER TABLE chunks_away RENAME TO acquisition_channel_chunks")
@@ -1392,6 +1393,24 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     assert SecNodes.acquisition_chunks!(cycle.id) == []
   end
 
+  test "on a stop, a cycle that has ended is handed over once its row is written", ctx do
+    pid = start_recorder(ctx)
+    status(ctx, pid, 100, @t0)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 4, complete: true)
+    poll(pid)
+    assert [%{id: id, state: :open}] = cycles(ctx, pid)
+
+    CycleOutage.fail_writes(2)
+    send_value_update(ctx.node_id, "queue", "status", [[100, "done"], %{t: @t0 + 2}])
+    eventually(fn -> :sys.get_state(pid).writes.paused? end)
+    assert FinaliserJobs.waiting() == []
+
+    GenServer.stop(pid)
+    assert FinaliserJobs.waiting() == [id]
+    assert %{state: :pending, complete: true} = SecNodes.get_acquisition_cycle!(id)
+  end
+
   test "a slow finalisation does not block polling of the next acquisition", ctx do
     test_pid = self()
 
@@ -1422,7 +1441,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
       state = :sys.get_state(pid)
 
       match?(%{acquisition: id, sample_count: 4} when id == @t0 + 10, state.active) and
-        state.poll == nil and state.writes == [] and state.in_flight == nil
+        state.poll == nil and RowQueue.rows(state.writes) == []
     end)
 
     # Cycle A is still :pending while B is already :open with 4 samples stored

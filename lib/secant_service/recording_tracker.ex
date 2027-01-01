@@ -7,9 +7,6 @@ defmodule SecantService.RecordingTracker do
   # a value update this recent counts as the start of recording
   @lookback 2_000
   @stop_budget 5_000
-  # on stop, a failed write is tried again after this, then twice as long, ...
-  @stop_retry 100
-  @max_stop_retry 1_000
 
   @moduledoc """
   Records when a session's node was being recorded, as
@@ -72,10 +69,10 @@ defmodule SecantService.RecordingTracker do
 
   ## Writing
 
-  Every change is an upsert of the whole row, queued in order and written
-  by one linked task at a time, so a slow database never delays a
-  heartbeat or a clock check. Changes that fail because the database can't
-  be reached are retried on the next heartbeat (`SecantService.DBErrors`).
+  Every change is an upsert of the whole row, written through a
+  `SecantService.RowQueue`, so a slow database never delays a heartbeat or a
+  clock check. Changes that fail because the database can't be reached are
+  retried on the next heartbeat.
   An open refused by the one-open-span index re-reads the open span: one of
   this run is carried on, one that is no longer alive is closed. One of
   another run that is alive belongs to another copy of the service, which
@@ -94,8 +91,8 @@ defmodule SecantService.RecordingTracker do
   use GenServer
   require Logger
 
-  alias SecantService.DBErrors
   alias SecantService.PlotCache
+  alias SecantService.RowQueue
   alias SecantService.SecNodes
   alias SecantService.Topics
 
@@ -163,8 +160,7 @@ defmodule SecantService.RecordingTracker do
       # last close, whichever came later
       last_update_at: nil,
       clock: clock(),
-      pending: [],
-      in_flight: nil
+      queue: %RowQueue{}
     }
 
     {:ok, state, {:continue, :start}}
@@ -190,7 +186,7 @@ defmodule SecantService.RecordingTracker do
       |> snapshot()
       |> settle_left_open()
       |> heartbeat()
-      |> release()
+      |> resume()
       |> flush()
 
     {:noreply, state}
@@ -241,21 +237,10 @@ defmodule SecantService.RecordingTracker do
     {:noreply, %{state | monitor: nil, node: node} |> evaluate() |> flush()}
   end
 
-  # a write is done
-  def handle_info({ref, result}, %{in_flight: %{ref: ref}} = state) do
-    Process.demonitor(ref, [:flush])
-    {:noreply, state |> written(result) |> flush()}
-  end
-
-  def handle_info({:DOWN, ref, :process, _pid, reason}, %{in_flight: %{ref: ref}} = state) do
-    Logger.warning("Writing a recording span crashed: #{inspect(reason)}")
-    {:noreply, %{state | in_flight: nil}}
-  end
-
   # exits of finished write tasks (linked; we trap exits)
   def handle_info({:EXIT, _pid, _reason}, state), do: {:noreply, state}
 
-  def handle_info(_msg, state), do: {:noreply, state}
+  def handle_info(message, state), do: {:noreply, written(state, message)}
 
   @impl true
   def terminate(reason, state) do
@@ -484,9 +469,6 @@ defmodule SecantService.RecordingTracker do
 
   defp now_ms(%{clock: {os, _mono}}), do: os
 
-  # tests swap in a failing write (`:record_span`)
-  defp writer, do: Application.get_env(:secant_service, :record_span, &SecNodes.record_span/1)
-
   defp stop_budget,
     do: Application.get_env(:secant_service, :recording_tracker_stop_budget, @stop_budget)
 
@@ -501,56 +483,41 @@ defmodule SecantService.RecordingTracker do
 
   # -- writing ---------------------------------------------------------------------
 
-  # Rows are whole: a newer row of a span replaces its pending one in place
-  defp enqueue(state, %{id: id} = row) do
-    pending =
-      if Enum.any?(state.pending, &(&1.id == id)),
-        do: Enum.map(state.pending, &if(&1.id == id, do: row, else: &1)),
-        else: state.pending ++ [row]
+  # tests swap in a failing write (`:record_span`)
+  defp writer, do: Application.get_env(:secant_service, :record_span, &SecNodes.record_span/1)
 
-    %{state | pending: pending}
-  end
+  defp enqueue(state, row), do: %{state | queue: RowQueue.put(state.queue, row)}
+  defp flush(state), do: %{state | queue: RowQueue.flush(state.queue, writer())}
+  defp resume(state), do: %{state | queue: RowQueue.resume(state.queue)}
+  # waits for the next heartbeat: nothing is written until then
+  defp pause(state), do: %{state | queue: RowQueue.pause(state.queue)}
 
-  defp flush(%{in_flight: nil, pending: [row | _]} = state) do
-    task = Task.async(fn -> writer().(row) end)
-    %{state | in_flight: %{ref: task.ref, task: task, row: row}}
-  end
+  defp written(state, message) do
+    case RowQueue.result(state.queue, message) do
+      :ignore ->
+        state
 
-  defp flush(state), do: state
-
-  defp written(%{in_flight: %{row: row}} = state, result) do
-    state = %{state | in_flight: nil}
-
-    case result do
-      {:ok, _} ->
+      {:written, row, queue} ->
         if row.ended_at, do: forget(row.id)
-        done(state, row)
+        flush(%{state | queue: queue})
 
-      {:error, error} ->
-        cond do
-          DBErrors.transient?(error) ->
-            # retried on the next heartbeat
-            hold(state)
+      # paused until the next heartbeat
+      {:retry, _error, queue} ->
+        %{state | queue: queue}
 
-          open_conflict?(row, error) ->
-            resolve_conflict(state, row)
-
-          true ->
-            log_dropped(row, error)
-            done(state, row)
-        end
+      {:refused, row, error, queue} ->
+        %{state | queue: queue} |> refused(row, error) |> flush()
     end
   end
 
-  # the head of the queue is written, unless a newer row replaced it meanwhile
-  defp done(%{pending: [row | rest]} = state, row), do: %{state | pending: rest}
-  defp done(state, _row), do: state
-
-  # waits for the next heartbeat: nothing is written until then
-  defp hold(state), do: %{state | in_flight: :held}
-
-  defp release(%{in_flight: :held} = state), do: %{state | in_flight: nil}
-  defp release(state), do: state
+  defp refused(state, row, error) do
+    if open_conflict?(row, error) do
+      resolve_conflict(state, row)
+    else
+      log_dropped(row, error)
+      %{state | queue: RowQueue.drop(state.queue, row)}
+    end
+  end
 
   defp open_conflict?(%{ended_at: nil}, error),
     do: inspect(error, limit: :infinity) =~ "recording_spans_one_open_per_session_index"
@@ -569,28 +536,33 @@ defmodule SecantService.RecordingTracker do
 
         case {alive?, this_run?(other.id)} do
           {true, true} when current? -> carry_on(state, row, other)
-          {true, false} -> hold(state)
+          {true, false} -> pause(state)
           _ -> close_first(state, other, alive)
         end
 
       _ ->
         # unreadable, or closed meanwhile: try again on the next heartbeat
-        hold(state)
+        pause(state)
     end
   end
 
   # our span continues as `other`, with what is pending of it
   defp carry_on(state, row, other) do
-    state = done(state, row)
     span = %{state.span | id: other.id, started_at: from_record(other).started_at}
-    pending = Enum.map(state.pending, &if(&1.id == row.id, do: %{&1 | id: other.id}, else: &1))
 
-    beat_row(%{state | span: span, pending: pending})
+    queue =
+      state.queue
+      |> RowQueue.drop(row)
+      |> RowQueue.update(fn rows ->
+        Enum.map(rows, &if(&1.id == row.id, do: %{&1 | id: other.id}, else: &1))
+      end)
+
+    beat_row(%{state | span: span, queue: queue})
   end
 
   defp close_first(state, other, alive) do
     close_row = close_row(from_record(other), alive, :interrupted, state.uuid)
-    %{state | pending: [close_row | state.pending]}
+    %{state | queue: RowQueue.update(state.queue, &[close_row | &1])}
   end
 
   # The open span of a session; an unreachable database (also as an exit,
@@ -606,65 +578,14 @@ defmodule SecantService.RecordingTracker do
   # On stop: what is pending is written within the budget
   defp drain(state) do
     deadline = System.monotonic_time(:millisecond) + stop_budget()
+    {done, queue} = RowQueue.drain(state.queue, writer(), deadline)
+    for {row, error} <- done.refused, do: log_dropped(row, error)
 
-    pending =
-      case state.in_flight do
-        %{task: task, row: row} ->
-          case Task.yield(task, remaining(deadline)) || Task.shutdown(task, :brutal_kill) do
-            {:ok, {:ok, _}} -> without_head(state.pending, row)
-            _ -> state.pending
-          end
-
-        _ ->
-          state.pending
-      end
-
-    case write_by(pending, deadline) do
-      :ok ->
-        :ok
-
-      {:lost, count, reason} ->
-        Logger.warning(
-          "Could not write #{count} recording span changes of #{state.uuid} on stop: " <>
-            describe(reason)
-        )
-    end
-  end
-
-  # Writes the rows in order until the deadline. A row the database refuses is
-  # dropped; for one that can't be written now, it tries again.
-  defp write_by(rows, deadline, delay \\ @stop_retry)
-  defp write_by([], _deadline, _delay), do: :ok
-
-  defp write_by([row | rest] = rows, deadline, delay) do
-    task = Task.async(fn -> writer().(row) end)
-
-    case Task.yield(task, remaining(deadline)) || Task.shutdown(task, :brutal_kill) do
-      {:ok, {:ok, _}} ->
-        write_by(rest, deadline)
-
-      {:ok, {:error, error}} ->
-        if DBErrors.transient?(error) do
-          write_again(rows, deadline, delay, error)
-        else
-          log_dropped(row, error)
-          write_by(rest, deadline)
-        end
-
-      {:exit, reason} ->
-        write_again(rows, deadline, delay, reason)
-
-      nil ->
-        {:lost, length(rows), :timeout}
-    end
-  end
-
-  defp write_again(rows, deadline, delay, reason) do
-    if delay < remaining(deadline) do
-      Process.sleep(delay)
-      write_by(rows, deadline, min(delay * 2, @max_stop_retry))
-    else
-      {:lost, length(rows), reason}
+    with [_ | _] = lost <- RowQueue.rows(queue) do
+      Logger.warning(
+        "Could not write #{length(lost)} recording span changes of #{state.uuid} on stop: " <>
+          describe(done.error)
+      )
     end
   end
 
@@ -676,9 +597,4 @@ defmodule SecantService.RecordingTracker do
     do: error |> Exception.message() |> String.slice(0, 500)
 
   defp describe(reason), do: inspect(reason, limit: 5)
-
-  defp without_head([row | rest], row), do: rest
-  defp without_head(pending, _row), do: pending
-
-  defp remaining(deadline), do: max(deadline - System.monotonic_time(:millisecond), 0)
 end
