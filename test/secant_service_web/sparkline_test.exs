@@ -1,6 +1,7 @@
 defmodule SecantServiceWeb.SparklineTest do
   use ExUnit.Case, async: true
 
+  alias Phoenix.LiveView.Utils
   alias SecantServiceWeb.Components.Sparkline
 
   # a live trend that waits for the request `ref`
@@ -39,6 +40,18 @@ defmodule SecantServiceWeb.SparklineTest do
       assert assigns.loading == ref
       refute is_map_key(assigns, :history)
     end
+  end
+
+  test "a live reading with an impossible timestamp is left out" do
+    socket = %Phoenix.LiveView.Socket{
+      assigns: %{__changed__: %{}, id: "trend", at: nil, series: ["value"]}
+    }
+
+    reports = [[1.0, %{t: 1.0e308}], [2.0, %{t: 1_700_000_000.0}]]
+    {:ok, socket} = Sparkline.update(%{append: reports, series: "value"}, socket)
+
+    assert [["spark-add-trend", %{p: [[1_700_000_000_000, 2.0]]}]] =
+             Utils.get_push_events(socket)
   end
 
   test "limits come from datainfo; placeholder bounds are dropped" do

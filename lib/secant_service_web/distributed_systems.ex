@@ -306,8 +306,8 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   @impl true
   def init(_opts) do
-    # the subscription links to the client's PubSub, which restarts with the
-    # node runtime: monitored and subscribed again instead
+    # the subscriptions link to the PubSubs; the client's restarts with the
+    # node runtime. What is lost is subscribed again, see `:EXIT`
     Process.flag(:trap_exit, true)
     :ets.new(@table, [:named_table, :protected, read_concurrency: true])
     :ets.insert(@table, {:list, []})
@@ -323,7 +323,8 @@ defmodule SecantServiceWeb.DistributedSystems do
       reads: %{},
       # the newest state heard of each node that is being read
       client: %{},
-      pubsub_ref: nil,
+      # to the client's PubSub; if not, it is tried again soon
+      subscribed?: false,
       # what is remembered, by root: `t:SecantService.DistributedSystems.known/0`
       known: %{},
       # when nodes that are gone were last there, by name
@@ -381,11 +382,22 @@ defmodule SecantServiceWeb.DistributedSystems do
   # the PubSub is back: what it sent meanwhile is lost
   def handle_info(:subscribe_client_pubsub, state) do
     state = subscribe(state)
-    {:noreply, if(state.pubsub_ref, do: read_all(state), else: state)}
+    {:noreply, if(state.subscribed?, do: read_all(state), else: state)}
   end
 
-  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{pubsub_ref: ref} = state) do
-    {:noreply, %{state | pubsub_ref: ClientSubscription.retry(), client: %{}}}
+  def handle_info({:EXIT, _pid, _reason}, state) do
+    cond do
+      # it starts again with new subscriptions, and reads everything
+      ClientSubscription.lost?(SecantService.PubSub) ->
+        {:stop, {:shutdown, :subscriptions_lost}, state}
+
+      state.subscribed? and ClientSubscription.lost?() ->
+        ClientSubscription.retry()
+        {:noreply, %{state | subscribed?: false, client: %{}}}
+
+      true ->
+        {:noreply, state}
+    end
   end
 
   # a read ended without a result
@@ -410,7 +422,7 @@ defmodule SecantServiceWeb.DistributedSystems do
   def handle_info(_message, state), do: {:noreply, state}
 
   defp subscribe(state),
-    do: %{state | pubsub_ref: ClientSubscription.subscribe("state_change")}
+    do: %{state | subscribed?: ClientSubscription.subscribe("state_change")}
 
   ## Reading descriptions, each in its own task: a slow node delays no other
 

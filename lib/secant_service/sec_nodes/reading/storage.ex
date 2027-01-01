@@ -16,6 +16,8 @@ defmodule SecantService.SecNodes.Reading.Storage do
   can't be mistaken for one. `raw_value/1` and `qualifiers/1` decode them.
   """
 
+  import SecantService.Util, only: [is_node_time: 1]
+
   alias SecantService.SecNodes.{Parameter, Reading}
 
   require Logger
@@ -232,11 +234,8 @@ defmodule SecantService.SecNodes.Reading.Storage do
 
   defp to_datetime(%DateTime{} = dt), do: dt
 
-  defp to_datetime(unix) when is_number(unix) do
-    DateTime.from_unix!(trunc(unix * 1_000_000), :microsecond)
-  rescue
-    ArgumentError -> fallback_now(unix)
-  end
+  defp to_datetime(unix) when is_node_time(unix),
+    do: DateTime.from_unix!(trunc(unix * 1_000_000), :microsecond)
 
   defp to_datetime(other), do: fallback_now(other)
 

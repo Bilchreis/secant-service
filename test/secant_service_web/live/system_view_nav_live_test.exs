@@ -157,6 +157,21 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     eventually(fn -> List.first(tab_order(view)) == String.trim_leading(tab(b, "huge"), "#") end)
   end
 
+  for helper <- [SystemNav.Cache, SecantServiceWeb.DistributedSystems] do
+    test "a page opens while #{inspect(helper)} is down", %{conn: conn} do
+      {a, b} = two_nodes()
+      start(a, @systems_a, @modules_a)
+      start(b, @systems_b, @modules_b)
+      :ok = Supervisor.terminate_child(SecantService.Supervisor, unquote(helper))
+      on_exit(fn -> Supervisor.restart_child(SecantService.Supervisor, unquote(helper)) end)
+
+      {:ok, view, _html} = live(conn, view_path(a, "solo"))
+      render_async(view, 2_000)
+      assert has_element?(view, tab(a, "solo"))
+      assert has_element?(view, tab(b, "huge"))
+    end
+  end
+
   describe "several nodes of one equipment id" do
     # another node of the lab: the same description and equipment id
     defp start_lab(node_id) do

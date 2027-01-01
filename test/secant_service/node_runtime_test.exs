@@ -7,6 +7,9 @@ defmodule SecantService.NodeRuntimeTest do
 
   import SecantService.NodeFixtures, only: [eventually: 2]
 
+  alias SecantServiceWeb.DistributedSystems
+  alias SecantServiceWeb.SystemNav
+
   @moduletag :capture_log
 
   defp pid(name), do: Process.whereis(name)
@@ -38,6 +41,14 @@ defmodule SecantService.NodeRuntimeTest do
     :exit, _ -> []
   end
 
+  # once each is subscribed to the client's PubSub, exactly once
+  defp web_helpers do
+    helpers = Enum.map([SystemNav.Cache, DistributedSystems], &pid/1)
+    topics = fn helper -> Registry.keys(:secant_client_pubsub, helper) end
+    eventually(fn -> Enum.all?(helpers, &(topics.(&1) == ["state_change"])) end, 10_000)
+    helpers
+  end
+
   # Every test gets a node runtime of its own. The restarts an earlier test
   # caused count towards the runtime's limit (3 in 5 s) for a few seconds
   # more, and one restart too many restarts the whole runtime, not just the
@@ -60,8 +71,12 @@ defmodule SecantService.NodeRuntimeTest do
   # (Three of them: each may cost the application one of its three restarts.)
   for name <- [Registry.NodeValues, :secant_client_pubsub, SecantClient.Supervisor] do
     test "killing #{inspect(name)} does not stop the application", %{app: app} do
+      helpers = web_helpers()
       kill(unquote(name))
       settled()
+
+      # what serves the pages goes on, subscribed again once
+      assert web_helpers() == helpers
 
       assert pid(SecantService.Supervisor) == app
       assert Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node") == :ok

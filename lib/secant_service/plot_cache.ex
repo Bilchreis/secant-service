@@ -4,6 +4,10 @@ defmodule SecantService.PlotCache do
   them in one batch every 3 s, so a chart is updated a few times per
   minute instead of on every reading.
 
+  Recording does not depend on it: when it crashes, it is started again by
+  itself (see `SecantService.NodeServices`), and open plots miss what it had
+  collected until they are loaded again.
+
   One process per node: it subscribes to the node's value topic itself and
   keeps the readings of all parameters of the description in one buffer.
   The batch is broadcast as `{:plot_data, [{module, parameter, reports}]}` on

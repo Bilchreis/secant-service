@@ -4,6 +4,7 @@ defmodule SecantService.Application do
   use Application
   require Logger
 
+  alias SecantService.BackoffSupervisor
   alias SecantServiceWeb.Systems.Loader
 
   @impl true
@@ -37,9 +38,9 @@ defmodule SecantService.Application do
           # what node connections and recording need, still without any node
           SecantService.NodeRuntime,
           # shared ETS cache of system-view tabs across all running nodes
-          SecantServiceWeb.SystemNav.Cache,
+          kept_running(SecantServiceWeb.SystemNav.Cache),
           # the systems spread over several nodes, assembled
-          SecantServiceWeb.DistributedSystems,
+          kept_running(SecantServiceWeb.DistributedSystems),
           SecantServiceWeb.Endpoint,
           {AshAuthentication.Supervisor, [otp_app: :secant_service]},
           # Connects to the nodes and records. After the web server: if that can't
@@ -50,6 +51,14 @@ defmodule SecantService.Application do
 
     opts = [strategy: :one_for_one, name: SecantService.Supervisor]
     Supervisor.start_link(children, opts)
+  end
+
+  # Only pages need these, and can do without: however often one crashes, it
+  # must not use up the restarts of this supervisor, which would end the
+  # service and with it the recording.
+  defp kept_running(child) do
+    {BackoffSupervisor,
+     child: child, min_pause: Application.get_env(:secant_service, :node_retry_interval, 2_000)}
   end
 
   defp warn_if_unencrypted do

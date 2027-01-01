@@ -445,6 +445,27 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     assert_receive {:system_nav_updated, ^a, _, {"ua", ^entries_off}}, 1_000
   end
 
+  test "a node that could not be read is read again while its services run" do
+    a = {~c"127.0.0.1", 10_081}
+    entries = [entry(Topics.node_address(a), "sys_a")]
+    reads = start_supervised!({Agent, fn -> 0 end})
+
+    start_cache(
+      list_running: fn -> [{a, "ua"}] end,
+      read_timeout_ms: 50,
+      read_retry_ms: 20,
+      reader: fn ^a ->
+        case Agent.get_and_update(reads, &{&1, &1 + 1}) do
+          0 -> :error
+          1 -> Process.sleep(:infinity)
+          _ -> {:ok, {"ua", entries}}
+        end
+      end
+    )
+
+    assert_receive {:system_nav_updated, ^a, _, {"ua", ^entries}}, 1_000
+  end
+
   test "handles task supervisor outage without crashing the cache" do
     a = {~c"127.0.0.1", 10_071}
 

@@ -97,6 +97,19 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       assert added(events) == [{"current", [[0.1, 2.0], [0.2, 3.5]]}]
     end
 
+    test "a report with an impossible timestamp is left out" do
+      config = config()
+
+      {_state, events} =
+        Points.apply_batch(
+          start(config),
+          %{x: [[0.3, %{t: 1.0e308}], r(1, 0.1)], y: [[30.0, %{t: 1.0e308}], r(1, 10.0)]},
+          config
+        )
+
+      assert added(events) == [{"current", [[0.1, 10.0]]}]
+    end
+
     test "log axes leave out values at or below zero" do
       config = config(y_log: true)
       batch = %{x: [r(1, 1.0), r(2, 2.0)], y: [r(1, 0.0), r(2, 1.0e-6)]}

@@ -17,6 +17,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   use Phoenix.LiveComponent
   use SecantServiceWeb, :verified_routes
+  import SecantService.Util, only: [is_node_time: 1]
   import SecantServiceWeb.CoreComponents
   import SecantServiceWeb.SystemViewComponents.OfflineMark
   require Logger
@@ -308,7 +309,8 @@ defmodule SecantServiceWeb.Components.HistoryDB do
            socket.assigns.plot.ok? and
            parameter in PlotDB.drawn_params(socket.assigns.plot.result, socket.assigns.secop_obj) do
         datapoints =
-          for [value, %{t: timestamp}] <- value_update_list, do: {value, trunc(timestamp * 1000)}
+          for [value, %{t: t}] when is_node_time(t) <- value_update_list,
+              do: {value, trunc(t * 1000)}
 
         live_update(socket, parameter, datapoints)
       else

@@ -14,7 +14,9 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     * on `{:state_change, pubsub_topic, state}` (updates the connection in place);
     * on `{:system_definitions, _generation}` (rebuilds all running nodes);
     * on `:distributed_systems` (refreshes the nodes whose parts of
-      distributed systems changed, see `SystemNav.rows/3`).
+      distributed systems changed, see `SystemNav.rows/3`);
+    * after a lost subscription to the client's PubSub (all running nodes), and
+      a little later for a node that did not answer.
 
   Every change is broadcast on `SecantService.Topics.system_nav/0`.
   `SystemsLive.Show` reads the full tab bar from ETS synchronously in
@@ -38,6 +40,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   @client_state_timeout_ms 500
   @fetch_call_timeout_ms 1_500
   @client_pubsub_retry_ms 100
+  @read_retry_ms 1_000
 
   def start_link(opts \\ []) do
     name = Keyword.get(opts, :name, __MODULE__)
@@ -198,9 +201,9 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
   @impl true
   def init(opts) do
-    # Trap exits so an abnormal :secant_client_pubsub Registry partition exit
-    # during a NodeRuntime restart does not kill the cache; :DOWN on the
-    # monitored pubsub process triggers re-subscription and reconciliation.
+    # Trap exits so the loss of a subscription, as of the one to
+    # :secant_client_pubsub when NodeRuntime restarts, does not kill the cache;
+    # the :EXIT message triggers re-subscription and reconciliation.
     Process.flag(:trap_exit, true)
 
     table = Keyword.get(opts, :table, @table)
@@ -216,10 +219,12 @@ defmodule SecantServiceWeb.SystemNav.Cache do
       running_uuid: Keyword.get(opts, :running_uuid, &safe_running_uuid/1),
       read_timeout_ms: Keyword.get(opts, :read_timeout_ms, @read_timeout_ms),
       client_pubsub_retry_ms: Keyword.get(opts, :client_pubsub_retry_ms, @client_pubsub_retry_ms),
+      read_retry_ms: Keyword.get(opts, :read_retry_ms, @read_retry_ms),
       in_flight: %{},
       refs: %{},
       hidden: DistributedSystems.hidden(DistributedSystems.list()),
-      client_pubsub_ref: nil
+      # to client_pubsub; if not, it is tried again soon
+      subscribed?: false
     }
 
     if Keyword.get(opts, :subscribe?, true) do
@@ -317,21 +322,26 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
   def handle_info(:subscribe_client_pubsub, state) do
     state = subscribe_client_pubsub(state)
-    {:noreply, if(state.client_pubsub_ref, do: refresh_all_running(state), else: state)}
+    {:noreply, if(state.subscribed?, do: refresh_all_running(state), else: state)}
+  end
+
+  def handle_info({:read_again, node_id}, state) do
+    uuid = state.running_uuid.(node_id)
+
+    if uuid == nil or is_map_key(state.in_flight, node_id),
+      do: {:noreply, state},
+      else: {:noreply, start_refresh(state, node_id, uuid, [])}
   end
 
   def handle_info({:refresh_timeout, node_id, ref}, state) do
     case Map.get(state.in_flight, node_id) do
       %{ref: ^ref} ->
+        read_again_later(state, node_id)
         {:noreply, cancel_in_flight(state, node_id, :error)}
 
       _ ->
         {:noreply, state}
     end
-  end
-
-  def handle_info({:DOWN, ref, :process, _pid, _reason}, %{client_pubsub_ref: ref} = state) do
-    {:noreply, %{state | client_pubsub_ref: ClientSubscription.retry(client_pubsub_opts(state))}}
   end
 
   def handle_info({ref, result}, state) when is_reference(ref) do
@@ -365,20 +375,29 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     end
   end
 
-  # Linked Registry partitions (from :secant_client_pubsub) may exit during a
-  # NodeRuntime restart; :DOWN on client_pubsub_ref handles recovery.
-  def handle_info({:EXIT, _pid, _reason}, state), do: {:noreply, state}
+  # From the part of a PubSub that held the subscriptions of this process
+  def handle_info({:EXIT, _pid, _reason}, state) do
+    cond do
+      # it starts again with new subscriptions, and reads everything
+      ClientSubscription.lost?(state.pubsub) ->
+        {:stop, {:shutdown, :subscriptions_lost}, state}
+
+      state.subscribed? and ClientSubscription.lost?(state.client_pubsub) ->
+        ClientSubscription.retry(client_pubsub_opts(state))
+        {:noreply, %{state | subscribed?: false}}
+
+      true ->
+        {:noreply, state}
+    end
+  end
 
   def handle_info(_message, state), do: {:noreply, state}
 
   ## Internals
 
-  defp subscribe_client_pubsub(%{client_pubsub_ref: ref} = state) when is_reference(ref),
-    do: state
-
   defp subscribe_client_pubsub(state) do
-    ref = ClientSubscription.subscribe("state_change", client_pubsub_opts(state))
-    %{state | client_pubsub_ref: ref}
+    subscribed? = ClientSubscription.subscribe("state_change", client_pubsub_opts(state))
+    %{state | subscribed?: subscribed?}
   end
 
   defp client_pubsub_opts(state),
@@ -504,10 +523,18 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   end
 
   defp finish_refresh(state, node_id, job, _error) do
-    if state.running_uuid.(node_id) == nil, do: :ets.delete(state.table, node_id)
+    if state.running_uuid.(node_id) == nil,
+      do: :ets.delete(state.table, node_id),
+      else: read_again_later(state, node_id)
+
     reply_all(job.waiters, :error)
     state
   end
+
+  # The node's services are busy or just restarting, and nothing else says when
+  # they can be read.
+  defp read_again_later(state, node_id),
+    do: Process.send_after(self(), {:read_again, node_id}, state.read_retry_ms)
 
   defp apply_pending_state(entries, _uuid, nil), do: entries
 
