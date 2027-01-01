@@ -115,6 +115,7 @@ defmodule SecantService.NodeValues do
 
     values = get_val_map(state.node_db, table)
     pending = reported(values)
+    log_missing(state.node_db, values, pending)
     now = System.monotonic_time(:millisecond)
 
     state =
@@ -139,6 +140,26 @@ defmodule SecantService.NodeValues do
         processed[:data_report] || processed[:error_report],
         into: %{},
         do: {{module, parameter}, processed}
+  end
+
+  # A node that could not be reached since the start of the service has no values
+  # at all, which is no fault of the node: its session is kept until it is back.
+  defp log_missing(node_db, _values, reported) when map_size(reported) == 0 do
+    Logger.info("No values yet from #{node_db.host}:#{node_db.port}")
+  end
+
+  defp log_missing(node_db, values, reported) do
+    missing =
+      for {module, parameters} <- values,
+          {parameter, _processed} <- parameters,
+          not is_map_key(reported, {module, parameter}),
+          do: "#{module}:#{parameter}"
+
+    if missing != [] do
+      Logger.warning(
+        "No value from #{node_db.host}:#{node_db.port} for #{missing |> Enum.sort() |> Enum.join(", ")}"
+      )
+    end
   end
 
   @impl true
@@ -270,15 +291,8 @@ defmodule SecantService.NodeValues do
                    {:data_report, String.to_existing_atom(module.name),
                     String.to_existing_atom(parameter.name)}
                  ) do
-              {:ok, data_report} ->
-                data_report
-
-              {:error, _} ->
-                Logger.warning(
-                  "Data report for module #{module.name} and parameter #{parameter.name} not found in NodeTable for node #{db_node.host}:#{db_node.port}."
-                )
-
-                nil
+              {:ok, data_report} -> data_report
+              {:error, _} -> nil
             end
 
           param_val =
