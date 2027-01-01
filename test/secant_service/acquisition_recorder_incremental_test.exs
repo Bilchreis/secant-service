@@ -1183,6 +1183,33 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     end
   end
 
+  test "an acquisition that ran while another was being finalised is fetched", ctx do
+    Application.put_env(:secant_service, :acquisition_settle_retry, 10)
+    on_exit(fn -> Application.delete_env(:secant_service, :acquisition_settle_retry) end)
+    pid = start_recorder(ctx)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+    [%{id: id}] = cycles(ctx, pid)
+    stop_supervised!(:recorder)
+
+    assert Finaliser.claim(id)
+    pid = start_recorder(ctx, :again)
+    status(ctx, pid, 300, @t0 + 10)
+    node(ctx, acquisition: @t0 + 10, n: 4, complete: true)
+    status(ctx, pid, 100, @t0 + 11)
+    Finaliser.release(id)
+    assert :ok = Finaliser.finalise_cycle(id)
+
+    eventually(fn -> Finaliser.recorder_ready?(ctx.node.uuid, "queue") end)
+    # a real node's current status is read at the start
+    status(ctx, pid, 100, @t0 + 11)
+    poll(pid)
+    cycles = cycles(ctx, pid)
+    assert Enum.sort(Enum.map(cycles, & &1.acquisition)) == [@t0, @t0 + 10]
+    assert %{state: :done, complete: true, sample_count: 4} = Enum.find(cycles, &(&1.id != id))
+  end
+
   @tag :capture_log
   test "an acquisition that ran around a restart is stored once", ctx do
     # it began just before the service stopped, and has ended since

@@ -44,8 +44,9 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   An acquisition may have run while the node was not recorded, or began just
   before. So when recording becomes possible in a session that was recorded
-  before (`SecantService.RecordingTracker.recorded_before?/1`), the node is
-  asked whatever its status, up to #{@poll_tries} times until it answers.
+  before (`SecantService.RecordingTracker.recorded_before?/1`), or the finaliser
+  had to release a cycle first, the node is asked whatever its status, up to
+  #{@poll_tries} times until it answers.
 
   ## Finalisation handoff
 
@@ -340,8 +341,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       settled(%{state | recorded?: recorded?}, records)
     else
       :finalising ->
+        # It has a cycle, so the session was recorded: an acquisition that comes
+        # and goes meanwhile is missed, and asked for then
         Process.send_after(self(), :settle, Common.next_settle_retry(nil))
-        state
+        %{state | recorded?: true}
 
       {:error, error} ->
         if Common.retry_read?(error) do
