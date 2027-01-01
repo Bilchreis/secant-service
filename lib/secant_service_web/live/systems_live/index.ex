@@ -249,6 +249,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
         <section
           :for={system <- @distributed}
+          :key={system.root}
           id={"systems-distributed-" <> Base.encode16(system.root, case: :lower)}
           class="sc-panel"
         >
@@ -276,6 +277,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
         <section
           :for={group <- @groups}
+          :key={group.key}
           id={"systems-group-" <> NodeGroups.dom_id(group.key)}
           data-address={group.shown.address}
           tabindex="-1"
@@ -360,6 +362,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
     <ul>
       <li
         :for={row <- @rows}
+        :key={row.local_name}
         id={"system-" <> Base.encode16(SystemNav.key(@address, row.local_name), case: :lower)}
         data-local-name={row.local_name}
         hidden={not shown?(row, @section, @expanded)}

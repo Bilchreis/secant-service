@@ -6,6 +6,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   use Phoenix.Component
   use SecantServiceWeb, :verified_routes
 
+  alias Phoenix.LiveView.JS
   alias SecantService.Acquisition
   alias SecantService.SecNodes.Module
   alias SecantService.Util
@@ -378,7 +379,12 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           </.property>
           <.custom_properties properties={@module.custom_properties} except={[:_implementation_url]} />
         </dl>
-        <details :if={@module_json} class="mt-2 rounded border border-line">
+        <details
+          :if={@module_json}
+          id={"description-json:" <> @node_id_str <> ":" <> @module.name}
+          phx-mounted={JS.ignore_attributes(["open"])}
+          class="mt-2 rounded border border-line"
+        >
           <summary class="cursor-pointer px-2 py-1 text-xs text-muted hover:bg-base-200">
             Description JSON
           </summary>

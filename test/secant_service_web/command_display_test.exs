@@ -103,9 +103,15 @@ defmodule SecantServiceWeb.CommandDisplayTest do
     assert html =~ "(optional)"
     assert html =~ "JSON preview"
     assert html =~ ~s(<textarea)
-    assert html =~ ~s(<details)
-    refute html =~ ~s(<details open)
-    assert html =~ "Argument datatype"
+
+    # closed at first, then left as the user has it while they type
+    details =
+      html |> LazyHTML.from_fragment() |> LazyHTML.query(~s(details[id="cmd-arg-dtype:cmd-11"]))
+
+    assert LazyHTML.text(details) =~ "Argument datatype"
+    assert LazyHTML.attribute(details, "open") == []
+    assert [mounted] = LazyHTML.attribute(details, "phx-mounted")
+    assert mounted =~ "ignore_attrs" and mounted =~ "open"
   end
 
   test "tuple and scalar commands render appropriate typed controls" do

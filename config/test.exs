@@ -55,9 +55,11 @@ config :logger, level: :warning
 # Initialize plugs at runtime for faster test compilation
 config :phoenix, :plug_init_mode, :runtime
 
-# Enable helpful, but potentially expensive runtime checks
+# Enable helpful, but potentially expensive runtime checks. A form without an
+# id loses its input after a reconnect; LiveView only warns about it.
 config :phoenix_live_view,
-  enable_expensive_runtime_checks: true
+  enable_expensive_runtime_checks: true,
+  test_warnings: [missing_form_id: :raise]
 
 # NodeValues batches changed values; publish quickly so tests need not wait
 config :secant_service, values_publish_interval: 10

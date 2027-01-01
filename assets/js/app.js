@@ -8,6 +8,7 @@ import { cardButton } from "./card_click.mjs";
 import { EChartsChart } from "./charts/echarts_chart";
 import { ArraySpark, Sparkline } from "./charts/sparkline";
 import { XYChart } from "./charts/xy_chart";
+import { CopyToClipboard } from "./copy_button.mjs";
 import { systemPageHooks } from "./system_page";
 
 let csrfToken = document
@@ -88,6 +89,7 @@ Hooks.ResizablePanel = {
   },
 };
 
+Hooks.CopyToClipboard = CopyToClipboard;
 Hooks.EChartsChart = EChartsChart;
 Hooks.Sparkline = Sparkline;
 Hooks.ArraySpark = ArraySpark;
@@ -124,38 +126,6 @@ document.addEventListener("click", (e) => {
   if (e.defaultPrevented) return;
   cardButton(e.target, window.getSelection()?.type === "Range")?.click();
 });
-
-Hooks.CopyToClipboard = {
-  mounted() {
-    this.originalTooltip = this.el.dataset.tip;
-
-    this.el.addEventListener("click", () => {
-      const textToCopy = this.el.dataset.copy;
-
-      navigator.clipboard
-        .writeText(textToCopy)
-        .then(() => {
-          this.el.dataset.tip = "✓ Copied!";
-          this.el.classList.add("tooltip-success");
-
-          setTimeout(() => {
-            this.el.dataset.tip = this.originalTooltip;
-            this.el.classList.remove("tooltip-success");
-          }, 2000);
-        })
-        .catch((err) => {
-          console.error("Failed to copy:", err);
-          this.el.dataset.tip = "✗ Failed to copy";
-          this.el.classList.add("tooltip-error");
-
-          setTimeout(() => {
-            this.el.dataset.tip = this.originalTooltip;
-            this.el.classList.remove("tooltip-error");
-          }, 2000);
-        });
-    });
-  },
-};
 
 const liveSocket = new LiveSocket("/live", Socket, {
   longPollFallbackMs: 2500,
