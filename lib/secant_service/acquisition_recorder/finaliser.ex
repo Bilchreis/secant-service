@@ -151,11 +151,9 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   end
 
   defp finalise(cycle_id) do
-    with {:ok, %{} = found} <- read_cycle(cycle_id),
-         true <- turn_now?(found),
-         # its recorder wrote the last version while it still polled the cycle
-         {:ok, %{} = cycle} <- read_cycle(cycle_id),
-         :ok <- store_rest(cycle) do
+    with {:ok, %{} = cycle} <- read_cycle(cycle_id),
+         true <- turn_now?(cycle),
+         :ok <- store_channels(cycle) do
       SecNodes.delete_stored_acquisition_chunks(cycle_id)
     else
       # deleted with its session
@@ -178,17 +176,20 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
   # -- joining -------------------------------------------------------------------
 
-  # Stores what the channel data lacks. `false` if the recorder has taken the
-  # cycle up again meanwhile.
-  defp store_rest(cycle) do
+  # Stores what the channel data lacks. `false` if the recorder has worked on
+  # the cycle meanwhile.
+  defp store_channels(cycle) do
     with {:ok, chunks} <- SecNodes.acquisition_chunks(cycle.id),
-         {:ok, stored} <- SecNodes.stored_acquisition_channels(cycle.id) do
-      stored = Map.new(stored, &{&1.role, &1})
-      ends = Enum.reduce(chunks, lengths(stored), &later_end/2)
-
-      if cycle.state == :done and ends == lengths(stored),
-        do: :ok,
-        else: join(cycle, chunks, stored, ends)
+         {:ok, stored} <- SecNodes.stored_acquisition_channels(cycle.id),
+         cycle = %{cycle | acquisition: cycle.acquisition || Common.first_acquisition(chunks)},
+         stored = Map.new(stored, &{&1.role, &1}),
+         ends = Enum.reduce(chunks, lengths(stored), &later_end/2),
+         {:ok, channels} <- channels(cycle),
+         :ok <- described(Map.keys(ends), channels),
+         stride = stride(chunks ++ Map.values(stored), ends),
+         {:ok, rows} <- store_channels(cycle, channels, stored, ends, stride),
+         :ok <- finish(cycle, Common.summary(channels, rows, cycle.complete)) do
+      Common.broadcast(cycle.sec_node_id, cycle.id)
     end
   end
 
@@ -197,18 +198,6 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
   defp later_end(%{role: role, start: start, count: count}, ends),
     do: Map.update(ends, role, start + count, &max(&1, start + count))
-
-  defp join(cycle, chunks, stored, ends) do
-    cycle = %{cycle | acquisition: cycle.acquisition || Common.first_acquisition(chunks)}
-
-    with {:ok, channels} <- channels(cycle),
-         :ok <- described(Map.keys(ends), channels),
-         stride = stride(chunks ++ Map.values(stored), ends),
-         {:ok, rows} <- store_channels(cycle, channels, stored, ends, stride),
-         :ok <- finish(cycle, Common.summary(channels, rows, cycle.complete)) do
-      Common.broadcast(cycle.sec_node_id, cycle.id)
-    end
-  end
 
   defp channels(cycle) do
     with {:ok, node} <- SecNodes.get_sec_node(cycle.sec_node_id) do
@@ -286,23 +275,33 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   # the row of a done cycle never changes
   defp finish(%{state: :done}, _summary), do: :ok
 
-  defp finish(cycle, summary) do
+  # Its recorder may have been started again during a long join. If it works on
+  # the cycle, or has written its row since, what was joined is not the last
+  # word: a later sweep starts over.
+  defp finish(%{updated_at: updated_at} = cycle, summary) do
     with true <- turn_now?(cycle),
-         {:ok, _} <-
-           cycle
-           |> Map.take([
-             :id,
-             :sec_node_id,
-             :controller,
-             :started_at,
-             :ended_at,
-             :end_status_code,
-             :end_status_text,
-             :acquisition
-           ])
-           |> Map.merge(%{state: :done, catch_up: false})
-           |> Map.merge(summary)
-           |> SecNodes.record_acquisition_cycle(),
-         do: :ok
+         {:ok, %{updated_at: ^updated_at}} <- read_cycle(cycle.id),
+         {:ok, _} <- SecNodes.record_acquisition_cycle(done_row(cycle, summary)) do
+      :ok
+    else
+      {:error, _} = error -> error
+      _taken_up -> false
+    end
+  end
+
+  defp done_row(cycle, summary) do
+    cycle
+    |> Map.take([
+      :id,
+      :sec_node_id,
+      :controller,
+      :started_at,
+      :ended_at,
+      :end_status_code,
+      :end_status_text,
+      :acquisition
+    ])
+    |> Map.merge(%{state: :done, catch_up: false})
+    |> Map.merge(summary)
   end
 end

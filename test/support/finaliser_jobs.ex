@@ -23,8 +23,13 @@ defmodule SecantService.FinaliserJobs do
 
   # other tests leave tasks behind that never end
   defp handover?(pid) do
-    with {:dictionary, dictionary} <- Process.info(pid, :dictionary),
-         do: match?({Finaliser, _name, _arity}, dictionary[:"$initial_call"])
+    with {:dictionary, dictionary} <- Process.info(pid, :dictionary) do
+      case dictionary[:"$initial_call"] do
+        {module, _name, _arity} -> module == Finaliser
+        # it has just been started
+        nil -> handover?(pid)
+      end
+    end
   end
 
   @doc "The cycles that wait for their job."

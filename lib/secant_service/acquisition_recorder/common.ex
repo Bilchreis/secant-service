@@ -265,7 +265,7 @@ defmodule SecantService.AcquisitionRecorder.Common do
   rescue
     error -> {:error, error}
   catch
-    :exit, reason -> {:error, reason}
+    :exit, reason -> {:error, {:exit, reason}}
   end
 
   def broadcast(uuid, cycle_id) do

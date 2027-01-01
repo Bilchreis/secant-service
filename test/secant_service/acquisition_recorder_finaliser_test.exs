@@ -432,6 +432,29 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert channel_values(cycle.id, "t") == [0.0, 0.5, 1.0]
   end
 
+  test "a stride that could not be stored for all channels is stored by the next job" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending)
+    FinaliserJobs.sweep()
+    FinaliserJobs.run()
+    store_part(cycle, "t", 3, Enum.to_list(1..30_000))
+
+    put_store(fn
+      %{role: "u"} -> {:error, :refused}
+      row -> SecNodes.store_acquisition_channel_data(row)
+    end)
+
+    FinaliserJobs.sweep()
+    capture_log(fn -> assert %{discard: 1} = FinaliserJobs.run() end)
+    assert [_ | _] = chunks(cycle.id)
+
+    Application.delete_env(:secant_service, :acquisition_store_channel)
+    FinaliserJobs.sweep()
+    FinaliserJobs.run()
+    assert [2, 2] = Enum.map(stored(cycle.id), & &1.thin_stride)
+    assert chunks(cycle.id) == []
+  end
+
   test "a chunk stored while its cycle is joined is not deleted with the others" do
     node = node_with_incremental_controller() |> archived()
     cycle = chunked_cycle(node, state: :pending)
@@ -485,6 +508,43 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert %{success: 1} = FinaliserJobs.run()
     assert %{state: :pending} = cycle_by_id(cycle.id)
     assert length(chunks(cycle.id)) == 2
+  end
+
+  test "what a recorder that was started again wrote during the join is not overwritten" do
+    node = node_with_incremental_controller() |> archived()
+    ended_at = dt(@t0 + 5)
+    cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 9), complete: false)
+
+    # it fetched the rest, and has handed the cycle over again
+    put_store(fn row ->
+      if row.role == "u" do
+        store_part(cycle, "u", 3, [30])
+
+        SecNodes.record_acquisition_cycle!(%{
+          id: cycle.id,
+          sec_node_id: node.uuid,
+          controller: "queue",
+          started_at: cycle.started_at,
+          ended_at: ended_at,
+          acquisition: @t0,
+          state: :pending,
+          complete: true
+        })
+      end
+
+      SecNodes.store_acquisition_channel_data(row)
+    end)
+
+    FinaliserJobs.sweep()
+    assert %{success: 1} = FinaliserJobs.run()
+    assert %{state: :pending, complete: true} = cycle_by_id(cycle.id)
+    assert length(chunks(cycle.id)) == 3
+
+    Application.delete_env(:secant_service, :acquisition_store_channel)
+    FinaliserJobs.sweep()
+    FinaliserJobs.run()
+    assert %{state: :done, complete: true, ended_at: ^ended_at} = cycle_by_id(cycle.id)
+    assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0, 30.0]
   end
 
   test "nothing is finalised before the web server runs" do

@@ -52,8 +52,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   Once an acquisition finishes (all channels `complete`, another acquisition
   ID or ID `0` arrives, a new `BUSY` supersedes a `:pending` cycle, or
-  #{@poll_tries} tail polls fail), this process unregisters `cycle_id`,
-  writes the `:pending` row with `complete: whole?`, hands `cycle_id` to
+  #{@poll_tries} tail polls fail), this process writes the `:pending` row with
+  `complete: whole?`, unregisters `cycle_id`, hands it to
   `SecantService.AcquisitionRecorder.Finaliser`, and immediately returns to
   idle (or starts polling the new acquisition) without waiting for Postgres
   chunk joining. A cycle that waited for that when the service stopped is handed
@@ -440,9 +440,13 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   # it has every sample and only waits to be joined
   defp adopt_latest(state, %{state: :pending, complete: true}), do: poll_if_busy(state)
 
-  # left behind without an acquisition ID or chunks: it ends here, empty
-  defp adopt_latest(state, %{acquisition: nil} = record),
-    do: state |> handoff(active_from_record(record), false) |> poll_if_busy()
+  # Left behind without an acquisition ID or chunks: it ends here, empty. There
+  # is nothing to finalise, but no cycle may open before this one is done.
+  defp adopt_latest(state, %{acquisition: nil} = record) do
+    state
+    |> enqueue(row(state, active_from_record(record), :done), true)
+    |> poll_if_busy()
+  end
 
   defp adopt_latest(state, record) do
     active = active_from_record(record)

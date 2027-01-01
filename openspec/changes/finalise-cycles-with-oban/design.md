@@ -45,19 +45,17 @@ The queue in memory forgot everything at a restart. A job does not, so it can ru
 
 A cycle that is polled is never touched, whatever else holds, as now. `recorder_ready?/2` is asked before `polled?/1`, since a recorder registers what it polls before it says that it is ready. For the same reason `Incremental` hands over what it finds at its start after it has said so, not before.
 
-The cycle is read again after this check. The recorder writes the last version of the row, which says whether the cycle has every sample, while it still polls it. A version read before the check could be older.
-
 The sweep's rule that a pending cycle must be 30 s old goes away: it kept the sweep from overtaking a handover, and now both lead to the same job.
 
-The check is made once more right before the cycle is marked as done. If its recorder was started again during a long join and has taken the cycle up, the job ends, and the recorder hands it over again.
+The check is made once more right before the cycle is marked as done, and the row must still be the one the job started from. If the recorder was started again during a long join, and has taken the cycle up or even written its row, the job ends. The recorder hands the cycle over again, or the next sweep finds it.
 
-An open row without an acquisition id and without chunks, which only a much older version left behind, holds no data. `Incremental` enqueues it as it is, which the table would refuse forever. It now hands it over like any cycle that has ended: as pending and not complete, through its write queue, which also keeps the next cycle from being opened before. That it has no chunks must have been read. If reading them fails, the recorder reads its unfinished cycles again later, as it does for other errors there.
+An open row without an acquisition id and without chunks, which only a much older version left behind, holds no data. `Incremental` enqueues it as it is, which the table would refuse forever. It now writes it as done itself, through its write queue, and opens no cycle before that is written. That it has no chunks must have been read. If reading them fails, the recorder reads its unfinished cycles again later, as it does for other errors there.
 
 ### Only what is stored is deleted
 
-The job looks at the chunks of the cycle that are not covered by its channel data, i.e. that end after the stored length or have no stored channel. If there are any, or the cycle is not done:
+A job does the same for every cycle, done or not:
 
-1. It joins, for every channel, what is stored already and the chunks. Stored samples come first and are never replaced; chunks only add what comes after them.
+1. It joins, for every channel, what is stored already and the chunks. Stored samples come first and are never replaced; chunks only add what comes after them. A channel that lacks nothing is left as it is.
 2. It ends with an error if a result is shorter than the end of the last chunk, if a channel is not in the description, or if one can't be stored. Nothing is deleted then.
 3. The thinned copies of all channels get one stride from the longest of them, as now.
 4. It writes the cycle as `:done`. The row of a cycle that is done already is not changed, so its sample count and size can be a little too small, and it stays marked as incomplete.
@@ -85,6 +83,10 @@ A job ends after 20 minutes at the latest (`timeout/1`), before the lifeline wou
 A job that is due runs as soon as Oban starts. A service that is started twice on the same port must end without changing an acquisition cycle (`session-continuity`). So it is no cycle's turn until `RecordingControl` runs, the process that the application starts last, after the web server.
 
 *Alternative:* start Oban after the web server. Then it would also stop first, while sessions can still be archived or begin. Both create jobs, and fail without Oban.
+
+### The registry of the recorders moves to them
+
+`Registry.AcquisitionPolling` was a child of the application, since the finaliser was one. If it ever restarts, the recorders have to register again. So it goes where the other registries of the node services are, in `NodeRuntime`, which restarts the recorders after it.
 
 ### Finished jobs are deleted after a week
 

@@ -20,8 +20,6 @@ defmodule SecantService.Application do
         {Finch, name: SecantService.Finch},
         # the NodeDBWriters' writes, handovers to the finaliser, and loads of the system definitions directory
         {Task.Supervisor, name: SecantService.TaskSupervisor},
-        # cycles currently being polled by an incremental acquisition recorder
-        {Registry, keys: :unique, name: Registry.AcquisitionPolling},
         # cache of the schema repositories that nodes list in `schemata`
         SecantService.Schemata,
         # after PubSub and the cache, which jobs due at boot use
