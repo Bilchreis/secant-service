@@ -342,6 +342,8 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     # one that crashes at every start leaves the other alone: the cycle of its
     # controller below is recorded meanwhile
     eventually(fn -> Finaliser.recorder_ready?(state.uuid, "eoc_ctrl") end)
+    # killed while it reads, it would take the connection of this test with it
+    eventually(fn -> Finaliser.recorder_ready?(state.uuid, "inc_ctrl") end)
     end_of_cycle = recorder(node_id)
     break_recorder(node_id, {Incremental, "inc_ctrl"}, "inc_ctrl")
     for _ <- 1..4, do: assert_receive(:started, 5_000)
