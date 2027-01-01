@@ -12,11 +12,19 @@ config :ash_oban, pro?: false
 config :secant_service, Oban,
   engine: Oban.Engines.Basic,
   notifier: Oban.Notifiers.Postgres,
-  # Lifeline: a job left "executing" by a hard kill would otherwise block
-  # every later job of its trigger for that record
-  plugins: [{Oban.Plugins.Cron, []}, {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(30)}],
+  plugins: [
+    # the triggers of the resources are added to these
+    {Oban.Plugins.Cron, crontab: [{"*/5 * * * *", SecantService.AcquisitionRecorder.Finaliser}]},
+    # a job left "executing" by a hard kill would otherwise block every later
+    # job of its trigger for that record
+    {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(30)},
+    # jobs that have ended
+    {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60}
+  ],
   queues: [
     default: 10,
+    # joins of large acquisitions hold their samples in memory
+    acquisition_finaliser: 2,
     sec_node_cleanup_old_nodes: 10,
     # checks share one Python interpreter (and its GIL)
     sec_node_run_secop_check: 2,

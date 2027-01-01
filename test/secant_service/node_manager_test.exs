@@ -5,12 +5,14 @@ defmodule SecantService.NodeManagerTest do
   current uuid, and the DB must hold exactly one active record for it.
   """
   use SecantService.NodeCase, async: false
+  use Oban.Testing, repo: SecantService.Repo
 
   require Ash.Query
 
   import SecantService.Generators
 
   alias SecantService.AcquisitionRecorder.Finaliser
+  alias SecantService.FinaliserJobs
   alias SecantService.KnownNodes
   alias SecantService.SecNodes
 
@@ -760,15 +762,15 @@ defmodule SecantService.NodeManagerTest do
       writer_idle(uuid)
     end
 
-    test "a busy finaliser does not hold up the end of a session", %{node_id: node_id} do
+    test "the end of a session has its acquisition cycles looked for", %{node_id: node_id} do
       %{uuid: uuid} = connect(node_id, @desc_a)
-      :sys.suspend(Finaliser)
-      on_exit(fn -> :sys.resume(Finaliser) end)
-
       remove_node(node_id)
-      # less than it waited for the finaliser before
-      assert :ok = NodeManager.sync_nodes!(5_000)
+      assert :ok = NodeManager.sync_nodes!()
       assert %{state: :processed} = SecNodes.get_sec_node_state!(uuid)
+
+      FinaliserJobs.stored()
+      assert [%{args: args, queue: "acquisition_finaliser"}] = all_enqueued(worker: Finaliser)
+      assert args == %{}
     end
 
     # logs the failed sync

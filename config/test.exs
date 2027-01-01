@@ -77,9 +77,6 @@ config :secant_service,
 # Tests drive the loader of runtime system definitions directly: no scanning
 config :secant_service, systems_poll_ms: false
 
-# Tests drive orphan finalisation sweeps directly: no background timer
-config :secant_service, acquisition_finaliser_sweep_interval: false
-
 # Only node tests have a database connection for what outlives them (NodeCase)
 config :secant_service, distributed_system_records: nil
 config :secant_service, distributed_system_records_retry: 20

@@ -679,7 +679,7 @@ defmodule SecantService.NodeManager do
     case SecNodes.archive_sec_node(node) do
       {:ok, _} ->
         Logger.info("NodeManager: archived node record #{node.uuid}")
-        Finaliser.sweep_session(node.uuid)
+        Finaliser.sweep_soon()
         :ok
 
       {:error, error} ->

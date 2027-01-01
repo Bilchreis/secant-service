@@ -1,13 +1,14 @@
 defmodule SecantService.AcquisitionRecorderFinaliserTest do
   use SecantService.DataCase, async: false
 
-  import SecantService.NodeFixtures, only: [eventually: 1]
+  import ExUnit.CaptureLog
 
   require Ash.Query
 
   alias SecantService.AcquisitionData
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.{Common, Finaliser}
+  alias SecantService.FinaliserJobs
   alias SecantService.SecNodes
   alias SecantService.SecNodes.{AcquisitionChannelChunk, AcquisitionChannelData, AcquisitionCycle}
   alias SecantService.Topics
@@ -146,10 +147,10 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
 
     store_chunks(cycle.id, 4)
 
-    queued = Finaliser.sweep()
+    queued = FinaliserJobs.sweep()
     assert cycle.id in queued
 
-    eventually(fn -> Finaliser.idle?() end)
+    FinaliserJobs.run()
 
     done = cycle_by_id(cycle.id)
     assert %{state: :done, complete: false, sample_count: 4, channel_roles: ["t", "u"]} = done
@@ -199,50 +200,12 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
       data: <<>>
     })
 
-    assert cycle.id in Finaliser.sweep()
-    eventually(fn -> Finaliser.idle?() end)
+    assert cycle.id in FinaliserJobs.sweep()
+    FinaliserJobs.run()
 
     assert %{state: :done, sample_count: 4, channel_roles: ["t", "u"]} = cycle_by_id(cycle.id)
     assert channel_values(cycle.id, "t") == [0.0, 0.5, 1.0, 1.5]
     assert channel_values(cycle.id, "u") == []
-  end
-
-  test "sweep_session finalises only the targeted session's orphaned cycles" do
-    node_a = node_with_incremental_controller() |> archived()
-    node_b = node_with_incremental_controller() |> archived()
-
-    cycle_a =
-      SecNodes.record_acquisition_cycle!(%{
-        id: Ecto.UUID.generate(),
-        sec_node_id: node_a.uuid,
-        controller: "queue",
-        started_at: dt(@t0),
-        acquisition: @t0,
-        state: :open
-      })
-
-    cycle_b =
-      SecNodes.record_acquisition_cycle!(%{
-        id: Ecto.UUID.generate(),
-        sec_node_id: node_b.uuid,
-        controller: "queue",
-        started_at: dt(@t0),
-        acquisition: @t0,
-        state: :open
-      })
-
-    store_chunks(cycle_a.id, 3)
-    store_chunks(cycle_b.id, 3)
-
-    assert Finaliser.sweep_session(node_a.uuid) == :ok
-    eventually(fn -> Finaliser.idle?() end)
-
-    assert %{state: :done, sample_count: 3} = cycle_by_id(cycle_a.id)
-    assert chunks(cycle_a.id) == []
-
-    # Session B was untouched
-    assert %{state: :open} = cycle_by_id(cycle_b.id)
-    assert length(chunks(cycle_b.id)) == 2
   end
 
   test "sweep cleans up leftover chunks of an already-done cycle" do
@@ -264,8 +227,8 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     store_chunks(cycle.id, 2)
     assert length(chunks(cycle.id)) == 2
 
-    assert cycle.id in Finaliser.sweep()
-    eventually(fn -> Finaliser.idle?() end)
+    assert cycle.id in FinaliserJobs.sweep()
+    FinaliserJobs.run()
 
     assert chunks(cycle.id) == []
     assert %{state: :done, complete: true} = cycle_by_id(cycle.id)
@@ -289,7 +252,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     {:ok, _} = Registry.register(Registry.AcquisitionPolling, cycle.id, nil)
     on_exit(fn -> Registry.unregister(Registry.AcquisitionPolling, cycle.id) end)
 
-    refute cycle.id in Finaliser.sweep()
+    refute cycle.id in FinaliserJobs.sweep()
     assert %{state: :open} = cycle_by_id(cycle.id)
     assert length(chunks(cycle.id)) == 2
   end
@@ -317,29 +280,15 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     node = node_with_incremental_controller()
     open = chunked_cycle(node, state: :open)
     pending = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
-    long_ago(pending)
 
-    assert Finaliser.sweep() == []
-    assert Finaliser.sweep_session(node.uuid) == :ok
-    assert Finaliser.idle?()
+    assert FinaliserJobs.sweep() == []
     assert length(chunks(open.id)) == 2
 
     archived(node)
-    assert Enum.sort(Finaliser.sweep()) == Enum.sort([open.id, pending.id])
-    eventually(fn -> Finaliser.idle?() end)
+    assert Enum.sort(FinaliserJobs.sweep()) == Enum.sort([open.id, pending.id])
+    FinaliserJobs.run()
     assert %{state: :done, sample_count: 3} = cycle_by_id(open.id)
     assert %{state: :done, sample_count: 3} = cycle_by_id(pending.id)
-  end
-
-  # last written longer ago than a pending cycle may wait
-  defp long_ago(cycle) do
-    import Ecto.Query, only: [from: 2]
-    at = DateTime.add(DateTime.utc_now(), -60)
-
-    {1, _} =
-      SecantService.Repo.update_all(from(c in AcquisitionCycle, where: c.id == ^cycle.id),
-        set: [updated_at: at]
-      )
   end
 
   test "sweep takes a pending cycle from running services once their recorder passed it by" do
@@ -349,18 +298,17 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
 
     # services of the session run
     {:ok, _} = Registry.register(Registry.NodeServices, {:finaliser_test, node.uuid}, node.uuid)
-    long_ago(pending)
 
     # its recorder has not read its unfinished cycles yet, e.g. on a slow database
-    assert Finaliser.sweep() == []
+    assert FinaliserJobs.sweep() == []
 
     # that of another controller has
     Common.register_ready(node.uuid, ["other"])
-    assert Finaliser.sweep() == []
+    assert FinaliserJobs.sweep() == []
 
     Common.register_ready(node.uuid, ["queue"])
-    assert Finaliser.sweep() == [pending.id]
-    eventually(fn -> Finaliser.idle?() end)
+    assert FinaliserJobs.sweep() == [pending.id]
+    FinaliserJobs.run()
     assert %{state: :open} = cycle_by_id(open.id)
   end
 
@@ -377,7 +325,212 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
         state: :pending
       })
 
-    refute end_of_cycle.id in Finaliser.sweep()
+    refute end_of_cycle.id in FinaliserJobs.sweep()
     assert %{state: :pending} = cycle_by_id(end_of_cycle.id)
+  end
+
+  # -- no sample is lost --------------------------------------------------------
+
+  defp store_part(cycle, role, start, values) do
+    SecNodes.store_acquisition_chunk!(%{
+      cycle_id: cycle.id,
+      role: role,
+      acquisition: @t0,
+      start: start,
+      count: length(values),
+      elementtype: "<f8",
+      len: [length(values)],
+      data: for(v <- values, into: <<>>, do: <<v * 1.0::float-little-64>>)
+    })
+  end
+
+  defp stored(cycle_id), do: SecNodes.stored_acquisition_channels(cycle_id) |> elem(1)
+
+  defp put_store(fun) do
+    Application.put_env(:secant_service, :acquisition_store_channel, fun)
+    on_exit(fn -> Application.delete_env(:secant_service, :acquisition_store_channel) end)
+  end
+
+  test "a cycle with a refused channel keeps its chunks, and is done once the channel is taken" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5), complete: true)
+
+    put_store(fn
+      %{role: "u"} -> {:error, Ash.Error.to_error_class("refused")}
+      row -> SecNodes.store_acquisition_channel_data(row)
+    end)
+
+    FinaliserJobs.sweep()
+    log = capture_log(fn -> assert %{discard: 1} = FinaliserJobs.run() end)
+    assert log =~ cycle.id
+    assert log =~ "channel u"
+
+    assert %{state: :pending} = cycle_by_id(cycle.id)
+    assert length(chunks(cycle.id)) == 2
+    assert {:ok, rows} = AcquisitionData.aligned_rows(cycle.id, ["u"])
+    assert length(rows) == 3
+
+    Application.delete_env(:secant_service, :acquisition_store_channel)
+    assert FinaliserJobs.sweep() == [cycle.id]
+    FinaliserJobs.run()
+
+    assert %{state: :done, complete: true, channel_roles: ["t", "u"]} = cycle_by_id(cycle.id)
+    assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0]
+    assert chunks(cycle.id) == []
+  end
+
+  test "a cycle whose channels are not described keeps its chunks" do
+    node = generate(sec_node()) |> archived()
+    cycle = chunked_cycle(node, state: :pending)
+
+    FinaliserJobs.sweep()
+    assert capture_log(fn -> FinaliserJobs.run() end) =~ "not described"
+    assert %{state: :pending} = cycle_by_id(cycle.id)
+    assert length(chunks(cycle.id)) == 2
+  end
+
+  test "chunks with a gap are kept" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending)
+    store_part(cycle, "u", 5, [50, 60])
+
+    FinaliserJobs.sweep()
+    assert capture_log(fn -> FinaliserJobs.run() end) =~ "only 3 of 7 samples"
+    assert %{state: :pending} = cycle_by_id(cycle.id)
+    assert length(chunks(cycle.id)) == 3
+  end
+
+  test "samples that turn up after a cycle is done are added, and change none that is stored" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending)
+    FinaliserJobs.sweep()
+    FinaliserJobs.run()
+    assert chunks(cycle.id) == []
+
+    # a recorder that was started again fetched "u" from the start, and the end of "t"
+    store_part(cycle, "u", 0, [7, 7, 7, 30, 40])
+    store_part(cycle, "t", 2, [7, 1.5])
+    assert FinaliserJobs.sweep() == [cycle.id]
+    FinaliserJobs.run()
+
+    assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0, 30.0, 40.0]
+    assert channel_values(cycle.id, "t") == [0.0, 0.5, 1.0, 1.5]
+    assert chunks(cycle.id) == []
+  end
+
+  test "all channels keep one stride when a late part makes one longer" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending)
+    FinaliserJobs.sweep()
+    FinaliserJobs.run()
+    assert [1, 1] = Enum.map(stored(cycle.id), & &1.thin_stride)
+
+    store_part(cycle, "u", 3, Enum.to_list(1..30_000))
+    FinaliserJobs.sweep()
+    FinaliserJobs.run()
+    assert [2, 2] = Enum.map(stored(cycle.id), & &1.thin_stride)
+    assert channel_values(cycle.id, "t") == [0.0, 0.5, 1.0]
+  end
+
+  test "a chunk stored while its cycle is joined is not deleted with the others" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending)
+
+    put_store(fn row ->
+      if row.role == "u", do: store_part(cycle, "u", 3, [30])
+      SecNodes.store_acquisition_channel_data(row)
+    end)
+
+    FinaliserJobs.sweep()
+    FinaliserJobs.run()
+    assert %{state: :done} = cycle_by_id(cycle.id)
+    assert [%{role: "u", start: 3}] = chunks(cycle.id)
+
+    FinaliserJobs.sweep()
+    FinaliserJobs.run()
+    assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0, 30.0]
+    assert chunks(cycle.id) == []
+  end
+
+  # -- whose turn it is ---------------------------------------------------------
+
+  test "a job from before leaves a cycle that its recorder has taken up again" do
+    node = node_with_incremental_controller() |> archived()
+    open = chunked_cycle(node, state: :open)
+    pending = chunked_cycle(node, state: :pending)
+    assert length(FinaliserJobs.sweep()) == 2
+
+    # the session is recorded again, and its recorder polls one of them
+    SecNodes.reactivate_sec_node!(SecNodes.get_sec_node!(node.uuid))
+    {:ok, _} = Registry.register(Registry.NodeServices, {:finaliser_test, node.uuid}, node.uuid)
+    Common.register_ready(node.uuid, ["queue"])
+    {:ok, _} = Registry.register(Registry.AcquisitionPolling, pending.id, nil)
+
+    assert %{success: 2} = FinaliserJobs.run()
+    assert %{state: :open} = cycle_by_id(open.id)
+    assert %{state: :pending} = cycle_by_id(pending.id)
+    assert length(chunks(open.id) ++ chunks(pending.id)) == 4
+  end
+
+  test "a cycle taken up while it is joined is not done" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending)
+
+    put_store(fn row ->
+      Registry.register(Registry.AcquisitionPolling, cycle.id, nil)
+      SecNodes.store_acquisition_channel_data(row)
+    end)
+
+    FinaliserJobs.sweep()
+    assert %{success: 1} = FinaliserJobs.run()
+    assert %{state: :pending} = cycle_by_id(cycle.id)
+    assert length(chunks(cycle.id)) == 2
+  end
+
+  test "nothing is finalised before the web server runs" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending)
+    :ok = Supervisor.terminate_child(SecantService.Supervisor, SecantService.RecordingControl)
+
+    on_exit(fn ->
+      Supervisor.restart_child(SecantService.Supervisor, SecantService.RecordingControl)
+    end)
+
+    refute Finaliser.turn?(cycle, :processed)
+    assert FinaliserJobs.sweep() == []
+  end
+
+  test "a cycle has one job at a time, however often it is handed over" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending)
+
+    for _ <- 1..3 do
+      assert :ok = Finaliser.enqueue(cycle.id)
+      assert FinaliserJobs.waiting() == [cycle.id]
+    end
+
+    assert FinaliserJobs.sweep() == [cycle.id]
+  end
+
+  test "the sweep runs next to the triggers of the resources" do
+    config =
+      AshOban.config(
+        Application.fetch_env!(:secant_service, :ash_domains),
+        :secant_service |> Application.fetch_env!(Oban) |> Keyword.delete(:testing)
+      )
+
+    workers = for {_cron, worker, _opts} <- crontab(config[:plugins]), do: worker
+    assert Finaliser in workers
+    assert SecantService.SecNodes.SecNode.AshOban.Scheduler.CleanupOldNodes in workers
+    assert %Oban.Config{} = Oban.Config.new(config)
+  end
+
+  defp crontab(plugins) do
+    {_plugin, opts} = Enum.find(plugins, &match?({Oban.Plugins.Cron, _}, &1))
+
+    Enum.map(opts[:crontab], fn
+      {cron, worker} -> {cron, worker, []}
+      entry -> entry
+    end)
   end
 end

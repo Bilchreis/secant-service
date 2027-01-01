@@ -10,6 +10,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
   require Ash.Query
 
   alias SecantService.AcquisitionRecorder.{EndOfCycle, Finaliser, Incremental}
+  alias SecantService.FinaliserJobs
 
   alias SecantService.{
     AcquisitionRecorder,
@@ -246,7 +247,10 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     Application.delete_env(:secant_service, :acquisition_read_unfinished)
 
     eventually(
-      fn -> match?([%{state: :done, complete: true, sample_count: 2}], cycles(state.uuid)) end,
+      fn ->
+        FinaliserJobs.run()
+        match?([%{state: :done, complete: true, sample_count: 2}], cycles(state.uuid))
+      end,
       10_000
     )
   end
@@ -342,6 +346,8 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     # one that crashes at every start leaves the other alone: the cycle of its
     # controller below is recorded meanwhile
     eventually(fn -> Finaliser.recorder_ready?(state.uuid, "eoc_ctrl") end)
+    # killed while it reads, it would take the connection of this test with it
+    eventually(fn -> Finaliser.recorder_ready?(state.uuid, "inc_ctrl") end)
     end_of_cycle = recorder(node_id)
     break_recorder(node_id, {Incremental, "inc_ctrl"}, "inc_ctrl")
     for _ <- 1..4, do: assert_receive(:started, 5_000)
@@ -378,6 +384,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     send_value_update(node_id, "inc_ctrl", "status", [[100, "done"], %{t: @t + 2}])
 
     eventually(fn ->
+      FinaliserJobs.run()
       cs = cycles(state.uuid)
       length(cs) == 2 and Enum.all?(cs, &(&1.state == :done))
     end)
@@ -421,15 +428,13 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     assert SecNodes.acquisition_chunks!(cycle_id) != []
 
     # Removing the node and syncing retires its services and archives the session,
-    # which triggers Finaliser.sweep_session/1 automatically
+    # which has its cycles looked for
     remove_node(node_id)
     assert :ok == NodeManager.sync_nodes!()
 
-    eventually(fn ->
-      Finaliser.idle?() and
-        match?([%{state: :done, sample_count: 3, channel_roles: ["t"]}], cycles(state.uuid))
-    end)
+    FinaliserJobs.run()
 
+    assert [%{state: :done, sample_count: 3, channel_roles: ["t"]}] = cycles(state.uuid)
     assert SecNodes.acquisition_chunks!(cycle_id) == []
   end
 end

@@ -131,6 +131,10 @@ defmodule SecantService.AcquisitionRecorder.Common do
       Enum.max_by(records, & &1.inserted_at, DateTime)
   end
 
+  # the node's id of the acquisition that `chunks` belong to
+  def first_acquisition(chunks),
+    do: chunks |> Enum.map(& &1.acquisition) |> Enum.min(fn -> nil end)
+
   # an exit means a database process isn't there (yet)
   def retry_read?({:exit, _reason}), do: true
   def retry_read?(error), do: DBErrors.transient?(error)
