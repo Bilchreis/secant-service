@@ -16,8 +16,12 @@ config :secant_service, SecantService.Repo,
   queue_target: 5000,
   queue_interval: 5000
 
+# Only reachable from this machine. `DEV_LAN=1 mix phx.server` opens it to the
+# local network, for example for a phone: unencrypted and without a login.
+dev_ip = if System.get_env("DEV_LAN") == "1", do: {0, 0, 0, 0}, else: {127, 0, 0, 1}
+
 config :secant_service, SecantServiceWeb.Endpoint,
-  http: [ip: {0, 0, 0, 0}, port: 4000],
+  http: [ip: dev_ip, port: 4000],
   check_origin: :conn,
   code_reloader: true,
   debug_errors: true,
