@@ -10,12 +10,16 @@ defmodule SecantServiceWeb.ExportController do
   `GET /export/node/:uuid` returns everything recorded for one SEC node as a
   NeXus (HDF5) file, see `SecantService.NexusExport`. It takes the same
   `from`/`to` parameters.
+
+  `GET /export/node/:uuid/ophyd` returns the ophyd-async device class of the
+  node as Python source, see `SecantService.OphydClass`.
   """
   use SecantServiceWeb, :controller
 
   import Ecto.Query, only: [from: 2]
 
   alias SecantService.NexusExport
+  alias SecantService.OphydClass
   alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Parameter
@@ -64,6 +68,23 @@ defmodule SecantServiceWeb.ExportController do
     else
       {:error, :invalid_time} -> send_resp(conn, 400, "invalid time range")
       {:error, :failed} -> send_resp(conn, 500, "NeXus export failed")
+      {:error, :no_description} -> send_resp(conn, 404, "node has no describe message")
+      _ -> send_resp(conn, 404, "node not found")
+    end
+  end
+
+  def ophyd(conn, %{"uuid" => uuid}) do
+    with {:ok, %SecNode{} = node} <- SecNodes.get_sec_node(uuid, not_found_error?: false),
+         {:ok, source} <- OphydClass.node_class(node) do
+      filename = node |> node_parts() |> join_filename(".py")
+
+      conn
+      |> put_resp_content_type("text/x-python")
+      |> put_resp_header("x-content-type-options", "nosniff")
+      |> put_resp_header("content-disposition", ~s(attachment; filename="#{filename}"))
+      |> send_resp(200, source)
+    else
+      {:error, :failed} -> send_resp(conn, 500, "could not generate the ophyd class")
       {:error, :no_description} -> send_resp(conn, 404, "node has no describe message")
       _ -> send_resp(conn, 404, "node not found")
     end

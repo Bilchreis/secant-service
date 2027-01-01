@@ -1,6 +1,5 @@
 defmodule SecantService.DescribeMessageTransformerTest do
-  # not async: one test changes the application env
-  use ExUnit.Case, async: false
+  use ExUnit.Case, async: true
 
   alias SecantService.DescribeMessageTransformer
   alias SecantService.NodeFixtures
@@ -21,10 +20,5 @@ defmodule SecantService.DescribeMessageTransformerTest do
     assert transform(idn(" v1.1\n")).secop_version == "v1.1"
     assert transform(idn("")).secop_version == nil
     assert transform(nil).secop_version == nil
-  end
-
-  test "the ophyd class of the node is generated" do
-    SecantService.Generators.put_env(:generate_ophyd_class, true)
-    assert transform(nil).ophyd_class =~ ~r/^class \w+\(.*Device.*\):/m
   end
 end

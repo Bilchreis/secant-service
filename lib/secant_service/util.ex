@@ -1,7 +1,7 @@
 defmodule SecantService.Util do
   @moduledoc """
   Small formatting helpers: display names, short value renderings, byte
-  sizes and http(s) links.
+  sizes, http(s) links and describe messages.
   """
 
   @doc """
@@ -19,6 +19,12 @@ defmodule SecantService.Util do
 
   defp upcase_first(<<first::utf8, rest::binary>>), do: String.upcase(<<first::utf8>>) <> rest
   defp upcase_first(word), do: word
+
+  @doc "A session's describe message as JSON text, nil if it has none."
+  @spec describe_json(map()) :: String.t() | nil
+  def describe_json(%{describe_message_raw: raw}) when is_binary(raw), do: raw
+  def describe_json(%{describe_message: message}) when is_map(message), do: Jason.encode!(message)
+  def describe_json(_node), do: nil
 
   @doc """
   Compact one-line rendering of an arbitrary (JSON-like) value for property

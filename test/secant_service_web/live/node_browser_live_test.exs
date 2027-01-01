@@ -13,6 +13,19 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
     assert has_element?(view, ~s(#nexus-export[href="/export/node/#{node.uuid}"][download]))
   end
 
+  test "the node header links to the ophyd class of a node with a description" do
+    for {message, raw} <- [{%{"modules" => %{}}, nil}, {nil, ~s({"modules": {}})}] do
+      node = generate(sec_node(describe_message: message, describe_message_raw: raw))
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+      path = "/export/node/#{node.uuid}/ophyd"
+      assert has_element?(view, ~s(#ophyd-class[href="#{path}"][download]))
+    end
+
+    without = generate(sec_node(describe_message: nil, describe_message_raw: nil))
+    {:ok, view, _html} = live(build_conn(), "/browse/node/#{without.uuid}")
+    refute has_element?(view, "#ophyd-class")
+  end
+
   test "stays open when the node is closed" do
     node = generate(sec_node(equipment_id: "closed"))
     {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
