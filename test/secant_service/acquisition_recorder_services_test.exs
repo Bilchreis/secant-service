@@ -9,8 +9,16 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
   import SecantService.Generators, only: [put_env: 2]
   require Ash.Query
 
-  alias SecantService.AcquisitionRecorder.{EndOfCycle, Finaliser, Incremental, Keeper}
-  alias SecantService.{NodeDBWriter, RecordingTracker, SecNodes}
+  alias SecantService.AcquisitionRecorder.{EndOfCycle, Finaliser, Incremental}
+
+  alias SecantService.{
+    AcquisitionRecorder,
+    BackoffSupervisor,
+    NodeDBWriter,
+    RecordingTracker,
+    SecNodes
+  }
+
   alias SecantService.SecNodes.AcquisitionCycle
 
   @t 1_700_000_100.0
@@ -52,16 +60,22 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     {:ok, node_id: node_id, uuid: state.uuid}
   end
 
-  defp child(node_id, id) do
-    services = NodeSupervisor.get_services_pid(node_id)
+  defp child(node_id, id) when is_tuple(node_id),
+    do: node_id |> NodeSupervisor.get_services_pid() |> child(id)
 
-    Enum.find_value(Supervisor.which_children(services), fn
+  defp child(supervisor, id) do
+    Enum.find_value(Supervisor.which_children(supervisor), fn
       {^id, pid, _, _} when is_pid(pid) -> pid
       _ -> nil
     end)
   end
 
-  defp recorder(node_id), do: node_id |> child(Keeper) |> Keeper.recorder()
+  # the process that keeps a recorder running
+  defp keeper(node_id, worker), do: node_id |> child(AcquisitionRecorder) |> child(worker)
+
+  # nil while it is down
+  defp recorder(node_id, worker \\ EndOfCycle),
+    do: node_id |> keeper(worker) |> BackoffSupervisor.child()
 
   defp cycles(uuid) do
     AcquisitionCycle
@@ -168,22 +182,16 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
 
   # Makes the recorder crash at every start, until `:acquisition_read_unfinished`
   # is gone again
-  defp break_recorder(node_id, worker) do
+  defp break_recorder(node_id, worker, controller \\ "queue") do
     test_pid = self()
 
     put_env(:acquisition_read_unfinished, fn _uuid ->
       send(test_pid, :started)
       # not a whole cycle
-      {:ok, [%{controller: "queue"}]}
+      {:ok, [%{controller: controller}]}
     end)
 
-    [{_, pid, _, _}] =
-      node_id
-      |> recorder()
-      |> Supervisor.which_children()
-      |> Enum.filter(&(elem(&1, 0) == worker))
-
-    Process.exit(pid, :kill)
+    node_id |> recorder(worker) |> Process.exit(:kill)
   end
 
   # logs the crashes
@@ -191,23 +199,20 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
   test "a recorder that crashes at every start stops nothing else, and comes back",
        %{node_id: node_id, uuid: uuid} do
     services = NodeSupervisor.get_services_pid(node_id)
-    others = fn -> List.keydelete(Supervisor.which_children(services), Keeper, 0) end
-    before = others.()
-    keeper = child(node_id, Keeper)
+    before = Supervisor.which_children(services)
+    keeper = keeper(node_id, EndOfCycle)
 
     send_value_update(node_id, "queue", "status", [[300, "running"], %{t: @t + 1}])
     eventually(fn -> match?([%{state: :open}], cycles(uuid)) end)
     [%{id: cycle_id}] = cycles(uuid)
     break_recorder(node_id, EndOfCycle)
 
-    # more than the recorder's supervisor and the node's would restart together
-    for _ <- 1..20, do: assert_receive(:started, 5_000)
+    # more than the restarts of a supervisor: the last after 100 + 200 + 400 ms
+    for _ <- 1..5, do: assert_receive(:started, 5_000)
 
     assert NodeSupervisor.get_services_pid(node_id) == services
-    assert others.() == before
-    assert child(node_id, Keeper) == keeper
-    # 100 ms at first
-    assert :sys.get_state(keeper).pause >= 800
+    assert Supervisor.which_children(services) == before
+    assert keeper(node_id, EndOfCycle) == keeper
     # the finaliser leaves its cycles alone meanwhile
     refute Finaliser.recorder_ready?(uuid, "queue")
 
@@ -228,8 +233,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     eventually(fn -> Finaliser.recorder_ready?(state.uuid, "queue") end)
 
     break_recorder(node_id, {Incremental, "queue"})
-    # its supervisor has given up
-    for _ <- 1..5, do: assert_receive(:started, 5_000)
+    for _ <- 1..3, do: assert_receive(:started, 5_000)
 
     FakeNodeStatem.set_reply(node_id, :do, fn {:do, "queue_t", "_get_data_since", _} ->
       data = %{"blob" => Base.encode64(<<0.0::float-little-64, 0.5::float-little-64>>), len: [2]}
@@ -326,16 +330,21 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     state = connect_node(node_id, raw)
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
 
-    recorder = recorder(node_id)
-    assert is_pid(recorder)
-
     child_ids =
-      recorder
+      node_id
+      |> child(AcquisitionRecorder)
       |> Supervisor.which_children()
       |> Enum.map(&elem(&1, 0))
       |> Enum.sort()
 
     assert child_ids == [EndOfCycle, {Incremental, "inc_ctrl"}]
+
+    # one that crashes at every start leaves the other alone: the cycle of its
+    # controller below is recorded meanwhile
+    eventually(fn -> Finaliser.recorder_ready?(state.uuid, "eoc_ctrl") end)
+    end_of_cycle = recorder(node_id)
+    break_recorder(node_id, {Incremental, "inc_ctrl"}, "inc_ctrl")
+    for _ <- 1..4, do: assert_receive(:started, 5_000)
 
     blob = <<0.0::float-little-64, 0.5::float-little-64>>
 
@@ -358,8 +367,14 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     end)
 
     send_value_update(node_id, "eoc_ctrl", "status", [[300, "running"], %{t: @t + 1}])
-    send_value_update(node_id, "inc_ctrl", "status", [[300, "running"], %{t: @t + 1}])
     send_value_update(node_id, "eoc_ctrl", "status", [[100, "done"], %{t: @t + 2}])
+    eventually(fn -> match?([%{state: :done}], cycles(state.uuid)) end)
+    assert recorder(node_id) == end_of_cycle
+    refute Finaliser.recorder_ready?(state.uuid, "inc_ctrl")
+
+    Application.delete_env(:secant_service, :acquisition_read_unfinished)
+    eventually(fn -> Finaliser.recorder_ready?(state.uuid, "inc_ctrl") end, 10_000)
+    send_value_update(node_id, "inc_ctrl", "status", [[300, "running"], %{t: @t + 1}])
     send_value_update(node_id, "inc_ctrl", "status", [[100, "done"], %{t: @t + 2}])
 
     eventually(fn ->

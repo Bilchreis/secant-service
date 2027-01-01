@@ -191,7 +191,7 @@ For an aligned cycle with a `t` role channel, the service SHALL return chosen ch
 - **THEN** an error is returned and no rows
 
 ### Requirement: Recording does not disturb live work
-Fetching and storing cycle data SHALL NOT delay the recording of parameter values, recording spans or live plots, and a failure in it SHALL NOT stop or restart them, however often it happens. If the acquisition recording of a session goes down, it SHALL be started again after pauses that grow up to a minute, and SHALL then fetch an incremental acquisition that it has missed, if the node still holds it. Interactive commands sent by users SHALL keep their normal timeout.
+Fetching and storing cycle data SHALL NOT delay the recording of parameter values, recording spans or live plots, and a failure in it SHALL NOT stop or restart them, however often it happens. If a process that records acquisitions goes down, the others SHALL go on, and it SHALL be started again, at once the first time and then after pauses that grow up to a minute. It SHALL then fetch an incremental acquisition that it has missed, if the node still holds it. Interactive commands sent by users SHALL keep their normal timeout.
 
 #### Scenario: Large get_data
 - **WHEN** a `get_data` reply of 1 000 000 points arrives within the client's command timeout
@@ -202,8 +202,8 @@ Fetching and storing cycle data SHALL NOT delay the recording of parameter value
 - **THEN** the error is logged, and the session's value recording and recording spans continue unchanged
 
 #### Scenario: Recorder fails at every start
-- **WHEN** acquisition recording of a session crashes each time it starts
-- **THEN** the session's value recording and recording spans continue unchanged, and once it can start again its unfinished cycles are continued
+- **WHEN** the acquisition recording of an incremental controller crashes each time it starts
+- **THEN** the session's value recording, its recording spans and the acquisition recording of its other controllers continue unchanged, and once it can start again its unfinished cycles are continued
 
 ### Requirement: Cycle data lifetime
 Cycles and their channel data SHALL belong to their session and SHALL be deleted with it. A session's disk size SHALL include its stored channel data, counted as stored, after compression.

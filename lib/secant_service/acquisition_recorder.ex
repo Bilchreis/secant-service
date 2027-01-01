@@ -14,22 +14,22 @@ defmodule SecantService.AcquisitionRecorder do
   never block live polling and orphaned chunks after service restarts or
   session archiving are finalised automatically.
 
-  Started, and started again when it goes down, by
-  `SecantService.AcquisitionRecorder.Keeper`, the last child of
-  `SecantService.NodeServices`; returns `:ignore` for nodes without recordable
-  channels.
+  Each of these processes runs under a `SecantService.BackoffSupervisor`. So one
+  that crashes at every start stops neither the recorders of the other
+  controllers nor the recording of the node's values. While it is down it is not
+  registered as ready or polling, so the finaliser leaves the unfinished cycles
+  of its controllers to the next one.
+
+  Last child of `SecantService.NodeServices`; returns `:ignore` for nodes
+  without recordable channels.
   """
   use Supervisor
 
   alias SecantService.Acquisition
   alias SecantService.AcquisitionRecorder.{Common, EndOfCycle, Incremental}
+  alias SecantService.BackoffSupervisor
 
-  @doc """
-  With `restarted?: true`, the session was recorded until the recorder went
-  down: an acquisition it has missed since is fetched if the node still has it.
-  """
-  def start_link(node_db, opts \\ []),
-    do: Supervisor.start_link(__MODULE__, {node_db, Keyword.get(opts, :restarted?, false)})
+  def start_link(node_db), do: Supervisor.start_link(__MODULE__, node_db)
 
   def child_spec(node_db) do
     %{
@@ -52,7 +52,7 @@ defmodule SecantService.AcquisitionRecorder do
   # -- Supervisor ----------------------------------------------------------------
 
   @impl true
-  def init({node_db, restarted?}) do
+  def init(node_db) do
     case Acquisition.recordable_controllers(modules(node_db)) do
       [] ->
         :ignore
@@ -67,17 +67,37 @@ defmodule SecantService.AcquisitionRecorder do
 
         end_of_cycle_children =
           case end_of_cycle do
-            [] -> []
-            _ -> [{EndOfCycle, {node_db, end_of_cycle, incremental_names}}]
+            [] ->
+              []
+
+            _ ->
+              [
+                kept_running(node_db, "end of cycle",
+                  child: {EndOfCycle, {node_db, end_of_cycle, incremental_names}}
+                )
+              ]
           end
 
         incremental_children =
           Enum.map(incremental, fn {mod, channels} ->
-            {Incremental, {node_db, mod.name, channels, restarted?}}
+            # an acquisition it has missed while it was down is fetched
+            kept_running(node_db, mod.name,
+              child: {Incremental, {node_db, mod.name, channels, false}},
+              restart_as: {Incremental, {node_db, mod.name, channels, true}}
+            )
           end)
 
         Supervisor.init(end_of_cycle_children ++ incremental_children, strategy: :one_for_one)
     end
+  end
+
+  defp kept_running(node_db, what, opts) do
+    defaults = [
+      label: "The acquisition recorder (#{what}) of #{node_db.uuid}",
+      min_pause: Application.get_env(:secant_service, :node_retry_interval, 2_000)
+    ]
+
+    {BackoffSupervisor, defaults ++ opts}
   end
 
   defp modules(%{modules: modules}) when is_list(modules), do: modules

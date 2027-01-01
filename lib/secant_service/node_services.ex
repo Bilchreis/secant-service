@@ -102,9 +102,9 @@ defmodule SecantService.NodeServices do
     PlotCache, so its final close still reaches it.
   - AcquisitionRecorder: fetches and stores the full data of acquisition
     channels at the end of each acquisition cycle; not started for nodes
-    without such channels. Under a process of its own
-    (`AcquisitionRecorder.Keeper`), so that it never restarts the others,
-    however often it crashes, and a slow fetch never delays them.
+    without such channels. Its processes run under a `BackoffSupervisor` each,
+    so they never restart the others, however often they crash, and a slow
+    fetch never delays them.
 
   """
 
@@ -133,7 +133,7 @@ defmodule SecantService.NodeServices do
       {SecantService.RecordingTracker, node_db},
 
       # The full data of acquisition channels, per cycle
-      {SecantService.AcquisitionRecorder.Keeper, node_db}
+      {SecantService.AcquisitionRecorder, node_db}
     ]
 
     Supervisor.init(children, strategy: :rest_for_one)

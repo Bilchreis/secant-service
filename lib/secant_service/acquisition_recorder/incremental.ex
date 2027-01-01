@@ -46,7 +46,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   before. So when recording becomes possible in a session that was recorded
   before (`SecantService.RecordingTracker.recorded_before?/1`), the node is
   asked whatever its status, up to #{@poll_tries} times until it answers. So it is
-  after a pause of the recorder (`SecantService.AcquisitionRecorder.Keeper`).
+  when this process went down and was started again (`restarted?`).
 
   ## Finalisation handoff
 
