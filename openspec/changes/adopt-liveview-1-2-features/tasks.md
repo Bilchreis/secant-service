@@ -4,7 +4,7 @@
 
 - [x] 1.1 Give "Description JSON" in `module_detail.ex` an id with the module's name and `phx-mounted={JS.ignore_attributes(["open"])}`; verify with a dashboard LiveView test that finds it by id with that attribute, and another id after selecting another module
 - [x] 1.2 Do the same for "Argument datatype" in `command_display.ex`, with the command's id string; verify in `command_display_test.exs`
-- [x] 1.3 Move the `CopyToClipboard` hook to `assets/js/copy_button.mjs`, using `this.js()` and a single timer that another click and `destroyed()` clear; verify with `copy_button.test.mjs`: copied, refused, pressed twice, destroyed before the two seconds are over
+- [x] 1.3 Move the `CopyToClipboard` hook to `assets/js/copy_button.mjs`, using `this.js()` and a single timer that another click and `destroyed()` clear; verify with `copy_button.test.mjs`: copied, refused, pressed twice, destroyed before the two seconds are over, answered late
 - [x] 1.4 Try both in a browser on the real dashboard (the test environment's app with a simulated node, if the dev server is not running): open the JSON and copy a UUID while the node loses its connection and comes back; verify that the JSON stays open and the feedback lasts two seconds, and that both fail with the old code
 - [x] 1.5 Reset the button of the time range slider in `echarts_chart.js` with `this.js()`; verify in a browser that it is not pressed after another plot is loaded and the page updates, and that it is with the old code
 
@@ -22,7 +22,7 @@
 
 ## 4. Rules for agents
 
-- [x] 4.1 Rewrite the hand-written part of `AGENTS.md` as described in design.md; verify that it names no `MyApp`, `my_app` or `current_scope`, and that the modules and files it names exist
+- [x] 4.1 Rewrite the hand-written part of `AGENTS.md` as described in design.md; verify that it names `MyApp` only to explain the generated examples, and no `my_app` or `current_scope`, and that the modules and files it names exist
 - [x] 4.2 Run `mix usage_rules.sync`; verify that it changes nothing below the marker and that `mix usage_rules.sync --check` passes
 
 ## 5. Final check
