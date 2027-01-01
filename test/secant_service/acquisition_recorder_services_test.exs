@@ -6,10 +6,11 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
   """
   use SecantService.NodeCase, async: false
 
+  import SecantService.Generators, only: [put_env: 2]
   require Ash.Query
 
-  alias SecantService.{AcquisitionRecorder, NodeDBWriter, RecordingTracker, SecNodes}
-  alias SecantService.AcquisitionRecorder.{EndOfCycle, Finaliser, Incremental}
+  alias SecantService.AcquisitionRecorder.{EndOfCycle, Finaliser, Incremental, Keeper}
+  alias SecantService.{NodeDBWriter, RecordingTracker, SecNodes}
   alias SecantService.SecNodes.AcquisitionCycle
 
   @t 1_700_000_100.0
@@ -60,6 +61,8 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     end)
   end
 
+  defp recorder(node_id), do: node_id |> child(Keeper) |> Keeper.recorder()
+
   defp cycles(uuid) do
     AcquisitionCycle
     |> Ash.Query.filter(sec_node_id == ^uuid)
@@ -68,7 +71,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
   end
 
   test "records a cycle of the stored description", %{node_id: node_id, uuid: uuid} do
-    assert child(node_id, AcquisitionRecorder)
+    assert recorder(node_id)
 
     send_value_update(node_id, "queue", "status", [[300, "running"], %{t: @t + 1}])
     send_value_update(node_id, "queue", "status", [[100, "done"], %{t: @t + 2}])
@@ -83,7 +86,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     eventually(fn -> match?({:ok, %{}}, SecNodes.open_span(uuid)) end)
     {:ok, span} = SecNodes.open_span(uuid)
 
-    recorder = child(node_id, AcquisitionRecorder)
+    recorder = recorder(node_id)
     tracker = child(node_id, RecordingTracker)
     writer = child(node_id, NodeDBWriter)
 
@@ -92,7 +95,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     assert_receive {:DOWN, ^ref, :process, ^recorder, :killed}
 
     eventually(fn ->
-      new = child(node_id, AcquisitionRecorder)
+      new = recorder(node_id)
       is_pid(new) and new != recorder
     end)
 
@@ -113,6 +116,47 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     eventually(fn ->
       value.id |> SecNodes.readings!() |> Enum.any?(&(&1.value_float == 5.0))
     end)
+  end
+
+  # logs the crashes
+  @tag :capture_log
+  test "a recorder that crashes at every start stops nothing else, and comes back",
+       %{node_id: node_id, uuid: uuid} do
+    services = NodeSupervisor.get_services_pid(node_id)
+    others = fn -> List.keydelete(Supervisor.which_children(services), Keeper, 0) end
+    before = others.()
+    keeper = child(node_id, Keeper)
+    test_pid = self()
+
+    put_env(:acquisition_read_unfinished, fn _uuid ->
+      send(test_pid, :started)
+      {:ok, [:bad_row]}
+    end)
+
+    Process.exit(recorder(node_id), :kill)
+
+    # more than the recorder's supervisor and the node's would restart together
+    for _ <- 1..20, do: assert_receive(:started, 5_000)
+
+    assert NodeSupervisor.get_services_pid(node_id) == services
+    assert others.() == before
+    assert child(node_id, Keeper) == keeper
+    # the finaliser leaves its cycles alone meanwhile
+    refute Finaliser.recorder_ready?(uuid, "queue")
+
+    Application.delete_env(:secant_service, :acquisition_read_unfinished)
+    send_value_update(node_id, "queue", "status", [[300, "running"], %{t: @t + 1}])
+    eventually(fn -> Finaliser.recorder_ready?(uuid, "queue") end, 10_000)
+    eventually(fn -> match?([%{state: :open}], cycles(uuid)) end)
+    send_value_update(node_id, "queue", "status", [[100, "done"], %{t: @t + 2}])
+    eventually(fn -> match?([%{state: :done, complete: true}], cycles(uuid)) end)
+  end
+
+  test "stopping the node services ends the recorder before it returns", %{node_id: node_id} do
+    recorder = recorder(node_id)
+    ref = Process.monitor(recorder)
+    NodeSupervisor.stop_node_services(node_id)
+    assert_received {:DOWN, ^ref, :process, ^recorder, :shutdown}
   end
 
   @tag :capture_log
@@ -187,7 +231,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     state = connect_node(node_id, raw)
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
 
-    recorder = child(node_id, AcquisitionRecorder)
+    recorder = recorder(node_id)
     assert is_pid(recorder)
 
     child_ids =

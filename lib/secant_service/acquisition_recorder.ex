@@ -14,8 +14,10 @@ defmodule SecantService.AcquisitionRecorder do
   never block live polling and orphaned chunks after service restarts or
   session archiving are finalised automatically.
 
-  Last child of `SecantService.NodeServices`; returns `:ignore` for nodes
-  without recordable channels.
+  Started, and started again when it goes down, by
+  `SecantService.AcquisitionRecorder.Keeper`, the last child of
+  `SecantService.NodeServices`; returns `:ignore` for nodes without recordable
+  channels.
   """
   use Supervisor
 
