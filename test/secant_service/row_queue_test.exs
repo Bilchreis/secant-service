@@ -18,7 +18,7 @@ defmodule SecantService.RowQueueTest do
   # a write that tells the test, and answers what `answers` has next
   defp writer(answers \\ []) do
     test = self()
-    {:ok, agent} = Agent.start_link(fn -> answers end)
+    agent = start_supervised!({Agent, fn -> answers end}, id: make_ref())
 
     fn row ->
       send(test, {:write, row})
