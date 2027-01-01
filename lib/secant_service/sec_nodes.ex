@@ -172,10 +172,10 @@ defmodule SecantService.SecNodes do
   @doc "Schedule the cleanup trigger now (old sessions move to the trash in the background)."
   def schedule_cleanup, do: AshOban.schedule(SecNode, :cleanup_old_nodes)
 
-  @doc "Deletes every chunk of an acquisition cycle (once they are joined into its channel data)."
-  def delete_acquisition_chunks(cycle_id) do
+  @doc "Deletes the chunks of these roles of an acquisition cycle (once they are joined into its channel data)."
+  def delete_acquisition_chunks(cycle_id, roles) do
     SecantService.SecNodes.AcquisitionChannelChunk
-    |> Ash.Query.filter(cycle_id == ^cycle_id)
+    |> Ash.Query.filter(cycle_id == ^cycle_id and role in ^roles)
     |> Ash.bulk_destroy(:destroy, %{}, strategy: [:atomic, :stream], return_errors?: true)
     |> case do
       %Ash.BulkResult{status: :success} -> :ok

@@ -5,11 +5,20 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   @default_sweep_interval :timer.minutes(5)
   @stale_pending_seconds 30
   @retry_delay 10_000
+  @max_retry_delay :timer.minutes(30)
 
   @moduledoc """
   Database-only worker that joins stored `AcquisitionChannelChunk` rows into
   `AcquisitionChannelData`, marks the `AcquisitionCycle` `:done`, broadcasts
   the update, and deletes the chunks.
+
+  A cycle is done only once every channel that has chunks is stored, and only
+  the chunks of stored channels are deleted. If a channel can't be read, joined
+  or stored, the cycle stays as it is and is tried again, after
+  #{div(@retry_delay, 1000)} s and then ever longer, up to #{div(@max_retry_delay, 60_000)} min. Chunks of a channel the
+  session's description does not have (any more) don't hold up their cycle: they
+  are kept. Chunks found on a done cycle are treated the same: stored if their
+  channel is not, then deleted.
 
   Runs outside `SecantService.NodeRuntime` (directly under the application
   supervisor) using `SecantService.TaskSupervisor`, so slow joins of large
@@ -23,6 +32,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
   A cycle is not orphaned, and the sweep skips it, while
 
+    * it waits to be tried again;
     * a recorder polls it (registered in `Registry.AcquisitionPolling`);
     * its session is `:active` but has no running services: they are about to
       start and carry the cycle on, or `SecantService.NodeManager` archives
@@ -127,6 +137,8 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
        queued: [],
        queued_opts: %{},
        retry_timers: %{},
+       # cycle id => how often it failed in a row
+       failures: %{},
        max_concurrency: max_concurrency,
        sweep_interval: sweep_interval
      }}
@@ -168,7 +180,11 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
   def handle_info({:retry, cycle_id, opts}, state) do
     state = %{state | retry_timers: Map.delete(state.retry_timers, cycle_id)}
-    {:noreply, state |> add_to_queue(cycle_id, opts) |> dispatch()}
+
+    # a restarted recorder may have taken it up meanwhile: it hands it over again
+    if polled?(cycle_id),
+      do: {:noreply, state},
+      else: {:noreply, state |> add_to_queue(cycle_id, opts) |> dispatch()}
   end
 
   def handle_info({ref, result}, state) when is_reference(ref) do
@@ -254,7 +270,8 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
   end
 
-  defp handle_result(state, _cycle_id, _opts, :ok), do: state
+  defp handle_result(state, cycle_id, _opts, :ok),
+    do: %{state | failures: Map.delete(state.failures, cycle_id)}
 
   defp handle_result(state, cycle_id, opts, {:retry, _reason}) do
     schedule_retry(state, cycle_id, opts)
@@ -262,9 +279,19 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
   defp schedule_retry(state, cycle_id, opts) do
     state = cancel_retry(state, cycle_id)
-    ref = Process.send_after(self(), {:retry, cycle_id, opts}, @retry_delay)
-    %{state | retry_timers: Map.put(state.retry_timers, cycle_id, ref)}
+    failures = Map.get(state.failures, cycle_id, 0)
+    ref = Process.send_after(self(), {:retry, cycle_id, opts}, retry_delay(failures))
+
+    %{
+      state
+      | retry_timers: Map.put(state.retry_timers, cycle_id, ref),
+        failures: Map.put(state.failures, cycle_id, failures + 1)
+    }
   end
+
+  # the exponent is capped: a cycle may fail for as long as the service runs
+  defp retry_delay(failures),
+    do: min(@retry_delay * Integer.pow(2, min(failures, 10)), @max_retry_delay)
 
   defp cancel_retry(state, cycle_id) do
     case Map.pop(state.retry_timers, cycle_id) do
@@ -284,7 +311,12 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
       {:ok, candidates} ->
         now = DateTime.utc_now()
         running_uuids = running_session_uuids()
-        ids = for c <- candidates, sweepable?(c, running_uuids, now), do: c.id
+
+        ids =
+          for c <- candidates,
+              not Map.has_key?(state.retry_timers, c.id),
+              sweepable?(c, running_uuids, now),
+              do: c.id
 
         state = Enum.reduce(ids, state, fn id, acc -> add_to_queue(acc, id, []) end)
         {ids, state}
@@ -342,10 +374,6 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
       {:ok, nil} ->
         :ok
 
-      {:ok, %{state: :done}} ->
-        delete_chunks(cycle_id, deadline)
-        :ok
-
       {:ok, cycle} ->
         finalise_loaded(cycle, opts, deadline)
 
@@ -355,18 +383,30 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   end
 
   defp finalise_loaded(cycle, opts, deadline) do
-    with {:ok, channels} <- resolve_channels(cycle, opts, deadline),
-         {:ok, chunks} <-
+    with {:ok, chunks} <-
            Common.retrying(
              fn -> SecNodes.acquisition_chunks(cycle.id) end,
              deadline,
              "read the chunks of cycle #{cycle.id}"
-           ) do
-      store_and_finish(cycle, channels, chunks, deadline)
+           ),
+         {:ok, already} <- already_stored(cycle, deadline),
+         {:ok, channels} <- resolve_channels(cycle, opts, deadline) do
+      store_and_finish(cycle, channels, chunks, already, deadline)
     else
       :error -> {:retry, :db_unavailable}
     end
   end
+
+  # The roles whose data a done cycle has. An unfinished cycle is joined whole.
+  defp already_stored(%{state: :done} = cycle, deadline) do
+    read = fn -> Ash.load(cycle, :channel_roles) end
+
+    with {:ok, %{channel_roles: roles}} <-
+           Common.retrying(read, deadline, "read the channels of cycle #{cycle.id}"),
+         do: {:ok, roles}
+  end
+
+  defp already_stored(_cycle, _deadline), do: {:ok, []}
 
   defp resolve_channels(cycle, opts, deadline) do
     case Keyword.fetch(opts, :channels) do
@@ -401,7 +441,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end)
   end
 
-  defp store_and_finish(cycle, channels, chunks, deadline) do
+  defp store_and_finish(cycle, channels, chunks, already, deadline) do
     acquisition =
       cycle.acquisition || chunks |> Enum.map(& &1.acquisition) |> Enum.min(fn -> nil end)
 
@@ -416,15 +456,46 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
     stride = Common.common_stride(lens)
 
-    stored =
+    to_store =
       for channel <- channels,
-          Map.has_key?(by_role, channel.role),
-          data = join_channel(cycle.id, channel, acquisition, deadline),
-          data != nil,
-          row = Common.channel_row(cycle.id, channel, data, stride),
+          Map.has_key?(by_role, channel.role) and channel.role not in already,
+          do: channel
+
+    stored =
+      for channel <- to_store,
+          {:ok, row} <- [join_channel(cycle.id, channel, acquisition, stride, deadline)],
           :ok == Common.store_row(row, deadline),
           do: {channel, row}
 
+    roles = already ++ Enum.map(stored, fn {channel, _row} -> channel.role end)
+
+    # every chunk is kept until all of them are stored
+    if length(stored) == length(to_store) do
+      warn_undescribed(cycle, Map.keys(by_role) -- Enum.map(channels, & &1.role))
+      finish(cycle, channels, stored, acquisition, roles, deadline)
+    else
+      {:retry, :store_failed}
+    end
+  end
+
+  # only when the cycle ends: every sweep finds such chunks again
+  defp warn_undescribed(%{state: :done}, _roles), do: :ok
+  defp warn_undescribed(_cycle, []), do: :ok
+
+  defp warn_undescribed(cycle, roles) do
+    Logger.warning(
+      "Cycle #{cycle.id} has chunks of channels that #{cycle.controller} is not described with, " <>
+        "keeping them: #{Enum.join(roles, ", ")}"
+    )
+  end
+
+  defp finish(%{state: :done} = cycle, _channels, stored, _acquisition, roles, deadline) do
+    if stored != [], do: Common.broadcast(cycle.sec_node_id, cycle.id)
+    delete_chunks(cycle.id, roles, deadline)
+    :ok
+  end
+
+  defp finish(cycle, channels, stored, acquisition, roles, deadline) do
     summary =
       Common.summary(channels, stored, cycle.complete) |> Map.put(:acquisition, acquisition)
 
@@ -449,11 +520,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     case Common.retrying(done, deadline, "finish cycle #{cycle.id}") do
       {:ok, _} ->
         Common.broadcast(cycle.sec_node_id, cycle.id)
-
-        if length(stored) == map_size(by_role) do
-          delete_chunks(cycle.id, deadline)
-        end
-
+        delete_chunks(cycle.id, roles, deadline)
         :ok
 
       :error ->
@@ -461,23 +528,31 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
   end
 
-  defp join_channel(cycle_id, channel, acquisition, deadline) do
-    read = fn ->
-      SecNodes.acquisition_chunks(cycle_id,
-        query: [filter: [role: channel.role, acquisition: acquisition]],
-        load: [:data]
-      )
+  # The channel's data row, or `:error`. Chunks that can't be joined give an
+  # error too, so they don't keep the other channels from being stored.
+  defp join_channel(cycle_id, channel, acquisition, stride, deadline) do
+    join = fn ->
+      with {:ok, chunks} <-
+             SecNodes.acquisition_chunks(cycle_id,
+               query: [filter: [role: channel.role, acquisition: acquisition]],
+               load: [:data]
+             ) do
+        case Decode.join(chunks) do
+          nil -> {:error, :no_first_sample}
+          data -> {:ok, Common.channel_row(cycle_id, channel, data, stride)}
+        end
+      end
     end
 
-    case Common.retrying(read, deadline, "read #{channel.role} of cycle #{cycle_id}") do
-      {:ok, chunks} -> Decode.join(chunks)
-      :error -> nil
-    end
+    Common.retrying(join, deadline, "join #{channel.role} of cycle #{cycle_id}")
   end
 
-  defp delete_chunks(cycle_id, deadline) do
+  # If this fails, the next sweep finds them again
+  defp delete_chunks(_cycle_id, [], _deadline), do: :ok
+
+  defp delete_chunks(cycle_id, roles, deadline) do
     delete = fn ->
-      case SecNodes.delete_acquisition_chunks(cycle_id) do
+      case SecNodes.delete_acquisition_chunks(cycle_id, roles) do
         :ok -> {:ok, :deleted}
         error -> error
       end

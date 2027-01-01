@@ -261,6 +261,9 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
         sample_count: 2
       })
 
+    # the service stopped after the cycle was stored, before the chunks were
+    # deleted
+    for {role, name} <- @roles, do: store_channel(cycle.id, role, name, [1.0, 2.0])
     store_chunks(cycle.id, 2)
     assert length(chunks(cycle.id)) == 2
 
@@ -269,6 +272,125 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
 
     assert chunks(cycle.id) == []
     assert %{state: :done, complete: true} = cycle_by_id(cycle.id)
+    # what is stored is not written again
+    assert channel_values(cycle.id, "u") == [1.0, 2.0]
+  end
+
+  defp store_channel(cycle_id, role, name, values) do
+    data = for v <- values, into: <<>>, do: <<v::float-little-64>>
+    channel = %{role: role, channel: name, result: %{"type" => "matrix"}, unit: nil}
+    data = %{elementtype: "<f8", len: [length(values)], data: data}
+    SecNodes.store_acquisition_channel_data!(Common.channel_row(cycle_id, channel, data, 1))
+  end
+
+  # The database refuses the data of channel "u"
+  defp refuse_u(error) do
+    put_env(:acquisition_store_channel, fn
+      %{role: "u"} -> {:error, error}
+      row -> SecNodes.store_acquisition_channel_data(row)
+    end)
+  end
+
+  defp accept_all,
+    do: put_env(:acquisition_store_channel, &SecNodes.store_acquisition_channel_data/1)
+
+  # logs the failed store
+  @tag :capture_log
+  test "a cycle is not done, and keeps its chunks, until every channel is stored" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending, complete: true, ended_at: dt(@t0 + 5))
+
+    for error <- [%DBConnection.ConnectionError{message: "down"}, :never] do
+      refuse_u(error)
+      assert {:retry, _} = Finaliser.finalise_cycle(cycle.id, budget: 50)
+      assert %{state: :pending, complete: true} = cycle_by_id(cycle.id)
+      assert length(chunks(cycle.id)) == 2
+    end
+
+    accept_all()
+    assert :ok = Finaliser.finalise_cycle(cycle.id)
+    assert %{state: :done, complete: true, channel_roles: ["t", "u"]} = cycle_by_id(cycle.id)
+    assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0]
+    assert chunks(cycle.id) == []
+  end
+
+  # logs the failed joins
+  @tag :capture_log
+  test "a channel whose chunks can't be joined keeps its cycle unfinished" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
+    import Ecto.Query, only: [from: 2]
+    u = from(c in AcquisitionChannelChunk, where: c.cycle_id == ^cycle.id and c.role == "u")
+
+    # the first samples are missing, or their type is unknown
+    for change <- [[start: 1], [start: 0, elementtype: "<f3"]] do
+      SecantService.Repo.update_all(u, set: change)
+      assert {:retry, :store_failed} = Finaliser.finalise_cycle(cycle.id)
+      assert %{state: :pending} = cycle_by_id(cycle.id)
+      assert length(chunks(cycle.id)) == 2
+    end
+  end
+
+  test "chunks left on a done cycle are stored before they are deleted" do
+    node = node_with_incremental_controller()
+    cycle = chunked_cycle(node, state: :done, sample_count: 3, ended_at: dt(@t0 + 5))
+    store_channel(cycle.id, "t", "queue_t", [7.0, 8.0, 9.0])
+
+    assert :ok = Finaliser.finalise_cycle(cycle.id)
+    assert %{state: :done, channel_roles: ["t", "u"]} = cycle_by_id(cycle.id)
+    assert channel_values(cycle.id, "t") == [7.0, 8.0, 9.0]
+    assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0]
+    assert chunks(cycle.id) == []
+  end
+
+  # logs the chunks it keeps
+  @tag :capture_log
+  test "chunks of a channel that is not described are kept and don't hold up the cycle" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
+    import Ecto.Query, only: [from: 2]
+    u = from(c in AcquisitionChannelChunk, where: c.cycle_id == ^cycle.id and c.role == "u")
+    SecantService.Repo.update_all(u, set: [role: "gone"])
+
+    # also when the next sweep finds them on the done cycle
+    for _ <- 1..2 do
+      assert :ok = Finaliser.finalise_cycle(cycle.id)
+      assert %{state: :done, complete: false, channel_roles: ["t"]} = cycle_by_id(cycle.id)
+      assert [%{role: "gone"}] = chunks(cycle.id)
+    end
+  end
+
+  # logs the failed store
+  @tag :capture_log
+  test "a cycle that can't be stored is tried again after growing pauses, not by every sweep" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
+    refuse_u(:never)
+    assert Finaliser.sweep() == [cycle.id]
+
+    pauses =
+      for _ <- 1..10 do
+        eventually(fn -> is_map_key(:sys.get_state(Finaliser).retry_timers, cycle.id) end)
+        assert Finaliser.sweep() == []
+        timer = :sys.get_state(Finaliser).retry_timers[cycle.id]
+        pause = Process.cancel_timer(timer)
+        # as if it was over
+        send(Finaliser, {:retry, cycle.id, []})
+        :sys.get_state(Finaliser)
+        pause
+      end
+
+    assert_in_delta hd(pauses), 10_000, 2_000
+    assert_in_delta Enum.at(pauses, 1), 20_000, 2_000
+    assert_in_delta List.last(pauses), :timer.minutes(30), 2_000
+
+    eventually(fn -> is_map_key(:sys.get_state(Finaliser).retry_timers, cycle.id) end)
+    accept_all()
+    # handed over by its recorder: at once
+    Finaliser.enqueue(cycle.id)
+    eventually(fn -> Finaliser.idle?() end)
+    assert %{state: :done, channel_roles: ["t", "u"]} = cycle_by_id(cycle.id)
+    assert :sys.get_state(Finaliser).failures == %{}
   end
 
   test "sweep skips cycles currently registered in Registry.AcquisitionPolling" do

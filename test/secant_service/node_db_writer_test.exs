@@ -227,6 +227,51 @@ defmodule SecantService.NodeDBWriterTest do
              ]
     end
 
+    # Postgres itself refuses to store these values, the way a fault of the
+    # server does: it still answers other queries
+    defp refuse_values(where, sqlstate) do
+      Repo.query!("""
+      CREATE OR REPLACE FUNCTION pg_temp.refuse() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF #{where} THEN RAISE EXCEPTION 'refused' USING ERRCODE = '#{sqlstate}'; END IF;
+        RETURN NEW;
+      END $$
+      """)
+
+      Repo.query!("""
+      CREATE OR REPLACE TRIGGER refuse BEFORE INSERT ON readings
+      FOR EACH ROW EXECUTE FUNCTION pg_temp.refuse()
+      """)
+    end
+
+    defp rows(temp, values) do
+      for value <- values, do: Storage.to_row(value, temp, 1_700_000_200 + value, %{})
+    end
+
+    test "readings are kept while the server can't store anything", %{temp: temp} do
+      rows = rows(temp, [1.0, 2.0, 3.0, 4.0])
+
+      # full disk, out of memory, read-only, I/O error
+      for sqlstate <- ["53100", "53200", "25006", "58030"] do
+        refuse_values("true", sqlstate)
+        assert {sqlstate, NodeDBWriter.insert(rows)} == {sqlstate, {:retry, rows, []}}
+      end
+
+      refuse_values("false", "53100")
+      assert {:ok, []} = NodeDBWriter.insert(rows)
+      assert length(stored(temp)) == 5
+    end
+
+    test "a reading the server can never store is dropped alone", %{temp: temp} do
+      for sqlstate <- ["XX000", "22003"] do
+        refuse_values("NEW.value_float = 2.0", sqlstate)
+        assert {:ok, [rejected]} = NodeDBWriter.insert(rows(temp, [1.0, 2.0, 3.0, 4.0]))
+        assert rejected.reason =~ sqlstate
+      end
+
+      assert length(stored(temp)) == 1 + 2 * 3
+    end
+
     # logs the failed writes
     @tag :capture_log
     test "retries back off", %{node_id: node_id, uuid: uuid} do
