@@ -102,8 +102,9 @@ defmodule SecantService.NodeServices do
     PlotCache, so its final close still reaches it.
   - AcquisitionRecorder: fetches and stores the full data of acquisition
     channels at the end of each acquisition cycle; not started for nodes
-    without such channels. Last, so a crash of it (with `rest_for_one`)
-    restarts only itself, and a slow fetch never delays the others.
+    without such channels. Its processes run under a `BackoffSupervisor` each,
+    so they never restart the others, however often they crash, and a slow
+    fetch never delays them.
 
   """
 
