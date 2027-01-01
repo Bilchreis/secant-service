@@ -62,6 +62,8 @@ defmodule SecantService.NodeServicesTest do
 
     # it publishes again
     plot_cache(node_id)
+    # it is registered before it has subscribed to the values
+    :ok = PlotCache.flush(node_id)
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
     send_value_update(node_id, "temp", "value", [5.0, %{t: 1_700_000_005.0}])
     :ok = PlotCache.flush(node_id)

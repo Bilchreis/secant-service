@@ -371,7 +371,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     SecantService.PlotCache.flush(node_id)
     assert eventually(fn -> render(view) =~ "41.5" end)
 
-    # opened with it as the current value, and nothing stored to plot yet
+    # and opened with it as the current value
     view = open_dashboard(conn, path <> "&module=temp")
     assert render(view) =~ "41.5"
   end

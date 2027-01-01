@@ -452,11 +452,14 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
 
     start_cache(
       list_running: fn -> [{a, "ua"}] end,
+      read_timeout_ms: 50,
       read_retry_ms: 20,
       reader: fn ^a ->
-        if Agent.get_and_update(reads, &{&1, &1 + 1}) == 0,
-          do: :error,
-          else: {:ok, {"ua", entries}}
+        case Agent.get_and_update(reads, &{&1, &1 + 1}) do
+          0 -> :error
+          1 -> Process.sleep(:infinity)
+          _ -> {:ok, {"ua", entries}}
+        end
       end
     )
 

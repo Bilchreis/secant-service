@@ -15,13 +15,14 @@ defmodule SecantServiceWeb.WebHelpersTest do
   @moduletag :capture_log
   @helpers [Cache, DistributedSystems]
 
-  # No pause is left from a crash in another test, or for the next one. And
-  # the test process is subscribed to nothing: with few CPU cores a PubSub has
-  # one partition only, which would take it along.
+  # No pause is left from a crash in another test, or for the next one
+  # (`NodeCase` does this for `DistributedSystems`). And the test process is
+  # subscribed to nothing: with few CPU cores a PubSub has one partition only,
+  # which would take it along.
   setup do
     previous = Application.fetch_env(:secant_service, :systems)
     Application.put_env(:secant_service, :systems, [PowerSupply, VectorMagnet])
-    Enum.each(@helpers, &restart/1)
+    restart_cache()
 
     on_exit(fn ->
       case previous do
@@ -29,13 +30,13 @@ defmodule SecantServiceWeb.WebHelpersTest do
         :error -> Application.delete_env(:secant_service, :systems)
       end
 
-      Enum.each(@helpers, &restart/1)
+      restart_cache()
     end)
   end
 
-  defp restart(helper) do
-    :ok = Supervisor.terminate_child(SecantService.Supervisor, helper)
-    {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, helper)
+  defp restart_cache do
+    :ok = Supervisor.terminate_child(SecantService.Supervisor, Cache)
+    {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, Cache)
   end
 
   defp kill(pid) do
@@ -55,7 +56,12 @@ defmodule SecantServiceWeb.WebHelpersTest do
     end)
   end
 
-  defp topics(pubsub, pid), do: pubsub |> Registry.keys(pid) |> Enum.sort()
+  # what each of `pids` is subscribed to, in both PubSubs
+  defp topics(pids) do
+    for pid <- pids,
+        pubsub <- [SecantService.PubSub, :secant_client_pubsub],
+        do: pubsub |> Registry.keys(pid) |> Enum.sort()
+  end
 
   # what each helper knows of a node: nil, or whether it is connected
   defp knows(Cache, node_id) do
@@ -80,37 +86,38 @@ defmodule SecantServiceWeb.WebHelpersTest do
       running(unquote(helper))
       assert Process.whereis(SecantService.Supervisor) == app
     end
+  end
 
-    for pubsub <- [SecantService.PubSub, :secant_client_pubsub] do
-      test "#{inspect(helper)} follows the nodes again after a loss in #{inspect(pubsub)}" do
-        helper = unquote(helper)
-        before = Process.whereis(helper)
-        # once its start is over
-        :sys.get_state(helper)
+  for pubsub <- [SecantService.PubSub, :secant_client_pubsub] do
+    test "both follow the nodes again after a loss in #{inspect(pubsub)}" do
+      # it is subscribed as well, and would go with a partition
+      :ok = stop_supervised(NodeManager)
 
-        topics =
-          for p <- [SecantService.PubSub, :secant_client_pubsub], do: {p, topics(p, before)}
+      before = Enum.map(@helpers, &Process.whereis/1)
+      # once their start is over
+      Enum.each(before, &:sys.get_state/1)
+      topics = topics(before)
+      refute [] in topics
 
-        assert Enum.all?(topics, fn {_, topics} -> topics != [] end)
+      before |> Enum.map(&partition(unquote(pubsub), &1)) |> Enum.uniq() |> Enum.each(&kill/1)
 
-        unquote(pubsub) |> partition(before) |> kill()
+      # each subscription once
+      eventually(fn ->
+        pids = Enum.map(@helpers, &Process.whereis/1)
+        nil not in pids and topics(pids) == topics
+      end)
 
-        # each subscription once
-        eventually(fn ->
-          pid = Process.whereis(helper)
-          pid != nil and Enum.all?(topics, fn {p, topics} -> topics(p, pid) == topics end)
-        end)
+      # the client's PubSub also restarts with the node runtime: open pages
+      # keep their tabs then
+      if unquote(pubsub) == :secant_client_pubsub,
+        do: assert(Enum.map(@helpers, &Process.whereis/1) == before)
 
-        # the client's PubSub also restarts with the node runtime: open pages
-        # keep their tabs then
-        if unquote(pubsub) == :secant_client_pubsub, do: assert(Process.whereis(helper) == before)
-
-        node_id = unique_node_id()
-        state = connect_node(node_id, description(node_id))
-        eventually(fn -> knows(helper, node_id) == true end)
-        disconnect_node(state)
-        eventually(fn -> knows(helper, node_id) == false end)
-      end
+      start_supervised!({NodeManager, periodic_sync: false})
+      node_id = unique_node_id()
+      state = connect_node(node_id, description(node_id))
+      for helper <- @helpers, do: eventually(fn -> knows(helper, node_id) == true end)
+      disconnect_node(state)
+      for helper <- @helpers, do: eventually(fn -> knows(helper, node_id) == false end)
     end
   end
 end

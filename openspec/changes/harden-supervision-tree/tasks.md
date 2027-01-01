@@ -24,7 +24,7 @@ Tests run with `mix test`, with their own `MIX_TEST_PARTITION` if several run at
 
 ## 5. Start new sessions without old values
 
-- [x] 5.1 In a worktree of `secant-client`, from `origin/main`: clear all data reports when the handshake finds a changed description, and keep `prune/2` for a `describe` on a live connection; verify in `node_statem_test.exs` that no old value is left when the change is announced, that values sent after `activate` are kept, that an unchanged description keeps all values, and that the live `describe` still only drops removed parameters
+- [x] 5.1 In a worktree of `secant-client`, from `origin/main`: clear all data reports when the handshake finds a changed description, and keep `prune/2` for a `describe` on a live connection; verify in `node_statem_test.exs` that no old value is left when `activate` is sent, that values sent after `activate` are kept, that an unchanged description keeps all values, and that the live `describe` still only drops removed parameters
 - [ ] 5.2 Open a PR there and release 0.6.1; the user approves the package on hex.pm
 - [ ] 5.3 Update `secant_client` in `mix.exs` and `mix.lock`; extend the changed-description test in `test/e2e/node_reconnect_test.exs`; wait until the node has values before it is restarted, and for stored readings of the new session after it (more than 10 s, the writer's interval); take the time of the restart after the old server has stopped; verify that there are some and that none is older than the restart. Frappy sends new timestamps after a start, so here the timestamp tells
 

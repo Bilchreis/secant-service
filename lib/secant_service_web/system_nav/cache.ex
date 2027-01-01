@@ -14,7 +14,9 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     * on `{:state_change, pubsub_topic, state}` (updates the connection in place);
     * on `{:system_definitions, _generation}` (rebuilds all running nodes);
     * on `:distributed_systems` (refreshes the nodes whose parts of
-      distributed systems changed, see `SystemNav.rows/3`).
+      distributed systems changed, see `SystemNav.rows/3`);
+    * after a lost subscription to the client's PubSub (all running nodes), and
+      a little later for a node that did not answer.
 
   Every change is broadcast on `SecantService.Topics.system_nav/0`.
   `SystemsLive.Show` reads the full tab bar from ETS synchronously in
@@ -334,6 +336,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   def handle_info({:refresh_timeout, node_id, ref}, state) do
     case Map.get(state.in_flight, node_id) do
       %{ref: ^ref} ->
+        read_again_later(state, node_id)
         {:noreply, cancel_in_flight(state, node_id, :error)}
 
       _ ->
@@ -520,15 +523,18 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   end
 
   defp finish_refresh(state, node_id, job, _error) do
-    # its services may just be restarting, and then nothing else says when they
-    # can be read
     if state.running_uuid.(node_id) == nil,
       do: :ets.delete(state.table, node_id),
-      else: Process.send_after(self(), {:read_again, node_id}, state.read_retry_ms)
+      else: read_again_later(state, node_id)
 
     reply_all(job.waiters, :error)
     state
   end
+
+  # The node's services are busy or just restarting, and nothing else says when
+  # they can be read.
+  defp read_again_later(state, node_id),
+    do: Process.send_after(self(), {:read_again, node_id}, state.read_retry_ms)
 
   defp apply_pending_state(entries, _uuid, nil), do: entries
 

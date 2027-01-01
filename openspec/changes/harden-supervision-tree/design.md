@@ -40,7 +40,7 @@ A process gets an exit message in both cases: when only its partition dies, and 
 - **`SecantService.PubSub` lost:** the process stops with `{:shutdown, :subscriptions_lost}`, and its `BackoffSupervisor` starts it again at once. Its start already subscribes and reads everything.
 - **Only the client's PubSub lost, and `subscribed?`:** set `subscribed?` to false, subscribe again after 100 ms and read everything again, as today after a restart of that PubSub. `DistributedSystems` also forgets the states it has heard, as today. Without `subscribed?`, a retry is already on its way. The process does not stop, because the client's PubSub restarts with every `NodeRuntime`, and stopping would empty the tabs of open pages each time.
 
-`SystemNav.Cache` gives up on a node it could not read, and only a page that is opened later asks again. When everything restarts at once, the node's `NodeValues` may not answer yet, so the Cache reads it again after 1 s, as long as its services run. `DistributedSystems` already does this.
+`SystemNav.Cache` gives up on a node it could not read, and only a page that is opened later asks again. When everything restarts at once, the node's `NodeValues` may not answer yet, or too late, so the Cache reads it again after 1 s, as long as its services run. `DistributedSystems` already does this.
 
 If the helper is started again before the PubSub has replaced the partition, its start fails and is repeated after 2 s.
 
