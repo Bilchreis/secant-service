@@ -874,7 +874,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
         chunks
         |> Enum.filter(&(&1.acquisition == acquisition))
         |> Enum.group_by(& &1.role)
-        |> Map.new(fn {role, cs} -> {role, Decode.joined_end(cs)} end)
+        |> Map.new(fn {role, cs} -> {role, Decode.stored_end(cs)} end)
 
       {:error, error} ->
         Logger.warning(

@@ -451,7 +451,9 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
       for {_role, [first | _] = cs} <- by_role,
           do: Enum.drop(first.len, -1) ++ [Decode.joined_end(cs)]
 
-    stride = Common.common_stride(lens)
+    # that of the channels a done cycle has, so that their thinned copies match
+    stride =
+      Enum.find_value(already, fn {_, row} -> row.thin_stride end) || Common.common_stride(lens)
 
     to_store =
       for channel <- channels,
@@ -474,21 +476,11 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
       whole? = cycle.complete and not Enum.any?(channels, &List.keymember?(kept, &1.role, 0))
       summary = summary(channels, rows, whole?) |> Map.put(:acquisition, acquisition)
 
-      case finish(cycle, summary, stored != %{}, deadline) do
-        :ok ->
-          # a recorder that took it up since goes on after the chunks it finds
-          for {role, _cs} <- joined,
-              not polled?(cycle.id),
-              do: delete_chunks(cycle.id, role, acquisition, rows, deadline)
+      with :ok <- finish(cycle, summary, stored != %{}, deadline) do
+        for {role, _cs} <- joined,
+            do: delete_chunks(cycle.id, role, acquisition, rows[role], deadline)
 
-          :ok
-
-        # the recorder hands it over again
-        :polled ->
-          :ok
-
-        {:retry, _reason} = retry ->
-          retry
+        :ok
       end
     else
       {:retry, :store_failed}
@@ -501,7 +493,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
   # Whether `row` has all the samples of the chunks
   defp joined?(_chunks, nil), do: false
-  defp joined?(chunks, row), do: Enum.all?(chunks, &(&1.start + &1.count <= List.last(row.len)))
+  defp joined?(chunks, row), do: Decode.covers?(row, chunks)
 
   defp summary(channels, rows, whole?) do
     Common.summary(channels, for({_, row} <- rows, do: {%{result: row.datainfo}, row}), whole?)
@@ -548,15 +540,11 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
       )
 
     done = fn -> SecNodes.record_acquisition_cycle(done_row) end
-
-    # a recorder took it up while its channels were being stored
-    if polled?(cycle.id),
-      do: :polled,
-      else: write(done, cycle, "finish cycle #{cycle.id}", deadline)
+    write(done, cycle, "finish cycle #{cycle.id}", deadline)
   end
 
   defp write(fun, cycle, what, deadline) do
-    case Common.retrying(fun, deadline, what) do
+    case Common.retrying(unless_polled(cycle.id, fun), deadline, what) do
       {:ok, _} -> Common.broadcast(cycle.sec_node_id, cycle.id)
       :error -> {:retry, :write_failed}
     end
@@ -581,18 +569,30 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     Common.retrying(join, deadline, "join #{channel.role} of cycle #{cycle_id}")
   end
 
-  # Only what is in the channel's row, also if a recorder has added chunks since
-  # they were read. If this fails, the next sweep finds them again.
-  defp delete_chunks(cycle_id, role, acquisition, rows, deadline) do
-    count = List.last(rows[role].len)
+  # Asked at each attempt: a recorder may take the cycle up while the database is
+  # down. It goes on after the chunks it finds, and hands the cycle over again.
+  defp unless_polled(cycle_id, fun),
+    do: fn -> if polled?(cycle_id), do: {:ok, :polled}, else: fun.() end
 
+  # All chunks of a channel or none, so that they can always be joined again: if
+  # some came since they were read, the next sweep stores them. If this fails,
+  # it deletes them.
+  defp delete_chunks(cycle_id, role, acquisition, row, deadline) do
     delete = fn ->
-      case SecNodes.delete_acquisition_chunks(cycle_id, role, acquisition, count) do
-        :ok -> {:ok, :deleted}
+      with {:ok, chunks} <-
+             SecNodes.acquisition_chunks(cycle_id, query: [filter: [role: role]]),
+           {:joined, true} <-
+             {:joined,
+              joined?(chunks, row) and Enum.all?(chunks, &(&1.acquisition == acquisition))},
+           :ok <- SecNodes.delete_acquisition_chunks(cycle_id, role, List.last(row.len)) do
+        {:ok, :deleted}
+      else
+        {:joined, false} -> {:ok, :kept}
         error -> error
       end
     end
 
-    Common.retrying(delete, deadline, "delete the chunks of #{role} of cycle #{cycle_id}")
+    what = "delete the chunks of #{role} of cycle #{cycle_id}"
+    Common.retrying(unless_polled(cycle_id, delete), deadline, what)
   end
 end

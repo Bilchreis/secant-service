@@ -177,12 +177,9 @@ defmodule SecantService.SecNodes do
   Deletes the chunks of one channel of an acquisition cycle that hold nothing
   beyond its first `count` samples (once those are in its channel data).
   """
-  def delete_acquisition_chunks(cycle_id, role, acquisition, count) do
+  def delete_acquisition_chunks(cycle_id, role, count) do
     SecantService.SecNodes.AcquisitionChannelChunk
-    |> Ash.Query.filter(
-      cycle_id == ^cycle_id and role == ^role and acquisition == ^acquisition and
-        start + count <= ^count
-    )
+    |> Ash.Query.filter(cycle_id == ^cycle_id and role == ^role and start + count <= ^count)
     |> Ash.bulk_destroy(:destroy, %{}, strategy: [:atomic, :stream], return_errors?: true)
     |> case do
       %Ash.BulkResult{status: :success} -> :ok

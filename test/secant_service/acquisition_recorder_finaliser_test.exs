@@ -408,7 +408,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert chunks(cycle.id) == []
   end
 
-  test "chunks that arrive while the others are deleted are kept" do
+  test "chunks that arrive while the cycle is finished are stored by the next run" do
     node = node_with_incremental_controller() |> archived()
     cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
 
@@ -418,7 +418,55 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     end)
 
     assert :ok = Finaliser.finalise_cycle(cycle.id)
-    assert [%{role: "u", start: 3, count: 2}] = chunks(cycle.id)
+    assert %{state: :done, sample_count: 3} = cycle_by_id(cycle.id)
+    assert [%{role: "u"}, %{role: "u"}] = chunks(cycle.id)
+
+    accept_all()
+    assert :ok = Finaliser.finalise_cycle(cycle.id)
+    assert %{state: :done, sample_count: 5} = cycle_by_id(cycle.id)
+    assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0, 30.0, 40.0]
+    assert chunks(cycle.id) == []
+  end
+
+  test "chunks of another acquisition are kept" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
+    import Ecto.Query, only: [from: 2]
+    store_more(cycle.id, "u", 1, 1)
+    other = from(c in AcquisitionChannelChunk, where: c.cycle_id == ^cycle.id and c.start == 1)
+    SecantService.Repo.update_all(other, set: [acquisition: @t0 + 1])
+
+    assert :ok = Finaliser.finalise_cycle(cycle.id)
+    assert %{state: :done, channel_roles: ["t", "u"]} = cycle_by_id(cycle.id)
+    assert [%{role: "u"}, %{role: "u"}] = chunks(cycle.id)
+  end
+
+  # logs the chunks it keeps
+  @tag :capture_log
+  test "channels stored later are thinned like those a done cycle has" do
+    node = node_with_incremental_controller() |> archived()
+    points = Decode.thin_points()
+
+    cycle =
+      SecNodes.record_acquisition_cycle!(%{
+        id: Ecto.UUID.generate(),
+        sec_node_id: node.uuid,
+        controller: "queue",
+        started_at: dt(@t0),
+        ended_at: dt(@t0 + 5),
+        acquisition: @t0,
+        state: :pending
+      })
+
+    store_chunks(cycle.id, points)
+    store_more(cycle.id, "u", points + 1, 1)
+    assert :ok = Finaliser.finalise_cycle(cycle.id)
+
+    store_more(cycle.id, "u", points, 1)
+    assert :ok = Finaliser.finalise_cycle(cycle.id)
+    assert %{sample_count: count} = cycle_by_id(cycle.id)
+    assert count == points + 2
+    assert {:ok, [_ | _]} = AcquisitionData.aligned_rows(cycle.id, ["u"])
   end
 
   # logs the chunks it keeps

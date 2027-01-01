@@ -307,15 +307,30 @@ defmodule SecantService.AcquisitionData.Decode do
     sorted = in_order(chunks)
     shape = sorted |> List.first() |> shape()
 
-    Enum.reduce_while(sorted, 0, fn chunk, n ->
-      if chunk.start > n or shape(chunk) != shape,
-        do: {:halt, n},
-        else: {:cont, max(n, chunk.start + chunk.count)}
+    sorted |> Enum.take_while(&(shape(&1) == shape)) |> stored_end()
+  end
+
+  @doc """
+  The end of the samples from index 0 on that `chunks` hold without a gap,
+  whether or not they can be joined.
+  """
+  def stored_end(chunks) do
+    chunks
+    |> in_order()
+    |> Enum.reduce_while(0, fn chunk, n ->
+      if chunk.start > n, do: {:halt, n}, else: {:cont, max(n, chunk.start + chunk.count)}
     end)
   end
 
+  @doc "Whether `stored` has every sample of `chunks`."
+  def covers?(stored, chunks) do
+    shape = shape(stored)
+    count = List.last(stored.len)
+    Enum.all?(chunks, &(shape(&1) == shape and &1.start + &1.count <= count))
+  end
+
   defp shape(nil), do: nil
-  defp shape(chunk), do: {chunk.elementtype, Enum.drop(chunk.len, -1)}
+  defp shape(%{elementtype: type, len: len}), do: {type, Enum.drop(len, -1)}
 
   @doc """
   The thinned copy of one-dimensional data, as `{stride, binary}`: every

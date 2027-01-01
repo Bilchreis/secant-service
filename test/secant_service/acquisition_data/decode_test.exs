@@ -211,9 +211,19 @@ defmodule SecantService.AcquisitionData.DecodeTest do
       for other <- [chunk(2, [2, 3], [2]), %{chunk(2, [2]) | elementtype: ">f8"}] do
         assert Decode.join([chunk(0, [0, 1]), other]).len == [2]
         assert Decode.joined_end([chunk(0, [0, 1]), other]) == 2
+        assert Decode.stored_end([chunk(0, [0, 1]), other]) > 2
       end
 
       assert Decode.join([%{chunk(0, [0]) | elementtype: "<f3"}]) == nil
+    end
+
+    test "tells whether joined samples hold those of every chunk" do
+      chunks = [chunk(0, [0, 1, 2, 3]), chunk(2, [2, 3])]
+      joined = Decode.join(chunks)
+      assert Decode.covers?(joined, chunks)
+
+      for more <- [chunk(3, [3, 4]), chunk(5, [5]), chunk(2, [1, 2, 3, 4], [2])],
+          do: refute(Decode.covers?(joined, [more | chunks]))
     end
 
     test "joins samples that are arrays along the last dimension" do
