@@ -17,6 +17,7 @@ defmodule SecantService.NexusExport do
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
   alias SecantService.SecNodes.SecNode
+  alias SecantService.Util
 
   require Logger
 
@@ -51,15 +52,11 @@ defmodule SecantService.NexusExport do
   """
   @spec node_file(SecNode.t(), map()) :: {:ok, binary()} | {:error, :no_description | :failed}
   def node_file(%SecNode{} = node, time_range \\ %{}) do
-    case describe_json(node) do
+    case Util.describe_json(node) do
       nil -> {:error, :no_description}
       describe -> write(describe, series(node, time_range))
     end
   end
-
-  defp describe_json(%SecNode{describe_message_raw: raw}) when is_binary(raw), do: raw
-  defp describe_json(%SecNode{describe_message: %{} = message}), do: Jason.encode!(message)
-  defp describe_json(_node), do: nil
 
   defp series(node, time_range) do
     for module <- node.modules,

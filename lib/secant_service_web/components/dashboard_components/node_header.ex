@@ -113,10 +113,12 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
             <span class="font-semibold text-[#7a1192] dark:text-[#cf9be3]">NeXus</span>
           </a>
           <a
-            :if={@node.ophyd_class}
-            href={"data:text/x-python;base64,#{Base.encode64(@node.ophyd_class)}"}
-            download={Util.display_name(@node.equipment_id) <> "_" <> String.slice(to_string(@node.uuid), 0, 8) <> ".py"}
+            :if={@node.ophyd_class || @node.describe_message}
+            id="ophyd-class"
+            href={~p"/export/node/#{@node.uuid}/ophyd"}
+            download
             class="btn btn-sm sc-btn sc-adv"
+            title="Download an ophyd-async device class for this node as a Python file. Takes a moment."
           >
             <.icon name="hero-arrow-down-tray-micro" class="size-4" /> ophyd class
           </a>

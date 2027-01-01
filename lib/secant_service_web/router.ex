@@ -49,6 +49,7 @@ defmodule SecantServiceWeb.Router do
     live "/distributed/:path/history", NodeBrowserLive.System, :distributed
     get "/export/parameter/:id", ExportController, :parameter
     get "/export/node/:uuid", ExportController, :node
+    get "/export/node/:uuid/ophyd", ExportController, :ophyd
     auth_routes AuthController, SecantService.Accounts.User, path: "/auth"
     sign_out_route AuthController
   end

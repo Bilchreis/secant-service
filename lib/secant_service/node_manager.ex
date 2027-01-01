@@ -284,6 +284,11 @@ defmodule SecantService.NodeManager do
       end
 
       {:error, e}
+  catch
+    # a process that was asked is gone or did not answer in time
+    :exit, reason ->
+      Logger.error("NodeManager: sync failed: #{Exception.format(:exit, reason, __STACKTRACE__)}")
+      {:error, {:exit, reason}}
   end
 
   # Brings the services of one node in line with its current state. The node

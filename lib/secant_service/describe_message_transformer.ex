@@ -1,7 +1,5 @@
 defmodule SecantService.DescribeMessageTransformer do
-  alias SecantService.Python
   alias SecantService.Util
-  require Logger
 
   @moduledoc """
   Transforms SecantClient.NodeStatem state into database-ready format for Ash resources.
@@ -30,15 +28,6 @@ defmodule SecantService.DescribeMessageTransformer do
 
     describe_str = Jason.encode!(statem_state[:raw_description])
 
-    # takes a while in Python, so most tests go without
-    ophyd_class =
-      with true <- Application.get_env(:secant_service, :generate_ophyd_class, true),
-           {:ok, class_str} <- ophyd_class(describe_str) do
-        class_str
-      else
-        _ -> nil
-      end
-
     ret = %{
       uuid: statem_state[:uuid] || Ash.UUID.generate(),
       equipment_id: statem_state[:equipment_id] || properties[:equipment_id],
@@ -51,7 +40,6 @@ defmodule SecantService.DescribeMessageTransformer do
       timeout: properties[:timeout],
       describe_message: statem_state[:raw_description],
       describe_message_raw: describe_str,
-      ophyd_class: ophyd_class,
       custom_properties: extract_custom_properties(properties),
       modules: transform_modules(description[:modules] || %{})
     }
@@ -165,34 +153,5 @@ defmodule SecantService.DescribeMessageTransformer do
 
     accessible_data
     |> Map.drop(standard_keys)
-  end
-
-  defp ophyd_class(describe_str) do
-    {result, _globals} =
-      Python.eval_quietly(
-        """
-        import json
-        from secop_ophyd.GenNodeCode import GenNodeCode
-
-        descr_str = descr.decode('utf-8') if isinstance(descr, bytes) else descr
-        descr_dict = json.loads(descr_str)
-
-        GenCode = GenNodeCode()
-
-        GenCode.from_json_describe(json_data=descr_dict)
-
-        GenCode.generate_code()
-
-        """,
-        %{"descr" => describe_str}
-      )
-
-    class_str = Pythonx.decode(result)
-
-    {:ok, class_str}
-  rescue
-    e in Pythonx.Error ->
-      Logger.error("Python runtime error in ophyd_class gen: #{inspect(e)}")
-      {:error, "could not generate ophyd-async class"}
   end
 end

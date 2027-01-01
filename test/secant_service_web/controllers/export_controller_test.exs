@@ -1,6 +1,8 @@
 defmodule SecantServiceWeb.ExportControllerTest do
   use SecantServiceWeb.ConnCase, async: false
 
+  alias SecantService.SecNodes
+
   @start ~U[2026-01-01 12:00:00.000000Z]
 
   @status_datainfo %{
@@ -213,6 +215,39 @@ defmodule SecantServiceWeb.ExportControllerTest do
 
       assert get(build_conn(), "/export/node/#{node.uuid}", %{to: "99999999999999999999"}).status ==
                400
+    end
+  end
+
+  describe "GET /export/node/:uuid/ophyd" do
+    test "generates the class of a node, also of an archived session", %{conn: conn} do
+      node = create_node()
+      SecNodes.archive_sec_node!(node)
+
+      conn = get(conn, "/export/node/#{node.uuid}/ophyd")
+      assert response(conn, 200) =~ ~r/^class \w+\(.*Device.*\):/m
+      assert [content_type] = get_resp_header(conn, "content-type")
+      assert content_type =~ "text/x-python"
+      assert [disposition] = get_resp_header(conn, "content-disposition")
+      assert disposition =~ ~r/^attachment; filename="test-cryo_\w{8}\.py"$/
+    end
+
+    test "returns the class an earlier version has stored", %{conn: conn} do
+      node = generate(sec_node(ophyd_class: "class Stored: pass"))
+
+      assert conn |> get("/export/node/#{node.uuid}/ophyd") |> response(200) ==
+               "class Stored: pass"
+    end
+
+    # logs the error of the generator
+    @tag :capture_log
+    test "says so when there is nothing to generate it from, or it fails", %{conn: conn} do
+      assert get(conn, "/export/node/#{Ecto.UUID.generate()}/ophyd").status == 404
+
+      none = generate(sec_node(describe_message: nil, describe_message_raw: nil))
+      assert get(conn, "/export/node/#{none.uuid}/ophyd").status == 404
+
+      broken = generate(sec_node(describe_message_raw: "no JSON"))
+      assert get(conn, "/export/node/#{broken.uuid}/ophyd").status == 500
     end
   end
 

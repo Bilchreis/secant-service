@@ -331,8 +331,9 @@ downloaded at any time (even while a session is still active):
 - **Full-session NeXus (HDF5)**: `GET /export/node/:uuid` (also available via
   the **NeXus** button in the node header) — exports all modules and readings of
   a session as a `.nxs` file. Accepts the same optional `from`/`to` parameters.
-- **Ophyd class**: When `secop-ophyd` succeeds for a node, the node header
-  provides a direct `.py` download button.
+- **Ophyd class**: `GET /export/node/:uuid/ophyd` (also available via the
+  **ophyd class** button in the node header, with Advanced on) — generates the
+  ophyd-async device class of a node with `secop-ophyd`, as a `.py` file.
 
 ## Data retention & lifecycle
 

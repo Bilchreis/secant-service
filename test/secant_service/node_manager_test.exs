@@ -10,6 +10,7 @@ defmodule SecantService.NodeManagerTest do
 
   import SecantService.Generators
 
+  alias SecantService.AcquisitionRecorder.Finaliser
   alias SecantService.KnownNodes
   alias SecantService.SecNodes
 
@@ -756,6 +757,34 @@ defmodule SecantService.NodeManagerTest do
       FakeNodeStatem.release(node_id, :get_state)
       assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
       assert uuid == state.uuid
+      writer_idle(uuid)
+    end
+
+    test "a busy finaliser does not hold up the end of a session", %{node_id: node_id} do
+      %{uuid: uuid} = connect(node_id, @desc_a)
+      :sys.suspend(Finaliser)
+      on_exit(fn -> :sys.resume(Finaliser) end)
+
+      remove_node(node_id)
+      # less than it waited for the finaliser before
+      assert :ok = NodeManager.sync_nodes!(5_000)
+      assert %{state: :processed} = SecNodes.get_sec_node_state!(uuid)
+    end
+
+    # logs the failed sync
+    @tag :capture_log
+    test "a process that is not there fails a sync, not the NodeManager", %{node_id: node_id} do
+      manager = Process.whereis(NodeManager)
+      supervisor = Process.whereis(NodeSupervisor)
+      Process.unregister(NodeSupervisor)
+      raw = raw_description("eq", @desc_a)
+      state = connect_node(node_id, raw)
+      flush_node_manager()
+      Process.register(supervisor, NodeSupervisor)
+
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+      assert uuid == state.uuid
+      assert Process.whereis(NodeManager) == manager
       writer_idle(uuid)
     end
 

@@ -68,15 +68,12 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
   @doc """
   Scan Postgres for cycles of an ended/archived session that still have
-  unjoined chunks (or pending incremental state) and queue them. No-op when
-  the finaliser is not running.
+  unjoined chunks (or pending incremental state) and queue them. Returns at
+  once: a busy database must not hold up the caller. What a finaliser that is
+  not running misses, its next sweep finds.
   """
-  def sweep_session(sec_node_id, timeout \\ 15_000) when is_binary(sec_node_id) do
-    if Process.whereis(__MODULE__) do
-      GenServer.call(__MODULE__, {:sweep_session, sec_node_id}, timeout)
-    else
-      []
-    end
+  def sweep_session(sec_node_id) when is_binary(sec_node_id) do
+    GenServer.cast(__MODULE__, {:sweep_session, sec_node_id})
   end
 
   @doc "Whether no finalisation jobs are running, queued, or awaiting retry."
@@ -137,6 +134,11 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     {:noreply, state |> add_to_queue(cycle_id, opts) |> dispatch()}
   end
 
+  def handle_cast({:sweep_session, sec_node_id}, state) do
+    {_ids, state} = do_sweep(state, sec_node_id: sec_node_id)
+    {:noreply, dispatch(state)}
+  end
+
   @impl true
   def handle_call(:idle?, _from, state) do
     idle? =
@@ -147,11 +149,6 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
   def handle_call(:sweep, _from, state) do
     {ids, state} = do_sweep(state, [])
-    {:reply, ids, dispatch(state)}
-  end
-
-  def handle_call({:sweep_session, sec_node_id}, _from, state) do
-    {ids, state} = do_sweep(state, sec_node_id: sec_node_id)
     {:reply, ids, dispatch(state)}
   end
 

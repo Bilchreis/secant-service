@@ -72,10 +72,6 @@ config :secant_service,
   pulse_ask_again_after: 100,
   xy_plot_settled: 250
 
-# Generating the ophyd class runs Python for every connected node; the test of
-# the transformer turns it on
-config :secant_service, generate_ophyd_class: false
-
 # Tests drive the loader of runtime system definitions directly: no scanning
 config :secant_service, systems_poll_ms: false
 

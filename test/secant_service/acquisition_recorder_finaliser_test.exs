@@ -234,7 +234,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     store_chunks(cycle_a.id, 3)
     store_chunks(cycle_b.id, 3)
 
-    assert Finaliser.sweep_session(node_a.uuid) == [cycle_a.id]
+    assert Finaliser.sweep_session(node_a.uuid) == :ok
     eventually(fn -> Finaliser.idle?() end)
 
     assert %{state: :done, sample_count: 3} = cycle_by_id(cycle_a.id)
@@ -320,7 +320,8 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     long_ago(pending)
 
     assert Finaliser.sweep() == []
-    assert Finaliser.sweep_session(node.uuid) == []
+    assert Finaliser.sweep_session(node.uuid) == :ok
+    assert Finaliser.idle?()
     assert length(chunks(open.id)) == 2
 
     archived(node)
