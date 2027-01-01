@@ -42,6 +42,13 @@ defmodule SecantServiceWeb.ValueFreshnessTest do
       refute Map.has_key?(freshness.qualifiers, "t")
     end
 
+    test "falls back to received_at when t is no possible date" do
+      processed = %{data_report: [25.0, %{t: 1.0e308}], received_at: 1_700_000_095_000}
+
+      assert %{ts_ms: 1_700_000_095_000, source: :received_at} =
+               ValueFreshness.extract(processed)
+    end
+
     test "prefers error_report qualifiers when an error arrived after data_report" do
       processed = %{
         data_report: [25.0, %{t: 1_700_000_050.0}],

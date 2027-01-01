@@ -649,7 +649,8 @@ defmodule SecantService.AcquisitionRecorderTest do
       pid = start_recorder(ctx)
 
       status(ctx, pid, 100, 1.0e30)
-      status(ctx, pid, 300, 1.0e30)
+      # not even convertible to µs
+      status(ctx, pid, 300, 1.0e308)
 
       assert [%{state: :open, started_at: started}] = cycles(ctx, pid)
       assert DateTime.diff(DateTime.utc_now(), started) < 60

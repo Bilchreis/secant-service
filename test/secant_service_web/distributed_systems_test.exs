@@ -266,7 +266,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     contributed_by([ctx.a, ctx.b])
 
     # subscribed again: it hears of a node disconnecting
-    eventually(fn -> :sys.get_state(server).pubsub_ref != nil end)
+    eventually(fn -> :sys.get_state(server).subscribed? end)
     state = %{node_state(ctx.a, description(ctx.a, @current, @modules)) | state: :disconnected}
     broadcast("state_change", {:state_change, topic(ctx.a), state})
 

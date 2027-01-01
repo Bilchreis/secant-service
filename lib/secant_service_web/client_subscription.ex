@@ -3,14 +3,16 @@ defmodule SecantServiceWeb.ClientSubscription do
   The subscription of a long-running process to the SECoP client's PubSub,
   which restarts with the node runtime and forgets its subscribers.
 
-  `subscribe/2` monitors the PubSub and returns the monitor, or nil when it
-  is not running. The process is then sent `:subscribe_client_pubsub` a
-  little later, on which it calls `subscribe/2` again. On the monitor's
-  `:DOWN` it calls `retry/1`, for the same message.
+  `subscribe/2` tells whether it succeeded. If not, the process is sent
+  `:subscribe_client_pubsub` a little later, on which it calls `subscribe/2`
+  again.
 
-  A subscription links the process to the PubSub, so it must trap exits, and
-  once subscribed again it has missed whatever was sent in between: it should
-  read again what it follows.
+  A subscription links the process to the part of the PubSub that holds it.
+  That part can also die alone, while the PubSub stays. So the process must
+  trap exits, and on an `:EXIT` ask `lost?/1`, whoever it came from. If the
+  subscription is lost, it calls `retry/1`, for the same message. Once
+  subscribed again it has missed whatever was sent in between: it should read
+  again what it follows.
   """
 
   @pubsub :secant_client_pubsub
@@ -20,26 +22,27 @@ defmodule SecantServiceWeb.ClientSubscription do
   Subscribes the calling process to `topic`. Options: `:pubsub` and
   `:retry_ms`.
   """
-  @spec subscribe(String.t(), keyword()) :: reference() | nil
+  @spec subscribe(String.t(), keyword()) :: boolean()
   def subscribe(topic, opts \\ []) do
-    pubsub = Keyword.get(opts, :pubsub, @pubsub)
+    subscribed? = safe_subscribe(Keyword.get(opts, :pubsub, @pubsub), topic)
+    if not subscribed?, do: retry(opts)
+    subscribed?
+  end
 
-    with pid when is_pid(pid) <- Process.whereis(pubsub),
-         ref = Process.monitor(pid),
-         {:subscribed, _ref} <- {safe_subscribe(pubsub, topic), ref} do
-      ref
-    else
-      {:error, ref} ->
-        Process.demonitor(ref, [:flush])
-        retry(opts)
-
-      nil ->
-        retry(opts)
-    end
+  @doc """
+  Whether the calling process has no subscription to `pubsub` (any PubSub)
+  left. All of them are lost together.
+  """
+  @spec lost?(atom()) :: boolean()
+  def lost?(pubsub \\ @pubsub) do
+    Registry.keys(pubsub, self()) == []
+  rescue
+    # it is not there
+    ArgumentError -> true
   end
 
   @doc "Has `:subscribe_client_pubsub` sent to the calling process a little later."
-  @spec retry(keyword()) :: nil
+  @spec retry(keyword()) :: :ok
   def retry(opts \\ []) do
     Process.send_after(
       self(),
@@ -47,18 +50,15 @@ defmodule SecantServiceWeb.ClientSubscription do
       Keyword.get(opts, :retry_ms, @retry_ms)
     )
 
-    nil
+    :ok
   end
 
-  # the PubSub can go between finding it and subscribing
+  # false when the PubSub is not there, or goes meanwhile
   defp safe_subscribe(pubsub, topic) do
-    case Phoenix.PubSub.subscribe(pubsub, topic) do
-      :ok -> :subscribed
-      _ -> :error
-    end
+    Phoenix.PubSub.subscribe(pubsub, topic) == :ok
   rescue
-    ArgumentError -> :error
+    ArgumentError -> false
   catch
-    :exit, _reason -> :error
+    :exit, _reason -> false
   end
 end

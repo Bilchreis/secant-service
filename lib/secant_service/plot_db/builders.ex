@@ -5,6 +5,7 @@ defmodule SecantService.PlotDB.Builders do
   """
 
   import Ecto.Query
+  import SecantService.Util, only: [is_node_time: 1]
 
   alias SecantService.NodeValues
   alias SecantService.PlotDB.History
@@ -229,7 +230,7 @@ defmodule SecantService.PlotDB.Builders do
            parameter.module.name,
            parameter.name
          ) do
-      {:ok, %{data_report: [value, %{t: ts}]}} when is_number(ts) ->
+      {:ok, %{data_report: [value, %{t: ts}]}} when is_node_time(ts) ->
         {[SecantService.ValuePath.stringify(value)], [round(ts * 1000)]}
 
       _ ->

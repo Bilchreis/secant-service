@@ -56,6 +56,41 @@ defmodule SecantService.NodeDBWriterTest do
            ]
   end
 
+  # above about 1e302 s not even the conversion to µs works
+  @tag :capture_log
+  test "a value with an impossible timestamp is stored as of now, and stops nothing",
+       %{node_id: node_id, uuid: uuid, temp: temp} do
+    before = writer(uuid)
+    assert [{1_700_000_000, 1.0}] = flush_and_read(uuid, temp, 1)
+    send_value_update(node_id, "temp", "value", [5.0, %{t: 1.0e308}])
+    send_value_update(node_id, "temp", "value", [6.0, %{t: 1_700_000_100.0}])
+
+    stored = flush_and_read(uuid, temp, 3)
+    assert [{1_700_000_000, 1.0}, {1_700_000_100, 6.0}, {now, 5.0}] = stored
+    assert abs(now - System.os_time(:second)) < 60
+    assert writer(uuid) == before
+  end
+
+  @tag :capture_log
+  test "services start while a value with an impossible timestamp is the current one" do
+    Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
+    node_id = unique_node_id()
+    raw = raw_description("eq-#{elem(node_id, 1)}", @desc)
+    table = seed_node_table(node_id, raw)
+    :ets.insert(table, {{:data_report, :temp, :value}, [5.0, %{t: 1.0e308}]})
+    state = node_state(node_id, raw)
+    start_supervised!({FakeNodeStatem, {node_id, state, []}})
+    broadcast("new_node", {:new_node, topic(node_id), state})
+    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+
+    before = writer(state.uuid)
+    temp = Enum.find(SecNodes.parameters_of_node!(state.uuid), &(&1.name == "value"))
+    assert [{_now, 5.0}] = flush_and_read(state.uuid, temp, 1)
+    send_value_update(node_id, "temp", "value", [6.0, %{t: 1_700_000_100.0}])
+    assert [{1_700_000_100, 6.0}, {_now, 5.0}] = flush_and_read(state.uuid, temp, 2)
+    assert writer(state.uuid) == before
+  end
+
   test "a writer restart does not store a steady value's older reading again",
        %{node_id: node_id, uuid: uuid, temp: temp} do
     # NodeValues ignores unchanged values, so it keeps 5.0@100 while the

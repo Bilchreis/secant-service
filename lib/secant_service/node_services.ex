@@ -96,7 +96,8 @@ defmodule SecantService.NodeServices do
   - NodeValues: Buffering and caching of incoming node values
   - DBWriter: Process responsible for writing node values to the database
   - PlotCache: collects live values and sends them to the dashboard plots in
-    one batch every few seconds
+    one batch every few seconds. Under a `BackoffSupervisor`, so a crash of it
+    never restarts the processes below, which record
   - RecordingTracker: records when the node was being recorded (recording
     spans), so the plots can break their lines where it wasn't. After the
     PlotCache, so its final close still reaches it.
@@ -124,7 +125,10 @@ defmodule SecantService.NodeServices do
       {SecantService.NodeValues, node_db},
 
       # Batches live values for the dashboard plots
-      {SecantService.PlotCache, node_db},
+      {SecantService.BackoffSupervisor,
+       child: {SecantService.PlotCache, node_db},
+       label: "The plot cache of #{node_db.uuid}",
+       min_pause: Application.get_env(:secant_service, :node_retry_interval, 2_000)},
 
       # DB Writer process for this specific node
       {SecantService.NodeDBWriter, node_db},

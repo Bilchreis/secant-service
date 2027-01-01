@@ -362,6 +362,20 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#inspector")
   end
 
+  @tag :capture_log
+  test "shows a value with an impossible timestamp, with its plot open",
+       %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    view = open_dashboard(conn, path <> "&module=temp")
+    send_value_update(node_id, "temp", "value", [41.5, %{t: 1.0e308}])
+    SecantService.PlotCache.flush(node_id)
+    assert eventually(fn -> render(view) =~ "41.5" end)
+
+    # opened with it as the current value, and nothing stored to plot yet
+    view = open_dashboard(conn, path <> "&module=temp")
+    assert render(view) =~ "41.5"
+  end
+
   test "a burst of value updates ends on the latest value",
        %{conn: conn, node_id: node_id, path: path} do
     connect_and_wait(node_id, @desc_a)

@@ -24,6 +24,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   come again in the next batches, and a reading is never drawn twice.
   """
 
+  import SecantService.Util, only: [is_node_time: 1]
+
   alias SecantService.PlotDB.XY.Quantity
   alias SecantServiceWeb.ValueFormat
 
@@ -366,7 +368,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
     reports
     |> Enum.flat_map(fn
       [raw, %{t_us: t}] when is_integer(t) -> value_at(quantity, raw, t)
-      [raw, %{t: t}] when is_number(t) -> value_at(quantity, raw, trunc(t * 1_000_000))
+      [raw, %{t: t}] when is_node_time(t) -> value_at(quantity, raw, trunc(t * 1_000_000))
       _ -> []
     end)
     |> Enum.sort_by(&elem(&1, 0))

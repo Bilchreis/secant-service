@@ -8,6 +8,8 @@ defmodule SecantServiceWeb.ValueFreshness do
   so unit and LiveView tests can assert exact boundary behaviour.
   """
 
+  import SecantService.Util, only: [is_node_time: 1]
+
   alias SecantServiceWeb.ValueFormat
 
   @default_threshold_ms 60_000
@@ -67,7 +69,7 @@ defmodule SecantServiceWeb.ValueFreshness do
 
   defp resolve_timestamp(qualifiers, received_at) do
     case qualifier_get(qualifiers, :t, "t") do
-      t when is_number(t) ->
+      t when is_node_time(t) ->
         {round(t * 1_000), :t}
 
       _ ->

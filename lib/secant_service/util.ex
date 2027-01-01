@@ -1,8 +1,20 @@
 defmodule SecantService.Util do
   @moduledoc """
-  Small formatting helpers: display names, short value renderings, byte
-  sizes, http(s) links and describe messages.
+  Small helpers for what a node sends: display names, short value renderings,
+  byte sizes, http(s) links, describe messages, and which timestamps are usable.
   """
+
+  # the years 0 to 9999, which `DateTime` and the database both have. Up to a
+  # whole second, so that no rounding of a smaller unit reaches the year 10000
+  @min_time -62_167_219_200
+  @max_time 253_402_300_799
+
+  @doc """
+  Whether the timestamp of a report (its `t`, in Unix seconds) is a possible
+  date. A node can send any number: to convert one outside of these limits
+  fails, and above about 1e302 already the multiplication does.
+  """
+  defguard is_node_time(t) when is_number(t) and t >= @min_time and t <= @max_time
 
   @doc """
   Human-readable name from a SECoP identifier: underscores become spaces and
