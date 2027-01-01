@@ -35,6 +35,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   """
   use Oban.Worker, queue: :acquisition_finaliser, max_attempts: 1
 
+  import Ash.Expr, only: [expr: 1]
   require Logger
 
   alias SecantService.Acquisition
@@ -277,11 +278,15 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
   # Its recorder may have been started again during a long join. If it works on
   # the cycle, or has written its row since, what was joined is not the last
-  # word: a later sweep starts over.
-  defp finish(%{updated_at: updated_at} = cycle, summary) do
+  # word: the row stays as it is, and a later sweep starts over.
+  defp finish(cycle, summary) do
+    unchanged = expr(state != :done and updated_at == ^cycle.updated_at)
+
     with true <- turn_now?(cycle),
-         {:ok, %{updated_at: ^updated_at}} <- read_cycle(cycle.id),
-         {:ok, _} <- SecNodes.record_acquisition_cycle(done_row(cycle, summary)) do
+         {:ok, %{state: :done}} <-
+           SecNodes.record_acquisition_cycle(done_row(cycle, summary),
+             upsert_condition: unchanged
+           ) do
       :ok
     else
       {:error, _} = error -> error

@@ -620,6 +620,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
            ] = cycles(ctx, pid)
 
     assert old.id == left.id
+    assert old.ended_at == old.started_at
   end
 
   @tag :capture_log
