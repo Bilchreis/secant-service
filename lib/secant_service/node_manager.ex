@@ -714,9 +714,10 @@ defmodule SecantService.NodeManager do
     Phoenix.PubSub.broadcast(SecantService.PubSub, SecantService.Topics.node_services(), message)
   end
 
-  # Like SecantClient.NodeSupervisor.get_active_nodes/0, but one slow or dying node
-  # state machine can neither block nor crash the sync of all others.
-  # Returns the states by node_id and the set of node_ids that did not answer.
+  # The states by node_id and the set of node_ids that did not answer, e.g. in a
+  # handshake. One slow or dying state machine can neither block nor crash the
+  # sync of all others. Unlike SecantClient.NodeSupervisor.get_active_nodes/0, it
+  # asks them: what they answer comes after all they have received before.
   defp fetch_node_states do
     timeout = get_state_timeout()
 

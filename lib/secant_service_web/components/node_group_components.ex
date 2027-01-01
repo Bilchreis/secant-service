@@ -177,6 +177,7 @@ defmodule SecantServiceWeb.NodeGroupComponents do
   defp status(%{online?: true}), do: "connected"
   # its connection is open, so when it was lost before says nothing
   defp status(%{state: :could_not_initialize}), do: "not answering"
+  defp status(%{state: :connected}), do: "connecting"
   defp status(%{disconnected_at: %DateTime{}}), do: :disconnected
   defp status(%{state: :disconnected}), do: "never connected"
   defp status(%{state: state}) when state != nil, do: "connecting"

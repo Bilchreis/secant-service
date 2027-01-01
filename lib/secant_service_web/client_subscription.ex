@@ -19,12 +19,13 @@ defmodule SecantServiceWeb.ClientSubscription do
   @retry_ms 100
 
   @doc """
-  Subscribes the calling process to `topic`. Options: `:pubsub` and
+  Subscribes the calling process to `topics`. Options: `:pubsub` and
   `:retry_ms`.
   """
-  @spec subscribe(String.t(), keyword()) :: boolean()
-  def subscribe(topic, opts \\ []) do
-    subscribed? = safe_subscribe(Keyword.get(opts, :pubsub, @pubsub), topic)
+  @spec subscribe([String.t()], keyword()) :: boolean()
+  def subscribe(topics, opts \\ []) do
+    pubsub = Keyword.get(opts, :pubsub, @pubsub)
+    subscribed? = Enum.all?(topics, &safe_subscribe(pubsub, &1))
     if not subscribed?, do: retry(opts)
     subscribed?
   end

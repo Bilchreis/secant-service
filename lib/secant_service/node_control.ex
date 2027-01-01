@@ -788,8 +788,8 @@ defmodule SecantService.NodeControl do
   The client state of the node `node_id`, read from its own state machine
   only, with a bounded wait (as `SecantService.NodeManager` reads it):
   `{:ok, state}` or `:error` when it is not running or does not answer in
-  `timeout` ms. Never `SecantClient.NodeSupervisor.get_active_nodes/0`, which
-  calls every node and can hang on one stuck in its handshake.
+  `timeout` ms. For a decision about the node; what a page shows comes from
+  `SecantService.ClientNode.last_state/1`.
   """
   def client_state(node_id, timeout \\ 2_000) do
     case Registry.lookup(SecantClient.Registry.NodeStatem, node_id) do

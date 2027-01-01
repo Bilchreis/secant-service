@@ -15,7 +15,6 @@ defmodule SecantServiceWeb.PulseLive do
   alias SecantService.Topics
 
   @refresh_after_ms Application.compile_env(:secant_service, :pulse_refresh_after, 300)
-  @ask_again_after_ms Application.compile_env(:secant_service, :pulse_ask_again_after, 1_000)
   @listed 4
 
   @impl true
@@ -27,27 +26,13 @@ defmodule SecantServiceWeb.PulseLive do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
     end
 
-    # nodes that do not answer hold up nothing but this
-    {:ok, assign(socket, pulse: nil, known: %{}, refresh: connected?(socket) && refresh_in(0)),
-     layout: false}
+    {:ok, assign(socket, pulse: nil, refresh: connected?(socket) && refresh_in(0)), layout: false}
   end
 
   @impl true
   def handle_info(:refresh, socket) do
-    {states, silent} = Model.node_states()
-    states = Map.new(states, fn {node_id, state} -> {node_id, recorded(state)} end)
-    known = Map.merge(socket.assigns.known, states)
-
-    # a node that does not answer is there, but nothing says that it is fine
-    waiting =
-      Map.new(silent, &{&1, Map.put(known[&1] || Model.silent_node(&1), :state, :connecting)})
-
-    states = Map.merge(states, waiting)
-
-    # nothing announces that it answers again
-    refresh = if silent != [], do: refresh_in(@ask_again_after_ms)
-
-    {:noreply, assign(socket, pulse: pulse(Map.values(states)), known: states, refresh: refresh)}
+    states = Enum.map(Model.node_states(), fn {_node_id, state} -> recorded(state) end)
+    {:noreply, assign(socket, pulse: pulse(states), refresh: nil)}
   end
 
   # any other message says that something changed

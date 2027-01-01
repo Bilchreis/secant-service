@@ -156,18 +156,13 @@ defmodule SecantServiceWeb.SystemView.History.Session do
   @impl true
   def follow(_source), do: Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
 
-  # Whether a client of the session's node is connected and initialised now;
-  # one busy in its handshake counts as not connected rather than holding up
-  # the page.
+  # Whether a client of the session's node is connected and initialised now
   @impl true
   def live(%{node_id: nil}), do: nil
 
   def live(%{node_id: node_id} = source) do
-    if match?(
-         {:ok, %{state: :initialized}},
-         SecantService.NodeControl.client_state(node_id, 200)
-       ),
-       do: live_path(source)
+    if match?({:ok, %{state: :initialized}}, SecantService.ClientNode.last_state(node_id)),
+      do: live_path(source)
   end
 
   @impl true

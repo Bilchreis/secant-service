@@ -26,7 +26,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   """
   use GenServer
 
-  alias SecantService.NodeControl
+  alias SecantService.ClientNode
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
   alias SecantService.Topics
@@ -37,7 +37,6 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
   @table __MODULE__
   @read_timeout_ms 1_000
-  @client_state_timeout_ms 500
   @fetch_call_timeout_ms 1_500
   @client_pubsub_retry_ms 100
   @read_retry_ms 1_000
@@ -144,7 +143,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     case NodeValues.get_node_db(node_id) do
       {:ok, node} ->
         client_state =
-          case NodeControl.client_state(node_id, @client_state_timeout_ms) do
+          case ClientNode.last_state(node_id) do
             {:ok, state} -> state
             :error -> nil
           end
@@ -310,7 +309,9 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     {:noreply, state}
   end
 
-  def handle_info({:state_change, pubsub_topic, client_state}, state) do
+  # a client process that was started again announces the node as new
+  def handle_info({event, pubsub_topic, %{} = client_state}, state)
+      when event in [:state_change, :new_node] do
     case Topics.parse_node_address(pubsub_topic) do
       {:ok, node_id} ->
         {:noreply, apply_state_change(state, node_id, client_state)}
@@ -396,7 +397,9 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   ## Internals
 
   defp subscribe_client_pubsub(state) do
-    subscribed? = ClientSubscription.subscribe("state_change", client_pubsub_opts(state))
+    subscribed? =
+      ClientSubscription.subscribe(["state_change", "new_node"], client_pubsub_opts(state))
+
     %{state | subscribed?: subscribed?}
   end
 

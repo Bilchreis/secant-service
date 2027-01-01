@@ -79,10 +79,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
     end
 
-    {active_nodes, silent} = Model.node_states()
-    active_nodes = Enum.reduce(silent, active_nodes, &Map.put(&2, &1, Model.silent_node(&1)))
-    model = %Model{active_nodes: active_nodes}
-    if connected?(socket), do: ask_silent_later(silent)
+    model = Model.get_initial_model()
 
     if model.active_nodes == %{} do
       Logger.debug("No active nodes detected")
@@ -96,8 +93,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> Model.to_socket(model)
       |> sync_acquisition_subscription()
       |> assign_systems()
-      # nodes in a handshake, which have not said what they are
-      |> assign(:silent, silent)
       |> assign(:show_connect_modal, false)
       |> assign(:hidden_groups, MapSet.new())
       |> assign(:close_request, nil)
@@ -118,12 +113,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     {:ok, socket}
   end
-
-  # A handshake that fails as the one before is not announced
-  @ask_silent_after_ms Application.compile_env(:secant_service, :pulse_ask_again_after, 1_000)
-
-  defp ask_silent_later([]), do: :ok
-  defp ask_silent_later(_ids), do: Process.send_after(self(), :ask_silent, @ask_silent_after_ms)
 
   # Subscribe before reading the generation, so a load in between is not missed.
   defp follow_system_definitions(socket) do
@@ -461,10 +450,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   # The client no longer has the node, whoever closed it.
   def handle_info({:node_closed, node_id}, socket), do: {:noreply, drop_node(socket, node_id)}
 
-  # it holds up nothing: a silent node takes a moment to be given up on
-  def handle_info(:ask_silent, socket),
-    do: {:noreply, start_async(socket, :ask_silent, &Model.node_states/0)}
-
   def handle_info(:leave_closed, socket), do: {:noreply, leave_closed(socket)}
 
   # What became of the nodes this page asked to close
@@ -723,25 +708,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   @impl true
-  def handle_async(:ask_silent, {:ok, {states, still_silent}}, socket) do
-    # what was announced meanwhile is newer
-    active_nodes =
-      Map.new(socket.assigns.active_nodes, fn {id, node} ->
-        {id, if(node == Model.silent_node(id), do: Map.get(states, id, node), else: node)}
-      end)
-
-    silent = Enum.filter(socket.assigns.silent, &(&1 in still_silent))
-    ask_silent_later(silent)
-    socket = assign(socket, active_nodes: active_nodes, silent: silent)
-
-    # one that could not be connected at all is gone without a word
-    gone = for {id, node} <- active_nodes, id not in silent, node == Model.silent_node(id), do: id
-    {:noreply, Enum.reduce(gone, socket, &drop_node(&2, &1))}
-  end
-
-  def handle_async(:ask_silent, {:exit, _reason}, socket), do: {:noreply, socket}
-
-  @impl true
   def handle_event("toggle-conn-state", _unsigned_params, socket) do
     with %{node_id: node_id} <- socket.assigns.current_node,
          %{node_id: node_id, active: active} <- socket.assigns.active_nodes[node_id] do
@@ -934,7 +900,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   defp drop_node(socket, node_id) do
-    socket = update(socket, :silent, &List.delete(&1, node_id))
     {closed, active_nodes} = Map.pop(socket.assigns.active_nodes, node_id)
     socket = socket |> assign(:active_nodes, active_nodes) |> drop_close_request([node_id])
 

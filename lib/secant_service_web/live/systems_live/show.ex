@@ -82,6 +82,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   require Logger
 
   alias SecantClient.NodeStatem
+  alias SecantService.ClientNode
   alias SecantService.NodeControl
   alias SecantService.NodeValues
   alias SecantService.Topics
@@ -231,7 +232,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             |> assign(:status, :no_view)
             |> assign(:lacking, Systems.lacking(node, socket.assigns.local_name))
             |> assign_assembled_path()
-            |> assign_own_nav(node, views, connection(node_id, node.uuid, 500))
+            |> assign_own_nav(node, views, connection(node_id, node.uuid))
 
           match ->
             connection = connection(node_id, node.uuid)
@@ -262,7 +263,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
       {:error, _} ->
         status =
-          if NodeControl.client_state(node_id, 500) == :error, do: :unknown_node, else: :starting
+          if ClientNode.last_state(node_id) == :error, do: :unknown_node, else: :starting
 
         assign(socket, :status, status)
     end
@@ -580,7 +581,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     if own_parts(socket) == socket.assigns.nav_parts do
       socket
     else
-      connection = connection(socket.assigns.node_id, node.uuid, 500)
+      connection = connection(socket.assigns.node_id, node.uuid)
       assign_own_nav(socket, node, Systems.views(node), connection)
     end
   end
@@ -615,8 +616,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     assign(socket, :acq_cycles_uuid, next_uuid)
   end
 
-  defp connection(node_id, uuid, timeout \\ 2_000) do
-    case NodeControl.client_state(node_id, timeout) do
+  defp connection(node_id, uuid) do
+    case ClientNode.last_state(node_id) do
       {:ok, client_state} -> SystemNav.connection(client_state, uuid)
       :error -> SystemNav.connection(nil, uuid)
     end

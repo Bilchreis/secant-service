@@ -3,9 +3,9 @@ defmodule SecantService.FakeNodeStatem do
   Stands in for a `SecantClient.NodeStatem` in tests.
 
   It registers under the node_id in `SecantClient.Registry.NodeStatem`, exactly like
-  the real state machine, and answers `:get_state`. That is all the service
-  side uses (`SecantClient.NodeSupervisor.get_active_nodes/0`, NodeManager), so tests
-  control what the client "knows" about a node without any TCP connection.
+  the real state machine, answers `:get_state`, and stores its state for
+  `SecantClient.NodeStatem.fetch_state/1`. That is all the service side uses, so
+  tests control what the client "knows" about a node without any TCP connection.
 
   It also answers the requests `SecantClient.NodeStatem.read/3`, `change/4`
   and `execute_command/4` send. Each request is recorded (`requests/1`) and,
@@ -29,6 +29,16 @@ defmodule SecantService.FakeNodeStatem do
   end
 
   def put_state(node_id, state), do: GenServer.call(via(node_id), {:put_state, state})
+
+  @doc """
+  The node was connected again, and does not answer yet: the state machine waits
+  for it, and answers nobody until `release(node_id, :get_state)`.
+  """
+  def handshake(node_id) do
+    {:ok, state} = GenServer.call(via(node_id), :get_state)
+    put_state(node_id, %{state | state: :connected})
+    hold(node_id, :get_state)
+  end
 
   @doc "Make `:get_state` block for `ms`, like a state machine stuck in a handshake."
   def set_delay(node_id, ms), do: GenServer.call(via(node_id), {:set_delay, ms})
@@ -56,9 +66,11 @@ defmodule SecantService.FakeNodeStatem do
   def init({node_id, state, opts}) do
     # so `SecantClient.NodeServices.stop/1` stops this process
     Registry.register(SecantClient.Registry.NodeServices, node_id, nil)
+    publish(node_id, state)
 
     {:ok,
      %{
+       node_id: node_id,
        node_state: state,
        delay: Keyword.get(opts, :delay, 0),
        notify: Keyword.get(opts, :notify),
@@ -75,7 +87,11 @@ defmodule SecantService.FakeNodeStatem do
     reply_or_hold(s, :get_state, :get_state, from)
   end
 
-  def handle_call({:put_state, state}, _from, s), do: {:reply, :ok, %{s | node_state: state}}
+  def handle_call({:put_state, state}, _from, s) do
+    publish(s.node_id, state)
+    {:reply, :ok, %{s | node_state: state}}
+  end
+
   def handle_call({:set_delay, ms}, _from, s), do: {:reply, :ok, %{s | delay: ms}}
   def handle_call(:requests, _from, s), do: {:reply, Enum.reverse(s.requests), s}
 
@@ -99,6 +115,13 @@ defmodule SecantService.FakeNodeStatem do
     kind = elem(request, 0)
     if s.notify, do: send(s.notify, {:fake_request, s.node_state.node_id, request})
     reply_or_hold(%{s | requests: [request | s.requests]}, kind, request, from)
+  end
+
+  # as `SecantClient.NodeStatem` does with each change
+  defp publish(node_id, state) do
+    {:ok, _table} = SecantClient.NodeTable.start(node_id)
+    published = {self(), Map.put_new(state, :node_id, node_id)}
+    SecantClient.NodeTable.insert(node_id, :statem_state, published)
   end
 
   defp reply_or_hold(s, kind, request, from) do

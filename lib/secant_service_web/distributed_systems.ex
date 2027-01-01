@@ -41,9 +41,9 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   require Logger
 
+  alias SecantService.ClientNode
   alias SecantService.Acquisition
   alias SecantService.DistributedSystems, as: Records
-  alias SecantService.NodeControl
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
   alias SecantService.Systems.Distributed
@@ -54,7 +54,6 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   @table __MODULE__
   @address "distributed"
-  @client_state_timeout_ms Application.compile_env(:secant_service, :client_state_timeout, 500)
   @db_retry_ms 5_000
   # for what is being stored when the service stops
   @db_stop_ms 2_000
@@ -367,7 +366,9 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   def handle_info({:system_definitions, _generation}, state), do: {:noreply, publish(state)}
 
-  def handle_info({:state_change, address, client_state}, state) do
+  # a client process that was started again announces the node as new
+  def handle_info({event, address, %{} = client_state}, state)
+      when event in [:state_change, :new_node] do
     case Topics.parse_node_address(address) do
       {:ok, node_id} ->
         {:noreply, state |> hear(node_id, client_state) |> put_connected(node_id, client_state)}
@@ -422,7 +423,7 @@ defmodule SecantServiceWeb.DistributedSystems do
   def handle_info(_message, state), do: {:noreply, state}
 
   defp subscribe(state),
-    do: %{state | subscribed?: ClientSubscription.subscribe("state_change")}
+    do: %{state | subscribed?: ClientSubscription.subscribe(["state_change", "new_node"])}
 
   ## Reading descriptions, each in its own task: a slow node delays no other
 
@@ -491,7 +492,7 @@ defmodule SecantServiceWeb.DistributedSystems do
   end
 
   defp client_state(node_id) do
-    case NodeControl.client_state(node_id, @client_state_timeout_ms) do
+    case ClientNode.last_state(node_id) do
       {:ok, state} -> Map.take(state, [:state, :uuid])
       :error -> nil
     end
@@ -519,8 +520,6 @@ defmodule SecantServiceWeb.DistributedSystems do
         # a change of this session heard since the read began is newer; a new
         # description gives a new session without a change of state
         client_state = if match?(%{uuid: ^uuid}, heard), do: heard, else: client_state
-        # its client was busy, and may be connected without another change of state
-        if client_state == nil, do: read_later(state, node_id)
         state = put_in(state.sources[uuid], sources)
         state |> put_node(node_id, node, initialized?(client_state, uuid)) |> publish()
 

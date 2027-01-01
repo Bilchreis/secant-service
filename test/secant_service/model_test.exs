@@ -40,19 +40,12 @@ defmodule SecantService.ModelTest do
     assert %{disconnected_at: @noon} = Model.get_initial_model().active_nodes[state.node_id]
   end
 
-  test "asks the nodes together, however many are slow to answer" do
-    slow =
-      for _ <- 1..min(System.schedulers_online() * 5, 100) do
-        state = never_connected()
-        FakeNodeStatem.set_delay(state.node_id, 100)
-        state.node_id
-      end
+  test "a node in a handshake is there with what it was before" do
+    %{node_id: node_id, uuid: uuid} = connect()
+    FakeNodeStatem.handshake(node_id)
 
-    {time, model} = :timer.tc(&Model.get_initial_model/0, :millisecond)
-
-    assert Enum.all?(slow, &is_map_key(model.active_nodes, &1))
-    # in turns of one per scheduler this takes 500 ms
-    assert time < 400
+    assert %{state: :connected, uuid: ^uuid, equipment_id: "eq"} =
+             Model.get_initial_model().active_nodes[node_id]
   end
 
   test "opens on the online node among stale ones" do

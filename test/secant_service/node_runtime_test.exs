@@ -41,11 +41,12 @@ defmodule SecantService.NodeRuntimeTest do
     :exit, _ -> []
   end
 
-  # once each is subscribed to the client's PubSub, exactly once
+  # once each is subscribed to the client's PubSub, exactly once to each topic
   defp web_helpers do
     helpers = Enum.map([SystemNav.Cache, DistributedSystems], &pid/1)
-    topics = fn helper -> Registry.keys(:secant_client_pubsub, helper) end
-    eventually(fn -> Enum.all?(helpers, &(topics.(&1) == ["state_change"])) end, 10_000)
+    topics = fn helper -> Enum.sort(Registry.keys(:secant_client_pubsub, helper)) end
+    both = ["new_node", "state_change"]
+    eventually(fn -> Enum.all?(helpers, &(topics.(&1) == both)) end, 10_000)
     helpers
   end
 

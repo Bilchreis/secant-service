@@ -37,8 +37,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
   on_mount SecantServiceWeb.SystemsLive.Forget
 
+  alias SecantService.ClientNode
   alias SecantService.Model
-  alias SecantService.NodeControl
   alias SecantService.NodeGroups
   alias SecantService.NodeValues
   alias SecantService.Topics
@@ -77,8 +77,6 @@ defmodule SecantServiceWeb.SystemsLive.Index do
      |> assign_rows()}
   end
 
-  @client_state_timeout_ms 500
-
   @impl true
   def handle_info({:node_services_ready, node_id, _uuid}, socket) do
     %{nodes: nodes, states: states} = socket.assigns
@@ -91,7 +89,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
     # a new node is announced without a state_change
     states =
-      case NodeControl.client_state(node_id, @client_state_timeout_ms) do
+      case ClientNode.last_state(node_id) do
         {:ok, state} -> Map.put(states, node_id, Model.node_summary(state))
         :error -> states
       end
