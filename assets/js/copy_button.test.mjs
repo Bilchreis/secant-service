@@ -101,3 +101,20 @@ test("also when it goes before the browser has answered", async (t) => {
   await new Promise(setImmediate);
   assert.deepEqual(button.shown(), HINT);
 });
+
+test("a late answer to an earlier press does not replace that of the last one", async (t) => {
+  const answers = [];
+  const button = mount(t, {
+    writeText: () => new Promise((resolve, reject) => answers.push({ resolve, reject })),
+  });
+  await button.click();
+  await button.click();
+  answers[1].resolve();
+  await new Promise(setImmediate);
+  button.tick(1000);
+  answers[0].reject(new Error("denied"));
+  await new Promise(setImmediate);
+  assert.deepEqual(button.shown(), COPIED);
+  button.tick(1000);
+  assert.deepEqual(button.shown(), HINT);
+});

@@ -15,11 +15,12 @@ export const CopyToClipboard = {
   },
 
   destroyed() {
-    this.gone = true;
+    this.press = null;
     clearTimeout(this.timer);
   },
 
   async copy() {
+    const press = (this.press = {});
     let outcome = OUTCOME.copied;
     try {
       // a page opened over plain http has no clipboard at all
@@ -28,7 +29,8 @@ export const CopyToClipboard = {
       console.error("Failed to copy:", err);
       outcome = OUTCOME.failed;
     }
-    if (!this.gone) this.say(outcome);
+    // not when the button was pressed again meanwhile, or is gone
+    if (press === this.press) this.say(outcome);
   },
 
   say(outcome) {
