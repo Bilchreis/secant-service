@@ -328,7 +328,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       settled(%{state | recorded?: recorded?}, records, latest)
     else
       {:error, error} ->
-        if Common.retry_read?(error) do
+        if Common.may_pass?(error) do
           delay = Common.next_settle_retry(state.settle_retry)
 
           Logger.warning(

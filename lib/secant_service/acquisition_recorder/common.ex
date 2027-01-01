@@ -138,8 +138,8 @@ defmodule SecantService.AcquisitionRecorder.Common do
     do: chunks |> Enum.map(& &1.acquisition) |> Enum.min(fn -> nil end)
 
   # an exit means a database process isn't there (yet)
-  def retry_read?({:exit, _reason}), do: true
-  def retry_read?(error), do: DBErrors.transient?(error)
+  def may_pass?({:exit, _reason}), do: true
+  def may_pass?(error), do: DBErrors.transient?(error)
 
   def next_settle_retry(nil),
     do: Application.get_env(:secant_service, :acquisition_settle_retry, @settle_retry)
@@ -252,7 +252,7 @@ defmodule SecantService.AcquisitionRecorder.Common do
         ok
 
       {:error, error} ->
-        if DBErrors.transient?(error) and System.monotonic_time(:millisecond) + backoff < deadline do
+        if may_pass?(error) and System.monotonic_time(:millisecond) + backoff < deadline do
           Process.sleep(backoff)
           retrying(fun, deadline, what, min(backoff * 2, 30_000))
         else

@@ -303,7 +303,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
         settled(state, records)
 
       {:error, error} ->
-        if Common.retry_read?(error) do
+        if Common.may_pass?(error) do
           delay = Common.next_settle_retry(state.settle_retry)
 
           Logger.warning(

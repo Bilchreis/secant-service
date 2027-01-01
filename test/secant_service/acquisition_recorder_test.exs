@@ -314,6 +314,24 @@ defmodule SecantService.AcquisitionRecorderTest do
       assert Enum.count(gets(ctx), &(&1 == {"queue_i", "_get_data"})) == 3
     end
 
+    test "samples are stored again when no process of the database was there", ctx do
+      start_statem(ctx)
+      calls = start_supervised!({Agent, fn -> 0 end})
+
+      Application.put_env(:secant_service, :acquisition_store_channel, fn row ->
+        if Agent.get_and_update(calls, &{&1, &1 + 1}) == 0, do: exit({:noproc, :checkout})
+        SecNodes.store_acquisition_channel_data(row)
+      end)
+
+      on_exit(fn -> Application.delete_env(:secant_service, :acquisition_store_channel) end)
+      pid = start_recorder(ctx)
+      status(ctx, pid, 100, @t0)
+      status(ctx, pid, 300, @t0 + 1)
+      status(ctx, pid, 100, @t0 + 2)
+
+      assert [%{state: :done, complete: true, channel_roles: ["i", "t", "u"]}] = cycles(ctx, pid)
+    end
+
     test "a channel that always times out is missing, logged and counted", ctx do
       start_statem(ctx)
       reply_with(ctx, Map.put(@data, "queue_i", {:reply, {:error, :timeout}}))
