@@ -791,7 +791,7 @@ defmodule SecantService.AcquisitionRecorderTest do
       assert at == dt(@t0 + 1)
     end
 
-    test "on a stop, rows that wait for the database leave time for a fetch that is storing",
+    test "on a stop during an outage, a fetch that is storing finishes and nothing is lost",
          ctx do
       start_statem(ctx)
       test_pid = self()
@@ -809,9 +809,8 @@ defmodule SecantService.AcquisitionRecorderTest do
       status(ctx, pid, 100, @t0 + 2)
       assert_receive {:storing, task}
 
-      # the next cycle can't be written. It waits 0.1, 0.2, 0.4, 0.8 and 1 s
-      # between its attempts, more than half of the 5 s it has
-      CycleOutage.fail_writes(6)
+      # the next cycle can't be written for about 1.5 s
+      CycleOutage.fail_writes(5)
       status(ctx, pid, 300, @t0 + 3)
       eventually(fn -> :sys.get_state(pid).writes.paused? end)
       for _ <- 1..3, do: send(task, :go_on)

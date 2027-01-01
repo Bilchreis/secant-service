@@ -102,8 +102,11 @@ defmodule SecantService.RowQueue do
   defp drain(%{writing: nil, waiting: []} = queue, _write, _deadline, _delay, done),
     do: {%{done | error: nil}, queue}
 
-  defp drain(%{writing: nil} = queue, write, deadline, delay, done),
-    do: queue |> flush(write) |> drain(write, deadline, delay, done)
+  defp drain(%{writing: nil} = queue, write, deadline, delay, done) do
+    if remaining(deadline) > 0,
+      do: queue |> flush(write) |> drain(write, deadline, delay, done),
+      else: {%{done | error: :timeout}, queue}
+  end
 
   defp drain(%{writing: {task, _row}} = queue, write, deadline, delay, done) do
     outcome =

@@ -215,13 +215,8 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
 
   @impl true
   def terminate(_reason, state) do
-    now = System.monotonic_time(:millisecond)
-    deadline = now + @stop_budget
-    # a fetch that is storing its cycle needs time as well
-    first =
-      if match?(%{granted?: true}, state.fetch), do: now + div(@stop_budget, 2), else: deadline
-
-    {_written, state} = Common.drain(state, first)
+    deadline = System.monotonic_time(:millisecond) + @stop_budget
+    {_written, state} = Common.drain(state, deadline)
     {_written, state} = state |> stop_fetch(deadline) |> Common.drain(deadline)
     Common.log_lost(state)
   end

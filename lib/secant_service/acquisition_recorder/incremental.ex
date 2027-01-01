@@ -430,10 +430,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   # Left behind without an acquisition ID or chunks: it ends here, empty. There
   # is nothing to finalise, but no cycle may open before this one is done.
   defp adopt_latest(state, %{acquisition: nil} = record) do
-    ended = %{ended_at: record.ended_at || record.started_at}
+    left = %{ended_at: record.ended_at || record.started_at, handoff: true}
 
     state
-    |> enqueue(row(state, active_from_record(record), :done, ended), true)
+    |> enqueue(row(state, active_from_record(record), :done, left))
     |> poll_if_busy()
   end
 

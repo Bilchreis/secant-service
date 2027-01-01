@@ -49,15 +49,17 @@ What a process does after a write, a refusal or a stop stays in that process.
 
 ### A crash of a write is a failure that may pass
 
-The recorders turn an exit into an error, which then counts as a refusal and drops the row, for example if there is no process of the database. In the queue an exit counts as an outage: pause, then again. A raised exception is judged like a returned error, so a row that always raises is refused and does not block the queue.
+The recorders turn an exit into an error, which then counts as a refusal and drops the row, for example if there is no process of the database. In the queue an exit counts as an outage: pause, then again. A raised exception is judged like a returned error, so a row that always raises is refused and does not block the queue. `DBErrors` also knows the one Ecto raises while the repo is being restarted.
 
 ### The handover is part of the row
 
 `Incremental` marks a row that ends a cycle for the finaliser with a key of its own, `handoff`, and removes it before the write. It is always the last version of its row. No poll starts while a row with the mark is in the queue, as now, since a second open cycle would be refused.
 
-### A stop leaves time for a fetch
+### A stop with a running fetch
 
-`EndOfCycle` writes what waits, waits for a fetch that is storing a cycle, and writes again, all within 5 s. Since failed writes are now repeated, the first of these steps may use at most half of the time if there is such a fetch. What it could not write stays in the queue for the last step.
+`EndOfCycle` writes what waits, waits for a fetch that is storing a cycle, and writes again, all within 5 s, as now. The fetch runs on meanwhile, so it needs no time of its own. What the first step could not write stays in the queue for the last one.
+
+*Alternative:* at most half of the time for the first step. This would only help if a write hangs, and then the last step would most likely hang as well.
 
 ## Risks / Trade-offs
 
