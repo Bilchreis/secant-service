@@ -61,7 +61,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         <.icon name="hero-chevron-double-left-micro" class="sv-rail-chevron size-4" />
       </button>
       <div id="system-tabs" phx-hook="SystemRail" class="sv-rail-list">
-        <section :for={group <- @groups} data-rail-group class="sv-rail-group">
+        <section :for={group <- @groups} :key={group.key} data-rail-group class="sv-rail-group">
           <h2 :if={group.heading} class="sv-rail-text px-2 pt-1 leading-tight">
             <span class="block truncate text-xs font-semibold text-muted" title={group.heading}>
               {group.heading}
@@ -72,6 +72,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
           </h2>
           <.rail_tab
             :for={tab <- group.tabs}
+            :key={tab.key}
             tab={tab}
             subtitle={subtitle(group, tab.shown)}
             mark={@marks[tab.shown.key]}

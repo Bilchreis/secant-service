@@ -81,6 +81,25 @@ defmodule SecantServiceWeb.SystemsIndexLiveTest do
     assert has_element?(view, axis <> "[hidden]")
   end
 
+  test "a subsystem shared by two systems is listed once", %{conn: conn} do
+    node_id = unique_node_id()
+
+    shared =
+      Map.put(systems(), :mag6t, %{system: "VectorMagnet:0", modules: %{X: "mag5t_x"}})
+
+    connect_ready(node_id, description(node_id, shared))
+    {:ok, view, _html} = live(conn, ~p"/systems")
+
+    names =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("li[data-local-name]")
+      |> LazyHTML.attribute("data-local-name")
+
+    assert names == ~w(mag5t mag5t_x mag6t old_ps)
+  end
+
   describe "several nodes of one equipment id" do
     defp start_lab(node_id, systems \\ systems()) do
       state = connect_node(node_id, %{description(node_id, systems) | equipment_id: "lab"})

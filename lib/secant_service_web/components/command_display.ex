@@ -353,7 +353,11 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
           </div>
         </.form>
 
-        <details class="sc-adv mt-3 rounded border border-line">
+        <details
+          id={"cmd-arg-dtype:" <> @id_str}
+          phx-mounted={JS.ignore_attributes(["open"])}
+          class="sc-adv mt-3 rounded border border-line"
+        >
           <summary class="cursor-pointer px-2 py-1 text-xs text-muted hover:bg-base-200">
             Argument datatype
           </summary>

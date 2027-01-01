@@ -636,6 +636,23 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#flash-error", "temp:stop: failed")
   end
 
+  test "the description JSON stays as the user left it, per module",
+       %{conn: conn, node_id: node_id, path: path} do
+    connect_and_wait(node_id, @desc_a)
+    json = fn module -> ~s(details[id="description-json:#{topic(node_id)}:#{module}"]) end
+    kept = ~s|[phx-mounted*="ignore_attrs"][phx-mounted*="open"]:not([open])|
+
+    view = open_dashboard(conn, path <> "&module=temp")
+    assert has_element?(view, json.("temp") <> kept)
+
+    # another element, so that of the other module starts closed
+    render_click(view, "select_module", %{"module" => "press"})
+    assert_patch(view)
+    render_async(view)
+    refute has_element?(view, json.("temp"))
+    assert has_element?(view, json.("press") <> kept)
+  end
+
   test "a failed connect with no form on screen is reported in a flash" do
     socket = connecting_socket(%{show_connect_modal: false})
 

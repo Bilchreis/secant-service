@@ -36,7 +36,7 @@ config :secant_service, SecantServiceWeb.Endpoint,
     patterns: [
       ~r"priv/static/(?!uploads/).*(js|css|png|jpeg|jpg|gif|svg)$",
       ~r"priv/gettext/.*(po)$",
-      ~r"lib/secant_service_web/(controllers|live|components)/.*(ex|heex)$"
+      ~r"lib/secant_service_web/(controllers|live|components|system_view|session_interval)/.*(ex|heex)$"
     ]
   ]
 

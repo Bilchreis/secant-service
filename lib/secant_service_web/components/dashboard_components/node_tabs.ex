@@ -49,7 +49,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
       class="relative flex flex-wrap items-center gap-2 xl:gap-1 xl:rounded-box xl:border xl:border-edge xl:bg-base-100 xl:p-1.5 xl:shadow-(--sc-shadow)"
       aria-label="Nodes"
     >
-      <.node_group :for={group <- @visible} group={group} current={@current} />
+      <.node_group :for={group <- @visible} :key={group.key} group={group} current={@current} />
 
       <div :if={@hidden != []} class="dropdown">
         <button
@@ -66,6 +66,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
         >
           <div
             :for={group <- @hidden}
+            :key={group.key}
             id={"hidden-group-" <> NodeGroups.dom_id(group.key)}
             class="flex items-center justify-between gap-2 rounded px-2 py-1 hover:bg-base-200"
           >
