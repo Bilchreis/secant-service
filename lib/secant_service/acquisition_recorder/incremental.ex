@@ -45,7 +45,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   An acquisition may have run while the node was not recorded, or began just
   before. So when recording becomes possible in a session that was recorded
   before (`SecantService.RecordingTracker.recorded_before?/1`), the node is
-  asked whatever its status, up to #{@poll_tries} times until it answers.
+  asked whatever its status, up to #{@poll_tries} times until it answers. So it is
+  after a pause of the recorder (`SecantService.AcquisitionRecorder.Keeper`).
 
   ## Finalisation handoff
 
@@ -75,10 +76,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   def start_link(arg), do: GenServer.start_link(__MODULE__, arg)
 
-  def child_spec({node_db, controller, channels}) do
+  def child_spec({_node_db, controller, _channels, _restarted?} = arg) do
     %{
       id: {__MODULE__, controller},
-      start: {__MODULE__, :start_link, [{node_db, controller, channels}]},
+      start: {__MODULE__, :start_link, [arg]},
       shutdown: @stop_budget + 3_000
     }
   end
@@ -94,22 +95,23 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   # -- init ----------------------------------------------------------------------
 
   @impl true
-  def init({node_db, controller, channels}) when is_binary(controller) and channels != [] do
-    init_controller(node_db, controller, channels)
+  def init({node_db, controller, channels, restarted?})
+      when is_binary(controller) and channels != [] do
+    init_controller(node_db, controller, channels, restarted?)
   end
 
   def init(%{modules: modules} = node_db) when is_list(modules) do
     case Enum.find(Acquisition.recordable_controllers(modules), fn {_mod, chs} ->
            Acquisition.incremental?(chs)
          end) do
-      {module, channels} -> init_controller(node_db, module.name, channels)
+      {module, channels} -> init_controller(node_db, module.name, channels, false)
       nil -> :ignore
     end
   end
 
   def init(_arg), do: :ignore
 
-  defp init_controller(node_db, controller, channels) do
+  defp init_controller(node_db, controller, channels, restarted?) do
     Process.flag(:trap_exit, true)
     Phoenix.PubSub.subscribe(@client_pubsub, "state_change")
     Phoenix.PubSub.subscribe(@client_pubsub, "descriptive_data_change")
@@ -138,7 +140,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       started?: false,
       statuses_missed?: false,
       # whether the session was recorded before recording is possible (again)
-      recorded?: false,
+      recorded?: restarted?,
       settle_retry: nil,
       poll: nil,
       poll_due?: false,

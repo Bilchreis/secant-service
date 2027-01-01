@@ -182,7 +182,7 @@ defmodule SecantService.AcquisitionRecorderTest do
 
   test "is not started for a node without recordable channels", ctx do
     node_db = %{ctx.node_db | modules: [hd(ctx.node_db.modules)]}
-    assert :ignore = AcquisitionRecorder.init(node_db)
+    assert :ignore = AcquisitionRecorder.start_link(node_db)
     assert :ignore = EndOfCycle.init(node_db)
   end
 

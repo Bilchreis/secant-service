@@ -7,7 +7,8 @@ defmodule SecantService.AcquisitionRecorder.Keeper do
   start would use up the restarts of that supervisor, and with them stop the
   recording of the node's values. Here it only ends its own supervisor, which is
   started again after a pause. The pause doubles, up to a minute, for as long as
-  the recorder keeps going down.
+  the recorder keeps going down. The next recorder asks the node for an
+  acquisition that came and went during the pause.
 
   While the recorder is down it is not registered as ready or polling, so
   `SecantService.AcquisitionRecorder.Finaliser` leaves the unfinished cycles of
@@ -40,7 +41,9 @@ defmodule SecantService.AcquisitionRecorder.Keeper do
   def init(node_db) do
     Process.flag(:trap_exit, true)
 
-    case start_recorder(%{node_db: node_db, recorder: nil, started_at: nil, pause: nil}) do
+    state = %{node_db: node_db, recorder: nil, started_at: nil, pause: nil}
+
+    case start_recorder(state, false) do
       # no channels to record
       :ignore -> :ignore
       state -> {:ok, state}
@@ -54,7 +57,7 @@ defmodule SecantService.AcquisitionRecorder.Keeper do
   def handle_info({:EXIT, pid, reason}, %{recorder: pid} = state),
     do: {:noreply, start_later(%{state | recorder: nil}, reason)}
 
-  def handle_info(:start_recorder, state), do: {:noreply, start_recorder(state)}
+  def handle_info(:start_recorder, state), do: {:noreply, start_recorder(state, true)}
   def handle_info(_message, state), do: {:noreply, state}
 
   @impl true
@@ -67,10 +70,10 @@ defmodule SecantService.AcquisitionRecorder.Keeper do
     :exit, _reason -> :ok
   end
 
-  defp start_recorder(state) do
+  defp start_recorder(state, restarted?) do
     state = %{state | started_at: now()}
 
-    case AcquisitionRecorder.start_link(state.node_db) do
+    case AcquisitionRecorder.start_link(state.node_db, restarted?: restarted?) do
       {:ok, pid} -> %{state | recorder: pid}
       :ignore -> :ignore
       {:error, reason} -> start_later(state, reason)

@@ -191,7 +191,7 @@ For an aligned cycle with a `t` role channel, the service SHALL return chosen ch
 - **THEN** an error is returned and no rows
 
 ### Requirement: Recording does not disturb live work
-Fetching and storing cycle data SHALL NOT delay the recording of parameter values, recording spans or live plots, and a failure in it SHALL NOT stop or restart them, however often it happens. Fetching that failed SHALL be started again after pauses that grow up to a minute. Interactive commands sent by users SHALL keep their normal timeout.
+Fetching and storing cycle data SHALL NOT delay the recording of parameter values, recording spans or live plots, and a failure in it SHALL NOT stop or restart them, however often it happens. If the acquisition recording of a session goes down, it SHALL be started again after pauses that grow up to a minute, and SHALL then fetch an incremental acquisition that it has missed, if the node still holds it. Interactive commands sent by users SHALL keep their normal timeout.
 
 #### Scenario: Large get_data
 - **WHEN** a `get_data` reply of 1 000 000 points arrives within the client's command timeout

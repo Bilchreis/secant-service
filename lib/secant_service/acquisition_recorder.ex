@@ -24,7 +24,12 @@ defmodule SecantService.AcquisitionRecorder do
   alias SecantService.Acquisition
   alias SecantService.AcquisitionRecorder.{Common, EndOfCycle, Incremental}
 
-  def start_link(node_db), do: Supervisor.start_link(__MODULE__, node_db)
+  @doc """
+  With `restarted?: true`, the session was recorded until the recorder went
+  down: an acquisition it has missed since is fetched if the node still has it.
+  """
+  def start_link(node_db, opts \\ []),
+    do: Supervisor.start_link(__MODULE__, {node_db, Keyword.get(opts, :restarted?, false)})
 
   def child_spec(node_db) do
     %{
@@ -47,7 +52,7 @@ defmodule SecantService.AcquisitionRecorder do
   # -- Supervisor ----------------------------------------------------------------
 
   @impl true
-  def init(node_db) do
+  def init({node_db, restarted?}) do
     case Acquisition.recordable_controllers(modules(node_db)) do
       [] ->
         :ignore
@@ -68,7 +73,7 @@ defmodule SecantService.AcquisitionRecorder do
 
         incremental_children =
           Enum.map(incremental, fn {mod, channels} ->
-            {Incremental, {node_db, mod.name, channels}}
+            {Incremental, {node_db, mod.name, channels, restarted?}}
           end)
 
         Supervisor.init(end_of_cycle_children ++ incremental_children, strategy: :one_for_one)
