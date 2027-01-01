@@ -262,6 +262,22 @@ defmodule SecantService.NodeDBWriterTest do
       assert length(stored(temp)) == 5
     end
 
+    test "a text of the node is not taken for an error of the server", %{uuid: uuid} do
+      cycle = %{sec_node_id: uuid, controller: "c", started_at: DateTime.utc_now(), state: :open}
+      SecNodes.record_acquisition_cycle!(Map.put(cycle, :id, Ecto.UUID.generate()))
+
+      # a second open cycle is refused for good
+      assert {:error, error} =
+               SecNodes.record_acquisition_cycle(
+                 Map.merge(cycle, %{
+                   id: Ecto.UUID.generate(),
+                   end_status_text: "** (Postgrex.Error) ERROR 53100 (disk_full) no space"
+                 })
+               )
+
+      refute SecantService.DBErrors.transient?(error)
+    end
+
     test "a reading the server can never store is dropped alone", %{temp: temp} do
       for sqlstate <- ["XX000", "22003"] do
         refuse_values("NEW.value_float = 2.0", sqlstate)

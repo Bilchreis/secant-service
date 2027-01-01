@@ -24,7 +24,8 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
   is swept).
 
   The recorder generates the id, and every change is an upsert of the
-  whole row by id (`:record`). A `:done` cycle is never changed again, and a
+  whole row by id (`:record`). A `:done` cycle is never changed again, except
+  its counts when the finaliser stores samples left behind (`:recount`). A
   session has at most one open cycle per controller.
   """
   use Ash.Resource,
@@ -95,6 +96,11 @@ defmodule SecantService.SecNodes.AcquisitionCycle do
 
       upsert_condition expr(state != :done)
       return_skipped_upsert? true
+    end
+
+    update :recount do
+      description "Corrects what a done cycle says about its stored channels."
+      accept [:truncated, :sample_count, :data_bytes]
     end
 
     read :for_session do

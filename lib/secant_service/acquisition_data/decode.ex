@@ -251,26 +251,26 @@ defmodule SecantService.AcquisitionData.Decode do
   `elementtype`, `len` and `data`) into the stored form of its samples from
   index 0. Overlapping chunks give each index once. Joining stops at the
   first gap, or at a chunk whose element type or inner dimensions differ.
-  nil when no chunk starts at 0.
+  nil when no chunk starts at 0, or its element type is unknown.
   """
   def join(chunks) do
-    case Enum.sort_by(chunks, &{&1.start, -&1.count}) do
-      [%{start: 0, elementtype: type, len: len} | _] = sorted ->
-        inner = Enum.drop(len, -1)
-        {:ok, size} = element_size(type)
-        shape = {type, inner, size * Enum.product(inner)}
-        {n, parts} = Enum.reduce_while(sorted, {0, []}, &join_chunk(&1, &2, shape))
+    with [%{start: 0, elementtype: type, len: len} | _] = sorted <- in_order(chunks),
+         {:ok, size} <- element_size(type) do
+      inner = Enum.drop(len, -1)
+      shape = {type, inner, size * Enum.product(inner)}
+      {n, parts} = Enum.reduce_while(sorted, {0, []}, &join_chunk(&1, &2, shape))
 
-        %{
-          elementtype: type,
-          len: inner ++ [n],
-          data: parts |> Enum.reverse() |> IO.iodata_to_binary()
-        }
-
-      _ ->
-        nil
+      %{
+        elementtype: type,
+        len: inner ++ [n],
+        data: parts |> Enum.reverse() |> IO.iodata_to_binary()
+      }
+    else
+      _ -> nil
     end
   end
+
+  defp in_order(chunks), do: Enum.sort_by(chunks, &{&1.start, -&1.count})
 
   # `n`: samples joined so far; `sample`: bytes per sample
   defp join_chunk(chunk, {n, parts} = acc, {type, inner, sample}) do
@@ -304,12 +304,18 @@ defmodule SecantService.AcquisitionData.Decode do
   `data`): the index after the last one, 0 when none starts at 0.
   """
   def joined_end(chunks) do
-    chunks
-    |> Enum.sort_by(&{&1.start, -&1.count})
-    |> Enum.reduce_while(0, fn chunk, n ->
-      if chunk.start > n, do: {:halt, n}, else: {:cont, max(n, chunk.start + chunk.count)}
+    sorted = in_order(chunks)
+    shape = sorted |> List.first() |> shape()
+
+    Enum.reduce_while(sorted, 0, fn chunk, n ->
+      if chunk.start > n or shape(chunk) != shape,
+        do: {:halt, n},
+        else: {:cont, max(n, chunk.start + chunk.count)}
     end)
   end
+
+  defp shape(nil), do: nil
+  defp shape(chunk), do: {chunk.elementtype, Enum.drop(chunk.len, -1)}
 
   @doc """
   The thinned copy of one-dimensional data, as `{stride, binary}`: every

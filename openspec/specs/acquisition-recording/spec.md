@@ -268,7 +268,7 @@ A reply with a newer id, or an older one the previous requirement doesn't treat 
 - **THEN** that cycle is done with the 5 samples and not complete, and a cycle with id B opens, starting at time B
 
 ### Requirement: End of an incremental cycle
-An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: each channel's samples are joined into its channel data as recorded, and the parts stored while it ran are deleted after the cycle is stored as done. A cycle SHALL be stored as done only once every channel that has parts and is in the description is stored, and only the parts of stored channels SHALL be deleted, also those found on a cycle that is already done. If a channel can't be stored, the cycle SHALL stay unfinished with all of its parts and be finalised again after growing pauses. Parts of a channel that is not in the description SHALL be kept and SHALL NOT hold up the cycle. If the cycle is still open then, it SHALL end at the controller's current status reading (at its own start, if that reading is older), unless that status is BUSY outside Preparing. An open cycle with at least one channel complete SHALL end the same way, and is then finalised like any ended cycle. Preparing alone SHALL NOT end a cycle: nodebook passes it within one acquisition when it reloads its queue.
+An incrementally fetched cycle SHALL be finalised once every channel has replied with `complete` true and `start + n == total`: each channel's samples are joined into its channel data as recorded, and the parts stored while it ran are deleted after the cycle is stored as done. A cycle SHALL be stored as done only once every channel that has parts and is in the description is stored. If one can't be stored, the cycle SHALL stay unfinished with all of its parts and be finalised again after growing pauses. Only parts whose samples are stored SHALL be deleted. Parts that can't be joined to the first ones of their channel, and those of a channel that is not in the description, SHALL be kept and SHALL NOT hold up the cycle. Parts found on a cycle that is already done SHALL be stored if they hold more samples than are stored, and the cycle's counts corrected. If the cycle is still open then, it SHALL end at the controller's current status reading (at its own start, if that reading is older), unless that status is BUSY outside Preparing. An open cycle with at least one channel complete SHALL end the same way, and is then finalised like any ended cycle. Preparing alone SHALL NOT end a cycle: nodebook passes it within one acquisition when it reloads its queue.
 
 #### Scenario: prepare during a run
 - **WHEN** the controller goes BUSY → 340 PREPARING → 150 PREPARED and the node then reports the acquisition complete
@@ -293,6 +293,10 @@ An incrementally fetched cycle SHALL be finalised once every channel has replied
 #### Scenario: One channel can't be stored
 - **WHEN** a cycle is finalised and the database stores `t` but not `u`
 - **THEN** the cycle stays unfinished with the parts of both channels, and is finalised with the data of both once `u` can be stored
+
+#### Scenario: A gap in the parts
+- **WHEN** a cycle is finalised whose parts of `u` hold samples 0 to 2 and 5 to 7
+- **THEN** the cycle is done with 3 samples of `u`, is not complete, and the parts of `u` are kept
 
 #### Scenario: Parts left on a done cycle
 - **WHEN** a cycle is done with the data of `t` only, and the parts of `t` and `u` are still there

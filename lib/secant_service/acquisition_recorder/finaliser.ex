@@ -13,22 +13,15 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   the update, and deletes the chunks.
 
   A cycle is done only once every channel that has chunks is stored, and only
-  the chunks of stored channels are deleted. If a channel can't be read, joined
+  chunks whose samples are stored are deleted. If a channel can't be read, joined
   or stored, the cycle stays as it is and is tried again, after
-  #{div(@retry_delay, 1000)} s and then ever longer, up to #{div(@max_retry_delay, 60_000)} min. Chunks of a channel the
-  session's description does not have (any more) don't hold up their cycle: they
-  are kept. Chunks found on a done cycle are treated the same: stored if their
-  channel is not, then deleted.
+  #{div(@retry_delay, 1000)} s and then ever longer, up to #{div(@max_retry_delay, 60_000)} min. Chunks that can't
+  be joined to the first ones of their channel, and those of a channel the
+  session's description does not have, don't hold up their cycle: they are
+  kept.
 
-  Runs outside `SecantService.NodeRuntime` (directly under the application
-  supervisor) using `SecantService.TaskSupervisor`, so slow joins of large
-  acquisitions never block live polling on any controller, and in-progress
-  joins survive node disconnects and recorder restarts.
-
-  In addition to explicit handoffs from `SecantService.AcquisitionRecorder.Incremental`,
-  a startup and periodic sweep (plus `sweep_session/1` when a session is
-  archived) finds any orphaned cycles with unjoined chunks — for example left
-  behind by a service restart during a run — and finalises them as well.
+  Chunks found on a done cycle are treated the same: they are stored if they
+  hold more than what is stored, then deleted.
 
   A cycle is not orphaned, and the sweep skips it, while
 
@@ -181,10 +174,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   def handle_info({:retry, cycle_id, opts}, state) do
     state = %{state | retry_timers: Map.delete(state.retry_timers, cycle_id)}
 
-    # a restarted recorder may have taken it up meanwhile: it hands it over again
-    if polled?(cycle_id),
-      do: {:noreply, state},
-      else: {:noreply, state |> add_to_queue(cycle_id, opts) |> dispatch()}
+    {:noreply, state |> add_to_queue(cycle_id, opts) |> dispatch()}
   end
 
   def handle_info({ref, result}, state) when is_reference(ref) do
@@ -336,7 +326,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
       else: MapSet.new()
   end
 
-  defp sweepable?(%{state: :done}, _running_uuids, _now), do: true
+  defp sweepable?(%{state: :done, id: id}, _running_uuids, _now), do: not polled?(id)
 
   defp sweepable?(
          %{id: id, sec_node_id: uuid} = cycle,
@@ -363,7 +353,13 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   # -- finalisation logic (runs inside Task.Supervisor task) ---------------------
 
   @doc false
+  # A recorder that was restarted may have taken the cycle up again: it hands it
+  # over when it is done.
   def finalise_cycle(cycle_id, opts \\ []) do
+    if polled?(cycle_id), do: :ok, else: read_and_finalise(cycle_id, opts)
+  end
+
+  defp read_and_finalise(cycle_id, opts) do
     deadline = System.monotonic_time(:millisecond) + Keyword.get(opts, :budget, @store_budget)
 
     case Common.retrying(
@@ -397,16 +393,17 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
   end
 
-  # The roles whose data a done cycle has. An unfinished cycle is joined whole.
+  # The rows of the channels a done cycle has, by role. An unfinished cycle is
+  # joined whole.
   defp already_stored(%{state: :done} = cycle, deadline) do
-    read = fn -> Ash.load(cycle, :channel_roles) end
+    read = fn -> Ash.load(cycle, :channel_data) end
 
-    with {:ok, %{channel_roles: roles}} <-
+    with {:ok, %{channel_data: rows}} <-
            Common.retrying(read, deadline, "read the channels of cycle #{cycle.id}"),
-         do: {:ok, roles}
+         do: {:ok, Map.new(rows, &{&1.role, &1})}
   end
 
-  defp already_stored(_cycle, _deadline), do: {:ok, []}
+  defp already_stored(_cycle, _deadline), do: {:ok, %{}}
 
   defp resolve_channels(cycle, opts, deadline) do
     case Keyword.fetch(opts, :channels) do
@@ -458,47 +455,82 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
     to_store =
       for channel <- channels,
-          Map.has_key?(by_role, channel.role) and channel.role not in already,
+          cs = by_role[channel.role],
+          more?(cs, already[channel.role]),
           do: channel
 
     stored =
       for channel <- to_store,
           {:ok, row} <- [join_channel(cycle.id, channel, acquisition, stride, deadline)],
           :ok == Common.store_row(row, deadline),
-          do: {channel, row}
-
-    roles = already ++ Enum.map(stored, fn {channel, _row} -> channel.role end)
+          into: %{},
+          do: {channel.role, row}
 
     # every chunk is kept until all of them are stored
-    if length(stored) == length(to_store) do
-      warn_undescribed(cycle, Map.keys(by_role) -- Enum.map(channels, & &1.role))
-      finish(cycle, channels, stored, acquisition, roles, deadline)
+    if map_size(stored) == length(to_store) do
+      rows = Map.merge(already, stored)
+      {joined, kept} = Enum.split_with(by_role, fn {role, cs} -> joined?(cs, rows[role]) end)
+      warn_kept(cycle, Enum.map(kept, &elem(&1, 0)))
+      whole? = cycle.complete and not Enum.any?(channels, &List.keymember?(kept, &1.role, 0))
+      summary = summary(channels, rows, whole?) |> Map.put(:acquisition, acquisition)
+
+      case finish(cycle, summary, stored != %{}, deadline) do
+        :ok ->
+          # a recorder that took it up since goes on after the chunks it finds
+          for {role, _cs} <- joined,
+              not polled?(cycle.id),
+              do: delete_chunks(cycle.id, role, acquisition, rows, deadline)
+
+          :ok
+
+        # the recorder hands it over again
+        :polled ->
+          :ok
+
+        {:retry, _reason} = retry ->
+          retry
+      end
     else
       {:retry, :store_failed}
     end
   end
 
-  # only when the cycle ends: every sweep finds such chunks again
-  defp warn_undescribed(%{state: :done}, _roles), do: :ok
-  defp warn_undescribed(_cycle, []), do: :ok
+  # Whether joining the chunks gives more samples than `row` has
+  defp more?(_chunks, nil), do: true
+  defp more?(chunks, row), do: Decode.joined_end(chunks) > List.last(row.len)
 
-  defp warn_undescribed(cycle, roles) do
+  # Whether `row` has all the samples of the chunks
+  defp joined?(_chunks, nil), do: false
+  defp joined?(chunks, row), do: Enum.all?(chunks, &(&1.start + &1.count <= List.last(row.len)))
+
+  defp summary(channels, rows, whole?) do
+    Common.summary(channels, for({_, row} <- rows, do: {%{result: row.datainfo}, row}), whole?)
+  end
+
+  # only when the cycle ends: every sweep finds such chunks again
+  defp warn_kept(%{state: :done}, _roles), do: :ok
+  defp warn_kept(_cycle, []), do: :ok
+
+  defp warn_kept(cycle, roles) do
     Logger.warning(
-      "Cycle #{cycle.id} has chunks of channels that #{cycle.controller} is not described with, " <>
-        "keeping them: #{Enum.join(roles, ", ")}"
+      "Keeping chunks of cycle #{cycle.id} of #{cycle.controller} that can't be joined or whose " <>
+        "channel is not described: #{Enum.join(roles, ", ")}"
     )
   end
 
-  defp finish(%{state: :done} = cycle, _channels, stored, _acquisition, roles, deadline) do
-    if stored != [], do: Common.broadcast(cycle.sec_node_id, cycle.id)
-    delete_chunks(cycle.id, roles, deadline)
-    :ok
+  defp finish(%{state: :done} = cycle, summary, stored?, deadline) do
+    counts = Map.take(summary, [:truncated, :sample_count, :data_bytes])
+
+    if Map.take(cycle, Map.keys(counts)) == counts do
+      if stored?, do: Common.broadcast(cycle.sec_node_id, cycle.id)
+      :ok
+    else
+      recount = fn -> SecNodes.recount_acquisition_cycle(cycle, counts) end
+      write(recount, cycle, "correct the counts of cycle #{cycle.id}", deadline)
+    end
   end
 
-  defp finish(cycle, channels, stored, acquisition, roles, deadline) do
-    summary =
-      Common.summary(channels, stored, cycle.complete) |> Map.put(:acquisition, acquisition)
-
+  defp finish(cycle, summary, _stored?, deadline) do
     done_row =
       Map.merge(
         %{
@@ -517,14 +549,16 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
     done = fn -> SecNodes.record_acquisition_cycle(done_row) end
 
-    case Common.retrying(done, deadline, "finish cycle #{cycle.id}") do
-      {:ok, _} ->
-        Common.broadcast(cycle.sec_node_id, cycle.id)
-        delete_chunks(cycle.id, roles, deadline)
-        :ok
+    # a recorder took it up while its channels were being stored
+    if polled?(cycle.id),
+      do: :polled,
+      else: write(done, cycle, "finish cycle #{cycle.id}", deadline)
+  end
 
-      :error ->
-        {:retry, :write_done_failed}
+  defp write(fun, cycle, what, deadline) do
+    case Common.retrying(fun, deadline, what) do
+      {:ok, _} -> Common.broadcast(cycle.sec_node_id, cycle.id)
+      :error -> {:retry, :write_failed}
     end
   end
 
@@ -547,17 +581,18 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     Common.retrying(join, deadline, "join #{channel.role} of cycle #{cycle_id}")
   end
 
-  # If this fails, the next sweep finds them again
-  defp delete_chunks(_cycle_id, [], _deadline), do: :ok
+  # Only what is in the channel's row, also if a recorder has added chunks since
+  # they were read. If this fails, the next sweep finds them again.
+  defp delete_chunks(cycle_id, role, acquisition, rows, deadline) do
+    count = List.last(rows[role].len)
 
-  defp delete_chunks(cycle_id, roles, deadline) do
     delete = fn ->
-      case SecNodes.delete_acquisition_chunks(cycle_id, roles) do
+      case SecNodes.delete_acquisition_chunks(cycle_id, role, acquisition, count) do
         :ok -> {:ok, :deleted}
         error -> error
       end
     end
 
-    Common.retrying(delete, deadline, "delete the chunks of cycle #{cycle_id}")
+    Common.retrying(delete, deadline, "delete the chunks of #{role} of cycle #{cycle_id}")
   end
 end

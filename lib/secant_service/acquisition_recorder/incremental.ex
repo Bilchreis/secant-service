@@ -1268,6 +1268,12 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     end
   end
 
+  # The finaliser leaves a cycle alone as long as it is registered
+  defp hand_over(cycle_id, channels) do
+    unregister_polling(cycle_id)
+    Finaliser.enqueue(cycle_id, channels: channels)
+  end
+
   defp unregister_polling(cycle_id) do
     if Process.whereis(Registry.AcquisitionPolling) do
       Registry.unregister(Registry.AcquisitionPolling, cycle_id)
@@ -1330,10 +1336,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
         {handoff?, state} = done_writing(state, row, in_flight_handoff?)
 
-        if handoff? do
-          unregister_polling(row.id)
-          Finaliser.enqueue(row.id, channels: state.channels)
-        end
+        if handoff?, do: hand_over(row.id, state.channels)
 
         state
 
@@ -1385,14 +1388,13 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
          row,
          in_flight_handoff?
        ) do
-    if in_flight_handoff? or head_handoff?,
-      do: Finaliser.enqueue(row.id, channels: state.channels)
+    if in_flight_handoff? or head_handoff?, do: hand_over(row.id, state.channels)
 
     rest
   end
 
   defp finish_drained_head(state, row, in_flight_handoff?) do
-    if in_flight_handoff?, do: Finaliser.enqueue(row.id, channels: state.channels)
+    if in_flight_handoff?, do: hand_over(row.id, state.channels)
     state.writes
   end
 
@@ -1404,7 +1406,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
          Task.yield(task, Common.remaining(deadline)) || Task.shutdown(task, :brutal_kill)
        ) and
          handoff? do
-      Finaliser.enqueue(row.id, channels: channels)
+      hand_over(row.id, channels)
     end
   end
 end

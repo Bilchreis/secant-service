@@ -11,6 +11,9 @@ defmodule SecantService.DBErrors do
   # read-only transaction (e.g. a standby), lock not available
   @transient_codes ["25006", "55P03"]
 
+  # where Ash errors keep the input
+  @input_fields [:changeset, :query, :action_input, :value, :vars]
+
   # How `Exception.format_banner/2` gives a `Postgrex.Error` of the server. The
   # severity is in the server's language. Anchored: the rest of the message can
   # quote a value a node sent.
@@ -20,7 +23,8 @@ defmodule SecantService.DBErrors do
   Positive evidence that the failure may pass: no connection, or Postgres
   saying so (SQLSTATE classes #{Enum.join(@transient_classes, ", ")}, and
   #{Enum.join(@transient_codes, ", ")}). Looks into Ash errors, lists and maps
-  of them, also where Ash keeps the error of Postgres only as text.
+  of them, also where Ash keeps the error of Postgres only as text, but not into
+  what was to be written: a node may send any text.
 
   An internal error (class XX) does not count: Postgres and TimescaleDB also
   raise it for a row they can never store, which would hold up everything
@@ -30,7 +34,9 @@ defmodule SecantService.DBErrors do
   def transient?(%Ash.Error.Invalid.Unavailable{}), do: true
   def transient?(%Postgrex.Error{postgres: %{pg_code: code}}), do: transient_code?(code)
   def transient?(list) when is_list(list), do: Enum.any?(list, &transient?/1)
-  def transient?(%{} = map), do: map |> Map.delete(:__struct__) |> Map.values() |> transient?()
+
+  def transient?(%{} = map),
+    do: map |> Map.drop([:__struct__ | @input_fields]) |> Map.values() |> transient?()
 
   def transient?(text) when is_binary(text) do
     case Regex.run(@postgres_error, text) do

@@ -333,14 +333,92 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
 
   test "chunks left on a done cycle are stored before they are deleted" do
     node = node_with_incremental_controller()
-    cycle = chunked_cycle(node, state: :done, sample_count: 3, ended_at: dt(@t0 + 5))
+    cycle = chunked_cycle(node, state: :done, sample_count: 0, ended_at: dt(@t0 + 5))
     store_channel(cycle.id, "t", "queue_t", [7.0, 8.0, 9.0])
 
     assert :ok = Finaliser.finalise_cycle(cycle.id)
-    assert %{state: :done, channel_roles: ["t", "u"]} = cycle_by_id(cycle.id)
+    done = cycle_by_id(cycle.id)
+    assert %{state: :done, channel_roles: ["t", "u"], sample_count: 3} = done
+    assert done.data_bytes > 0
     assert channel_values(cycle.id, "t") == [7.0, 8.0, 9.0]
     assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0]
     assert chunks(cycle.id) == []
+  end
+
+  # samples `from` to `from + count - 1`, as `store_chunks/3` stores the first
+  defp store_more(cycle_id, role, from, count) do
+    SecNodes.store_acquisition_chunk!(%{
+      cycle_id: cycle_id,
+      role: role,
+      acquisition: @t0,
+      start: from,
+      count: count,
+      elementtype: "<f8",
+      len: [count],
+      data: role |> chunk_blob(from + count) |> binary_part(from * 8, count * 8)
+    })
+  end
+
+  # logs the chunks it keeps
+  @tag :capture_log
+  test "chunks after a gap are kept, and stored once the gap is closed" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending, complete: true, ended_at: dt(@t0 + 5))
+    store_more(cycle.id, "u", 5, 3)
+
+    for _ <- 1..2 do
+      assert :ok = Finaliser.finalise_cycle(cycle.id)
+      assert %{state: :done, complete: false, sample_count: 3} = cycle_by_id(cycle.id)
+      assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0]
+      assert [%{role: "u"}, %{role: "u"}] = chunks(cycle.id)
+    end
+
+    store_more(cycle.id, "u", 3, 2)
+    assert :ok = Finaliser.finalise_cycle(cycle.id)
+    assert %{state: :done, sample_count: 8} = cycle_by_id(cycle.id)
+    assert channel_values(cycle.id, "u") == for(k <- 0..7, do: k * 10.0)
+    assert chunks(cycle.id) == []
+  end
+
+  test "a cycle its recorder takes up again while it is finalised stays as it is" do
+    node = node_with_incremental_controller()
+    cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
+
+    put_env(:acquisition_store_channel, fn row ->
+      if row.role == "u" do
+        {:ok, _} = Registry.register(Registry.AcquisitionPolling, cycle.id, nil)
+        store_more(cycle.id, "u", 3, 2)
+      end
+
+      SecNodes.store_acquisition_channel_data(row)
+    end)
+
+    # once when it was taken up during the run, once when it was before
+    for _ <- 1..2 do
+      assert :ok = Finaliser.finalise_cycle(cycle.id)
+      assert %{state: :pending} = cycle_by_id(cycle.id)
+      assert length(chunks(cycle.id)) == 3
+    end
+
+    Registry.unregister(Registry.AcquisitionPolling, cycle.id)
+    accept_all()
+    assert :ok = Finaliser.finalise_cycle(cycle.id)
+    assert %{state: :done, sample_count: 5} = cycle_by_id(cycle.id)
+    assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0, 30.0, 40.0]
+    assert chunks(cycle.id) == []
+  end
+
+  test "chunks that arrive while the others are deleted are kept" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
+
+    put_env(:acquisition_store_channel, fn row ->
+      with "u" <- row.role, do: store_more(cycle.id, "u", 3, 2)
+      SecNodes.store_acquisition_channel_data(row)
+    end)
+
+    assert :ok = Finaliser.finalise_cycle(cycle.id)
+    assert [%{role: "u", start: 3, count: 2}] = chunks(cycle.id)
   end
 
   # logs the chunks it keeps

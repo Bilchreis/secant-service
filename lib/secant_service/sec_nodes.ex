@@ -50,6 +50,7 @@ defmodule SecantService.SecNodes do
       # writes a cycle whole, by id; see SecantService.AcquisitionRecorder
       define :record_acquisition_cycle, action: :record
       define :get_acquisition_cycle, action: :read, get_by: [:id]
+      define :recount_acquisition_cycle, action: :recount
       # the session page: newest first, paginated
       define :acquisition_cycles_of_session, action: :for_session, args: [:sec_node_id]
       define :unfinished_acquisition_cycles, action: :unfinished_for_session, args: [:sec_node_id]
@@ -172,10 +173,16 @@ defmodule SecantService.SecNodes do
   @doc "Schedule the cleanup trigger now (old sessions move to the trash in the background)."
   def schedule_cleanup, do: AshOban.schedule(SecNode, :cleanup_old_nodes)
 
-  @doc "Deletes the chunks of these roles of an acquisition cycle (once they are joined into its channel data)."
-  def delete_acquisition_chunks(cycle_id, roles) do
+  @doc """
+  Deletes the chunks of one channel of an acquisition cycle that hold nothing
+  beyond its first `count` samples (once those are in its channel data).
+  """
+  def delete_acquisition_chunks(cycle_id, role, acquisition, count) do
     SecantService.SecNodes.AcquisitionChannelChunk
-    |> Ash.Query.filter(cycle_id == ^cycle_id and role in ^roles)
+    |> Ash.Query.filter(
+      cycle_id == ^cycle_id and role == ^role and acquisition == ^acquisition and
+        start + count <= ^count
+    )
     |> Ash.bulk_destroy(:destroy, %{}, strategy: [:atomic, :stream], return_errors?: true)
     |> case do
       %Ash.BulkResult{status: :success} -> :ok
