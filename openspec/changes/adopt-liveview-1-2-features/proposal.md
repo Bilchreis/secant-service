@@ -2,7 +2,7 @@
 
 ## Why
 
-The app runs on LiveView 1.2.18, but issue #330 asks which of its features it should use. Two independent reviews of the code found few new features worth adopting now. They did find two places where an update of a page undoes what the user just did, lists that are re-sent whole when one entry is added, and project rules for agents that still describe a freshly generated app.
+The app runs on LiveView 1.2.18, but issue #330 asks which of its features it should use. Two independent reviews of the code found few new features worth adopting now. They did find two places where an update of a page undoes what the user just did, and lists that are re-sent whole when one entry is added.
 
 ## What Changes
 
@@ -13,10 +13,10 @@ The app runs on LiveView 1.2.18, but issue #330 asks which of its features it sh
 - **Development reloads the page** after edits in `system_view/` and `session_interval/`, which hold five files with templates and are not watched today.
 - **Tests fail for a form with `phx-change` and no id**, which LiveView only warns about. Such a form loses its input after a reconnect.
 - **`mix.exs` requires LiveView `~> 1.2`**, as the test setting needs it.
-- **The hand-written part of `AGENTS.md` describes this app**: its real module names, no rules for things it does not have, and short rules for the points above. The generated part is current: `mix usage_rules.sync` changes nothing, and its configuration stays.
 
 ### Out of scope
 
+- **`AGENTS.md`.** Its generated part is current: `mix usage_rules.sync` changes nothing. The hand-written part stays as it is.
 - **Colocated CSS**, and the newer Tailwind it needs. It builds correctly, but the CSS watcher in development breaks on it (see design.md). It gets an issue of its own.
 - **A warning before leaving with unsent input.** It needs a decision on how it should behave, and belongs to #327.
 - **`<.portal>`** for the module panel in system views: to be decided in #328.
@@ -37,5 +37,5 @@ None.
 
 - **Pages:** the dashboard and the historical view of a node (module details, commands, node list), the Recordings page (copying a UUID), the system views (rail) and the Systems page. They look the same.
 - **Code:** `ModuleDetail`, `CommandDisplay`, `NodeTabs`, `SystemNav` (component), `SystemsLive.Index`, `assets/js/app.js`, `assets/js/charts/echarts_chart.js`.
-- **Setup:** `mix.exs`, `config/dev.exs`, `config/test.exs`, `AGENTS.md`. The locked dependency versions do not change.
+- **Setup:** `mix.exs`, `config/dev.exs`, `config/test.exs`. The locked dependency versions do not change.
 - **secant-systems:** not affected.

@@ -22,8 +22,7 @@
 
 ## 4. Rules for agents
 
-- [x] 4.1 Rewrite the hand-written part of `AGENTS.md` as described in design.md; verify that it names `MyApp` only to explain the generated examples, and no `my_app` or `current_scope`, and that the modules and files it names exist
-- [x] 4.2 Run `mix usage_rules.sync`; verify that it changes nothing below the marker and that `mix usage_rules.sync --check` passes
+- [x] 4.1 Run `mix usage_rules.sync`; verify that it changes nothing in `AGENTS.md` and that `mix usage_rules.sync --check` passes
 
 ## 5. Final check
 

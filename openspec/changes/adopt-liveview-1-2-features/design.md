@@ -56,16 +56,6 @@ Gemini also proposed the module cards, the module rail and the lanes of a histor
 ### Missing form ids raise
 `config/test.exs` sets `test_warnings: [missing_form_id: :raise]`. LiveView checks forms with `phx-change`. All nine forms in `lib` have an id, so this only guards new ones. The other checks already raise by default.
 
-### `AGENTS.md`
-Only the part above the `usage-rules-start` marker changes. No dependency ships rules for LiveView 1.2 yet, neither `phoenix` nor `phoenix_live_view`, so the project's own part has to say:
-- `<details>` in a live page needs an id and `JS.ignore_attributes(["open"])`;
-- a hook changes attributes and classes of elements that LiveView patches with `this.js()`, unless it does so again in `updated()`;
-- `:key` for lists whose entries come and go, with a unique key;
-- widgets of system views use plain inputs instead of `<.input>`;
-- where to read on: `guides/design.md` and `guides/system-views.md`.
-
-Rules for `current_scope`, authenticated routes and `MyAppWeb` go.
-
 ### Not adopted
 
 | Feature | Reason |
