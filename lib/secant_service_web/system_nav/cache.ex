@@ -11,7 +11,8 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     * on startup (for nodes already running);
     * on `{:node_services_ready, node_id, uuid}` (refreshes that node);
     * on `{:node_services_stopped, node_id}` (drops that node);
-    * on `{:state_change, pubsub_topic, state}` (updates the connection in place);
+    * on `{:state_change, pubsub_topic, state}`, and `:new_node` alike (updates
+      the connection in place);
     * on `{:system_definitions, _generation}` (rebuilds all running nodes);
     * on `:distributed_systems` (refreshes the nodes whose parts of
       distributed systems changed, see `SystemNav.rows/3`);
@@ -398,7 +399,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
   defp subscribe_client_pubsub(state) do
     subscribed? =
-      ClientSubscription.subscribe(["state_change", "new_node"], client_pubsub_opts(state))
+      ClientSubscription.subscribe(["new_node", "state_change"], client_pubsub_opts(state))
 
     %{state | subscribed?: subscribed?}
   end

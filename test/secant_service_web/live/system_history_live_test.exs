@@ -273,6 +273,11 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       send(view.pid, {:state_change, address, %{state: :disconnected}})
       refute has_element?(view, "#open-live")
+
+      # its client process was started again, and is in a handshake
+      send(view.pid, {:state_change, address, %{state: :initialized}})
+      send(view.pid, {:new_node, address, %{state: :connected}})
+      refute has_element?(view, "#open-live")
     end
 
     @tag :capture_log

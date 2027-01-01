@@ -15,7 +15,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
   The page holds one description per node, read from the node's services when
   they start, and matches them again when the system definitions load. The
-  connection states come from the client's `state_change` messages. It never
+  connection states come from the client's `state_change` and `new_node` messages. It never
   subscribes to values.
 
   ## Distributed systems
@@ -57,6 +57,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
       Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
+      Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
     end
 
     nodes =
@@ -69,8 +70,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
      socket
      |> assign(:page_title, "Systems")
      |> assign(:nodes, nodes)
-     # client states by node_id; a node that did not answer has none
-     |> assign(:states, Model.get_initial_model().active_nodes)
+     # client states by node_id; one the client does not have has none
+     |> assign(:states, Model.node_states())
      # section key => address of the node the user chose
      |> assign(:chosen, %{})
      |> assign(:expanded, MapSet.new())
@@ -87,7 +88,6 @@ defmodule SecantServiceWeb.SystemsLive.Index do
         _ -> Map.delete(nodes, node_id)
       end
 
-    # a new node is announced without a state_change
     states =
       case ClientNode.last_state(node_id) do
         {:ok, state} -> Map.put(states, node_id, Model.node_summary(state))
@@ -117,7 +117,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
      |> assign_rows()}
   end
 
-  def handle_info({:state_change, _pubsub_topic, state}, socket) do
+  def handle_info({event, _pubsub_topic, %{} = state}, socket)
+      when event in [:state_change, :new_node] do
     states = Map.put(socket.assigns.states, state.node_id, Model.node_summary(state))
     {:noreply, socket |> assign(:states, states) |> assign_groups()}
   end

@@ -199,7 +199,7 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert has_element?(view, "#handshake-error", "still starting")
     end
 
-    test "is connecting, with its name, while it has not answered yet", %{conn: conn} do
+    test "is connecting, with its data, while it has not answered yet", %{conn: conn} do
       state = start("lab")
       disconnect_node(state)
       SecantService.FakeNodeStatem.handshake(state.node_id)
@@ -223,6 +223,18 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       update_node(Map.merge(node, %{state: :initialized, handshake_error: nil}))
       refute has_element?(view, failed)
     end
+  end
+
+  test "a node that the client has given up is gone", %{conn: conn} do
+    other = start("lab")
+    # connected by hand, and lost before it said what it is
+    node = update_node(%{never_connected() | state: :connected})
+    view = open(conn, other)
+    assert has_element?(view, button(node))
+
+    remove_node(node.node_id)
+    broadcast("new_node", {:new_node, node.pubsub_topic, :connection_failed})
+    refute has_element?(view, button(node))
   end
 
   describe "asking before nodes are closed" do

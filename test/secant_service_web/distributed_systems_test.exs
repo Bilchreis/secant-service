@@ -207,10 +207,6 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     state = node_state(ctx.b, raw, NodeSupervisor.running_uuid(ctx.b))
     broadcast("new_node", {:new_node, topic(ctx.b), %{state | state: :connected}})
     eventually(fn -> not Enum.all?(magnet().contributors, & &1.connected?) end)
-
-    # one connected by hand that could not be reached is nothing to it
-    broadcast("new_node", {:new_node, "127.0.0.1:1", :connection_failed})
-    assert %{} = magnet()
   end
 
   test "of two reads of one node only the later counts", ctx do

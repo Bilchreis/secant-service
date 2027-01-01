@@ -15,4 +15,4 @@ Pages SHALL show the last known state of every node without waiting for the node
 
 #### Scenario: Connection process crashed
 - **WHEN** the process that holds the connection to a node has crashed, and the new one is in a handshake with the node
-- **THEN** a page that is opened then shows the node as connecting, not as it was before the crash
+- **THEN** no page shows the node as connected, whether it was open before or is opened then

@@ -788,13 +788,13 @@ defmodule SecantService.NodeControl do
   The client state of the node `node_id`, read from its own state machine
   only, with a bounded wait (as `SecantService.NodeManager` reads it):
   `{:ok, state}` or `:error` when it is not running or does not answer in
-  `timeout` ms. For a decision about the node; what a page shows comes from
+  2 s. For a decision about the node; what a page shows comes from
   `SecantService.ClientNode.last_state/1`.
   """
-  def client_state(node_id, timeout \\ 2_000) do
+  def client_state(node_id) do
     case Registry.lookup(SecantClient.Registry.NodeStatem, node_id) do
       [{pid, _}] ->
-        case :gen_statem.call(pid, :get_state, timeout) do
+        case :gen_statem.call(pid, :get_state, 2_000) do
           {:ok, state} when is_map(state) -> {:ok, state}
           _ -> :error
         end

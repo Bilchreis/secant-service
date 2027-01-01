@@ -19,8 +19,9 @@ defmodule SecantServiceWeb.ClientSubscription do
   @retry_ms 100
 
   @doc """
-  Subscribes the calling process to `topics`. Options: `:pubsub` and
-  `:retry_ms`.
+  Subscribes the calling process to `topics`, the most important one last: a
+  part of the PubSub that dies in between takes the earlier ones with it, which
+  `lost?/1` does not see. Options: `:pubsub` and `:retry_ms`.
   """
   @spec subscribe([String.t()], keyword()) :: boolean()
   def subscribe(topics, opts \\ []) do

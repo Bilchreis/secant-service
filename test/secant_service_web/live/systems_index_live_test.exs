@@ -134,6 +134,17 @@ defmodule SecantServiceWeb.SystemsIndexLiveTest do
       assert has_element?(view, section(new))
     end
 
+    test "a node whose client process was started again is connecting", %{conn: conn} do
+      node_id = unique_node_id()
+      state = start_lab(node_id)
+      {:ok, view, _html} = live(conn, ~p"/systems")
+      assert has_element?(view, section(node_id) <> " [data-node-status]", "connected")
+
+      # all it says before its handshake has ended
+      broadcast("new_node", {:new_node, topic(node_id), %{state | state: :connected}})
+      assert has_element?(view, section(node_id) <> " [data-node-status]", "connecting")
+    end
+
     test "with none online, shows the last to disconnect", %{conn: conn} do
       [first, last] = for _ <- 1..2, do: unique_node_id()
       disconnect_node(start_lab(first), ~U[2026-01-01 11:05:00Z])

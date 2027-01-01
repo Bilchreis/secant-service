@@ -46,7 +46,7 @@ For this, the first connection is announced with the new state, `:connected`. Ot
 
 `Model.node_states/0` returns the nodes of `get_active_nodes/0`, and no silent ones. The Systems pages and their caches read one node with `ClientNode.last_state/1`. Removed are `Model.silent_node/1`, the asking again of the dashboard and the pulse, the timeouts, and the second read of `DistributedSystems` after a silent client. `NodeControl.client_state/2` stays for the check before a write to a node.
 
-`SystemNav.Cache` and `DistributedSystems` keep what they have read and listen for changes. They do not hear of `new_node`, which is all that a restarted process announces before its handshake ends, so they listen for it too.
+The Systems pages and their caches keep what they have read and listen for changes. They do not hear of `new_node`, which is all that a restarted process announces before its handshake ends, so they listen for it too.
 
 An open page, or one of these caches, is not told that the process of a node has crashed. It keeps the last state until the new process announces one, as now.
 

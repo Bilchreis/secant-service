@@ -141,6 +141,17 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert has_element?(view, "#sv-body input[name=value][disabled]")
   end
 
+  test "a node whose client process was started again is not connected", ctx do
+    view = open(ctx)
+    state = node_state(ctx.node_id, description(ctx.node_id), uuid(ctx.node_id))
+    eventually(fn -> has_element?(view, ~s(#system-connection[data-connected="true"])) end)
+
+    # all it says before its handshake has ended
+    broadcast("new_node", {:new_node, topic(ctx.node_id), %{state | state: :connected}})
+    eventually(fn -> has_element?(view, ~s(#system-connection[data-connected="false"])) end)
+    assert has_element?(view, "#sv-body input[name=value][disabled]")
+  end
+
   test "a definitions load re-mounts the page with the new body", ctx do
     view = open(ctx)
 

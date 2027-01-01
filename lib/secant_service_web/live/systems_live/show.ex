@@ -189,6 +189,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
       Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
+      Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
     end
 
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
@@ -1031,8 +1032,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       when node_id != own,
       do: {:noreply, drop_nav_node(socket, node_id)}
 
-  def handle_info({:state_change, pubsub_topic, state}, %{assigns: %{node_id: node_id}} = socket)
-      when node_id != nil do
+  # a client process that was started again announces its node as new
+  def handle_info(
+        {event, pubsub_topic, %{} = state},
+        %{assigns: %{node_id: node_id}} = socket
+      )
+      when event in [:state_change, :new_node] and node_id != nil do
     if pubsub_topic == Topics.node_address(node_id) do
       {:noreply, own_state_change(socket, state)}
     else

@@ -41,8 +41,8 @@ defmodule SecantServiceWeb.DistributedSystems do
 
   require Logger
 
-  alias SecantService.ClientNode
   alias SecantService.Acquisition
+  alias SecantService.ClientNode
   alias SecantService.DistributedSystems, as: Records
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
@@ -423,7 +423,7 @@ defmodule SecantServiceWeb.DistributedSystems do
   def handle_info(_message, state), do: {:noreply, state}
 
   defp subscribe(state),
-    do: %{state | subscribed?: ClientSubscription.subscribe(["state_change", "new_node"])}
+    do: %{state | subscribed?: ClientSubscription.subscribe(["new_node", "state_change"])}
 
   ## Reading descriptions, each in its own task: a slow node delays no other
 

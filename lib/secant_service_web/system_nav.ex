@@ -251,7 +251,7 @@ defmodule SecantServiceWeb.SystemNav do
 
   @doc """
   The connection of a node with running services of session `uuid`, from its
-  client state (nil when the client did not answer): whether it is online,
+  client state (nil when the client does not have the node): whether it is online,
   which takes the client to be initialized with that session, when the
   connection was lost, and the client's state.
   """
