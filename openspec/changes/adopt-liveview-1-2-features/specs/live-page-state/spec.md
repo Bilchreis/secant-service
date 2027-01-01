@@ -39,3 +39,10 @@ A button that copies a text SHALL say for two seconds whether that worked, also 
 #### Scenario: Pressed twice
 - **WHEN** the user presses the button again one second after the first time
 - **THEN** the feedback stays until two seconds after the second press
+
+### Requirement: Button of the time range slider
+The button that opens the time range slider of a plot SHALL show whether the slider is open, also after another plot was loaded in its place and the page updated.
+
+#### Scenario: Another plot with the slider open
+- **WHEN** the user has opened the slider, another plot is loaded in its place with its slider closed, and the page updates
+- **THEN** the button is not shown as pressed, and the next press opens the slider

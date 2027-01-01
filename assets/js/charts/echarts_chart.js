@@ -114,7 +114,7 @@ export const EChartsChart = {
       this._rawFrom = this._coveredFrom;
       // a new chart: its time range slider starts closed
       const sliderBtn = document.getElementById(`rangeslider-btn-${this.el.id}`);
-      if (sliderBtn) sliderBtn.setAttribute("aria-pressed", "false");
+      if (sliderBtn) this.js().setAttribute(sliderBtn, "aria-pressed", "false");
       // Seed min/max from initial data and bake into the option (visualMap present = heatmap)
       if (echartsOption.visualMap && this._arrayLen != null) {
         this._trackHeatRange(this._seriesData[0] || []);

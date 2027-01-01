@@ -36,6 +36,9 @@ Both `<details>` get an id and `phx-mounted={JS.ignore_attributes(["open"])}`, a
 ### The copy button uses `this.js()`
 The hook sets its hint and classes with `this.js().setAttribute`, `addClass` and `removeClass`, which LiveView keeps when it patches, as `.ModuleFilter` in `module_rail.ex` does. It has one timer, cleared by another click and in `destroyed()`. The hook moves to `assets/js/copy_button.mjs`, so that `node --test` can cover it like the other scripts. `phx-update="ignore"` was the alternative, but it would also freeze the button's text.
 
+### The slider's button is reset with `this.js()` too
+The button of a plot's time range slider switches `aria-pressed` with `JS.toggle_attribute`, which LiveView remembers. The chart reset it directly when it loaded another plot, so the next update of the page showed the button pressed beside a closed slider. Other hooks that change such attributes directly do it again in `updated()` and stay as they are.
+
 ### `:key` only where entries come and go
 | List | Key |
 |---|---|
@@ -51,12 +54,12 @@ Gemini also proposed the module cards, the module rail and the lanes of a histor
 `config/dev.exs` gets `system_view` and `session_interval` added to its pattern. Watching all of `lib/secant_service_web` would also reload for modules without templates.
 
 ### Missing form ids raise
-`config/test.exs` sets `test_warnings: [missing_form_id: :raise]`. All nine forms in `lib` have an id, so this only guards new ones. The other checks already raise by default.
+`config/test.exs` sets `test_warnings: [missing_form_id: :raise]`. LiveView checks forms with `phx-change`. All nine forms in `lib` have an id, so this only guards new ones. The other checks already raise by default.
 
 ### `AGENTS.md`
 Only the part above the `usage-rules-start` marker changes. No dependency ships rules for LiveView 1.2 yet, neither `phoenix` nor `phoenix_live_view`, so the project's own part has to say:
 - `<details>` in a live page needs an id and `JS.ignore_attributes(["open"])`;
-- a hook changes attributes and classes of elements that LiveView patches with `this.js()`;
+- a hook changes attributes and classes of elements that LiveView patches with `this.js()`, unless it does so again in `updated()`;
 - `:key` for lists whose entries come and go, with a unique key;
 - widgets of system views use plain inputs instead of `<.input>`;
 - where to read on: `guides/design.md` and `guides/system-views.md`.
@@ -70,7 +73,7 @@ Rules for `current_scope`, authenticated routes and `MyAppWeb` go.
 | Colocated CSS | LiveView deletes `colocated.css` at the start of every compile and writes it again at the end. The Tailwind watcher notices the deletion, fails with "Can't resolve", and often misses the new file. That would affect every edit of a component. A production build is not affected. Scoped CSS would also not fit: the rail's rules cross components. |
 | Tailwind 4.2.3 or newer | only needed for colocated CSS. It writes many rules differently, so it needs a visual check of all pages. |
 | `phx-patch-focused` | not needed for selects: one that has focus goes back when the node refuses a choice (tried in Chrome). In a text field it could overwrite what is being typed. |
-| `phx-no-unused-field` | only `sv_form` sends such fields. The check on the server has to stay, so only a few bytes are saved. |
+| `phx-no-unused-field` | the forms that send such fields are small, so only a few bytes are saved. Of those, only the forms of system views have to filter them out (`form_fields` in `SystemsLive.Show`), and that check has to stay. |
 | `JS` in `push_event` | nearly all events carry chart or timeline data; the other two scroll, which `JS` cannot do. |
 | `TagFormatter` | makes Node and prettier necessary for `mix format`, for nine scripts. |
 | `navigation_type/2` | returns `patch` between two systems, as they share a LiveView, which that then turns into a `navigate`: a wasted round trip. |

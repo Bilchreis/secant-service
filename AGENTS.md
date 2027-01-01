@@ -21,9 +21,9 @@ This is `secant-service`, a web interface and data historian for SECoP nodes, wr
 Pages update all the time, with the values of the nodes. LiveView then removes every attribute and class that the server did not render, so what the user did is lost unless the template says otherwise:
 
 - **Always** give `<details>` an id and `phx-mounted={JS.ignore_attributes(["open"])}`, or it closes with the next update
-- In a hook, change attributes and classes of elements that LiveView renders with `this.js()` (`setAttribute`, `addClass`, ...), **never** directly. See `assets/js/copy_button.mjs`
+- In a hook, change attributes and classes of elements that LiveView renders with `this.js()` (`setAttribute`, `addClass`, ...), as in `assets/js/copy_button.mjs`. Changing them directly only holds if the hook does it again in `updated()`, or inside of `phx-update="ignore"`
 - Give `:for` a `:key` where entries are added, removed or moved, so that only those are sent. A key that occurs twice crashes the page: use what the list was grouped by, or an id. Lists whose entries only change in place gain nothing from it
-- **Always** give a form an id. Without one it loses its input after a reconnect, and the tests fail
+- **Always** give a form an id. Without one it loses its input after a reconnect; the tests fail for one with `phx-change`
 
 ### JS and CSS guidelines
 
