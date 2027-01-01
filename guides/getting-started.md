@@ -364,6 +364,7 @@ from automatic cleanup.
 3. Run `mix setup` (fetches Elixir deps, runs `npm install` in `assets/`,
    creates and migrates the TimescaleDB database, and builds CSS/JS bundles).
 4. Start the dev server with `mix phx.server` and open <http://localhost:4000>.
+   With `DEV_LAN=1 mix phx.server` it can also be reached from the local network.
 5. Before opening a PR, run `mix precommit`. It runs all checks and tests.
 
 ## Troubleshooting

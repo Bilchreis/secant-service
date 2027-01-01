@@ -136,6 +136,11 @@ mix setup
 mix phx.server
 ```
 
+The dev server can only be reached from your own machine. To open it from a
+phone or another computer in the local network, start it with
+`DEV_LAN=1 mix phx.server`. Anyone in that network can then use it, without a
+login or encryption.
+
 To use an existing Postgres instance that already has the `timescaledb`
 extension preloaded (`shared_preload_libraries = 'timescaledb'`), override the
 port with `export PGPORT=5432`. Plain Postgres without TimescaleDB will fail
