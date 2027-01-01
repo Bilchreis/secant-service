@@ -113,7 +113,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
             <span class="font-semibold text-[#7a1192] dark:text-[#cf9be3]">NeXus</span>
           </a>
           <a
-            :if={@node.ophyd_class || @node.describe_message}
+            :if={@node.ophyd_class || @node.describe_message_raw || @node.describe_message}
             id="ophyd-class"
             href={~p"/export/node/#{@node.uuid}/ophyd"}
             download

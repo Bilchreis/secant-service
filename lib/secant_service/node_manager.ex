@@ -303,14 +303,17 @@ defmodule SecantService.NodeManager do
 
   # Tried again for this node until it is done. A sync of all is not enough: it
   # leaves a node that does not answer alone as long as it has services, also
-  # those of its previous description.
+  # those of its previous description. But if it failed after it stopped those,
+  # only a sync of all still finds their session, to archive it.
   defp change_description(state, node_id, delay) do
-    if guarded(fn -> sync_node(node_id) end) != :ok do
+    result = guarded(fn -> sync_node(node_id) end)
+
+    if result != :ok do
       next = min(delay * 2, @max_retry_interval)
       Process.send_after(self(), {:retry_description, node_id, next}, delay)
     end
 
-    state
+    if result == {:error, :unreachable}, do: state, else: maybe_retry(result, state)
   end
 
   defp restart_later(state, node_id) do

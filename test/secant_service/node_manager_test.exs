@@ -788,6 +788,28 @@ defmodule SecantService.NodeManagerTest do
       writer_idle(uuid)
     end
 
+    # logs the failed change
+    @tag :capture_log
+    test "a description change that is broken off is followed by a sync of all nodes",
+         %{node_id: node_id} do
+      old = connect(node_id, @desc_a)
+      supervisor = Process.whereis(NodeSupervisor)
+      Process.unregister(NodeSupervisor)
+      new = change_description(node_id, raw_description("eq-b", @desc_b))
+      flush_node_manager()
+
+      # It may have stopped the old services already: trying the change again
+      # then doesn't find their session, which has to be archived
+      assert %{retry_delay: delay} = :sys.get_state(NodeManager)
+      assert is_integer(delay)
+
+      Process.register(supervisor, NodeSupervisor)
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
+      assert uuid == new.uuid
+      assert record_state(old.uuid) != :active
+      writer_idle(uuid)
+    end
+
     # logs the expected timeout / start failure
     @tag :capture_log
     test "a failed restart is retried until the new services run", %{node_id: node_id} do

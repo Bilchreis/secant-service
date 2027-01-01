@@ -14,10 +14,12 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
   end
 
   test "the node header links to the ophyd class of a node with a description" do
-    with_description = generate(sec_node(describe_message: %{"modules" => %{}}))
-    {:ok, view, _html} = live(build_conn(), "/browse/node/#{with_description.uuid}")
-    path = "/export/node/#{with_description.uuid}/ophyd"
-    assert has_element?(view, ~s(#ophyd-class[href="#{path}"][download]))
+    for {message, raw} <- [{%{"modules" => %{}}, nil}, {nil, ~s({"modules": {}})}] do
+      node = generate(sec_node(describe_message: message, describe_message_raw: raw))
+      {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
+      path = "/export/node/#{node.uuid}/ophyd"
+      assert has_element?(view, ~s(#ophyd-class[href="#{path}"][download]))
+    end
 
     without = generate(sec_node(describe_message: nil, describe_message_raw: nil))
     {:ok, view, _html} = live(build_conn(), "/browse/node/#{without.uuid}")
