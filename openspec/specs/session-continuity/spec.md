@@ -129,11 +129,15 @@ On a clean stop the service SHALL store the readings it has received before it e
 - **THEN** every reading received up to the end of the recording spans is stored, and the spans are closed
 
 ### Requirement: A second start on the same port does no harm
-When the service is started while its web port is taken, it SHALL end before it connects to a node or changes a session, a recording span or an acquisition cycle, and say why in its log.
+When the service is started while its web port is taken or can't be opened, it SHALL end before it connects to a node or changes a session, a recording span or an acquisition cycle, and say why in its log.
 
 #### Scenario: Started twice
 - **WHEN** the service is started a second time on the same host and port
 - **THEN** the second one ends and names the port, and the sessions and recording spans of the first are unchanged
+
+#### Scenario: Port that is not allowed
+- **WHEN** `PORT` is 443 and the service has no right to open it
+- **THEN** the service ends and says so, and no node was connected
 
 ### Requirement: Losing the database does not stop recording
 When the service loses its connection to the database, it SHALL keep recording into its buffers, and store them once the database is back.
