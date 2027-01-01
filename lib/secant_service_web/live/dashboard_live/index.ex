@@ -500,8 +500,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_info({:new_node, pubsub_topic, :connection_failed}, socket) do
     Logger.debug("connection to: #{pubsub_topic} could not be established")
 
-    # the client has given it up. It is listed if it was connected once, and
-    # then lost before it said what it is
+    # The client has given it up. It is listed if it was connected once, and its
+    # process was started again before it said what it is
     node_id = pubsubtopic_to_node_id(pubsub_topic)
 
     socket =

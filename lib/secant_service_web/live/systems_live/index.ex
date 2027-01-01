@@ -15,8 +15,8 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
   The page holds one description per node, read from the node's services when
   they start, and matches them again when the system definitions load. The
-  connection states come from the client's `state_change` and `new_node` messages. It never
-  subscribes to values.
+  connection states come from the client's `state_change` and `new_node`
+  messages. It never subscribes to values.
 
   ## Distributed systems
 

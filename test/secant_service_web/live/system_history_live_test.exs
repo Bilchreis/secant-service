@@ -276,7 +276,8 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       # its client process was started again, and is in a handshake
       send(view.pid, {:state_change, address, %{state: :initialized}})
-      send(view.pid, {:new_node, address, %{state: :connected}})
+      restarted = {:new_node, address, %{state: :connected}}
+      Phoenix.PubSub.broadcast(:secant_client_pubsub, "new_node", restarted)
       refute has_element?(view, "#open-live")
     end
 
