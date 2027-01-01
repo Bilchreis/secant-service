@@ -5,6 +5,8 @@ defmodule SecantService.NodeValuesTest do
   """
   use SecantService.NodeCase, async: false
 
+  import ExUnit.CaptureLog
+
   @desc %{"temp" => ["value", "status", "target"]}
 
   setup do
@@ -283,6 +285,52 @@ defmodule SecantService.NodeValuesTest do
       assert {:ok, %{stat_code: :unknown, data_report: [nil, _]}} =
                NodeValues.get_value(node_id, "temp", "status")
     end
+  end
+
+  describe "the log when the services of a node start without all values" do
+    setup do
+      Logger.put_module_level(NodeValues, :info)
+      on_exit(fn -> Logger.delete_module_level(NodeValues) end)
+    end
+
+    test "has one line, and no warning, for a node that was not reached yet" do
+      {{host, port}, log} = log_of_start_without([:value, :status, :target])
+
+      assert [line] = lines_about(log, port)
+      assert line =~ "[info] No values yet from #{host}:#{port}"
+    end
+
+    test "has one warning that names the parameters a connected node did not send" do
+      {{host, port}, log} = log_of_start_without([:status, :target])
+
+      assert [line] = lines_about(log, port)
+      assert line =~ "[warning] No value from #{host}:#{port} for temp:status, temp:target"
+    end
+
+    test "has no line for a node with all values" do
+      {{_host, port}, log} = log_of_start_without([])
+      assert lines_about(log, port) == []
+    end
+
+    defp log_of_start_without(parameters) do
+      node_id = unique_node_id()
+      raw = raw_description("eq-#{elem(node_id, 1)}", @desc)
+      table = seed_node_table(node_id, raw)
+      for parameter <- parameters, do: :ets.delete(table, {:data_report, :temp, parameter})
+      state = node_state(node_id, raw)
+      start_supervised!({FakeNodeStatem, {node_id, state, []}})
+
+      log =
+        capture_log(fn ->
+          broadcast("new_node", {:new_node, topic(node_id), state})
+          assert_receive {:node_services_ready, ^node_id, _}, 5_000
+        end)
+
+      {node_id, log}
+    end
+
+    defp lines_about(log, port),
+      do: log |> String.split("\n") |> Enum.filter(&(&1 =~ ":#{port}" and &1 =~ "No value"))
   end
 
   test "a status datainfo without the enum of codes names no code" do
