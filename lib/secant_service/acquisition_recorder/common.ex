@@ -116,7 +116,7 @@ defmodule SecantService.AcquisitionRecorder.Common do
   # -- settling helpers ----------------------------------------------------------
 
   # The recorder of these controllers has read their unfinished cycles, and
-  # registered those it polls: see `Finaliser.recorder_ready?/2`
+  # claimed the one it polls: see `Finaliser.recorder_ready?/2`
   def register_ready(uuid, controller_names) do
     if Process.whereis(Registry.AcquisitionPolling) do
       for name <- controller_names,

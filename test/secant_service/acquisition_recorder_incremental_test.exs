@@ -1152,6 +1152,37 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     assert starts(ctx, "queue_u") == [0, 0, 10, 20, 25]
   end
 
+  test "a cycle that is being finalised is taken up again only after that", ctx do
+    Application.put_env(:secant_service, :acquisition_settle_retry, 10)
+    on_exit(fn -> Application.delete_env(:secant_service, :acquisition_settle_retry) end)
+    pid = start_recorder(ctx)
+    status(ctx, pid, 300, @t0 + 1)
+    node(ctx, n: 5)
+    poll(pid)
+    [%{id: id}] = cycles(ctx, pid)
+    stop_supervised!(:recorder)
+
+    for finished? <- [false, true] do
+      assert Finaliser.claim(id)
+      pid = start_recorder(ctx, {:again, finished?})
+      assert %{started?: false, active: nil} = :sys.get_state(pid)
+      refute Finaliser.recorder_ready?(ctx.node.uuid, "queue")
+
+      # by the job that has it
+      if finished? do
+        Finaliser.release(id)
+        assert :ok = Finaliser.finalise_cycle(id)
+      else
+        Finaliser.release(id)
+      end
+
+      eventually(fn -> Finaliser.recorder_ready?(ctx.node.uuid, "queue") end)
+      active = :sys.get_state(pid).active
+      if finished?, do: assert(active == nil), else: assert(%{id: ^id} = active)
+      stop_supervised!({:again, finished?})
+    end
+  end
+
   @tag :capture_log
   test "an acquisition that ran around a restart is stored once", ctx do
     # it began just before the service stopped, and has ended since

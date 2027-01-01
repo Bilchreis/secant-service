@@ -380,32 +380,54 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert chunks(cycle.id) == []
   end
 
-  test "a cycle its recorder takes up again while it is finalised stays as it is" do
+  defp claim_elsewhere(cycle_id),
+    do: Task.await(Task.async(fn -> Finaliser.claim(cycle_id) end))
+
+  test "a cycle belongs to one process: its recorder or the job that finalises it" do
     node = node_with_incremental_controller()
     cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
 
-    put_env(:acquisition_store_channel, fn row ->
-      if row.role == "u" do
-        {:ok, _} = Registry.register(Registry.AcquisitionPolling, cycle.id, nil)
-        store_more(cycle.id, "u", 3, 2)
-      end
+    assert Finaliser.claim(cycle.id)
+    job = Task.async(fn -> Finaliser.finalise_cycle(cycle.id) end)
+    assert :ok = Task.await(job)
+    assert %{state: :pending} = cycle_by_id(cycle.id)
+    assert length(chunks(cycle.id)) == 2
+    Finaliser.release(cycle.id)
 
+    test_pid = self()
+
+    put_env(:acquisition_store_channel, fn row ->
+      send(test_pid, {:claimed?, claim_elsewhere(cycle.id)})
       SecNodes.store_acquisition_channel_data(row)
     end)
 
-    # once when it was taken up during the run, once when it was before
-    for _ <- 1..2 do
-      assert :ok = Finaliser.finalise_cycle(cycle.id)
-      assert %{state: :pending} = cycle_by_id(cycle.id)
-      assert length(chunks(cycle.id)) == 3
-    end
-
-    Registry.unregister(Registry.AcquisitionPolling, cycle.id)
-    accept_all()
     assert :ok = Finaliser.finalise_cycle(cycle.id)
+    for _ <- 1..2, do: assert_received({:claimed?, false})
+    assert %{state: :done, sample_count: 3} = cycle_by_id(cycle.id)
+    assert claim_elsewhere(cycle.id)
+  end
+
+  test "a cycle handed over while a job for it runs is finalised again" do
+    node = node_with_incremental_controller() |> archived()
+    cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
+    test_pid = self()
+
+    put_env(:acquisition_store_channel, fn row ->
+      send(test_pid, {:storing, row.role, self()})
+      receive do: (:go_on -> :ok)
+      SecNodes.store_acquisition_channel_data(row)
+    end)
+
+    Finaliser.enqueue(cycle.id)
+    assert_receive {:storing, _, job}, 1_000
+    store_more(cycle.id, "t", 3, 2)
+    Finaliser.enqueue(cycle.id)
+    accept_all()
+    send(job, :go_on)
+
+    eventually(fn -> Finaliser.idle?() end)
     assert %{state: :done, sample_count: 5} = cycle_by_id(cycle.id)
-    assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0, 30.0, 40.0]
-    assert chunks(cycle.id) == []
+    assert [] = chunks(cycle.id)
   end
 
   test "chunks that arrive while the cycle is finished are stored by the next run" do
@@ -519,7 +541,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert :sys.get_state(Finaliser).failures == %{}
   end
 
-  test "sweep skips cycles currently registered in Registry.AcquisitionPolling" do
+  test "sweep skips the cycles a recorder has claimed" do
     node = node_with_incremental_controller() |> archived()
 
     cycle =
@@ -534,8 +556,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
 
     store_chunks(cycle.id, 3)
 
-    {:ok, _} = Registry.register(Registry.AcquisitionPolling, cycle.id, nil)
-    on_exit(fn -> Registry.unregister(Registry.AcquisitionPolling, cycle.id) end)
+    assert Finaliser.claim(cycle.id)
 
     refute cycle.id in Finaliser.sweep()
     assert %{state: :open} = cycle_by_id(cycle.id)

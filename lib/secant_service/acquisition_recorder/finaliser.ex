@@ -26,7 +26,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   A cycle is not orphaned, and the sweep skips it, while
 
     * it waits to be tried again;
-    * a recorder polls it (registered in `Registry.AcquisitionPolling`);
+    * a recorder polls it (see `claim/1`);
     * its session is `:active` but has no running services: they are about to
       start and carry the cycle on, or `SecantService.NodeManager` archives
       the session, which sweeps it;
@@ -87,8 +87,26 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     GenServer.call(__MODULE__, :idle?)
   end
 
-  @doc "Whether a live incremental recorder is currently polling `cycle_id`."
-  def polled?(cycle_id), do: registered?(cycle_id)
+  @doc """
+  Gives a cycle to the calling process: a recorder for as long as it polls it, or
+  the job that finalises it. Only that process may write the cycle and its
+  chunks, until it calls `release/1` or ends. False if another process has it.
+  """
+  def claim(cycle_id) do
+    Process.whereis(Registry.AcquisitionPolling) == nil or
+      match?({:ok, _}, Registry.register(Registry.AcquisitionPolling, cycle_id, nil))
+  end
+
+  @doc "Ends a `claim/1`."
+  def release(cycle_id) do
+    if Process.whereis(Registry.AcquisitionPolling),
+      do: Registry.unregister(Registry.AcquisitionPolling, cycle_id)
+
+    :ok
+  end
+
+  @doc "Whether a process has claimed the cycle."
+  def claimed?(cycle_id), do: registered?(cycle_id)
 
   @doc """
   Whether the recorder of a controller runs and has read the unfinished cycles
@@ -129,6 +147,8 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
        running: %{},
        queued: [],
        queued_opts: %{},
+       # cycle id => opts: handed over while a job for it was running
+       again: %{},
        retry_timers: %{},
        # cycle id => how often it failed in a row
        failures: %{},
@@ -184,7 +204,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
       {{cycle_id, opts}, state} ->
         Process.demonitor(ref, [:flush])
-        state = handle_result(state, cycle_id, opts, result)
+        state = state |> handle_result(cycle_id, opts, result) |> run_again(cycle_id)
         {:noreply, dispatch(state)}
     end
   end
@@ -196,7 +216,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
 
       {{cycle_id, opts}, state} ->
         Logger.error("Finalising acquisition cycle #{cycle_id} crashed: #{inspect(reason)}")
-        state = schedule_retry(state, cycle_id, opts)
+        state = state |> schedule_retry(cycle_id, opts) |> run_again(cycle_id)
         {:noreply, dispatch(state)}
     end
   end
@@ -208,7 +228,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   defp add_to_queue(state, cycle_id, opts) do
     cond do
       running?(state, cycle_id) ->
-        state
+        %{state | again: Map.put(state.again, cycle_id, opts)}
 
       Map.has_key?(state.queued_opts, cycle_id) ->
         merged = Keyword.merge(state.queued_opts[cycle_id], opts)
@@ -257,6 +277,14 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     case Map.pop(state.running, ref) do
       {nil, _} -> nil
       {entry, running} -> {entry, %{state | running: running}}
+    end
+  end
+
+  # The job may have read the cycle before it was handed over.
+  defp run_again(state, cycle_id) do
+    case Map.pop(state.again, cycle_id) do
+      {nil, _again} -> state
+      {opts, again} -> add_to_queue(%{state | again: again}, cycle_id, opts)
     end
   end
 
@@ -326,7 +354,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
       else: MapSet.new()
   end
 
-  defp sweepable?(%{state: :done, id: id}, _running_uuids, _now), do: not polled?(id)
+  defp sweepable?(%{state: :done, id: id}, _running_uuids, _now), do: not claimed?(id)
 
   defp sweepable?(
          %{id: id, sec_node_id: uuid} = cycle,
@@ -338,9 +366,9 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
         do: left_pending?(cycle, now),
         else: cycle.session_state != :active
 
-    # Last: a recorder registers the cycles it takes up before it says that it
-    # has read them all
-    left? and not polled?(id)
+    # Last: a recorder claims the cycle it takes up before it says that it has
+    # read them all
+    left? and not claimed?(id)
   end
 
   defp left_pending?(%{state: :pending, updated_at: %{} = updated_at} = cycle, now) do
@@ -356,7 +384,15 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   # A recorder that was restarted may have taken the cycle up again: it hands it
   # over when it is done.
   def finalise_cycle(cycle_id, opts \\ []) do
-    if polled?(cycle_id), do: :ok, else: read_and_finalise(cycle_id, opts)
+    if claim(cycle_id) do
+      try do
+        read_and_finalise(cycle_id, opts)
+      after
+        release(cycle_id)
+      end
+    else
+      :ok
+    end
   end
 
   defp read_and_finalise(cycle_id, opts) do
@@ -544,7 +580,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   end
 
   defp write(fun, cycle, what, deadline) do
-    case Common.retrying(unless_polled(cycle.id, fun), deadline, what) do
+    case Common.retrying(fun, deadline, what) do
       {:ok, _} -> Common.broadcast(cycle.sec_node_id, cycle.id)
       :error -> {:retry, :write_failed}
     end
@@ -569,14 +605,8 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     Common.retrying(join, deadline, "join #{channel.role} of cycle #{cycle_id}")
   end
 
-  # Asked at each attempt: a recorder may take the cycle up while the database is
-  # down. It goes on after the chunks it finds, and hands the cycle over again.
-  defp unless_polled(cycle_id, fun),
-    do: fn -> if polled?(cycle_id), do: {:ok, :polled}, else: fun.() end
-
-  # All chunks of a channel or none, so that they can always be joined again: if
-  # some came since they were read, the next sweep stores them. If this fails,
-  # it deletes them.
+  # All chunks of a channel or none, so that they can always be joined again. If
+  # this fails, the next sweep deletes them.
   defp delete_chunks(cycle_id, role, acquisition, row, deadline) do
     delete = fn ->
       with {:ok, chunks} <-
@@ -593,6 +623,6 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
 
     what = "delete the chunks of #{role} of cycle #{cycle_id}"
-    Common.retrying(unless_polled(cycle_id, delete), deadline, what)
+    Common.retrying(delete, deadline, what)
   end
 end

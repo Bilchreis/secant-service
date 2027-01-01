@@ -30,8 +30,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       stores chunks as they arrive.
     * **Recording (`active: %{...}`)**: tracks one active `acquisition` ID
       (either `:open` while running or `:pending` during up to #{@poll_tries}
-      tail polls after the acquisition ends). While actively polling a cycle,
-      its `cycle_id` is registered in `Registry.AcquisitionPolling`.
+      tail polls after the acquisition ends). It holds the cycle meanwhile
+      (`SecantService.AcquisitionRecorder.Finaliser.claim/1`).
 
   Controller `status` updates are hints and end-metadata only: entering
   `BUSY`/`PREPARING` or leaving `BUSY` triggers an immediate poll, and
@@ -51,12 +51,13 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   Once an acquisition finishes (all channels `complete`, another acquisition
   ID or ID `0` arrives, a new `BUSY` supersedes a `:pending` cycle, or
-  #{@poll_tries} tail polls fail), this process unregisters `cycle_id`,
-  writes the `:pending` row with `complete: whole?`, hands `cycle_id` to
+  #{@poll_tries} tail polls fail), this process writes the `:pending` row
+  with `complete: whole?`, releases the cycle and hands it to
   `SecantService.AcquisitionRecorder.Finaliser`, and immediately returns to
   idle (or starts polling the new acquisition) without waiting for Postgres
   chunk joining. A cycle that waited for that when the service stopped is handed
-  over at the start, and stays complete if it was.
+  over at the start, and stays complete if it was. If the finaliser is at work on
+  the cycle to go on with, recording starts once it has released it.
   """
   use GenServer
   require Logger
@@ -203,7 +204,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
         {:cycle_opened, pid, cycle_id, acq_id},
         %{poll: %{pid: pid}, active: nil} = state
       ) do
-    register_polling(cycle_id)
+    Finaliser.claim(cycle_id)
 
     active = new_active(cycle_id, acq_id)
     state = %{state | active: active, last_acq: max_acq(state.last_acq, acq_id), idle_tries: 0}
@@ -334,9 +335,14 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   defp settle(state) do
     with {:ok, records} <- read_unfinished(state.uuid, state.controller),
-         {:ok, recorded?} <- recorded_before(state) do
+         {:ok, recorded?} <- recorded_before(state),
+         {:ok, records} <- claim_latest(state, records) do
       settled(%{state | recorded?: recorded?}, records)
     else
+      :finalising ->
+        Process.send_after(self(), :settle, Common.next_settle_retry(nil))
+        state
+
       {:error, error} ->
         if Common.retry_read?(error) do
           delay = Common.next_settle_retry(state.settle_retry)
@@ -356,6 +362,31 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
           settled(state, [])
         end
+    end
+  end
+
+  # The finaliser may have finished the cycle after `records` were read, so they
+  # are read again.
+  defp claim_latest(_state, []), do: {:ok, []}
+
+  defp claim_latest(state, records) do
+    %{id: id} = Common.latest_record(records)
+
+    if Finaliser.claim(id) do
+      with {:ok, [_ | _] = records} <- read_unfinished(state.uuid, state.controller),
+           %{id: ^id} <- Common.latest_record(records) do
+        {:ok, records}
+      else
+        {:error, error} ->
+          Finaliser.release(id)
+          {:error, error}
+
+        _another_or_none ->
+          Finaliser.release(id)
+          :finalising
+      end
+    else
+      :finalising
     end
   end
 
@@ -415,7 +446,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
           adopt_latest(state, latest)
       end
 
-    # those it goes on with are registered by now
+    # the one it goes on with is claimed by now
     Common.register_ready(state.uuid, [controller])
     ask_for_missed(state)
   end
@@ -425,7 +456,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   # it has every sample and only waits to be joined
   defp adopt_latest(state, %{state: :pending, complete: true} = record) do
-    Finaliser.enqueue(record.id, channels: state.channels)
+    hand_over(record.id, state.channels)
     poll_if_busy(state)
   end
 
@@ -433,7 +464,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     case record.acquisition || chunks_acquisition(record.id) do
       nil ->
         # Leftover row without an acquisition ID or chunks: finalise as empty incomplete
-        Finaliser.enqueue(record.id, channels: state.channels)
+        hand_over(record.id, state.channels)
         state
 
       acq ->
@@ -444,7 +475,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp adopt_with_acquisition(state, record, acq) do
     active = active_from_record(record, acq)
     code = state.status
-    register_polling(active.id)
 
     cond do
       record.state == :open and status_ended?(code) ->
@@ -1055,7 +1085,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
     state =
       if state.active == nil do
-        register_polling(cycle_id)
+        Finaliser.claim(cycle_id)
         %{state | active: new_active(cycle_id, res.acquisition)}
       else
         state
@@ -1223,7 +1253,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     handoff(state, pending, whole?)
   end
 
-  # It stays registered until the row is written: a sweep would finish it from
+  # It stays claimed until the row is written: a sweep would finish it from
   # the row as it was
   defp handoff(state, active, whole?) do
     %{state | active: nil}
@@ -1262,22 +1292,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp max_acq(nil, id), do: id
   defp max_acq(last, id), do: max(last, id)
 
-  defp register_polling(cycle_id) do
-    if Process.whereis(Registry.AcquisitionPolling) do
-      Registry.register(Registry.AcquisitionPolling, cycle_id, nil)
-    end
-  end
-
-  # The finaliser leaves a cycle alone as long as it is registered
+  # The finaliser leaves a cycle alone as long as it is claimed
   defp hand_over(cycle_id, channels) do
-    unregister_polling(cycle_id)
+    Finaliser.release(cycle_id)
     Finaliser.enqueue(cycle_id, channels: channels)
-  end
-
-  defp unregister_polling(cycle_id) do
-    if Process.whereis(Registry.AcquisitionPolling) do
-      Registry.unregister(Registry.AcquisitionPolling, cycle_id)
-    end
   end
 
   defp row(state, active, cycle_state, extra \\ %{}) do
@@ -1347,7 +1365,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
         else
           Logger.error("Dropped an acquisition cycle change: #{inspect(error, limit: 5)}")
           {handoff?, state} = done_writing(state, row, in_flight_handoff?)
-          if handoff?, do: unregister_polling(row.id)
+          if handoff?, do: Finaliser.release(row.id)
           state
         end
     end
