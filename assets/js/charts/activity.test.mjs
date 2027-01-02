@@ -206,11 +206,11 @@ test("the readout texts", () => {
   assert.equal(activityText(m([T, T + 4 * S, "held", null]), now, fmt), "Held\n10:00:00 → 10:00:04 · 4 s");
   assert.equal(activityText(m([T, T + 60 * S, "idle", null]), now, fmt), "Idle\n10:00:00 → 10:01:00 · 60 s");
   assert.equal(
-    activityText(m([T, T + 4 * S, "acq", [400, "overload"]]), now, fmt),
+    activityText(m([T, T + 4 * S, "acq", ["ERROR", "overload"]]), now, fmt),
     "Acquiring\n10:00:00 → 10:00:04 · 4 s\nended in ERROR: overload",
   );
   assert.equal(
-    activityText(m([T, T + 4 * S, "held", [401, "lost"]]), now, fmt),
+    activityText(m([T, T + 4 * S, "held", ["ERROR", "lost"]]), now, fmt),
     "Held\n10:00:00 → 10:00:04 · 4 s\nended in ERROR: lost",
   );
   assert.equal(activityText(m([T, null, "acq", null]), now, fmt), "Acquiring\nsince 10:00:00 · 3600 s, ongoing");

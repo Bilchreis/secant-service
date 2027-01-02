@@ -20,6 +20,7 @@ defmodule SecantService.NodeValues do
   use GenServer
   alias SecantService.ClientEvents
   alias SecantService.ClientNode
+  alias SecantService.StatusCode
   alias SecantService.Topics
   require Logger
 
@@ -372,7 +373,7 @@ defmodule SecantService.NodeValues do
       data_report: data_report,
       stat_string: stat_string,
       stat_code: stat_code_name(stat_code, datainfo),
-      stat_color: stat_code_to_color(stat_code),
+      stat_color: StatusCode.range(stat_code),
       datainfo: datainfo
     }
   end
@@ -418,30 +419,11 @@ defmodule SecantService.NodeValues do
   SECoP range with the number, like "BUSY 301"; outside the ranges the number.
   """
   def stat_code_name(stat_code, datainfo) do
-    case stat_code_lookup(stat_code, datainfo) do
-      :unknown -> range_name(stat_code)
-      name -> name
-    end
-  end
-
-  @range_names %{0 => "DISABLED", 1 => "IDLE", 2 => "WARN", 3 => "BUSY", 4 => "ERROR"}
-
-  defp range_name(code) when code in 0..499, do: "#{@range_names[div(code, 100)]} #{code}"
-  defp range_name(code), do: to_string(code)
-
-  def stat_code_to_color(stat_code) do
-    cond do
-      # Disabled
-      0 <= stat_code and stat_code < 100 -> :disabled
-      # IDLE
-      100 <= stat_code and stat_code < 200 -> :idle
-      # WARNING
-      200 <= stat_code and stat_code < 300 -> :warning
-      # BUSY
-      300 <= stat_code and stat_code < 400 -> :busy
-      # ERROR
-      400 <= stat_code and stat_code < 500 -> :error
-      true -> :unknown
+    with :unknown <- stat_code_lookup(stat_code, datainfo) do
+      case StatusCode.range_name(stat_code) do
+        nil -> to_string(stat_code)
+        range -> "#{range} #{stat_code}"
+      end
     end
   end
 end

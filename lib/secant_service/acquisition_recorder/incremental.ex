@@ -70,6 +70,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   alias SecantService.RecordingTracker
   alias SecantService.RowQueue
   alias SecantService.SecNodes
+  alias SecantService.StatusCode
   alias SecantService.Topics
 
   def start_link(arg), do: GenServer.start_link(__MODULE__, arg)
@@ -421,7 +422,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   end
 
   defp poll_if_busy(state),
-    do: if(Common.busy?(state.status), do: %{state | poll_due?: true}, else: state)
+    do: if(StatusCode.busy?(state.status), do: %{state | poll_due?: true}, else: state)
 
   # it is handed over once its row is written
   defp waiting?(state, id), do: Enum.any?(RowQueue.rows(state.writes), &(&1.id == id))
@@ -486,9 +487,9 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   end
 
   defp status_ended?(code),
-    do: code != nil and not Common.busy?(code) and not Common.prepared?(code)
+    do: code != nil and not StatusCode.busy?(code) and not StatusCode.prepared?(code)
 
-  defp plain_busy?(code), do: Common.busy?(code) and not Common.preparing?(code)
+  defp plain_busy?(code), do: StatusCode.busy?(code) and not StatusCode.preparing?(code)
 
   # -- status updates ------------------------------------------------------------
 
@@ -512,10 +513,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   defp on_status_change(%{active: nil} = state, prev, code, _text, _at) do
     cond do
-      Common.busy?(code) or Common.prepared?(code) ->
+      StatusCode.busy?(code) or StatusCode.prepared?(code) ->
         %{state | poll_due?: true, idle_tries: 0}
 
-      prev != nil and (Common.busy?(prev) or Common.prepared?(prev)) ->
+      prev != nil and (StatusCode.busy?(prev) or StatusCode.prepared?(prev)) ->
         # A short run may have ended before the first poll; retry up to @poll_tries
         %{state | poll_due?: true, idle_tries: @poll_tries}
 
@@ -526,7 +527,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   defp on_status_change(%{active: %{state: :open} = active} = state, _prev, code, text, at) do
     cond do
-      not Common.busy?(code) and not Common.prepared?(code) ->
+      not StatusCode.busy?(code) and not StatusCode.prepared?(code) ->
         ended = Common.not_before(at, active.started_at)
 
         pending = %{
@@ -544,14 +545,14 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
           |> enqueue(row(state, pending, :pending))
         end
 
-      Common.preparing?(code) ->
+      StatusCode.preparing?(code) ->
         if all_done?(state, active) do
           end_at_status_and_handoff(state, active, true)
         else
           %{state | poll_due?: true}
         end
 
-      Common.prepared?(code) and all_done?(state, active) ->
+      StatusCode.prepared?(code) and all_done?(state, active) ->
         end_at_status_and_handoff(state, active, true)
 
       true ->
@@ -560,7 +561,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   end
 
   defp on_status_change(%{active: %{state: :pending} = active} = state, _prev, code, _text, _at) do
-    if Common.busy?(code) and not Common.preparing?(code) do
+    if StatusCode.busy?(code) and not StatusCode.preparing?(code) do
       if state.poll == nil do
         state
         |> handoff(active, all_done?(state, active))
@@ -590,7 +591,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp should_poll_on_tick?(%{idle_tries: n}) when n > 0, do: true
 
   defp should_poll_on_tick?(%{status: code}) do
-    code == nil or Common.busy?(code) or Common.prepared?(code)
+    code == nil or StatusCode.busy?(code) or StatusCode.prepared?(code)
   end
 
   defp maybe_poll(%{started?: true, poll_due?: true, poll: nil} = state) do
@@ -1240,7 +1241,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   end
 
   defp running?(%{status: code}) do
-    code == nil or (Common.busy?(code) and not Common.preparing?(code))
+    code == nil or (StatusCode.busy?(code) and not StatusCode.preparing?(code))
   end
 
   defp all_done?(state, active) do

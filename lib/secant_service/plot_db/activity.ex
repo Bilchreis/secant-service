@@ -5,12 +5,11 @@ defmodule SecantService.PlotDB.Activity do
 
   The states come from the controller's recorded `status` readings, by the
   rules the acquisition recorder opens and ends cycles with
-  (`SecantService.AcquisitionRecorder`):
+  (`SecantService.AcquisitionRecorder`, the codes in `SecantService.StatusCode`):
 
-    * BUSY outside Preparing (300–339, 350–399) starts an acquisition;
-    * a Prepared code (x50–x59 of IDLE, WARN, ERROR) inside one holds it,
-      and BUSY continues it;
-    * Preparing (340–349) inside one keeps it going;
+    * BUSY outside Preparing starts an acquisition;
+    * a Prepared code inside one holds it, and BUSY continues it;
+    * Preparing inside one keeps it going;
     * any other code ends it. Outside an acquisition, every code is idle.
 
   ## Entries
@@ -21,8 +20,9 @@ defmodule SecantService.PlotDB.Activity do
     * `state` is `"acq"`, `"held"`, `"idle"` or `"run"`;
     * `t1` is nil only when the state lasts to the end of the recorded data
       (ongoing);
-    * `extra` of an ended `"acq"` or `"held"` is `[code, text]` when the
-      status that ended it is not IDLE (1xx), else nil;
+    * `extra` of an ended `"acq"` or `"held"` is `[name, text]` when the
+      status that ended it is not IDLE, else nil: `name` is that of its range
+      (`"ERROR"`), or the code outside the ranges;
     * `extra` of a `"run"` (acquisitions too close together to draw apart,
       see `merge_runs/2`) is `[count, total_ms]`, or nil where they are not
       known.
@@ -55,7 +55,7 @@ defmodule SecantService.PlotDB.Activity do
   `SecantServiceWeb.HistoryDB`.
   """
 
-  import SecantService.AcquisitionRecorder.Common, only: [busy?: 1, preparing?: 1, prepared?: 1]
+  import SecantService.StatusCode, only: [activity_class: 1]
 
   require Logger
 
@@ -68,6 +68,7 @@ defmodule SecantService.PlotDB.Activity do
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading
   alias SecantService.SecNodes.Reading.Storage
+  alias SecantService.StatusCode
 
   @max_entries 1000
   @raw_max_ms 12 * 3_600_000
@@ -81,18 +82,6 @@ defmodule SecantService.PlotDB.Activity do
 
   # -- the states ------------------------------------------------------------
 
-  @doc ~S'The class of a status code: `"run"`, `"prep"`, `"held"`, `"other"`, or nil.'
-  def class(code) when is_integer(code) do
-    cond do
-      preparing?(code) -> "prep"
-      busy?(code) -> "run"
-      prepared?(code) -> "held"
-      true -> "other"
-    end
-  end
-
-  def class(_code), do: nil
-
   @doc "The state nothing is known about."
   def unknown, do: %{state: :unknown, since: nil}
 
@@ -103,7 +92,7 @@ defmodule SecantService.PlotDB.Activity do
   nothing.
   """
   def step(%{state: s} = state, {ms, code, text}) do
-    case {s, class(code)} do
+    case {s, activity_class(code)} do
       {_, nil} -> {state, nil}
       {:unknown, "run"} -> {%{state: :acq, since: ms}, nil}
       {:unknown, _} -> {%{state: :idle, since: ms}, nil}
@@ -127,8 +116,10 @@ defmodule SecantService.PlotDB.Activity do
 
   defp entry(%{state: s, since: since}, t1, extra), do: [since, t1, Atom.to_string(s), extra]
 
-  defp end_status(code, _text) when div(code, 100) == 1, do: nil
-  defp end_status(code, text), do: [code, text]
+  defp end_status(code, text) do
+    if StatusCode.range(code) != :idle,
+      do: [StatusCode.range_name(code) || to_string(code), text]
+  end
 
   @doc """
   The entries from `init` (the state in force at the first event) and the
@@ -275,12 +266,7 @@ defmodule SecantService.PlotDB.Activity do
   END
   """
 
-  @class_sql """
-  CASE WHEN code >= 340 AND code < 350 THEN 'prep'
-    WHEN code >= 300 AND code < 400 THEN 'run'
-    WHEN mod(code, 100) >= 50 AND mod(code, 100) < 60 AND div(code, 100) IN (1, 2, 4) THEN 'held'
-    ELSE 'other' END
-  """
+  @class_sql StatusCode.activity_class_sql("code")
 
   @readings_sql """
   SELECT r."timestamp" AS ts, r.id, floor(extract(epoch FROM r."timestamp") * 1000)::bigint AS ms,
@@ -428,7 +414,7 @@ defmodule SecantService.PlotDB.Activity do
   def state_at(search, t, bound) do
     case last_before(search, t, bound, @classes) do
       nil -> unknown()
-      {_ms, code, _} -> state_from_class(search, class(code), t, bound)
+      {_ms, code, _} -> state_from_class(search, activity_class(code), t, bound)
     end
   end
 
@@ -438,7 +424,7 @@ defmodule SecantService.PlotDB.Activity do
   defp state_from_class(search, "prep", t, bound) do
     case last_before(search, t, bound, ~w(run held other)) do
       {_, code, _} when is_integer(code) ->
-        if class(code) == "other",
+        if activity_class(code) == "other",
           do: idle(search, t, bound),
           else: acquiring(search, t, bound)
 
@@ -450,7 +436,7 @@ defmodule SecantService.PlotDB.Activity do
   defp state_from_class(search, "held", t, bound) do
     case last_before(search, t, bound, ~w(run other)) do
       {_, code, _} ->
-        if class(code) == "run" do
+        if activity_class(code) == "run" do
           since =
             case last_before(search, t, bound, ~w(run prep other)) do
               {ms, _, _} -> first_ms(search, ms, t, ~w(held))
@@ -471,7 +457,7 @@ defmodule SecantService.PlotDB.Activity do
     since =
       case last_before(search, t, bound, ~w(held other)) do
         {ms, code, _} ->
-          classes = if class(code) == "held", do: ~w(run prep), else: ~w(run)
+          classes = if activity_class(code) == "held", do: ~w(run prep), else: ~w(run)
           first_ms(search, ms, t, classes)
 
         nil ->
@@ -645,7 +631,7 @@ defmodule SecantService.PlotDB.Activity do
   # shots close together join into a run instead of leaving an idle stretch
   # per bucket.
   defp bucket_events(codes) do
-    busy = for %{state: c} = b <- codes, class(c) in ["run", "prep"], do: b
+    busy = for %{state: c} = b <- codes, activity_class(c) in ["run", "prep"], do: b
 
     {lo, hi} =
       case busy do
@@ -659,7 +645,7 @@ defmodule SecantService.PlotDB.Activity do
 
     for %{state: code, first_at: a, last_at: b} <- codes,
         at <- Enum.uniq([ms_of(a), ms_of(b)]),
-        lo == nil or class(code) in ["run", "prep"] or at < lo or at > hi,
+        lo == nil or activity_class(code) in ["run", "prep"] or at < lo or at > hi,
         do: {at, code, nil}
   end
 

@@ -14,15 +14,27 @@ defmodule SecantService.ClientNode do
   @doc """
   The state machine of a node and its current `state`, `active` and `uuid`, or
   `:error` when there is none or it doesn't answer (it is in a handshake, and
-  reports how that ended).
+  reports how that ended) in `timeout` ms.
   """
-  def snapshot(node_id) do
+  def snapshot(node_id, timeout \\ @get_state_timeout) do
     with [{pid, _}] <- Registry.lookup(SecantClient.Registry.NodeStatem, node_id),
-         {:ok, node_state} <- get_state(pid) do
+         {:ok, node_state} <- get_state(pid, timeout) do
       {:ok, pid, from_state(node_state)}
     else
       _ -> :error
     end
+  end
+
+  @doc """
+  The whole state of the state machine `pid`, as `{:ok, node_state}`. `:gone`
+  when it has exited: the Registry can still list it for a moment.
+  `{:error, reason}` when it does not answer in `timeout` ms, or crashes.
+  """
+  def get_state(pid, timeout) do
+    :gen_statem.call(pid, :get_state, timeout)
+  catch
+    :exit, {reason, _} when reason in [:noproc, :normal, :shutdown] -> :gone
+    :exit, reason -> {:error, reason}
   end
 
   @doc """
@@ -53,10 +65,4 @@ defmodule SecantService.ClientNode do
   @doc "Whether the client has given the node a uuid other than this session's."
   def other_session?(%{uuid: current}, uuid), do: current not in [nil, uuid]
   def other_session?(_unknown, _uuid), do: false
-
-  defp get_state(pid) do
-    :gen_statem.call(pid, :get_state, @get_state_timeout)
-  catch
-    :exit, _ -> :error
-  end
 end

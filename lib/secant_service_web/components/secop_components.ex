@@ -10,7 +10,7 @@ defmodule SecantServiceWeb.SECoPComponents do
   import SecantServiceWeb.CoreComponents
   alias Phoenix.LiveView.JS
 
-  @doc "Background class for a SECoP status range (see `NodeValues.stat_code_to_color/1`)."
+  @doc "Background class for a SECoP status range (see `SecantService.StatusCode.range/1`)."
   def status_to_color(status) do
     case status do
       :disabled -> "bg-st-off"

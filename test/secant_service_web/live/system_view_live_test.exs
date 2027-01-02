@@ -636,7 +636,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     test "a paused node still takes writes", ctx do
       view = open_gas(ctx)
-      {:ok, state} = SecantService.NodeControl.client_state(ctx.node_id)
+      {:ok, state} = SecantService.ClientNode.last_state(ctx.node_id)
       FakeNodeStatem.put_state(ctx.node_id, %{state | active: false})
 
       write(view, "setpoint", "", "5")

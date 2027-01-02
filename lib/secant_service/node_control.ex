@@ -7,7 +7,11 @@ defmodule SecantService.NodeControl do
   require Logger
   alias SecantClient.NodeStatem
   alias SecantService.AcquisitionData.Decode
+  alias SecantService.ClientNode
   alias SecantService.ValuePath
+
+  # a page waits for it
+  @session_timeout 2_000
 
   def change(unsigned_params) do
     nodeid =
@@ -785,28 +789,6 @@ defmodule SecantService.NodeControl do
   end
 
   @doc """
-  The client state of the node `node_id`, read from its own state machine
-  only, with a bounded wait (as `SecantService.NodeManager` reads it):
-  `{:ok, state}` or `:error` when it is not running or does not answer in
-  2 s. For a decision about the node; what a page shows comes from
-  `SecantService.ClientNode.last_state/1`.
-  """
-  def client_state(node_id) do
-    case Registry.lookup(SecantClient.Registry.NodeStatem, node_id) do
-      [{pid, _}] ->
-        case :gen_statem.call(pid, :get_state, 2_000) do
-          {:ok, state} when is_map(state) -> {:ok, state}
-          _ -> :error
-        end
-
-      [] ->
-        :error
-    end
-  catch
-    :exit, _reason -> :error
-  end
-
-  @doc """
   Whether a write may go to the session `uuid` of `node_id` now: the node's
   services run from that session, and its client is initialised on it. The
   client takes a new description's uuid before the services restart, so both
@@ -814,7 +796,10 @@ defmodule SecantService.NodeControl do
   """
   def session_ok?(node_id, uuid) do
     SecantService.NodeSupervisor.running_uuid(node_id) == uuid and
-      match?({:ok, %{uuid: ^uuid, state: :initialized}}, client_state(node_id))
+      match?(
+        {:ok, _pid, %{uuid: ^uuid, state: :initialized}},
+        ClientNode.snapshot(node_id, @session_timeout)
+      )
   end
 
   @doc """

@@ -67,6 +67,7 @@ defmodule SecantService.NodeManager do
 
   alias SecantService.AcquisitionRecorder.Finaliser
   alias SecantService.ClientEvents
+  alias SecantService.ClientNode
   alias SecantService.DescribeMessageTransformer
   alias SecantService.KnownNodes
   alias SecantService.NodeSupervisor
@@ -760,19 +761,10 @@ defmodule SecantService.NodeManager do
     end
   end
 
-  # :gone when the state machine already exited (the Registry unregisters
-  # asynchronously, so a just-stopped node can still be listed for a moment).
   defp get_state(pid) do
-    case :gen_statem.call(pid, :get_state, get_state_timeout()) do
-      {:ok, state} -> {:ok, state}
-      _ -> :error
-    end
-  catch
-    :exit, {reason, _} when reason in [:noproc, :normal, :shutdown] ->
-      :gone
-
-    :exit, reason ->
+    with {:error, reason} <- ClientNode.get_state(pid, get_state_timeout()) do
       Logger.warning("NodeManager: could not get node state: #{inspect(reason)}")
       :error
+    end
   end
 end

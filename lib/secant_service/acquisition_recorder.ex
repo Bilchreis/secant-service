@@ -26,7 +26,7 @@ defmodule SecantService.AcquisitionRecorder do
   use Supervisor
 
   alias SecantService.Acquisition
-  alias SecantService.AcquisitionRecorder.{Common, EndOfCycle, Incremental}
+  alias SecantService.AcquisitionRecorder.{EndOfCycle, Incremental}
   alias SecantService.BackoffSupervisor
 
   def start_link(node_db), do: Supervisor.start_link(__MODULE__, node_db)
@@ -39,15 +39,6 @@ defmodule SecantService.AcquisitionRecorder do
       shutdown: :infinity
     }
   end
-
-  # -- status codes (delegated for callers/tests) --------------------------------
-
-  @doc false
-  defdelegate busy?(code), to: Common
-  @doc false
-  defdelegate preparing?(code), to: Common
-  @doc false
-  defdelegate prepared?(code), to: Common
 
   # -- Supervisor ----------------------------------------------------------------
 
