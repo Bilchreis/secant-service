@@ -230,7 +230,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
           id="systems-to-recordings"
         >recordings</.link>.
       </:subtitle>
-      <div class="grid grid-cols-1 items-start gap-4 xl:grid-cols-2 min-[120rem]:grid-cols-3">
+      <div class="grid grid-cols-1 items-start gap-4 xl:grid-cols-2 min-[120rem]:grid-cols-3 min-[160rem]:grid-cols-4">
         <div
           :if={@groups == [] and @distributed == []}
           id="systems-empty"
