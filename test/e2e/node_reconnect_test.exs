@@ -6,6 +6,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
   use SecantServiceWeb.ConnCase, node: true, async: false
 
   alias SecantService.FrappyServer
+  alias SecantService.SecNodes
   alias SecantService.SecNodes.SecNode
 
   require Ash.Query
@@ -53,7 +54,16 @@ defmodule SecantService.E2E.NodeReconnectTest do
     {:ok, view, _html} = live(ctx.conn, "/dashboard?node=127.0.0.1:#{ctx.tcp_port}")
     assert has_element?(view, "#uuid-#{ctx.uuid}")
 
-    restart_frappy(ctx, equipment_id: "cryo_after", description: "a changed description")
+    # The client holds values of the old session, which the new one must not get.
+    # Its recording starts before the node sends new ones in their place.
+    wait_for_values(ctx.node_id)
+
+    restarted_at =
+      restart_frappy(ctx,
+        equipment_id: "cryo_after",
+        description: "a changed description",
+        values_after: 1
+      )
 
     new_uuid =
       wait_for_running_uuid(ctx.node_id, fn uuid -> uuid not in [nil, ctx.uuid] end)
@@ -61,10 +71,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
     assert %SecNode{state: :active, equipment_id: "cryo_after"} = Ash.get!(SecNode, new_uuid)
     refute Ash.get!(SecNode, ctx.uuid).state == :active
 
-    # the new node records values
-    FrappyServer.wait_until(10_000, "a value of the new node", fn ->
-      match?({:ok, %{"cryo" => %{"value" => _}}}, NodeValues.get_values(ctx.node_id))
-    end)
+    wait_for_values(ctx.node_id)
 
     # the open dashboard switches over to the new node
     FrappyServer.wait_until(10_000, "the dashboard to show the new node", fn ->
@@ -72,6 +79,19 @@ defmodule SecantService.E2E.NodeReconnectTest do
     end)
 
     refute has_element?(view, "#uuid-#{ctx.uuid}")
+
+    # Values of the old session would have their old times: the node gives all its
+    # values new ones when it starts
+    [{writer, _}] = Registry.lookup(Registry.NodeDBWriter, new_uuid)
+
+    stored =
+      FrappyServer.wait_until(10_000, "stored readings of the new node", fn ->
+        send(writer, :flush_parameter_batch)
+        readings = readings(new_uuid)
+        Enum.any?(readings, &match?({"cryo:target", _}, &1)) && readings
+      end)
+
+    assert [] = Enum.filter(stored, fn {_, time} -> DateTime.before?(time, restarted_at) end)
   end
 
   test "a node that reconnects with the same description stays the same node", ctx do
@@ -178,11 +198,25 @@ defmodule SecantService.E2E.NodeReconnectTest do
     assert has_element?(view, "#uuid-#{ctx.uuid}")
   end
 
+  # returns a time at which the old server had stopped and the new one not started
   defp restart_frappy(ctx, opts) do
     FrappyServer.stop(ctx.frappy)
+    restarted_at = DateTime.utc_now()
     frappy = FrappyServer.start(ctx.tmp_dir, ctx.tcp_port, opts)
     Agent.update(ctx.agent, fn _ -> frappy end)
-    frappy
+    restarted_at
+  end
+
+  defp wait_for_values(node_id) do
+    FrappyServer.wait_until(10_000, "values of the node", fn ->
+      match?({:ok, %{"cryo" => %{"value" => _, "target" => _}}}, NodeValues.get_values(node_id))
+    end)
+  end
+
+  defp readings(uuid) do
+    for parameter <- SecNodes.parameters_of_node!(uuid),
+        reading <- SecNodes.readings!(parameter.id),
+        do: {"#{parameter.module.name}:#{parameter.name}", reading.timestamp}
   end
 
   defp wait_for_running_uuid(node_id, accept?) do

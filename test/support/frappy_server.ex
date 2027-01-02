@@ -40,7 +40,8 @@ defmodule SecantService.FrappyServer do
   Starts a cryostat node listening on `tcp_port` and waits until it accepts
   connections. `dir` holds its config and logs.
 
-  Options: `:equipment_id` and `:description` of the node.
+  Options: `:equipment_id` and `:description` of the node, and `:values_after`,
+  the seconds until it sends its values to a client that asked for them.
   """
   def start(dir, tcp_port, opts \\ []) do
     {executable, args} = command() || raise "neither frappy-server nor uvx found"
@@ -128,6 +129,7 @@ defmodule SecantService.FrappyServer do
   defp config(tcp_port, opts) do
     equipment_id = Keyword.get(opts, :equipment_id, "cryo_e2e.secant.test")
     description = Keyword.get(opts, :description, "simulated cryostat")
+    values_after = Keyword.get(opts, :values_after, 0)
 
     """
     # Keep the test node out of SECoP discovery, so a secant-service running
@@ -145,6 +147,17 @@ defmodule SecantService.FrappyServer do
             pass
 
     frappy.server.UDPListener = NoDiscovery
+
+    import time
+    from frappy.protocol.dispatcher import Dispatcher
+
+    activate = Dispatcher.handle_activate
+
+    def activate_later(*args):
+        time.sleep(#{values_after})
+        return activate(*args)
+
+    Dispatcher.handle_activate = activate_later
 
     Node(#{inspect(equipment_id)}, #{inspect(description)}, 'tcp://#{tcp_port}')
 
