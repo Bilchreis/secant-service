@@ -102,6 +102,52 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute Enum.any?(queries, &(&1 =~ ~r/count\(.*"readings"/s))
   end
 
+  test "delivers all live card trends in one batched event", %{
+    conn: conn,
+    node_id: node_id,
+    path: path
+  } do
+    state = connect_and_wait(node_id, @desc_a)
+    at = DateTime.add(DateTime.utc_now(), -60)
+    stored = %{{"temp", "value"} => 1.5, {"temp", "target"} => 2.5, {"press", "value"} => 3.5}
+
+    for parameter <- SecNodes.parameters_of_node!(state.uuid),
+        value = stored[{parameter.module.name, parameter.name}],
+        do: insert_readings!(parameter, [{value, at}])
+
+    view = open_dashboard(conn, path)
+
+    ids =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[phx-hook=Sparkline][data-batched-ready=true]")
+      |> LazyHTML.attribute("id")
+
+    assert length(ids) == 2
+
+    render_hook(view, "live-trends-ready", %{"ids" => ids})
+    assert_push_event(view, "live-trends-init", histories, 2_000)
+
+    drawn =
+      for {id, history} <- histories, into: %{} do
+        module = Enum.find(["temp", "press"], &(id =~ &1))
+
+        {module,
+         Map.new(history, fn {series, p} -> {series, p |> List.last() |> List.last()} end)}
+      end
+
+    assert drawn == %{
+             "temp" => %{"value" => 1.5, "target" => 2.5},
+             "press" => %{"value" => 3.5}
+           }
+
+    # asking again after delivery (e.g. a remount) reloads and delivers again
+    render_hook(view, "live-trends-ready", %{"ids" => ids})
+    assert_push_event(view, "live-trends-init", reloaded, 2_000)
+    assert Map.keys(reloaded) |> Enum.sort() == Enum.sort(ids)
+  end
+
   defp queries do
     receive do
       {:query, query} -> [query | queries()]

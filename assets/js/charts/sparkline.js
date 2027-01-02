@@ -12,24 +12,76 @@ import { followCursor, windowOf } from "./follow.mjs";
 
 const SPARK_WINDOW_MS = 10 * 60 * 1000;
 const SPARK_MAX_POINTS = 2000;
+const HAS_IO = typeof IntersectionObserver !== "undefined";
+const SPARK_IO_OPTS = { rootMargin: "200px 0px" };
 
 const SparkDriver = createTickDriver(3000, (h) => {
   // new readings have moved it along since the last tick, or are about to
   const moved = h._moved || h._frame;
   h._moved = false;
   if (moved) return;
-  if (!document.hidden && h._visible && !h.stretch) h.draw();
+  if (!document.hidden && h._visible && !h.stretch) h._drawSoon();
 });
 
 const SparkVisibility = createVisibilityObserver((hook, visible) => {
   hook._visible = visible;
-  if (visible) hook.draw();
+  if (visible) hook._drawSoon();
+}, SPARK_IO_OPTS);
+
+// Live trends (`at == nil`) announce readiness in one batched event per tick
+// instead of one `pushEventTo` per card, and receive one `live-trends-init`
+// event dispatched here by element id.
+const liveSparkHooks = new Map();
+const readyBatch = new Map();
+let readyScheduled = false;
+
+function enqueueReady(hook) {
+  readyBatch.set(hook.el.id, hook);
+  if (readyScheduled) return;
+  readyScheduled = true;
+  queueMicrotask(() => {
+    readyScheduled = false;
+    const byOwner = new Map();
+    for (const [id, h] of readyBatch) {
+      const key = h.el.closest("[data-phx-session]") || null;
+      if (!byOwner.has(key)) byOwner.set(key, { hook: h, ids: [] });
+      byOwner.get(key).ids.push(id);
+    }
+    readyBatch.clear();
+    for (const { hook: first, ids } of byOwner.values()) {
+      first.pushEvent("live-trends-ready", { ids });
+    }
+  });
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("phx:live-trends-init", (e) => {
+    const histories = e.detail;
+    if (!histories || typeof histories !== "object") return;
+    for (const [id, history] of Object.entries(histories)) {
+      const hook = liveSparkHooks.get(id);
+      if (hook) hook._onInit(history);
+    }
+  });
+}
+
+let cachedMuted = null;
+ThemeWatch.add(() => {
+  cachedMuted = null;
 });
+
+function sparkMuted() {
+  if (cachedMuted === null) {
+    cachedMuted =
+      getComputedStyle(document.documentElement).getPropertyValue("--sc-muted").trim() || "#888";
+  }
+  return cachedMuted;
+}
 
 // Shared look of the small card charts: no axes, no animation, a compact
 // tooltip appended to <body> so the card does not clip it.
 function sparkBase(formatter) {
-  const muted = getComputedStyle(document.documentElement).getPropertyValue("--sc-muted").trim() || "#888";
+  const muted = sparkMuted();
   const dark = isDarkTheme();
   return {
     muted,
@@ -94,7 +146,7 @@ export const Sparkline = {
   mounted() {
     this.series = { value: [], target: [] };
     this.skew = 0; // node clock minus browser clock, from the newest readings
-    this._visible = true;
+    this._visible = !HAS_IO;
     this.unit = this.el.dataset.unit || "";
     this.label = this.el.dataset.label || "value"; // the parameter's name
     const lim = (k) => (this.el.dataset[k] === undefined || this.el.dataset[k] === "" ? null : Number(this.el.dataset[k]));
@@ -102,6 +154,7 @@ export const Sparkline = {
     this.limMax = lim("max");
     this.box = this.el.querySelector("[data-role=chart]");
     this.empty = this.el.querySelector("[data-role=empty]");
+    this._batchedReady = this.el.dataset.batchedReady === "true";
 
     // of a historical trend: the time it ends at (null: a live one, which ends
     // now), and the longer stretch it moves along
@@ -109,50 +162,62 @@ export const Sparkline = {
     this.stretch = null;
     // from the start: the time may move before the first stretch is here
     this._unfollow = followCursor(this, (at) => this._moveTo(at));
-    this.handleEvent(`spark-init-${this.el.id}`, (history) => {
-      if (typeof history.end === "number") {
-        this.stretch = history;
-        // `_wanted` stays: a stretch on its way may hold it when this does not
-        this._showUntil(this._holds(this._wanted) ? this._wanted : history.end);
-        return;
-      }
-      ["value", "target"].forEach((s) => {
-        const hist = history[s] || [];
-        const lastT = hist.length ? hist[hist.length - 1][0] : -Infinity;
-        // keep live readings that arrived while the history was loading
-        this.series[s] = hist.concat(this.series[s].filter((p) => p[0] > lastT));
-      });
-      if (this._visible) this.draw();
-    });
+
+    if (this._batchedReady) {
+      liveSparkHooks.set(this.el.id, this);
+    } else {
+      this.handleEvent(`spark-init-${this.el.id}`, (history) => this._onInit(history));
+    }
 
     this.handleEvent(`spark-add-${this.el.id}`, ({ s, p }) => {
       if (!this.series[s] || p.length === 0) return;
       this.series[s].push(...p);
       if (this.series[s].length > SPARK_MAX_POINTS) this.series[s] = this.series[s].slice(-SPARK_MAX_POINTS);
       this.skew = p[p.length - 1][0] - Date.now();
-      this._drawSoon();
+      if (this._visible) this._drawSoon();
     });
 
     this._onThemeChange = () => {
       if (!this.chart) return;
       this.chart.dispose();
       this.chart = null;
-      this.draw();
+      if (this._visible) this._drawSoon();
     };
     ThemeWatch.add(this._onThemeChange);
-    this._resize = new ResizeObserver(() => this.chart && this.chart.resize());
+    this._resize = new ResizeObserver(() => this.chart && this._visible && this.chart.resize());
     this._resize.observe(this.box);
 
     SparkVisibility.observe(this.el, this);
     SparkDriver.register(this);
-    this.pushEventTo(this.el, "spark-ready", {});
+    this._announceReady();
+  },
+
+  _announceReady() {
+    if (this._batchedReady) enqueueReady(this);
+    else this.pushEventTo(this.el, "spark-ready", {});
+  },
+
+  _onInit(history) {
+    if (typeof history.end === "number") {
+      this.stretch = history;
+      // `_wanted` stays: a stretch on its way may hold it when this does not
+      this._showUntil(this._holds(this._wanted) ? this._wanted : history.end);
+      return;
+    }
+    ["value", "target"].forEach((s) => {
+      const hist = history[s] || [];
+      const lastT = hist.length ? hist[hist.length - 1][0] : -Infinity;
+      // keep live readings that arrived while the history was loading
+      this.series[s] = hist.concat(this.series[s].filter((p) => p[0] > lastT));
+    });
+    if (this._visible) this._drawSoon();
   },
 
   reconnected() {
     // the page may start over at another time than the one last followed
     this._wanted = undefined;
     // the server side starts over after a reconnect and waits for this
-    this.pushEventTo(this.el, "spark-ready", {});
+    this._announceReady();
   },
 
   // Once per frame, whatever arrived in it (mostly value and target of a batch),
@@ -182,10 +247,14 @@ export const Sparkline = {
 
   _showUntil(at) {
     this.end = at;
-    if (this._visible) this.draw();
+    if (this._visible) this._drawSoon();
   },
 
   destroyed() {
+    if (this._batchedReady) {
+      if (liveSparkHooks.get(this.el.id) === this) liveSparkHooks.delete(this.el.id);
+      if (readyBatch.get(this.el.id) === this) readyBatch.delete(this.el.id);
+    }
     this._unfollow && this._unfollow();
     if (this._frame) cancelAnimationFrame(this._frame);
     SparkDriver.unregister(this);
@@ -315,34 +384,50 @@ export const Sparkline = {
 
 const ArraySparkVisibility = createVisibilityObserver((hook, visible) => {
   hook._visible = visible;
-  if (visible && hook._stale) hook.draw();
-});
+  if (visible && hook._stale) hook._drawSoon();
+}, SPARK_IO_OPTS);
 
 export const ArraySpark = {
   mounted() {
-    this._visible = true;
+    this._visible = !HAS_IO;
     this._stale = true;
+    this._frame = null;
     this._onThemeChange = () => {
       if (!this.chart) return;
       this.chart.dispose();
       this.chart = null;
       this._stale = true;
-      this.draw();
+      if (this._visible) this._drawSoon();
     };
     ThemeWatch.add(this._onThemeChange);
-    this._resize = new ResizeObserver(() => (this.chart ? this.chart.resize() : this._stale && this.draw()));
+    this._resize = new ResizeObserver(() => {
+      if (this.chart) {
+        if (this._visible) this.chart.resize();
+      } else if (this._visible && this._stale) {
+        this._drawSoon();
+      }
+    });
     this._resize.observe(this.el);
     ArraySparkVisibility.observe(this.el, this);
-    this.draw();
+    if (this._visible) this._drawSoon();
+  },
+
+  _drawSoon() {
+    if (this._frame) return;
+    this._frame = requestAnimationFrame(() => {
+      this._frame = null;
+      if (this._visible && this._stale) this.draw();
+    });
   },
 
   // the server patched data-points with a new reading
   updated() {
     this._stale = true;
-    if (this._visible) this.draw();
+    if (this._visible) this._drawSoon();
   },
 
   destroyed() {
+    if (this._frame) cancelAnimationFrame(this._frame);
     ThemeWatch.remove(this._onThemeChange);
     ArraySparkVisibility.unobserve(this.el);
     this._resize && this._resize.disconnect();

@@ -21,6 +21,60 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
     assert socket.assigns.set_feedback == {:error, "This parameter is read-only"}
   end
 
+  test "skips building unused forms for hero and read-only displays" do
+    base = %{
+      class: "",
+      host: "127.0.0.1",
+      port: 10_767,
+      module_name: "mod",
+      location: "module_dash",
+      id_str: "p1"
+    }
+
+    array_param = %{
+      id: 101,
+      name: "value",
+      readonly: true,
+      datainfo: %{"type" => "array", "members" => %{"type" => "double"}}
+    }
+
+    {:ok, hero_sock} =
+      ParameterValueDisplay.update(
+        Map.merge(base, %{parameter: array_param, variant: :hero}),
+        socket(%{})
+      )
+
+    assert hero_sock.assigns.set_form == nil
+    assert hero_sock.assigns.modal_form == nil
+
+    writable_scalar = %{id: 102, name: "target", readonly: false, datainfo: %{"type" => "double"}}
+
+    {:ok, scalar_sock} =
+      ParameterValueDisplay.update(
+        Map.merge(base, %{parameter: writable_scalar, variant: :row}),
+        socket(%{})
+      )
+
+    assert %Phoenix.HTML.Form{} = scalar_sock.assigns.set_form
+    assert scalar_sock.assigns.modal_form == nil
+
+    writable_struct = %{
+      id: 103,
+      name: "config",
+      readonly: false,
+      datainfo: %{"type" => "struct", "members" => %{"a" => %{"type" => "double"}}}
+    }
+
+    {:ok, struct_sock} =
+      ParameterValueDisplay.update(
+        Map.merge(base, %{parameter: writable_struct, variant: :row}),
+        socket(%{})
+      )
+
+    assert %Phoenix.HTML.Form{} = struct_sock.assigns.set_form
+    assert %Phoenix.HTML.Form{} = struct_sock.assigns.modal_form
+  end
+
   describe "ParameterFormFieldComponents.input_parameter/1" do
     test "renders step=any for double and step=1 for int/scaled with unit and range" do
       double_di = %{"type" => "double", "unit" => "K", "min" => 0, "max" => 500}
