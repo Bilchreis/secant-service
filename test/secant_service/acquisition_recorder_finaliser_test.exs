@@ -2,10 +2,10 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
   use SecantService.DataCase, async: false
 
   import ExUnit.CaptureLog
+  import SecantService.PlottedRows
 
   require Ash.Query
 
-  alias SecantService.AcquisitionData
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.{Common, Finaliser}
   alias SecantService.FinaliserJobs
@@ -156,8 +156,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert %{state: :done, complete: false, sample_count: 4, channel_roles: ["t", "u"]} = done
     assert channel_values(cycle.id, "u") == [0.0, 10.0, 20.0, 30.0]
     assert chunks(cycle.id) == []
-    assert {:ok, rows} = AcquisitionData.aligned_rows(cycle.id, ["u"])
-    assert length(rows) == 4
+    assert length(plotted_rows(cycle, ["u"])) == 4
 
     uuid = node.uuid
     cycle_id = cycle.id
@@ -367,8 +366,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
 
     assert %{state: :pending} = cycle_by_id(cycle.id)
     assert length(chunks(cycle.id)) == 2
-    assert {:ok, rows} = AcquisitionData.aligned_rows(cycle.id, ["u"])
-    assert length(rows) == 3
+    assert length(plotted_rows(cycle, ["u"])) == 3
 
     Application.delete_env(:secant_service, :acquisition_store_channel)
     assert FinaliserJobs.sweep() == [cycle.id]

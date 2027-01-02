@@ -12,10 +12,10 @@ defmodule SecantService.Schemata do
   stored. Schema repositories rate-limit quickly, so requests are kept few:
   each is made once, without retrying, and the job tries again later.
 
-  Repositories are fetched once and cached for an hour (five minutes after a
-  failure) in an ETS table owned by this server, which also folds concurrent
-  fetches of one URL into one. Without the server (it is not started) every
-  call fetches.
+  Repositories that loaded are cached for an hour in an ETS table owned by
+  this server; failures are not, so the job alone decides when to try again.
+  The server also folds concurrent fetches of one URL into one. Without it (it
+  is not started) every call fetches.
 
   The URLs come from the node, so the work one node can cause is bounded:
   http(s) URLs only, at most 10 repositories of at most 20 files, the
@@ -36,7 +36,6 @@ defmodule SecantService.Schemata do
 
   @table __MODULE__
   @ttl_ms :timer.hours(1)
-  @error_ttl_ms :timer.minutes(5)
   # schema files are a few kB; this keeps a document that downloads within
   # the parser's heap limit below
   @max_body_bytes 64_000
@@ -140,14 +139,6 @@ defmodule SecantService.Schemata do
     do: Map.get(systems, "#{system}:#{version}")
 
   def definition(_index, _system, _version), do: nil
-
-  @doc """
-  How long a repository that failed in a way a later attempt may get past
-  is answered from the cache. A job that retries must wait longer, or its retry asks the
-  cache rather than the repository.
-  """
-  @spec failure_ttl_ms() :: pos_integer()
-  def failure_ttl_ms, do: @error_ttl_ms
 
   @doc """
   Whether a repository of `index`, or one of its files, failed in a way a
@@ -309,9 +300,10 @@ defmodule SecantService.Schemata do
     now = now()
     # expired entries go, so URLs a node varies do not pile up
     :ets.select_delete(@table, [{{:_, :_, :"$1"}, [{:"=<", :"$1", now}], [true]}])
-    # a failure a later attempt may get past is tried again sooner
-    ttl = if repository.retry?, do: @error_ttl_ms, else: @ttl_ms
-    :ets.insert(@table, {url, repository, now + ttl})
+
+    if repository.ok? and not repository.retry?,
+      do: :ets.insert(@table, {url, repository, now + @ttl_ms})
+
     Enum.each(callers, &GenServer.reply(&1, repository))
     %{state | tasks: tasks, waiting: waiting}
   end
@@ -600,8 +592,7 @@ defmodule SecantService.Schemata do
           request_timeout: @request_timeout,
           connect_options: [timeout: 5_000],
           # not retried here: the repositories rate-limit quickly, and the
-          # job that resolves a node tries again later (a failure stays
-          # cached for five minutes, so other nodes do not ask meanwhile)
+          # job that resolves a node tries again later
           retry: false,
           # followed below, so each target can be checked
           redirect: false,

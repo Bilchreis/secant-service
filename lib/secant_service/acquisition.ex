@@ -175,25 +175,11 @@ defmodule SecantService.Acquisition do
 
   `mode` is `:incremental` when the controller's recordable channels all
   support `_get_data_since`, otherwise `:end_of_cycle`.
-  """
-  def channel_source(%{} = module, modules) when is_list(modules) do
-    with {controller, role} <- controller_of(module, modules),
-         channels <- recordable_channels(controller, modules),
-         true <- has_1d_time_channel?(channels),
-         %{} = ch <- Enum.find(channels, &(&1.role == role)),
-         true <- one_dimensional?(ch) do
-      %{
-        sec_node_id: Map.get(module, :sec_node_id) || Map.get(controller, :sec_node_id),
-        controller: controller.name,
-        role: role,
-        mode: if(incremental?(channels), do: :incremental, else: :end_of_cycle),
-        unit: ch.unit
-      }
-    else
-      _ -> nil
-    end
-  end
 
+  When several controllers claim a module, the first in `modules` whose data
+  can be plotted wins.
+  """
+  def channel_source(%{name: name}, modules), do: sources_by_module(modules)[name]
   def channel_source(_module, _modules), do: nil
 
   @doc """
@@ -207,33 +193,21 @@ defmodule SecantService.Acquisition do
         mode = if(incremental?(channels), do: :incremental, else: :end_of_cycle),
         ch <- channels,
         one_dimensional?(ch),
-        into: %{} do
-      mod = Enum.find(modules, &(&1.name == ch.channel))
+        reduce: %{} do
+      sources ->
+        mod = Enum.find(modules, &(&1.name == ch.channel))
 
-      {ch.channel,
-       %{
-         sec_node_id: (mod && Map.get(mod, :sec_node_id)) || Map.get(controller, :sec_node_id),
-         controller: controller.name,
-         role: ch.role,
-         mode: mode,
-         unit: ch.unit
-       }}
+        Map.put_new(sources, ch.channel, %{
+          sec_node_id: Map.get(mod, :sec_node_id) || Map.get(controller, :sec_node_id),
+          controller: controller.name,
+          role: ch.role,
+          mode: mode,
+          unit: ch.unit
+        })
     end
   end
 
   def sources_by_module(_modules), do: %{}
-
-  @doc """
-  Acquisition plot metadata for an x–y pair of channel modules (`x_module`,
-  `y_module`) among `modules`: `%{sec_node_id, controller, x_role, y_role,
-  mode}`, or `nil` unless both are one-dimensional recordable channels of
-  the same controller (which has a 1D `"t"` channel).
-  """
-  def xy_source(x_module, y_module, modules) when is_list(modules) do
-    xy_source_from_channels(channel_source(x_module, modules), channel_source(y_module, modules))
-  end
-
-  def xy_source(_x_module, _y_module, _modules), do: nil
 
   @doc """
   Builds an x–y acquisition source map from two single-channel source maps

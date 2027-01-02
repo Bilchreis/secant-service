@@ -203,7 +203,7 @@ defmodule SecantService.AcquisitionTest do
     end
   end
 
-  describe "channel_source, sources_by_module, and xy_source" do
+  describe "channel_source, sources_by_module, and xy_source_from_channels" do
     @matrix_1d %{
       "type" => "matrix",
       "elementtype" => "<f8",
@@ -280,21 +280,18 @@ defmodule SecantService.AcquisitionTest do
 
       assert Acquisition.channel_source(plain, modules) == nil
 
-      # xy_source for same-controller pair
-      assert Acquisition.xy_source(inc_u, inc_i, modules) == %{
-               sec_node_id: "node-1",
-               controller: "ctrl",
-               x_role: "u",
-               y_role: "i",
-               mode: :incremental
-             }
-
       # sources_by_module indexes all 1D channels
       by_mod = Acquisition.sources_by_module(modules)
       assert Map.keys(by_mod) |> Enum.sort() == ["inc_i", "inc_t", "inc_u"]
 
       assert Acquisition.xy_source_from_channels(by_mod["inc_u"], by_mod["inc_i"]) ==
-               Acquisition.xy_source(inc_u, inc_i, modules)
+               %{
+                 sec_node_id: "node-1",
+                 controller: "ctrl",
+                 x_role: "u",
+                 y_role: "i",
+                 mode: :incremental
+               }
 
       # end-of-cycle controller with a 2D channel
       ctrl_eoc =
@@ -320,7 +317,8 @@ defmodule SecantService.AcquisitionTest do
       assert Acquisition.channel_source(eoc_img, all_modules) == nil
 
       # cross-controller pair is rejected
-      assert Acquisition.xy_source(inc_u, eoc_u, all_modules) == nil
+      by_mod = Acquisition.sources_by_module(all_modules)
+      assert Acquisition.xy_source_from_channels(by_mod["inc_u"], by_mod["eoc_u"]) == nil
 
       # missing "t" channel on controller rejects all its channels
       ctrl_no_t =
@@ -329,6 +327,23 @@ defmodule SecantService.AcquisitionTest do
 
       u_only = eoc_channel("u_only", "V")
       assert Acquisition.channel_source(u_only, [ctrl_no_t, u_only]) == nil
+    end
+
+    test "a module of several controllers belongs to the first whose data can be plotted" do
+      [no_time, first, second] =
+        for {name, roles} <- [
+              {"no_time", %{"u" => "u"}},
+              {"first", %{"t" => "t", "volt" => "u"}},
+              {"second", %{"t" => "t", "x" => "u"}}
+            ] do
+          mod(name, ["AcquisitionController"], %{"acquisition_channels" => roles})
+        end
+
+      u = eoc_channel("u", "V")
+      modules = [no_time, first, second, eoc_channel("t", "s"), u]
+
+      assert %{controller: "first", role: "volt"} = Acquisition.channel_source(u, modules)
+      assert Acquisition.sources_by_module(modules)["u"] == Acquisition.channel_source(u, modules)
     end
   end
 

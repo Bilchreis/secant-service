@@ -22,7 +22,8 @@ defmodule SecantService.Application do
         {Task.Supervisor, name: SecantService.TaskSupervisor},
         # cache of the schema repositories that nodes list in `schemata`
         SecantService.Schemata,
-        # after PubSub and the cache, which jobs due at boot use
+        # after PubSub and the cache, which jobs due at boot use; before the
+        # NodeRuntime, as recording inserts jobs until it has ended
         {Oban,
          AshOban.config(
            Application.fetch_env!(:secant_service, :ash_domains),

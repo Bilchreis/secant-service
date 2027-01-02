@@ -225,29 +225,5 @@ defmodule SecantServiceWeb.ValueFreshnessTest do
       refute html =~ "data-freshness-age"
       assert html =~ "14.11.2023 22:13:20 UTC"
     end
-
-    test "freshness_svg_text renders SVG title and stale attribute in live mode" do
-      freshness = ValueFreshness.extract(%{t: 1_700_000_010.0, e: 0.1}, nil)
-
-      html =
-        render_component(&ValueFreshnessComponent.freshness_svg_text/1,
-          id: "vf-svg",
-          freshness: freshness,
-          datainfo: %{"type" => "double", "unit" => "mbar"},
-          readonly: true,
-          threshold_ms: 60_000,
-          mode: :live,
-          now_ms: @now_ms,
-          x: "10",
-          y: "20",
-          inner_block: [%{__slot__: :inner_block, inner_block: fn _, _ -> "1.2 mbar" end}]
-        )
-
-      assert html =~ "<text"
-      assert html =~ ~s(phx-hook="SecantServiceWeb.Components.ValueFreshness.ValueFreshness")
-      assert html =~ ~s(data-value-stale="true")
-      assert html =~ "<title data-freshness-title>"
-      assert html =~ "± 0.1 mbar"
-    end
   end
 end

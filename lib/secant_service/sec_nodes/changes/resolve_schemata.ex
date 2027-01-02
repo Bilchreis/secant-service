@@ -6,10 +6,10 @@ defmodule SecantService.SecNodes.Changes.ResolveSchemata do
 
   When a repository or one of its files failed in a way a later attempt may
   get past (a 408, 429 or 5xx, a timeout), the action fails so its job is
-  retried, unless `final?: true` (the last attempt): then what did load is
-  stored, the rest marked as not loaded. A final failure (a 404, a file that
-  does not parse) is stored at once. Only the systems the node uses are
-  stored, which also bounds the row. The stored index is broadcast on
+  retried, unless this was its last attempt: then what did load is stored, the
+  rest marked as not loaded. A final failure (a 404, a file that does not
+  parse) is stored at once. Only the systems the node uses are stored, which
+  also bounds the row. The stored index is broadcast on
   `SecantService.Topics.schemata/0` as `{:schemata, uuid, schemata}`.
 
   This is the only place the repositories are fetched for a node (the pages
@@ -22,9 +22,9 @@ defmodule SecantService.SecNodes.Changes.ResolveSchemata do
   alias SecantService.Schemata
 
   @impl true
-  def change(changeset, opts, _context) do
+  def change(changeset, _opts, _context) do
     changeset
-    |> Ash.Changeset.before_action(&resolve(&1, opts[:final?]))
+    |> Ash.Changeset.before_action(&resolve/1)
     |> Ash.Changeset.after_action(fn _changeset, node ->
       Phoenix.PubSub.broadcast(
         SecantService.PubSub,
@@ -36,12 +36,12 @@ defmodule SecantService.SecNodes.Changes.ResolveSchemata do
     end)
   end
 
-  defp resolve(changeset, final?) do
+  defp resolve(changeset) do
     node = changeset.data
     urls = Schemata.urls(node)
     index = Schemata.resolve(urls)
 
-    if final? or not Schemata.retry?(index) do
+    if last_attempt?(changeset.context) or not Schemata.retry?(index) do
       stored = index |> Schemata.only(SecantService.Systems.references(node)) |> Schemata.dump()
 
       # a value the column does not take would fail every attempt, and the
@@ -59,4 +59,8 @@ defmodule SecantService.SecNodes.Changes.ResolveSchemata do
       Ash.Changeset.add_error(changeset, "schemata will be resolved again: #{inspect(failed)}")
     end
   end
+
+  # the job as AshOban passes it to the action
+  defp last_attempt?(%{ash_oban: %{job: job}}), do: job.attempt >= job.max_attempts
+  defp last_attempt?(_context), do: false
 end

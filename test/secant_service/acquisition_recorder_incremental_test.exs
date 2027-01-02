@@ -5,9 +5,10 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
   import SecantService.NodeFixtures,
     only: [unique_node_id: 0, send_value_update: 4, eventually: 1]
 
+  import SecantService.PlottedRows
+
   require Ash.Query
 
-  alias SecantService.AcquisitionData
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.Incremental
   alias SecantService.{CycleOutage, FakeNodeStatem, FinaliserJobs, RowQueue}
@@ -364,7 +365,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     assert full_gets(ctx) == []
 
     # times count from the node's start of the acquisition
-    assert {:ok, [[t_us, +0.0] | _]} = AcquisitionData.aligned_rows(done.id, ["u"])
+    assert [[t_us, +0.0] | _] = plotted_rows(done, ["u"])
     assert t_us == round(@t0 * 1_000_000)
   end
 
@@ -748,10 +749,10 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     assert [old, _new] = cycles(ctx, pid)
     assert %{state: :done, complete: false, sample_count: 8} = old
-    assert {:ok, rows} = AcquisitionData.aligned_rows(old.id, ["u", "i"])
-    assert length(rows) == 5
-    assert {:ok, rows} = AcquisitionData.aligned_rows(old.id, ["u"])
-    assert length(rows) == 8
+    # samples of the new acquisition start at 1000
+    old_rows = fn roles -> Enum.filter(plotted_rows(old, roles), &(Enum.at(&1, 1) < 1000)) end
+    assert length(old_rows.(["u", "i"])) == 5
+    assert length(old_rows.(["u"])) == 8
   end
 
   test "a lagging channel catching up is announced though the sample count stays", ctx do
@@ -760,7 +761,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     status(ctx, pid, 300, @t0 + 1)
     node(ctx, n: 8, fail: ["queue_i"])
     poll(pid)
-    assert [%{id: id, state: :open, sample_count: 8}] = cycles(ctx, pid)
+    assert [%{id: id, state: :open, sample_count: 8} = cycle] = cycles(ctx, pid)
 
     Phoenix.PubSub.subscribe(
       SecantService.PubSub,
@@ -771,8 +772,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     poll(pid)
 
     assert_receive {:acquisition_cycle, _uuid, ^id}
-    assert {:ok, rows} = AcquisitionData.aligned_rows(id, ["u", "i"])
-    assert length(rows) == 8
+    assert length(plotted_rows(cycle, ["u", "i"])) == 8
   end
 
   test "a channel that gave its last sample stays done when a later poll fails", ctx do

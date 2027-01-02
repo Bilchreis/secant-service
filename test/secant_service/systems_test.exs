@@ -38,7 +38,7 @@ defmodule SecantService.SystemsTest do
              ] = bindings["magcur_x"]
 
       assert [%Binding{role: "voltage", system: "PowerSupply"}] = bindings["magvolt_x"]
-      assert Systems.bindings_for(sys_node(@power_supply), "other") == []
+      assert Systems.bindings(sys_node(@power_supply))["other"] == nil
     end
 
     test "a node without systems has no bindings" do
@@ -55,7 +55,7 @@ defmodule SecantService.SystemsTest do
       }
 
       assert [%Binding{local_name: "mag5t_x", role: "current"}] =
-               Systems.bindings_for(node, "magcur_x")
+               Systems.bindings(node)["magcur_x"]
     end
   end
 
@@ -99,11 +99,11 @@ defmodule SecantService.SystemsTest do
                  role: "current",
                  parents: [%{local_name: "mag5t", system: "VectorMagnet", version: 0, role: "X"}]
                }
-             ] = Systems.bindings_for(sys_node(@magnet), "magcur_x")
+             ] = Systems.bindings(sys_node(@magnet))["magcur_x"]
 
       # the vector magnet binds only its own module, not the subsystem's again
       assert [%Binding{local_name: "mag5t", role: "T"}] =
-               Systems.bindings_for(sys_node(@magnet), "magtemp")
+               Systems.bindings(sys_node(@magnet))["magtemp"]
     end
 
     test "two levels of nesting give the parents innermost first" do
@@ -118,14 +118,14 @@ defmodule SecantService.SystemsTest do
                  ]
                }
              ] =
-               Systems.bindings_for(sys_node(systems), "magcur_x")
+               Systems.bindings(sys_node(systems))["magcur_x"]
     end
 
     test "a subsystem contained twice follows the first container by local name" do
       systems = Map.put(@magnet, "rig", %{"system" => "Rig:0", "modules" => %{"x" => "mag5t_x"}})
 
       assert [%{parents: [%{local_name: "mag5t"}]}] =
-               Systems.bindings_for(sys_node(systems), "magcur_x")
+               Systems.bindings(sys_node(systems))["magcur_x"]
     end
 
     test "a cycle ends" do
@@ -135,10 +135,10 @@ defmodule SecantService.SystemsTest do
       }
 
       assert [%{local_name: "a", parents: [%{local_name: "b"}]}] =
-               Systems.bindings_for(sys_node(systems), "magcur_x")
+               Systems.bindings(sys_node(systems))["magcur_x"]
 
       assert [%{local_name: "b", parents: [%{local_name: "a"}]}] =
-               Systems.bindings_for(sys_node(systems), "magvolt_x")
+               Systems.bindings(sys_node(systems))["magvolt_x"]
     end
   end
 
@@ -250,10 +250,10 @@ defmodule SecantService.SystemsTest do
         })
 
       assert [%{local_name: "outer", role: "thing"}] =
-               Systems.bindings_for(sys_node(systems), "magtemp")
+               Systems.bindings(sys_node(systems))["magtemp"]
 
       assert [%{local_name: "magtemp", parents: []}] =
-               Systems.bindings_for(sys_node(systems), "other")
+               Systems.bindings(sys_node(systems))["other"]
     end
   end
 
@@ -287,7 +287,7 @@ defmodule SecantService.SystemsTest do
     }
 
     assert [%{local_name: "cryo1"}, %{local_name: "mag5t"}] =
-             Systems.bindings_for(sys_node(systems), "magtemp")
+             Systems.bindings(sys_node(systems))["magtemp"]
   end
 
   describe "resolving a role path" do

@@ -591,28 +591,6 @@ defmodule SecantService.NodeControl do
     end
   end
 
-  def validate_field(new_field_value, target, datainfo, form) do
-    case decode_input(new_field_value, datainfo) do
-      {:ok, value} ->
-        case validate_against_datainfo(datainfo, value) do
-          {:ok, _} ->
-            form
-            |> delete_error(target)
-            |> put_param(target, new_field_value)
-
-          {:error, msg} ->
-            put_error(form, target, msg)
-        end
-
-      {:error, _} ->
-        put_error(
-          form,
-          target,
-          parse_error_message(new_field_value, datainfo) || "Invalid JSON format"
-        )
-    end
-  end
-
   def validate(unsigned_params, datainfo, set_form) do
     case decode_input(unsigned_params["value"], datainfo) do
       {:ok, value} ->

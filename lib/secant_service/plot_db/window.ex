@@ -201,15 +201,9 @@ defmodule SecantService.PlotDB.Window do
   def merge_trace_updates(updates) do
     series_updates = Enum.flat_map(updates, &Map.get(&1, :seriesUpdates, []))
 
-    base =
-      case updates |> Enum.map(&Map.get(&1, :arrayLen)) |> Enum.reject(&is_nil/1) do
-        [] -> %{seriesUpdates: series_updates}
-        lens -> %{seriesUpdates: series_updates, arrayLen: Enum.max(lens)}
-      end
-
-    case Enum.find_value(updates, &Map.get(&1, :arrayLatest)) do
-      nil -> base
-      latest -> Map.put(base, :arrayLatest, latest)
+    case updates |> Enum.map(&Map.get(&1, :arrayLen)) |> Enum.reject(&is_nil/1) do
+      [] -> %{seriesUpdates: series_updates}
+      lens -> %{seriesUpdates: series_updates, arrayLen: Enum.max(lens)}
     end
   end
 

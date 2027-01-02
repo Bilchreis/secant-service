@@ -87,11 +87,6 @@ defmodule SecantService.NodeManager do
     GenServer.start_link(__MODULE__, opts, name: __MODULE__)
   end
 
-  @doc "Trigger an asynchronous sync of all nodes."
-  def sync_nodes do
-    GenServer.cast(__MODULE__, :sync_nodes)
-  end
-
   @doc "Sync all nodes and wait until it is done."
   def sync_nodes!(timeout \\ 60_000) do
     GenServer.call(__MODULE__, :sync_nodes, timeout)
@@ -148,10 +143,6 @@ defmodule SecantService.NodeManager do
   end
 
   @impl true
-  def handle_cast(:sync_nodes, state) do
-    {:noreply, attempt(&sync_all/0, state)}
-  end
-
   def handle_cast({:close_nodes, node_ids, caller}, state) do
     Task.Supervisor.start_child(SecantService.TaskSupervisor, fn ->
       send(caller, {:nodes_closed, close_clients(node_ids)})

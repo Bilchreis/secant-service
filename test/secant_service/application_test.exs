@@ -25,6 +25,9 @@ defmodule SecantService.ApplicationTest do
         ],
         do: assert(position.(id) < position.(SecantServiceWeb.Endpoint))
 
+    # recording ends with the NodeRuntime, and hands cycles over to jobs until then
+    assert position.(Oban) < position.(SecantService.NodeRuntime)
+
     # which starts nothing that records or connects by itself
     runtime = Supervisor.which_children(SecantService.NodeRuntime)
     refute List.keymember?(runtime, SecantService.RecordingControl, 0)

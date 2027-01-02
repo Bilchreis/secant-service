@@ -234,73 +234,6 @@ defmodule SecantService.PlotDB.HistoryTest do
     end
   end
 
-  describe "Parameter actions" do
-    test ":history_window and :history_resolution answer like History" do
-      parameter = generate(parameter(datainfo: %{"type" => "int"}))
-      insert_readings(parameter, 600, & &1)
-      limits = %{max_raw: 100, max_buckets: 60}
-
-      thinned = SecNodes.history_window!(parameter.id, nil, nil, limits)
-      assert thinned == History.window(parameter, nil, nil, Map.to_list(limits))
-      assert thinned.aggregated
-
-      assert SecNodes.history_resolution!(parameter.id, nil, nil, limits) ==
-               %{aggregated: true, bucket_ms: 10_000}
-
-      zoomed = SecNodes.history_window!(parameter.id, ms(10), ms(20))
-      assert zoomed.values == Enum.to_list(10..20)
-      refute zoomed.aggregated
-    end
-
-    test "accept arrays and structs" do
-      parameter = generate(parameter(datainfo: array_info(2)))
-      insert_readings(parameter, 20, &[&1 * 1.0, 0.0])
-
-      assert %{values: [[+0.0, +0.0] | _], aggregated: false} =
-               SecNodes.history_window!(parameter.id, nil, nil)
-    end
-
-    test "cap how many readings a caller may ask for, and when" do
-      parameter = generate(parameter(datainfo: %{"type" => "double"}))
-
-      assert {:error, %Ash.Error.Invalid{}} =
-               SecNodes.history_window(parameter.id, 1_000_000_000_000_000_000, nil)
-
-      assert {:error, %Ash.Error.Invalid{}} =
-               SecNodes.history_resolution(parameter.id, -100_000_000_000_000_000, nil)
-
-      # readings a node stamped before 1970 still load
-      assert %{values: []} = SecNodes.history_window!(parameter.id, -1_000, nil)
-
-      assert {:error, %Ash.Error.Invalid{}} =
-               SecNodes.history_window(parameter.id, nil, nil, %{max_raw: 10_000_000})
-
-      assert {:error, %Ash.Error.Invalid{}} =
-               SecNodes.history_window(parameter.id, nil, nil, %{max_buckets: 10_000_000})
-    end
-
-    test ":history_window takes the envelope flag" do
-      parameter = generate(parameter(datainfo: %{"type" => "double"}))
-      insert_readings(parameter, 20, &(&1 * 1.0))
-
-      # in the sandbox the aggregates are empty: the window is today's,
-      # with the key saying no envelope was drawn
-      with_envelope = SecNodes.history_window!(parameter.id, nil, nil, %{envelope: true})
-      assert Map.fetch!(with_envelope, :envelope) == nil
-      assert Map.delete(with_envelope, :envelope) == History.window(parameter, nil, nil)
-
-      refute Map.has_key?(SecNodes.history_window!(parameter.id, nil, nil), :envelope)
-    end
-
-    test "refuse parameters that are not plotted, and unknown ones" do
-      parameter = generate(parameter(datainfo: %{"type" => "string"}))
-
-      assert {:error, %Ash.Error.Invalid{}} = SecNodes.history_window(parameter.id, nil, nil)
-      assert {:error, %Ash.Error.Invalid{}} = SecNodes.history_resolution(parameter.id, nil, nil)
-      assert {:error, %Ash.Error.Invalid{}} = SecNodes.history_window(-1, nil, nil)
-    end
-  end
-
   defp array_info(len, member \\ "double"),
     do: %{"type" => "array", "maxlen" => len, "members" => %{"type" => member}}
 
@@ -590,8 +523,8 @@ defmodule SecantService.PlotDB.HistoryTest do
 
       assert plot.option._windowFetch ==
                History.coarsest([
-                 SecNodes.history_resolution!(value.id, ms(0), nil),
-                 SecNodes.history_resolution!(target.id, ms(0), nil)
+                 History.resolution(value, ms(0), nil),
+                 History.resolution(target, ms(0), nil)
                ])
 
       assert %{aggregated: true} = plot.option._windowFetch

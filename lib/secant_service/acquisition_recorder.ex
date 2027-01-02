@@ -40,8 +40,6 @@ defmodule SecantService.AcquisitionRecorder do
     }
   end
 
-  # -- Supervisor ----------------------------------------------------------------
-
   @impl true
   def init(node_db) do
     case Acquisition.recordable_controllers(modules(node_db)) do

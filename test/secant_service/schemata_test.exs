@@ -80,7 +80,7 @@ defmodule SecantService.SchemataTest do
     assert repository.systems["GasFlowCalibrator:0"].url == blob <> "#L14"
     # listed, but in no file that loaded: the repository's page
     assert repository.systems["Lost:1"].url == repository.link
-    # missing.yaml did not load, so the repository is tried again sooner
+    # missing.yaml did not load
     refute repository.complete?
   end
 
@@ -104,6 +104,40 @@ defmodule SecantService.SchemataTest do
     # served from the cache now
     Req.Test.stub(Schemata, &Plug.Conn.send_resp(&1, 500, ""))
     assert Schemata.resolve([repo_url]).repositories == [hd(index.repositories)]
+  end
+
+  test "a repository that failed is asked again by the next resolve" do
+    for {file, status} <- [{"down.yaml", 503}, {"gone.yaml", 404}] do
+      url = @base <> file <> "?test=#{System.unique_integer([:positive])}"
+
+      Req.Test.stub(Schemata, &Plug.Conn.send_resp(&1, status, ""))
+      assert [%{ok?: false}] = Schemata.resolve([url]).repositories
+
+      serve(%{file => "kind: Repository\nname: Back\n"})
+      assert [%{name: "Back"}] = Schemata.resolve([url]).repositories
+    end
+  end
+
+  test "a repository with a file that may load later is asked again, one with a missing file is not" do
+    repo = "kind: Repository\nname: Parts\nsystems: [A:0]\nfiles: [part.yaml]\n"
+    requests = :counters.new(1, [])
+
+    for {status, expected} <- [{503, 2}, {404, 1}] do
+      :counters.put(requests, 1, 0)
+
+      Req.Test.stub(Schemata, fn conn ->
+        if Path.basename(conn.request_path) == "parts.yaml" do
+          :counters.add(requests, 1, 1)
+          Plug.Conn.send_resp(conn, 200, repo)
+        else
+          Plug.Conn.send_resp(conn, status, "")
+        end
+      end)
+
+      url = @base <> "parts.yaml?test=#{System.unique_integer([:positive])}"
+      for _ <- 1..2, do: assert([%{ok?: true}] = Schemata.resolve([url]).repositories)
+      assert :counters.get(requests, 1) == expected
+    end
   end
 
   test "concurrent resolves of one repository fetch it once" do

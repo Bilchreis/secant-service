@@ -6,7 +6,7 @@ defmodule SecantServiceWeb.SystemView.History.Source do
   spread over several nodes (`SecantServiceWeb.SystemView.History.Run`).
 
   The page keeps the timeline, the chosen time and playback. The source knows
-  the `range` they move in and gives the `view` at a time: its match, body and
+  the `range` they move in and gives the `view` at a time: its match, pages and
   values. In a session the view stays the same; in a run it changes with the
   sessions its nodes had.
   """
@@ -19,8 +19,8 @@ defmodule SecantServiceWeb.SystemView.History.Source do
   @type t :: struct()
 
   @typedoc """
-  The view at a time. `sys` is the body's context without values. Without a
-  body, `reason` says why: `{:problems, [text]}`, `{:lacking, lacking}`
+  The view at a time. `sys` is the pages' context without values. Without
+  pages, `reason` says why: `{:problems, [text]}`, `{:lacking, lacking}`
   (`SecantServiceWeb.Systems.lacking/2`) or `:no_view`. `away` are the nodes
   without a recording at the time, `{name, :off | :later}`. `ids` are the
   parameters to read, `slots` where their values go. `known` is the page's:
@@ -31,7 +31,7 @@ defmodule SecantServiceWeb.SystemView.History.Source do
   @type view :: %{
           optional(atom()) => term(),
           match: map() | nil,
-          body: (map() -> Phoenix.LiveView.Rendered.t()) | nil,
+          pages: [map()] | nil,
           reason: nil | :no_view | {:problems, [String.t()]} | {:lacking, list()},
           sys: Context.t() | nil,
           slots: [{String.t(), struct()}],
