@@ -537,7 +537,7 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
     view = open(conn)
     render_hook(view, "connect-node", %{"host" => "127.0.0.1", "port" => "1"})
     # tries, and fails since nothing listens there
-    eventually(fn -> has_element?(view, "#flash-error", "Could not connect to 127.0.0.1:1") end)
+    eventually(fn -> has_element?(view, "#errors", "Could not connect to 127.0.0.1:1") end)
   end
 
   test "connects to nothing before the known nodes are there", %{conn: conn} do

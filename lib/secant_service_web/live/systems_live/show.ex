@@ -21,8 +21,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   session before and after a fresh read of the current value (whole-value
   member writes, see `SecantService.NodeControl.member_payload/4`), asks the
   page whether it still owns the write, and only then sends. Writes of one
-  parameter are serialised per page with `SecantServiceWeb.InFlight`, using
-  the dashboard's keys.
+  parameter are serialised per page with `SecantServiceWeb.NodeOperations`.
 
   ## Navigation
 
@@ -67,14 +66,14 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   they say why, and send nothing but `stop`. That is asked when a write is
   entered and again right before it is sent.
 
-  The task starter, the reader of current values and the write timeout can
-  be replaced for tests (`:system_view_task_starter`, `:system_view_reader`,
-  `:system_view_write_timeout_ms`).
+  The reader of current values can be replaced for tests
+  (`:system_view_reader`).
   """
   use SecantServiceWeb, :live_view
 
   on_mount SecantServiceWeb.SystemsLive.Forget
   on_mount SecantServiceWeb.LiveTrends
+  on_mount SecantServiceWeb.NodeOperations
 
   import SecantServiceWeb.SystemViewComponents.Pages
   import SecantServiceWeb.SystemViewComponents.Screen
@@ -89,7 +88,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   alias SecantService.Topics
   alias SecantService.ValuePath
   alias SecantServiceWeb.DistributedSystems
-  alias SecantServiceWeb.InFlight
+  alias SecantServiceWeb.NodeOperations
   alias SecantServiceWeb.SystemNav
   alias SecantServiceWeb.Systems
   alias SecantServiceWeb.SystemView.Context
@@ -119,7 +118,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:xy_plots, %{})
       |> assign(:xy_acq_plots, %{})
       |> assign(:acq_cycles_uuid, nil)
-      |> assign(:locks, %{})
       |> assign(:sent, %{})
       |> assign(:connected, false)
       |> assign(:nav_own, [])
@@ -1043,26 +1041,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
      )}
   end
 
-  def handle_info({:sv_may_send, key, ref, from}, socket) do
-    may_send = if conflict(socket), do: :locked, else: may_send?(socket, key, ref)
+  def handle_info({:sv_may_send, ref, from}, socket) do
+    may_send = if conflict(socket), do: :locked, else: may_send?(socket, ref)
     send(from, {:sv_may_send, ref, may_send})
     {:noreply, socket}
-  end
-
-  # feedback is formatted only for the pending write: a late reply may
-  # belong to an earlier session whose parameter had another type
-  def handle_info({:sv_write_result, target, key, ref, result}, socket) do
-    pending = pending?(socket, target, ref)
-    state = if pending, do: feedback(target, result, writing(socket))
-    socket = settle(socket, target, key, ref, state)
-    {:noreply, if(pending, do: settle_sent(socket, target, state), else: socket)}
-  end
-
-  def handle_info({:sv_write_timeout, target, key, ref}, socket) do
-    pending = pending?(socket, target, ref)
-    state = {:error, "No answer — the value may or may not be applied"}
-    socket = settle(socket, target, key, ref, state)
-    {:noreply, if(pending, do: settle_sent(socket, target, state), else: socket)}
   end
 
   # a command run by a view's component (`SystemView.run_command/4`),
@@ -1264,7 +1246,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
          false <- parameter.readonly,
          {:ok, fields} <- form_fields(sys, role, param, params["path"], members) do
       target = Widgets.form_target(role, param, path)
-      {node, node_id} = node_of(socket, role)
       changes = Enum.filter(fields, &edited?(sys, role, param, &1))
 
       # a select the node has reached by itself follows the node again
@@ -1293,27 +1274,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           values = for {member, _raw, {:ok, value}} <- decoded, do: {member, value}
           sent = for {member, raw, _} <- decoded, do: {member, raw}
 
-          socket = put_draft(socket, target, nil, nil)
-          before = Map.get(socket.assigns.sys.writes, target)
-
-          key =
-            {:set, to_string(node.host), to_string(node.port), module.name, parameter.name}
-
-          socket =
-            start_write(socket, target, key, fn page, ref ->
-              write_members(
-                page,
-                key,
-                ref,
-                node_id,
-                node.uuid,
-                module,
-                parameter,
-                values
-              )
-            end)
-
-          {:noreply, remember_sent(socket, target, before, sent)}
+          {:noreply,
+           socket
+           |> put_draft(target, nil, nil)
+           |> start_change(target, module, parameter, sent, fn read ->
+             NodeControl.members_payload(parameter.datainfo, values, read)
+           end)}
       end
     else
       _ ->
@@ -1336,33 +1302,16 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     with true <- sys != nil and Context.online?(sys, params["role"]),
          {:ok, target, module, parameter, info} <- write_target(sys, params),
          false <- parameter.readonly do
-      {role, _param, path} = target
-      {node, node_id} = node_of(socket, role)
+      {_role, _param, path} = target
 
       case decode(raw, info) do
         {:ok, value} ->
-          socket = put_draft(socket, target, raw, nil)
-          before = Map.get(socket.assigns.sys.writes, target)
-
-          key =
-            {:set, to_string(node.host), to_string(node.port), module.name, parameter.name}
-
-          socket =
-            start_write(socket, target, key, fn page, ref ->
-              write(
-                page,
-                key,
-                ref,
-                node_id,
-                node.uuid,
-                module,
-                parameter,
-                blank_to_nil(path),
-                value
-              )
-            end)
-
-          {:noreply, remember_sent(socket, target, before, raw)}
+          {:noreply,
+           socket
+           |> put_draft(target, raw, nil)
+           |> start_change(target, module, parameter, raw, fn read ->
+             NodeControl.member_payload(parameter.datainfo, blank_to_nil(path), value, read)
+           end)}
 
         {:error, message} ->
           {:noreply, put_draft(socket, target, raw, message)}
@@ -1408,18 +1357,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           {node, node_id} = node_of(socket, role)
           key = {:cmd, to_string(node.host), to_string(node.port), module.name, name}
 
-          start_write(socket, target, key, fn page, ref ->
-            run_command(
-              page,
-              key,
-              ref,
-              node_id,
-              node.uuid,
-              module,
-              name,
-              json
-            )
-          end)
+          start_write(
+            socket,
+            target,
+            key,
+            &run_command(&1, &2, node_id, node.uuid, module, name, json)
+          )
 
         {:error, message} ->
           put_draft(socket, target, arg, message)
@@ -1617,10 +1560,20 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     expired: "Not sent: timed out"
   }
 
-  defp start_write(socket, target, {:cmd, _, _, _, "stop"} = key, job) do
-    {socket, _ref} = send_write(socket, target, key, job)
+  # the change of a parameter; `sent` as for `remember_sent/4`, `payload` as
+  # for `write/7`
+  defp start_change(socket, target, module, parameter, sent, payload) do
+    {node, node_id} = node_of(socket, target_role(target))
+    key = {:set, to_string(node.host), to_string(node.port), module.name, parameter.name}
+    before = Map.get(socket.assigns.sys.writes, target)
+
     socket
+    |> start_write(target, key, &write(&1, &2, node_id, node.uuid, module, parameter, payload))
+    |> remember_sent(target, before, sent)
   end
+
+  defp start_write(socket, target, {:cmd, _, _, _, "stop"} = key, job),
+    do: send_write(socket, target, key, job)
 
   defp start_write(socket, target, key, job) do
     cond do
@@ -1630,56 +1583,42 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       conflict(socket) != nil ->
         put_write(socket, target, {:error, @locked})
 
-      not InFlight.claim(key) ->
-        put_write(socket, target, {:error, "Another change of this is still being sent"})
-
       true ->
-        {socket, ref} = send_write(socket, target, key, job)
-        assign(socket, :locks, Map.put(socket.assigns.locks, key, ref))
+        send_write(socket, target, key, job)
     end
   end
 
   defp send_write(socket, target, key, job) do
     ref = make_ref()
     page = self()
-    Process.send_after(page, {:sv_write_timeout, target, key, ref}, write_timeout())
+    done = &settle(&1, target, ref, &2)
 
-    starter().(fn ->
-      result =
-        try do
-          job.(page, ref)
-        catch
-          kind, reason -> {:exception, Exception.format_banner(kind, reason)}
-        end
+    case NodeOperations.start(socket, key, fn -> job.(page, ref) end, done) do
+      {:ok, socket} ->
+        put_write(socket, target, {:pending, ref})
 
-      send(page, {:sv_write_result, target, key, ref, result})
-    end)
-
-    {put_write(socket, target, {:pending, ref}), ref}
+      :busy ->
+        put_write(socket, target, {:error, "Another change of this is still being sent"})
+    end
   end
 
-  # the result of a write is applied, and its lock released, only while it
-  # is still the pending one
-  defp settle(socket, target, key, ref, state) do
-    socket =
-      if pending?(socket, target, ref),
-        do: put_write(socket, target, state),
-        else: socket
-
-    if Map.get(socket.assigns.locks, key) == ref do
-      InFlight.release(key)
-      assign(socket, :locks, Map.delete(socket.assigns.locks, key))
+  # Only of the pending write: the result of an earlier one may belong to a
+  # session whose parameter had another type
+  defp settle(socket, target, ref, result) do
+    if pending?(socket, target, ref) do
+      state = feedback(target, result, writing(socket))
+      socket |> put_write(target, state) |> settle_sent(target, state)
     else
       socket
     end
   end
 
-  # Whether the write `ref` may still go out: not once it timed out, nor when
-  # its node is no longer part of the system on screen
-  defp may_send?(socket, key, ref) do
+  # Whether the write `ref` may still go out: not when its node is no longer
+  # part of the system on screen
+  defp may_send?(socket, ref) do
     sys = writing(socket)
 
-    Map.get(socket.assigns.locks, key) == ref and sys != nil and
+    sys != nil and
       Enum.any?(sys.writes, fn {target, state} ->
         state == {:pending, ref} and contributes?(socket, sys, target_role(target))
       end)
@@ -1703,37 +1642,25 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @doc false
+  # Runs in the write task. `payload` makes the whole value to send, and gets a
+  # function that reads the current one (`NodeControl.member_payload/4`).
+  def write(page, ref, node_id, uuid, module, parameter, payload) do
+    read = fn -> reader().(node_id, module.name, parameter.name) end
+
+    with :ok <- session(node_id, uuid),
+         {:ok, value} <- payload.(read),
+         :ok <- owns(page, ref),
+         # last, for the page may take its time to answer
+         :ok <- session(node_id, uuid) do
+      NodeStatem.change(node_id, module.name, parameter.name, Jason.encode!(value))
+    end
+  end
+
+  @doc false
   # runs in the write task
-  def write(page, key, ref, node_id, uuid, module, parameter, path, value) do
-    read = fn -> reader().(node_id, module.name, parameter.name) end
-
-    with :ok <- session(node_id, uuid),
-         {:ok, payload} <-
-           NodeControl.member_payload(parameter.datainfo, path, value, read),
-         :ok <- owns(page, key, ref),
-         # last, for the page may take its time to answer
-         :ok <- session(node_id, uuid) do
-      NodeStatem.change(node_id, module.name, parameter.name, Jason.encode!(payload))
-    end
-  end
-
-  @doc false
-  # runs in the write task: several members of one parameter (`sv_form`)
-  def write_members(page, key, ref, node_id, uuid, module, parameter, members) do
-    read = fn -> reader().(node_id, module.name, parameter.name) end
-
-    with :ok <- session(node_id, uuid),
-         {:ok, payload} <- NodeControl.members_payload(parameter.datainfo, members, read),
-         :ok <- owns(page, key, ref),
-         # last, for the page may take its time to answer
-         :ok <- session(node_id, uuid) do
-      NodeStatem.change(node_id, module.name, parameter.name, Jason.encode!(payload))
-    end
-  end
-
-  @doc false
-  def run_command(page, key, ref, node_id, uuid, module, command, json) do
-    with :ok <- owns(page, key, ref),
+  def run_command(page, ref, node_id, uuid, module, command, json) do
+    # stop is never locked, so it always owns its send
+    with :ok <- if(command == "stop", do: :ok, else: owns(page, ref)),
          :ok <- session(node_id, uuid) do
       NodeStatem.execute_command(node_id, module.name, command, json)
     end
@@ -1742,11 +1669,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp session(node_id, uuid),
     do: if(NodeControl.session_ok?(node_id, uuid), do: :ok, else: {:error, :not_connected})
 
-  # stop is never locked, so it always owns its send
-  defp owns(_page, {:cmd, _, _, _, "stop"}, _ref), do: :ok
-
-  defp owns(page, key, ref) do
-    send(page, {:sv_may_send, key, ref, self()})
+  defp owns(page, ref) do
+    send(page, {:sv_may_send, ref, self()})
 
     receive do
       {:sv_may_send, ^ref, true} -> :ok
@@ -1784,11 +1708,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       {:error, reason} when is_map_key(@not_sent, reason) ->
         {:error, @not_sent[reason]}
 
-      # raised while preparing the value, before anything was sent
-      {:exception, banner} ->
-        Logger.error("system view: write failed before sending: #{banner}")
-        {:error, "Not sent: internal error"}
-
       other ->
         Logger.error("system view: write failed: #{inspect(other)}")
         {:error, "No answer from node — the value may or may not have been applied"}
@@ -1817,17 +1736,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     do:
       SecantService.NodeGroups.display_name(%{equipment_id: node.equipment_id, address: address})
 
-  defp starter do
-    Application.get_env(:secant_service, :system_view_task_starter, fn fun ->
-      Task.Supervisor.start_child(SecantService.TaskSupervisor, fun)
-    end)
-  end
-
   defp reader,
     do: Application.get_env(:secant_service, :system_view_reader, &NodeControl.read_current/3)
-
-  defp write_timeout,
-    do: Application.get_env(:secant_service, :system_view_write_timeout_ms, 30_000)
 
   ## Rendering
 

@@ -118,7 +118,7 @@ When a write targets a member, the service SHALL send only the member's branch i
 - **THEN** nothing is sent and the widget says that the current value is unknown
 
 ### Requirement: Feedback on writes
-A writing widget SHALL show while its write is pending, and then whether the node accepted it or the error it replied with. While one write of a parameter is pending, further writes of that parameter from the same page SHALL be refused, for at most 30 s when no reply comes. Text typed into an input SHALL survive live updates of the view.
+A writing widget SHALL show while its write is pending, and then whether the node accepted it or the error it replied with. While one write of a parameter is pending, further writes of that parameter from the same page SHALL be refused, until the node has replied or the request has failed or timed out. Text typed into an input SHALL survive live updates of the view.
 
 #### Scenario: Node rejects
 - **WHEN** the node replies to a change with an error

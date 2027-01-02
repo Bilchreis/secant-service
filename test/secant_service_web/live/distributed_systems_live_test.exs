@@ -31,7 +31,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
   }
 
   setup do
-    for key <- [:systems, :system_view_task_starter] do
+    for key <- [:systems, :node_operation_starter] do
       previous = Application.fetch_env(:secant_service, key)
 
       on_exit(fn ->
@@ -77,6 +77,31 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
   defp disconnect(node_id, systems, modules, state) do
     client = node_state(node_id, description(node_id, systems, modules), uuid(node_id))
     broadcast("state_change", {:state_change, topic(node_id), %{client | state: state}})
+  end
+
+  # the jobs of node operations wait, and come as `{:job, pid}`, for `run/1`
+  defp hold_jobs do
+    me = self()
+
+    Application.put_env(:secant_service, :node_operation_starter, fn job ->
+      task =
+        Task.Supervisor.async_nolink(SecantService.TaskSupervisor, fn ->
+          receive do
+            :run -> job.()
+          after
+            10_000 -> {:error, :expired}
+          end
+        end)
+
+      send(me, {:job, task.pid})
+      task
+    end)
+  end
+
+  defp run(job) do
+    ref = Process.monitor(job)
+    send(job, :run)
+    assert_receive {:DOWN, ^ref, :process, ^job, :normal}, 5_000
   end
 
   defp uuid(node_id), do: SecantService.NodeSupervisor.running_uuid(node_id)
@@ -175,9 +200,9 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     {me, a} = {self(), ctx.a}
 
     # the task runs here: it must ask for the session of node A
-    Application.put_env(:secant_service, :system_view_task_starter, fn job ->
+    Application.put_env(:secant_service, :node_operation_starter, fn job ->
       send(me, :job)
-      Task.Supervisor.start_child(SecantService.TaskSupervisor, job)
+      Task.Supervisor.async_nolink(SecantService.TaskSupervisor, job)
     end)
 
     render_submit(view, "sv_write", write(a))
@@ -201,9 +226,9 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     {:ok, view, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet.X")
     me = self()
 
-    Application.put_env(:secant_service, :system_view_task_starter, fn job ->
+    Application.put_env(:secant_service, :node_operation_starter, fn job ->
       send(me, :job)
-      Task.Supervisor.start_child(SecantService.TaskSupervisor, job)
+      Task.Supervisor.async_nolink(SecantService.TaskSupervisor, job)
     end)
 
     type_setpoint(view, ctx.a)
@@ -244,15 +269,14 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     assembled(2)
     {:ok, view, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet.X")
 
-    me = self()
-    Application.put_env(:secant_service, :system_view_task_starter, &send(me, {:job, &1}))
+    hold_jobs()
     render_submit(view, "sv_write", write(second))
     assert_receive {:job, job}
 
     # the same node at an address that counts first; the other stays connected
     connect_node(first, shared.(first), notify: self())
     eventually(fn -> has_element?(view, contributor_at(first)) end)
-    job.()
+    run(job)
     render(view)
     refute_received {:fake_request, _, {:change, _, _, _}}
   end
@@ -261,18 +285,17 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     start_a(ctx)
     raw = description(ctx.a, @systems_a, %{"dev" => ~w(value status target)})
     old = uuid(ctx.a)
-    key = {:set, "localhost", "1", "dev", "target"}
     [page, ref] = [self(), make_ref()]
     module = %{name: "dev"}
-    target = %{name: "target", datainfo: %{"type" => "double"}}
+    target = %{name: "target"}
 
     for job <- [
-          &Show.write(page, key, ref, ctx.a, &1, module, target, nil, 3.5),
-          &Show.run_command(page, key, ref, ctx.a, &1, module, "go", nil)
+          &Show.write(page, ref, ctx.a, &1, module, target, fn _read -> {:ok, 3.5} end),
+          &Show.run_command(page, ref, ctx.a, &1, module, "go", nil)
         ] do
       now = uuid(ctx.a)
       task = Task.async(fn -> job.(now) end)
-      assert_receive {:sv_may_send, ^key, ^ref, from}
+      assert_receive {:sv_may_send, ^ref, from}
       # the client is on the new session before the services are
       state = node_state(ctx.a, raw)
       SecantService.FakeNodeStatem.put_state(ctx.a, state)
@@ -746,12 +769,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       start_a(ctx)
       start_b(ctx)
       assembled(2)
-      me = self()
-
-      Application.put_env(:secant_service, :system_view_task_starter, fn job ->
-        send(me, {:job, job})
-      end)
-
+      hold_jobs()
       :ok
     end
 
@@ -796,7 +814,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       assert has_element?(view, stop <> " button:not([disabled])")
       view |> element(stop) |> render_submit()
       assert_received {:job, job}
-      job.()
+      run(job)
       a = ctx.a
       assert_receive {:fake_request, ^a, {:do, "dev", "stop", "null"}}, 2_000
     end
@@ -817,7 +835,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       assert_received {:job, job}
       start_rival()
       eventually(fn -> locked?(view) end)
-      job.()
+      run(job)
       eventually(fn -> has_element?(view, "#sv-body .sv-feedback", "conflict") end)
       refute_received {:fake_request, _, {:change, _, _, _}}
     end

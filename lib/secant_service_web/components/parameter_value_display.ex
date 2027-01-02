@@ -8,7 +8,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   alias Phoenix.LiveView.JS
   alias SecantService.NodeControl
   alias SecantService.Util
-  alias SecantServiceWeb.InFlight
+  alias SecantServiceWeb.NodeOperations
   import SecantServiceWeb.CoreComponents
 
   import SecantServiceWeb.Components.ParameterFormFieldComponents
@@ -89,7 +89,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   end
 
   def update(%{set_result: result, unsigned_params: unsigned_params}, socket) do
-    InFlight.release(op_key(unsigned_params))
     form_key = form_key(unsigned_params["form_type"])
     form = Map.fetch!(socket.assigns, form_key)
     datainfo = socket.assigns.parameter.datainfo
@@ -124,6 +123,13 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
 
         {:error, reason} when reason in [:disconnected, :uninitialized, :not_connected] ->
           assign(socket, :set_feedback, {:error, "Not sent: node not connected"})
+
+        {:error, :busy} ->
+          assign(
+            socket,
+            :set_feedback,
+            {:error, "Another change to this parameter is still being sent"}
+          )
 
         other ->
           Logger.error(
@@ -233,16 +239,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
       not_pretty_value = Jason.decode!(validated_form.params["value"]) |> Jason.encode!()
       unsigned_params = Map.put(unsigned_params, "value", not_pretty_value)
 
-      if InFlight.claim(op_key(unsigned_params)) do
-        {:noreply, start_change(socket, form_key, validated_form, unsigned_params)}
-      else
-        {:noreply,
-         assign(
-           socket,
-           :set_feedback,
-           {:error, "Another change to this parameter is still being sent"}
-         )}
-      end
+      {:noreply, start_change(socket, form_key, validated_form, unsigned_params)}
     end
   end
 
@@ -764,27 +761,13 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     do: {:set, params["host"], params["port"], params["module"], params["parameter"]}
 
   defp start_change(socket, form_key, validated_form, unsigned_params) do
-    # The node may take a while to answer (or not answer at all); never
-    # block the dashboard process on it.
-    pid = self()
     id = socket.assigns.id_str
 
-    Task.Supervisor.start_child(SecantService.TaskSupervisor, fn ->
-      result =
-        try do
-          NodeControl.change(unsigned_params)
-        catch
-          kind, reason -> {:exception, Exception.format_banner(kind, reason)}
-        end
-
-      send(pid, {:in_flight_done, op_key(unsigned_params)})
-
-      send_update(pid, __MODULE__,
-        id: id,
-        set_result: result,
-        unsigned_params: unsigned_params
-      )
-    end)
+    NodeOperations.request(
+      op_key(unsigned_params),
+      fn -> NodeControl.change(unsigned_params) end,
+      &send_update(__MODULE__, id: id, set_result: &1, unsigned_params: unsigned_params)
+    )
 
     socket
     |> assign(form_key, validated_form)

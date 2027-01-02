@@ -124,6 +124,7 @@ defmodule SecantServiceWeb.CoreComponents do
   attr :flash, :map, default: %{}, doc: "the map of flash messages to display"
   attr :title, :string, default: nil
   attr :kind, :atom, values: [:info, :error], doc: "used for styling and flash lookup"
+  attr :on_close, JS, default: nil, doc: "closes a message that is not from the flash"
   attr :rest, :global, doc: "the arbitrary HTML attributes to add to the flash container"
 
   slot :inner_block, doc: "the optional inner block that renders the flash message"
@@ -135,7 +136,7 @@ defmodule SecantServiceWeb.CoreComponents do
     <div
       :if={msg = render_slot(@inner_block) || Phoenix.Flash.get(@flash, @kind)}
       id={@id}
-      phx-click={JS.push("lv:clear-flash", value: %{key: @kind}) |> hide("##{@id}")}
+      phx-click={(@on_close || JS.push("lv:clear-flash", value: %{key: @kind})) |> hide("##{@id}")}
       role="alert"
       class={[
         "pointer-events-auto relative rounded-box border bg-base-100 p-3.5 pr-9 text-base-content shadow-lg",
@@ -156,15 +157,7 @@ defmodule SecantServiceWeb.CoreComponents do
         <.icon :if={@kind == :error} name="hero-exclamation-circle-mini" class="size-4 shrink-0" />
         {@title}
       </p>
-      <%!-- a text can be several messages, one per line --%>
-      <p
-        phx-no-format
-        class={[
-          "text-sm leading-5",
-          is_binary(msg) && "max-h-[50vh] overflow-y-auto whitespace-pre-line",
-          @title && "mt-1.5"
-        ]}
-      >{msg}</p>
+      <p class={["text-sm leading-5", @title && "mt-1.5"]}>{msg}</p>
       <button
         type="button"
         class="btn btn-ghost btn-xs btn-circle absolute top-2 right-2 text-muted hover:text-base-content"

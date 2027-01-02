@@ -11,7 +11,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   alias Phoenix.LiveView.JS
   alias SecantService.NodeControl
   alias SecantService.Util
-  alias SecantServiceWeb.InFlight
+  alias SecantServiceWeb.NodeOperations
   import SecantServiceWeb.CoreComponents
   import SecantServiceWeb.Components.ParameterFormFieldComponents
 
@@ -50,8 +50,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     {:ok, socket}
   end
 
-  def update(%{return_value: return_val} = assigns, socket) do
-    if params = assigns[:params], do: InFlight.release(command_key(params))
+  def update(%{return_value: return_val}, socket) do
     Logger.debug("indicate command success")
 
     socket = assign(socket, :running, false)
@@ -78,6 +77,14 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
           socket
           |> assign(:command_success, "error")
           |> assign(:last_result, {:error, "Not sent: node not connected"})
+
+        # e.g. the same command is still running from the card or the inspector
+        {:error, :busy} ->
+          report_error(socket, "still running")
+
+          socket
+          |> assign(:command_success, "error")
+          |> assign(:last_result, {:error, "Already running"})
 
         other ->
           report_error(socket, inspect(other))
@@ -119,18 +126,9 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   def handle_event("set_arg", params, socket) do
     params = Map.merge(params, target_params(socket))
 
-    with {:ok, params, arg_form} <- normalise_argument(params, socket),
-         true <- claim_command(params) do
-      run_command(params, assign(socket, :arg_form, arg_form))
-    else
-      {:invalid, arg_form} ->
-        {:noreply, assign(socket, :arg_form, arg_form)}
-
-      false ->
-        # e.g. the same command is still running from the card or the inspector
-        report_error(socket, "still running")
-
-        {:noreply, assign(socket, :last_result, {:error, "Already running"})}
+    case normalise_argument(params, socket) do
+      {:ok, params, arg_form} -> run_command(params, assign(socket, :arg_form, arg_form))
+      {:invalid, arg_form} -> {:noreply, assign(socket, :arg_form, arg_form)}
     end
   end
 
@@ -431,12 +429,8 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     send(self(), {:command_failed, node_id, "#{module}:#{command.name}: #{reason}"})
   end
 
-  # stop must always go through, even while another stop is pending
   defp command_key(params),
     do: {:cmd, params["host"], params["port"], params["module"], params["command"]}
-
-  defp claim_command(%{"command" => "stop"}), do: true
-  defp claim_command(params), do: InFlight.claim(command_key(params))
 
   # Commands without an argument are sent unchanged. With an argument, the
   # modal fields and JSON preview must pass validation and are sent as compact
@@ -464,22 +458,13 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   defp run_command(params, socket) do
     Logger.info("Sending command #{params["command"]} with arg #{params["value"]}")
 
-    pid = self()
     id = socket.assigns.id_str
 
-    Task.Supervisor.start_child(SecantService.TaskSupervisor, fn ->
-      return_val =
-        try do
-          NodeControl.execute_command(params)
-        catch
-          kind, reason -> {:exception, Exception.format_banner(kind, reason)}
-        end
-
-      Logger.debug("NodeControl.execute_command returned: #{inspect(return_val)}")
-
-      send(pid, {:in_flight_done, command_key(params)})
-      send_update(pid, __MODULE__, %{id: id, return_value: return_val, params: params})
-    end)
+    NodeOperations.request(
+      command_key(params),
+      fn -> NodeControl.execute_command(params) end,
+      &send_update(__MODULE__, id: id, return_value: &1)
+    )
 
     {:noreply,
      socket

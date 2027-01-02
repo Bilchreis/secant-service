@@ -35,6 +35,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   import SecantServiceWeb.DashboardComponents.ModuleDetail
 
   on_mount SecantServiceWeb.LiveTrends
+  on_mount SecantServiceWeb.NodeOperations
 
   # Only the connected LiveView subscribes. The first, static render runs in
   # the process of the HTTP request, which a keep-alive connection keeps
@@ -107,7 +108,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> assign(:selected_node_id, nil)
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
-      |> assign(:flash_timers, %{})
+      # those that stay until they are closed, `{id, text}`, the latest last
+      |> assign(:errors, [])
+      |> assign(:flash_refs, %{})
       |> assign(:scanning, nil)
       |> assign(:connect_error, nil)
       |> assign(:connecting, nil)
@@ -651,8 +654,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   # This tab's manual connection reports its failure through fail_connect/2
-  # (next to the form, or a flash when none is on screen); failures of other
-  # nodes, e.g. discovered ones, as a flash.
+  # (next to the form, or an error that stays when none is on screen); failures
+  # of other nodes, e.g. discovered ones, as a flash.
   def handle_info({:new_node, pubsub_topic, :connection_failed}, socket) do
     Logger.debug("connection to: #{pubsub_topic} could not be established")
 
@@ -672,12 +675,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
          "Could not connect to #{pubsub_topic}. Check host, port and that the node is running."
        )}
     else
-      message = "Connection to node '#{pubsub_topic}' failed."
-
-      # it must not take the place of an error that stays
-      if lasting_error(socket),
-        do: {:noreply, socket},
-        else: {:noreply, put_timed_flash(socket, :error, message)}
+      {:noreply, put_timed_flash(socket, :error, "Connection to node '#{pubsub_topic}' failed.")}
     end
   end
 
@@ -694,7 +692,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       if socket.assigns.connecting == pubsub_topic do
         socket
         |> assign(show_connect_modal: false, connecting: nil, connect_ref: nil)
-        |> patch(~p"/dashboard?node=#{pubsub_topic}")
+        |> push_patch(to: ~p"/dashboard?node=#{pubsub_topic}")
       else
         put_timed_flash(socket, :info, "New node '#{pubsub_topic}' discovered.")
       end
@@ -727,7 +725,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
           address
       end
 
-    {:noreply, put_lasting_error(socket, "#{origin}, #{message}")}
+    {:noreply, put_error(socket, "#{origin}, #{message}")}
   end
 
   def handle_info({:put_flash, [type, message]}, socket) do
@@ -761,9 +759,10 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   def handle_info({:connect_timeout, _ref}, socket), do: {:noreply, socket}
 
+  # unless another message has taken its place
   def handle_info({:clear_flash, type, ref}, socket) do
-    if socket.assigns.flash_timers[type] == ref,
-      do: {:noreply, socket |> update(:flash_timers, &Map.delete(&1, type)) |> clear_flash(type)},
+    if socket.assigns.flash_refs[type] == ref,
+      do: {:noreply, clear_flash(socket, type)},
       else: {:noreply, socket}
   end
 
@@ -783,13 +782,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     else
       {:noreply, socket}
     end
-  end
-
-  # a Set or command finished; release its lock even if the widget that
-  # sent it is no longer on screen
-  def handle_info({:in_flight_done, key}, socket) do
-    SecantServiceWeb.InFlight.release(key)
-    {:noreply, socket}
   end
 
   # NodeValues publishes the changed values of a node in one batch per
@@ -975,6 +967,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   defp accumulate_card_update(acc, _module, _accessible, _data_report), do: acc
 
   @impl true
+  def terminate(_reason, socket), do: SecantServiceWeb.NodeOperations.flush(socket)
+
+  @impl true
   def handle_event("toggle-conn-state", _unsigned_params, socket) do
     with %{node_id: node_id} <- socket.assigns.current_node,
          %{node_id: node_id, active: active} <- socket.assigns.active_nodes[node_id] do
@@ -1045,12 +1040,17 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   @impl true
+  def handle_event("close_error", %{"id" => id}, socket) do
+    {:noreply, update(socket, :errors, &List.keydelete(&1, id, 0))}
+  end
+
+  @impl true
   def handle_event("node-select", %{"pstopic" => new_pubsub_topic}, socket) do
     Logger.debug("Switching to node with pubsub topic: #{new_pubsub_topic}")
 
     # A patch, not a navigate: handle_params switches the node, and the page
     # state that is not per node (the hidden groups) survives the switch.
-    {:noreply, patch(socket, ~p"/dashboard?node=#{new_pubsub_topic}")}
+    {:noreply, push_patch(socket, to: ~p"/dashboard?node=#{new_pubsub_topic}")}
   end
 
   @impl true
@@ -1059,7 +1059,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       %{host: host, port: port} ->
         {:noreply,
          socket
-         |> patch(~p"/dashboard?node=#{"#{host}:#{port}"}&module=#{module}")
+         |> push_patch(to: ~p"/dashboard?node=#{"#{host}:#{port}"}&module=#{module}")
          |> push_event("reveal-panel", %{id: "inspector"})}
 
       _ ->
@@ -1239,8 +1239,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         else: NodeGroups.primary(group, nil).node_id
 
     if next,
-      do: patch(socket, ~p"/dashboard?node=#{Topics.node_address(next)}"),
-      else: socket |> clear_node() |> patch(~p"/dashboard")
+      do: push_patch(socket, to: ~p"/dashboard?node=#{Topics.node_address(next)}"),
+      else: socket |> clear_node() |> push_patch(to: ~p"/dashboard")
   end
 
   defp clear_node(socket) do
@@ -1256,13 +1256,13 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   # Ends this tab's attempt. The error goes next to the form when one is on
-  # screen (the modal, or inline while no node is listed), else into a flash.
+  # screen (the modal, or inline while no node is listed), else it stays on the page.
   defp fail_connect(socket, message) do
     socket = assign(socket, connecting: nil, connect_ref: nil)
 
     if socket.assigns.show_connect_modal or socket.assigns.active_nodes == %{},
       do: assign(socket, :connect_error, message),
-      else: put_lasting_error(socket, message)
+      else: put_error(socket, message)
   end
 
   defp pubsubtopic_to_node_id(pubsub_topic) do
@@ -1423,34 +1423,33 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   defp put_timed_flash(socket, type, message) do
     ref = make_ref()
     Process.send_after(self(), {:clear_flash, type, ref}, 5000)
-
-    socket
-    |> update(:flash_timers, &Map.put(&1, type, ref))
-    |> put_flash(type, message)
+    socket |> update(:flash_refs, &Map.put(&1, type, ref)) |> put_flash(type, message)
   end
 
-  # Below those that are still there, one per line: a failed stop must not
-  # go because another command failed after it.
-  defp put_lasting_error(socket, message) do
-    message = String.replace(message, ~r/\s*\n\s*/, " ")
-    lines = String.split(lasting_error(socket) || "", "\n", trim: true)
-
-    socket
-    |> update(:flash_timers, &Map.delete(&1, :error))
-    |> put_flash(:error, Enum.join(List.delete(lines, message) ++ [message], "\n"))
+  # below those that are still there; one that is, only once
+  defp put_error(socket, text) do
+    others = Enum.reject(socket.assigns.errors, fn {_id, other} -> other == text end)
+    assign(socket, :errors, others ++ [{System.unique_integer([:positive]), text}])
   end
 
-  defp lasting_error(%{assigns: %{flash: flash, flash_timers: timers}}),
-    do: if(not is_map_key(timers, :error), do: Phoenix.Flash.get(flash, :error))
+  attr :errors, :list, required: true
 
-  # a patch clears the flash: an error that stays is put there again
-  defp patch(socket, to) do
-    socket =
-      case lasting_error(socket) do
-        nil -> socket
-        message -> put_flash(socket, :error, message)
-      end
-
-    push_patch(socket, to: to)
+  defp errors(assigns) do
+    ~H"""
+    <div
+      :if={@errors != []}
+      id="errors"
+      class="pointer-events-auto flex max-h-[50vh] flex-col gap-2 overflow-y-auto"
+    >
+      <.flash
+        :for={{id, text} <- @errors}
+        id={"error-#{id}"}
+        kind={:error}
+        on_close={JS.push("close_error", value: %{id: id})}
+      >
+        {text}
+      </.flash>
+    </div>
+    """
   end
 end
