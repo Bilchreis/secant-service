@@ -92,6 +92,7 @@ defmodule SecantService.RecordingTracker do
   require Logger
 
   alias SecantService.ClientEvents
+  alias SecantService.ClientNode
   alias SecantService.PlotCache
   alias SecantService.RowQueue
   alias SecantService.SecNodes
@@ -191,7 +192,7 @@ defmodule SecantService.RecordingTracker do
 
   def handle_info({:state_change, address, node_state}, %{address: address} = state) do
     state = check_clock(state)
-    node = %{state: node_state.state, active: node_state.active, uuid: node_state.uuid}
+    node = ClientNode.from_state(node_state)
 
     state =
       if node.state == :initialized,
@@ -260,32 +261,13 @@ defmodule SecantService.RecordingTracker do
 
   # The node's state from its state machine, once (and again while unknown)
   defp snapshot(%{node: nil} = state) do
-    case Registry.lookup(SecantClient.Registry.NodeStatem, state.node_id) do
-      [{pid, _}] ->
-        case get_state(pid) do
-          {:ok, node_state} ->
-            node = %{state: node_state.state, active: node_state.active, uuid: node_state.uuid}
-            %{state | node: node, monitor: Process.monitor(pid)}
-
-          :error ->
-            state
-        end
-
-      [] ->
-        state
+    case ClientNode.snapshot(state.node_id) do
+      {:ok, pid, node} -> %{state | node: node, monitor: Process.monitor(pid)}
+      :error -> state
     end
   end
 
   defp snapshot(state), do: state
-
-  defp get_state(pid) do
-    case :gen_statem.call(pid, :get_state, 5_000) do
-      {:ok, node_state} -> {:ok, node_state}
-      _ -> :error
-    end
-  catch
-    :exit, _ -> :error
-  end
 
   # monitors the state machine again after it restarted
   defp monitor(%{monitor: nil} = state) do
