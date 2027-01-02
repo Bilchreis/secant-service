@@ -4,7 +4,7 @@ defmodule SecantService.DistributedSystemsTest do
   import SecantService.Generators
 
   alias SecantService.DistributedSystems
-  alias SecantService.DistributedSystems.{Node, Session, System}
+  alias SecantService.DistributedSystems.{Contribution, Member, System}
   alias SecantService.SecNodes
 
   @t0 ~U[2026-12-01 10:00:00.000000Z]
@@ -36,8 +36,8 @@ defmodule SecantService.DistributedSystemsTest do
     assert {:ok, loaded, _last} = DistributedSystems.load()
     assert loaded["hotel"] == %{known | sessions: %{}}
     assert Map.keys(loaded["Hotel"].nodes) == ["c"]
-    assert [%{contributed_at: @t0}] = Ash.read!(Session)
-    assert {count(System), count(Node)} == {2, 3}
+    assert [%{contributed_at: @t0}] = Ash.read!(Contribution)
+    assert {count(System), count(Member)} == {2, 3}
   end
 
   test "what changed is stored, and nodes that no longer belong are gone" do
@@ -51,7 +51,7 @@ defmodule SecantService.DistributedSystemsTest do
     a = session("a")
     sessions = %{a.uuid => @t0, Ecto.UUID.generate() => @t0}
     assert :ok = DistributedSystems.remember("hotel", known([{"a", []}, {"b", []}], sessions))
-    assert [%{sec_node_id: id}] = Ash.read!(Session)
+    assert [%{sec_node_id: id}] = Ash.read!(Contribution)
     assert id == a.uuid
   end
 
@@ -60,7 +60,7 @@ defmodule SecantService.DistributedSystemsTest do
     known = known([{"a", []}, {"b", []}], %{a.uuid => @t0})
     :ok = DistributedSystems.remember("hotel", known)
     Ash.destroy!(a)
-    assert count(Session) == 0
+    assert count(Contribution) == 0
     assert {:ok, %{"hotel" => %{nodes: %{"a" => _, "b" => _}}}, _} = DistributedSystems.load()
   end
 
@@ -104,7 +104,7 @@ defmodule SecantService.DistributedSystemsTest do
     refute is_map_key(last, "b")
   end
 
-  describe "recordings/1" do
+  describe "contributed_spans/1" do
     defp record(node, from, until), do: record_span!(node, from, until)
 
     test "are the spans of its sessions, oldest first, with their node" do
@@ -118,7 +118,7 @@ defmodule SecantService.DistributedSystemsTest do
           known([{"a", []}], %{a.uuid => @t0, b.uuid => @t1})
         )
 
-      assert {:ok, [first, second], 1} = DistributedSystems.recordings("hotel")
+      assert {:ok, [first, second], 1} = DistributedSystems.contributed_spans("hotel")
       assert %{name: "a", address: "localhost:10800", contributed_at: @t0} = first
       assert %{started_at: @t0, ended_at: @t1, uuid: uuid} = first
       assert uuid == a.uuid
@@ -132,7 +132,7 @@ defmodule SecantService.DistributedSystemsTest do
       # bypasses Ash validation to produce a blank equipment_id in the DB
       Repo.update_all(SecNodes.SecNode, set: [equipment_id: ""])
 
-      assert {:ok, [%{name: "localhost:7"}], 1} = DistributedSystems.recordings("hotel")
+      assert {:ok, [%{name: "localhost:7"}], 1} = DistributedSystems.contributed_spans("hotel")
       assert {:ok, _, %{"localhost:7" => @t1}} = DistributedSystems.load()
     end
 
@@ -141,13 +141,13 @@ defmodule SecantService.DistributedSystemsTest do
       record(a, @t0, @t1)
       :ok = DistributedSystems.remember("hotel", known([{"a", []}], %{a.uuid => @t0}))
       a = a |> SecNodes.archive_sec_node!() |> SecNodes.trash_sec_node!()
-      assert {:ok, [], 1} = DistributedSystems.recordings("hotel")
+      assert {:ok, [], 1} = DistributedSystems.contributed_spans("hotel")
       SecNodes.restore_sec_node!(a)
-      assert {:ok, [_], 1} = DistributedSystems.recordings("hotel")
+      assert {:ok, [_], 1} = DistributedSystems.contributed_spans("hotel")
     end
 
     test "of a system that is not remembered" do
-      assert DistributedSystems.recordings("hotel") == {:error, :unknown}
+      assert DistributedSystems.contributed_spans("hotel") == {:error, :unknown}
     end
   end
 
@@ -182,7 +182,8 @@ defmodule SecantService.DistributedSystemsTest do
       node
     end
 
-    defp sessions, do: Session |> Ash.read!() |> Map.new(&{&1.sec_node_id, &1.contributed_at})
+    defp sessions,
+      do: Contribution |> Ash.read!() |> Map.new(&{&1.sec_node_id, &1.contributed_at})
 
     test "that declare the system are added with its first record, from when they began" do
       a = declaring("a", %{"hotel" => %{"x" => "dev"}})
@@ -226,9 +227,9 @@ defmodule SecantService.DistributedSystemsTest do
       # fails after the system and the earlier session were inserted
       broken = %{known([{"b", []}]) | nodes: %{"b" => %{address: nil, roles: []}}}
       assert {:error, _} = DistributedSystems.remember("hotel", broken)
-      assert {count(System), count(Session)} == {0, 0}
+      assert {count(System), count(Contribution)} == {0, 0}
       :ok = DistributedSystems.remember("hotel", known([{"a", []}]))
-      assert {count(System), count(Session)} == {1, 1}
+      assert {count(System), count(Contribution)} == {1, 1}
     end
   end
 end

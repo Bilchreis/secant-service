@@ -995,7 +995,10 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     eventually(fn -> has_element?(index, link) end)
 
     eventually(fn ->
-      match?({:ok, [_, _ | _], _nodes}, SecantService.DistributedSystems.recordings("HZB_magnet"))
+      match?(
+        {:ok, [_, _ | _], _nodes},
+        SecantService.DistributedSystems.contributed_spans("HZB_magnet")
+      )
     end)
 
     {:ok, history, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet.X/history")

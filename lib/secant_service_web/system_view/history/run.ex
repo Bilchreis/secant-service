@@ -37,16 +37,16 @@ defmodule SecantServiceWeb.SystemView.History.Run do
   end
 
   defp open(path, root, params) do
-    case Records.recordings(root) do
-      {:ok, [_ | _] = recordings, nodes} -> {:ok, open(path, root, recordings, nodes, params)}
+    case Records.contributed_spans(root) do
+      {:ok, [_ | _] = spans, nodes} -> {:ok, open(path, root, spans, nodes, params)}
       {:ok, [], _nodes} -> {:error, :never_recorded, %{back: {:distributed, root}}}
       {:error, :unknown} -> {:error, :unknown_system, %{}}
       {:error, error} -> unreadable(root, error)
     end
   end
 
-  defp open(path, root, recordings, nodes, params) do
-    runs = Runs.divide(recordings, System.os_time(:millisecond))
+  defp open(path, root, spans, nodes, params) do
+    runs = Runs.divide(spans, System.os_time(:millisecond))
     run = Runs.at(runs, History.time(params))
 
     source = %__MODULE__{

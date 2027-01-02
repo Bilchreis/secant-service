@@ -9,7 +9,7 @@ defmodule SecantService.DistributedSystems do
   import Ecto.Query, only: [from: 2]
   require Ash.Query
 
-  alias SecantService.DistributedSystems.{Node, Session, System}
+  alias SecantService.DistributedSystems.{Contribution, Member, System}
   alias SecantService.NodeGroups
   alias SecantService.Repo
   alias SecantService.SecNodes
@@ -26,8 +26,8 @@ defmodule SecantService.DistributedSystems do
 
   resources do
     resource System
-    resource Node
-    resource Session
+    resource Member
+    resource Contribution
   end
 
   @doc """
@@ -37,10 +37,10 @@ defmodule SecantService.DistributedSystems do
   @spec load() ::
           {:ok, %{String.t() => known()}, %{String.t() => DateTime.t()}} | {:error, term()}
   def load do
-    with {:ok, systems} <- System |> Ash.Query.load(:nodes) |> Ash.read() do
+    with {:ok, systems} <- System |> Ash.Query.load(:members) |> Ash.read() do
       known =
         Map.new(systems, fn system ->
-          nodes = Map.new(system.nodes, &{&1.name, Map.take(&1, [:address, :roles])})
+          nodes = Map.new(system.members, &{&1.name, Map.take(&1, [:address, :roles])})
 
           {system.root,
            system
@@ -53,9 +53,9 @@ defmodule SecantService.DistributedSystems do
   end
 
   defp last_recorded do
-    from(s in Session,
+    from(c in Contribution,
       join: n in SecNodes.SecNode,
-      on: n.uuid == s.sec_node_id,
+      on: n.uuid == c.sec_node_id,
       join: r in SecNodes.RecordingSpan,
       on: r.sec_node_id == n.uuid,
       group_by: [n.equipment_id, n.host, n.port],
@@ -76,7 +76,7 @@ defmodule SecantService.DistributedSystems do
   A recording span of a session of a distributed system. `name` and `address` are those of
   its node, and `contributed_at` is when the session became part of the system.
   """
-  @type recording :: %{
+  @type contributed_span :: %{
           uuid: Ecto.UUID.t(),
           name: String.t(),
           address: String.t(),
@@ -90,38 +90,38 @@ defmodule SecantService.DistributedSystems do
   The recording spans of the sessions of `root`, oldest first, without those in the trash,
   and the number of nodes that belong to it. `:unknown` when the system is not remembered.
   """
-  @spec recordings(String.t()) ::
-          {:ok, [recording()], nodes :: non_neg_integer()} | {:error, :unknown | term()}
-  def recordings(root) do
+  @spec contributed_spans(String.t()) ::
+          {:ok, [contributed_span()], nodes :: non_neg_integer()} | {:error, :unknown | term()}
+  def contributed_spans(root) do
     query =
       from s in System,
-        left_join: n in assoc(s, :nodes),
+        left_join: m in assoc(s, :members),
         where: s.root == ^root,
         group_by: s.id,
-        select: {s.id, count(n.name)}
+        select: {s.id, count(m.name)}
 
     case Repo.one(query) do
       nil -> {:error, :unknown}
-      {id, nodes} -> {:ok, recordings_of(id), nodes}
+      {id, nodes} -> {:ok, spans_of(id), nodes}
     end
   rescue
     error in [DBConnection.ConnectionError, Postgrex.Error] -> {:error, error}
   end
 
-  defp recordings_of(system_id) do
-    from(s in Session,
+  defp spans_of(system_id) do
+    from(c in Contribution,
       join: n in SecNodes.SecNode,
-      on: n.uuid == s.sec_node_id,
+      on: n.uuid == c.sec_node_id,
       join: r in SecNodes.RecordingSpan,
       on: r.sec_node_id == n.uuid,
-      where: s.distributed_system_id == ^system_id and n.state != :trashed,
+      where: c.distributed_system_id == ^system_id and n.state != :trashed,
       order_by: [r.started_at, r.id],
       select: %{
         uuid: n.uuid,
         equipment_id: n.equipment_id,
         host: n.host,
         port: n.port,
-        contributed_at: s.contributed_at,
+        contributed_at: c.contributed_at,
         started_at: r.started_at,
         alive_until: r.alive_until,
         ended_at: r.ended_at
@@ -144,14 +144,14 @@ defmodule SecantService.DistributedSystems do
   @spec roots_of_session(Ecto.UUID.t()) :: [{String.t(), non_neg_integer()}]
   def roots_of_session(uuid) do
     Repo.all(
-      from s in Session,
+      from c in Contribution,
         join: d in System,
-        on: d.id == s.distributed_system_id,
-        left_join: n in assoc(d, :nodes),
-        where: s.sec_node_id == ^uuid,
+        on: d.id == c.distributed_system_id,
+        left_join: m in assoc(d, :members),
+        where: c.sec_node_id == ^uuid,
         group_by: d.root,
         order_by: d.root,
-        select: {d.root, count(n.name)}
+        select: {d.root, count(m.name)}
     )
   end
 
@@ -172,14 +172,14 @@ defmodule SecantService.DistributedSystems do
       new? = not Ash.exists?(Ash.Query.filter(System, root == ^root))
       system = System |> Ash.Changeset.for_create(:remember, attrs) |> Ash.create!()
       # first, as the first time that a session contributed counts
-      if new?, do: insert_all!(Session, earlier_sessions(root, known.sessions), system.id)
+      if new?, do: insert_all!(Contribution, earlier_sessions(root, known.sessions), system.id)
 
-      Node
+      Member
       |> Ash.Query.filter(distributed_system_id == ^system.id and name not in ^names)
       |> delete_all!()
 
       insert_all!(
-        Node,
+        Member,
         for({name, node} <- known.nodes, do: Map.put(node, :name, name)),
         system.id
       )
@@ -194,7 +194,7 @@ defmodule SecantService.DistributedSystems do
         |> Ash.read!()
 
       insert_all!(
-        Session,
+        Contribution,
         for(
           %{uuid: id} <- existing,
           do: %{sec_node_id: id, contributed_at: known.sessions[id]}
@@ -251,7 +251,7 @@ defmodule SecantService.DistributedSystems do
   @spec forget_node(String.t(), String.t()) :: :ok | {:error, term()}
   def forget_node(root, name) do
     transaction(fn ->
-      Node
+      Member
       |> Ash.Query.filter(distributed_system.root == ^root and name == ^name)
       |> delete_all!()
     end)

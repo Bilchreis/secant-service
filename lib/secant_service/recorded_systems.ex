@@ -6,7 +6,7 @@ defmodule SecantService.RecordedSystems do
   """
   import Ecto.Query
 
-  alias SecantService.DistributedSystems.{Session, System}
+  alias SecantService.DistributedSystems.{Contribution, System}
   alias SecantService.Repo
   alias SecantService.SecNodes.{Command, Module, Parameter, RecordingSpan, SecNode}
 
@@ -31,10 +31,10 @@ defmodule SecantService.RecordedSystems do
 
   @typedoc """
   A recording span of a session that contributed to the distributed system `root`, as
-  `t:SecantService.DistributedSystems.recording/0`. A session without spans has one entry, whose
-  times are nil.
+  `t:SecantService.DistributedSystems.contributed_span/0`. A session without spans has one
+  entry, whose times are nil.
   """
-  @type contribution :: %{required(:root) => String.t(), optional(atom()) => term()}
+  @type contributed_span :: %{required(:root) => String.t(), optional(atom()) => term()}
 
   @type remembered :: %{
           root: String.t(),
@@ -46,14 +46,18 @@ defmodule SecantService.RecordedSystems do
   @type stored :: %{
           declarations: [declaration()],
           remembered: [remembered()],
-          contributions: [contribution()]
+          contributed_spans: [contributed_span()]
         }
 
   @doc "Everything the list needs."
   @spec read() :: {:ok, stored()} | {:error, term()}
   def read do
     safely(fn ->
-      %{declarations: declarations(), remembered: remembered(), contributions: contributions()}
+      %{
+        declarations: declarations(),
+        remembered: remembered(),
+        contributed_spans: contributed_spans()
+      }
     end)
   end
 
@@ -123,7 +127,7 @@ defmodule SecantService.RecordedSystems do
   defp remembered do
     Repo.all(
       from s in System,
-        left_join: n in assoc(s, :nodes),
+        left_join: m in assoc(s, :members),
         group_by: s.id,
         select: %{
           root: s.root,
@@ -133,9 +137,9 @@ defmodule SecantService.RecordedSystems do
             type(
               fragment(
                 "array_agg(? ORDER BY ?) FILTER (WHERE ? IS NOT NULL)",
-                n.name,
-                n.name,
-                n.name
+                m.name,
+                m.name,
+                m.name
               ),
               {:array, :string}
             )
@@ -144,12 +148,12 @@ defmodule SecantService.RecordedSystems do
     |> Enum.map(&%{&1 | nodes: &1.nodes || []})
   end
 
-  defp contributions do
-    from(s in Session,
+  defp contributed_spans do
+    from(c in Contribution,
       join: d in System,
-      on: d.id == s.distributed_system_id,
+      on: d.id == c.distributed_system_id,
       join: n in SecNode,
-      on: n.uuid == s.sec_node_id,
+      on: n.uuid == c.sec_node_id,
       left_join: r in RecordingSpan,
       on: r.sec_node_id == n.uuid,
       where: n.state != :trashed,
@@ -158,7 +162,7 @@ defmodule SecantService.RecordedSystems do
         uuid: n.uuid,
         equipment_id: n.equipment_id,
         address: fragment("? || ':' || ?", n.host, n.port),
-        contributed_at: s.contributed_at,
+        contributed_at: c.contributed_at,
         started_at: r.started_at,
         alive_until: r.alive_until,
         ended_at: r.ended_at
