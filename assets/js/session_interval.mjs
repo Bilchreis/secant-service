@@ -3,17 +3,7 @@
 // by presets, always kept inside the session.
 // Times are Unix milliseconds; an interval is {from, to} with from < to, a
 // session {start, end}.
-
-const MIN = 60 * 1000;
-const HOUR = 60 * MIN;
-
-/** The preset widths, with their labels. */
-export const PRESETS = [
-  { label: "10 min", width: 10 * MIN },
-  { label: "1 h", width: HOUR },
-  { label: "6 h", width: 6 * HOUR },
-  { label: "1 d", width: 24 * HOUR },
-];
+import { pad } from "./time.mjs";
 
 const clampTo = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 
@@ -76,11 +66,6 @@ export function pickEnd(t, from, to, start, end) {
   return place(e - (to - from), to - from, start, end);
 }
 
-/** The preset widths shorter than a session `length` ms long. */
-export function presetsFor(length) {
-  return PRESETS.filter((p) => p.width < length);
-}
-
 /**
  * The interval for a preset `width` (null: the whole session). A system view
  * centres on its chosen time `at`; the history view keeps the interval's
@@ -100,8 +85,6 @@ export function brushLayout(from, to, start, end) {
   const right = ((clampTo(to, start, end) - start) / (end - start)) * 100;
   return { left, width: right - left };
 }
-
-const pad = (n) => String(n).padStart(2, "0");
 
 /** `ms` as a datetime-local value, to the second, in the browser's time zone. */
 export function toLocalInput(ms) {

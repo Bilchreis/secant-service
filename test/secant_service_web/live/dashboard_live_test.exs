@@ -1247,7 +1247,10 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       status_id = "#freshness\\:module_indicator_mod\\:#{escape(node_str)}\\:temp"
 
       eventually(fn ->
-        has_element?(view, "#{hero_id}[data-value-stale='true'][data-threshold-ms='20000']") and
+        has_element?(
+          view,
+          "#{hero_id}[data-readonly='true'][data-ts-ms='#{trunc(old_t * 1000)}'][data-threshold-ms='20000']"
+        ) and
           has_element?(view, "#{status_id}[data-ts-ms]") and
           has_element?(view, target_id)
       end)
@@ -1260,19 +1263,19 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
       # Status indicator is never marked stale, while hover still shows last update time
       status_html = view |> element(status_id) |> render()
-      refute status_html =~ "data-value-stale"
-      assert status_html =~ "ok · updated"
+      assert status_html =~ ~s(data-readonly="false")
+      assert status_html =~ ~s(data-base-title="ok")
 
       # Writable target is never stale and stays layout-safe (no inline age)
       target_html = view |> element(target_id) |> render()
-      refute target_html =~ ~s(data-value-stale="true")
+      assert target_html =~ ~s(data-readonly="false")
       refute target_html =~ "data-freshness-age"
 
-      # Raising pollinterval to 30 s (threshold 300 s) clears staleness on value
+      # Raising pollinterval to 30 s (threshold 300 s) reaches the value
       send_value_update(node_id, "temp", "pollinterval", [30.0, %{t: fresh_t}])
 
       eventually(fn ->
-        has_element?(view, "#{hero_id}[data-value-stale='false'][data-threshold-ms='300000']")
+        has_element?(view, "#{hero_id}[data-threshold-ms='300000']")
       end)
     end
   end

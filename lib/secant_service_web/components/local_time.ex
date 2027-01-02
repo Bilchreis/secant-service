@@ -10,24 +10,23 @@ defmodule SecantServiceWeb.Components.LocalTime do
 
   @doc """
   Renders `at` (a `DateTime`, `NaiveDateTime` taken as UTC, or Unix
-  milliseconds) as `dd.mm.yyyy hh:mm`, with seconds or milliseconds by
+  milliseconds) as `dd.mm.yyyy hh:mm`, with seconds or a fraction of them by
   `precision`.
   """
   attr :id, :string, required: true
   attr :at, :any, required: true
-  attr :precision, :atom, default: :minute, values: [:minute, :second, :millisecond]
+
+  attr :precision, :atom,
+    default: :minute,
+    values: [:minute, :second, :millisecond, :microsecond]
+
   attr :class, :any, default: nil
   attr :rest, :global
 
   def local_time(%{at: nil} = assigns), do: ~H""
 
   def local_time(assigns) do
-    at = to_utc(assigns.at)
-
-    assigns =
-      assigns
-      |> assign(:iso, DateTime.to_iso8601(at))
-      |> assign(:fallback, fallback(at, assigns.precision))
+    assigns = assign(assigns, :iso, assigns.at |> to_utc() |> DateTime.to_iso8601())
 
     ~H"""
     <time
@@ -39,22 +38,14 @@ defmodule SecantServiceWeb.Components.LocalTime do
       class={@class}
       {@rest}
     >
-      {@fallback}
+      {utc_text(@at, @precision)}
     </time>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".LocalTime">
-      const pad = (n, w = 2) => String(n).padStart(w, "0");
-      const zoneFormat = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" });
-      const zone = (d) =>
-        zoneFormat.formatToParts(d).find((p) => p.type === "timeZoneName")?.value ?? "";
+      import { dateTime } from "@/js/time.mjs";
+
       const show = (el) => {
-        const d = new Date(el.getAttribute("datetime"));
-        if (isNaN(d)) return;
-        const p = el.dataset.precision;
-        let t = `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ` +
-          `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-        if (p !== "minute") t += `:${pad(d.getSeconds())}`;
-        if (p === "millisecond") t += `.${pad(d.getMilliseconds(), 3)}`;
-        el.textContent = `${t} ${zone(d)}`;
+        const text = dateTime(el.getAttribute("datetime"), el.dataset.precision);
+        if (text) el.textContent = text;
       };
       export default {
         mounted() { show(this.el); },
@@ -68,9 +59,13 @@ defmodule SecantServiceWeb.Components.LocalTime do
   defp to_utc(%NaiveDateTime{} = at), do: DateTime.from_naive!(at, "Etc/UTC")
   defp to_utc(ms) when is_integer(ms), do: DateTime.from_unix!(ms, :millisecond)
 
-  defp fallback(at, :minute), do: Calendar.strftime(at, "%d.%m.%Y %H:%M UTC")
-  defp fallback(at, :second), do: Calendar.strftime(at, "%d.%m.%Y %H:%M:%S UTC")
+  @doc "`at` in UTC, as `local_time/1` shows it until the browser knows better."
+  def utc_text(at, :millisecond),
+    do: at |> to_utc() |> DateTime.truncate(:millisecond) |> utc_text(:microsecond)
 
-  defp fallback(at, :millisecond),
-    do: at |> DateTime.truncate(:millisecond) |> Calendar.strftime("%d.%m.%Y %H:%M:%S.%f UTC")
+  def utc_text(at, precision), do: at |> to_utc() |> Calendar.strftime(utc_format(precision))
+
+  defp utc_format(:minute), do: "%d.%m.%Y %H:%M UTC"
+  defp utc_format(:second), do: "%d.%m.%Y %H:%M:%S UTC"
+  defp utc_format(:microsecond), do: "%d.%m.%Y %H:%M:%S.%f UTC"
 end

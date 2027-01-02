@@ -49,18 +49,15 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         socket
       ) do
     variant = Map.get(assigns, :variant, :row)
-    now_ms = Map.get(assigns, :now_ms)
 
     # The parent re-renders these components whenever its own assigns change
     # (e.g. selecting another module). Only (re)initialise forms on first
     # mount or when the parameter itself changed, so text typed into a Set
     # field is not wiped by unrelated re-renders.
     if socket.assigns[:parameter] && socket.assigns.parameter.id == parameter.id do
-      {:ok,
-       socket |> assign(:class, class) |> assign(:variant, variant) |> assign(:now_ms, now_ms)}
+      {:ok, socket |> assign(:class, class) |> assign(:variant, variant)}
     else
-      {:ok,
-       init(socket, host, port, module_name, parameter, location, id_str, class, variant, now_ms)}
+      {:ok, init(socket, host, port, module_name, parameter, location, id_str, class, variant)}
     end
   end
 
@@ -355,7 +352,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
                 ": "
               )
             }
-            now_ms={@now_ms}
             class="truncate text-sm font-semibold text-base-content tabular-nums"
           >
             {ValueFormat.short(@parameter_value, @parameter.datainfo)}
@@ -372,7 +368,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
           show_age={@show_age?}
           show_dev={@show_card_age?}
           base_title={exact_title(@parameter_value, @parameter)}
-          now_ms={@now_ms}
         >
           <.value_block
             id={"value:" <> @id_str}
@@ -572,7 +567,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   attr :value_map, :map, default: nil
   attr :pollinterval_ms, :integer, default: nil
   attr :class, :string, default: ""
-  attr :now_ms, :integer, default: nil
 
   @doc """
   Function component for read-only `:hero` card value displays on the live
@@ -608,7 +602,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         show_age={@show_age?}
         show_dev={@show_card_age?}
         base_title={exact_title(@parameter_value, @parameter)}
-        now_ms={@now_ms}
       >
         <.value_block
           id={"value:" <> @id_str}
@@ -666,7 +659,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     end
   end
 
-  defp init(socket, host, port, module_name, parameter, location, id_str, class, variant, now_ms) do
+  defp init(socket, host, port, module_name, parameter, location, id_str, class, variant) do
     node_id = {String.to_charlist(host), port}
 
     val_map = get_parameter_value(module_name, node_id, parameter)
@@ -724,7 +717,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     |> assign(:draft_dirty, false)
     |> assign(:set_feedback, nil)
     |> assign(:pollinterval_ms, pollinterval_ms)
-    |> assign(:now_ms, now_ms)
     |> assign(:id_str, id_str)
   end
 

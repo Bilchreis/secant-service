@@ -4,11 +4,11 @@ import {
   ChartVisibilityObserver,
   escHtml,
   formatAxisNumber,
-  formatTime,
   isDarkTheme,
   readArrayMode,
   ThemeWatch,
 } from "./common";
+import { formatTime } from "../time.mjs";
 import { indexTick, labelMap, labelOf } from "./labels.mjs";
 import { HistoryWindow } from "./history_window";
 import { Bands } from "./bands";

@@ -7,6 +7,7 @@ import {
 } from "./common";
 import { followCursor, windowOf } from "./follow.mjs";
 import { CHART_PALETTE } from "./palette.mjs";
+import { localeTime } from "../time.mjs";
 import {
   linePath,
   nearestPoint,
@@ -17,7 +18,6 @@ import {
   valueAt,
 } from "./sparkline_svg.mjs";
 
-const SPARK_WINDOW_MS = 10 * 60 * 1000;
 const SPARK_MAX_POINTS = 2000;
 const HAS_IO = typeof IntersectionObserver !== "undefined";
 const SPARK_IO_OPTS = { rootMargin: "200px 0px" };
@@ -170,16 +170,12 @@ function createSparkSvg(withTarget) {
   return { svg, valuePath, targetPath, hairline };
 }
 
-function sparkTime(ms) {
-  const d = new Date(ms);
-  return d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
-}
-
 export const Sparkline = {
   mounted() {
     this.series = { value: [], target: [] };
     this.skew = 0; // node clock minus browser clock, from the newest readings
     this._visible = !HAS_IO;
+    this.windowMs = Number(this.el.dataset.windowMs);
     this.unit = this.el.dataset.unit || "";
     this.label = this.el.dataset.label || "value"; // the parameter's name
     const lim = (k) =>
@@ -269,7 +265,7 @@ export const Sparkline = {
   _holds(at) {
     if (!this.stretch) return false;
     const { from, to } = this.stretch;
-    return at - SPARK_WINDOW_MS >= from && at <= to;
+    return at - this.windowMs >= from && at <= to;
   },
 
   // Shows the minutes before `at`. Outside the stretch the last ones stay until
@@ -326,7 +322,7 @@ export const Sparkline = {
         : `<div style="display:flex;justify-content:space-between;gap:12px">` +
           `<span style="opacity:.7">${label}</span><b style="font-variant-numeric:tabular-nums">${fmt(v)}</b></div>`;
     const html =
-      `<div style="opacity:.7;margin-bottom:2px">${sparkTime(t)}</div>` +
+      `<div style="opacity:.7;margin-bottom:2px">${localeTime(t)}</div>` +
       row(escHtml(this.label), valueAt(this.series.value, t)) +
       row("target", valueAt(this.series.target, t));
     showTooltip(this, html, e.clientX, e.clientY);
@@ -347,7 +343,7 @@ export const Sparkline = {
 
   draw() {
     const now = this.end !== null ? this.end : Date.now() + this.skew;
-    const cutoff = now - SPARK_WINDOW_MS;
+    const cutoff = now - this.windowMs;
     ["value", "target"].forEach((s) => {
       this.series[s] = this.stretch
         ? windowOf(this.stretch[s] || [], cutoff, now, (this.stretch.held || []).includes(s))
@@ -360,7 +356,7 @@ export const Sparkline = {
     if (value.length === 0) return;
 
     const dom = this._ensureSvg();
-    // x spans 10 minutes, or less while there is less data (fresh node)
+    // x spans the window, or less while there is less data (fresh node)
     const start = Math.max(cutoff, Math.min(value[0][0], now - 60_000));
     this._xRange = [start, now];
 

@@ -7,9 +7,10 @@ import {
   arrayLineColor,
   escHtml,
   formatAxisNumber,
-  formatTime,
 } from "./common";
+import { countUntil } from "./follow.mjs";
 import { indexText, indexTick } from "./labels.mjs";
+import { formatTime } from "../time.mjs";
 
 export const Arrays = {
   // the array is wider than the chart has room for
@@ -99,18 +100,11 @@ export const Arrays = {
       if (c.half === "upper" && yv < i) continue;
       if (c.half === "lower" && yv > i) continue;
       // last reading at or before t
-      let lo = 0;
-      let hi = c.times.length - 1;
-      if (t < c.times[0]) return null;
-      while (lo < hi) {
-        const mid = (lo + hi + 1) >> 1;
-        if (c.times[mid] <= t) lo = mid;
-        else hi = mid - 1;
-      }
-      if (t > c.ends[lo]) return null;
-      const stop = lo + 1 < c.starts.length ? c.starts[lo + 1] : c.n;
-      for (let j = c.starts[lo]; j < stop; j++) {
-        if (c.api.value(1, j) === i) return { t: c.times[lo], i, v: c.api.value(2, j), label: c.label };
+      const k = countUntil(c.times, t, (time) => time) - 1;
+      if (k < 0 || t > c.ends[k]) return null;
+      const stop = k + 1 < c.starts.length ? c.starts[k + 1] : c.n;
+      for (let j = c.starts[k]; j < stop; j++) {
+        if (c.api.value(1, j) === i) return { t: c.times[k], i, v: c.api.value(2, j), label: c.label };
       }
     }
     return null;

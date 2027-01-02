@@ -1,11 +1,9 @@
 defmodule SecantServiceWeb.ValueFreshness do
   @moduledoc """
   Pure helpers for SECoP reading freshness: extracting timestamps (`t` or server
-  `received_at` fallback) and uncertainty (`e`), computing staleness thresholds
-  from `pollinterval`, and formatting relative age and tooltips.
-
-  All clock-dependent functions accept an explicit `now_ms` (Unix milliseconds)
-  so unit and LiveView tests can assert exact boundary behaviour.
+  `received_at` fallback) and uncertainty (`e`), and computing staleness
+  thresholds from `pollinterval`. How old and whether stale a reading is, the
+  browser says (`assets/js/value_freshness.mjs`).
   """
 
   import SecantService.Util, only: [is_node_time: 1, node_time_ms: 1]
@@ -108,69 +106,6 @@ defmodule SecantServiceWeb.ValueFreshness do
 
   def threshold_ms(_pollinterval_ms), do: @default_threshold_ms
 
-  @doc """
-  Whether the inline `"updated X s ago"` string should be visible at `now_ms`
-  (only once elapsed time strictly exceeds the staleness `threshold_ms`, i.e.
-  `10 × pollinterval` or `60 s`).
-  """
-  @spec show_age?(integer() | nil, pos_integer(), integer()) :: boolean()
-  def show_age?(ts_ms, threshold_ms, now_ms \\ System.system_time(:millisecond))
-
-  def show_age?(ts_ms, threshold_ms, now_ms)
-      when is_integer(ts_ms) and is_integer(threshold_ms) and is_integer(now_ms) do
-    now_ms - ts_ms > threshold_ms
-  end
-
-  def show_age?(_ts_ms, _threshold_ms, _now_ms), do: false
-
-  @doc """
-  Whether a reading at `ts_ms` is stale at `now_ms`. Only `readonly? == true`
-  parameters can be stale; writable parameters always return `false`.
-  """
-  @spec stale?(integer() | nil, pos_integer(), boolean(), integer()) :: boolean()
-  def stale?(ts_ms, threshold_ms, readonly?, now_ms \\ System.system_time(:millisecond))
-
-  def stale?(ts_ms, threshold_ms, true, now_ms)
-      when is_integer(ts_ms) and is_integer(threshold_ms) and is_integer(now_ms) do
-    now_ms - ts_ms > threshold_ms
-  end
-
-  def stale?(_ts_ms, _threshold_ms, _readonly?, _now_ms), do: false
-
-  @doc """
-  Relative reading age string (e.g. `"updated 3 s ago"`). Clamps negative
-  clock skew at 0 seconds. Returns `nil` when `ts_ms` is nil.
-  """
-  @spec format_age(integer() | nil, integer()) :: String.t() | nil
-  def format_age(ts_ms, now_ms \\ System.system_time(:millisecond))
-
-  def format_age(ts_ms, now_ms) when is_integer(ts_ms) and is_integer(now_ms) do
-    elapsed_s = max(0, div(now_ms - ts_ms, 1_000))
-
-    cond do
-      elapsed_s < 60 -> "updated #{elapsed_s} s ago"
-      elapsed_s < 3_600 -> "updated #{div(elapsed_s, 60)} min ago"
-      elapsed_s < 86_400 -> "updated #{div(elapsed_s, 3_600)} h ago"
-      true -> "updated #{div(elapsed_s, 86_400)} d ago"
-    end
-  end
-
-  def format_age(_ts_ms, _now_ms), do: nil
-
-  @doc """
-  Formats `ts_ms` in UTC matching `SecantServiceWeb.Components.LocalTime`
-  (`dd.mm.yyyy hh:mm:ss UTC`) as the non-JS server fallback.
-  """
-  @spec format_utc(integer() | nil) :: String.t() | nil
-  def format_utc(ts_ms) when is_integer(ts_ms) do
-    case DateTime.from_unix(ts_ms, :millisecond) do
-      {:ok, dt} -> Calendar.strftime(dt, "%d.%m.%Y %H:%M:%S UTC")
-      {:error, _} -> nil
-    end
-  end
-
-  def format_utc(_ts_ms), do: nil
-
   @doc "Formats the SECoP `e` uncertainty qualifier (with unit when numeric)."
   @spec format_e(any(), map() | nil) :: String.t() | nil
   def format_e(nil, _datainfo), do: nil
@@ -191,45 +126,5 @@ defmodule SecantServiceWeb.ValueFreshness do
     "± " <> Jason.encode!(e)
   rescue
     _ -> "± " <> inspect(e, limit: 10, printable_limit: 100)
-  end
-
-  @doc """
-  Builds the fallback hover/focus tooltip text from freshness metadata, optional
-  `datainfo`, and options:
-
-    * `:base` - existing tooltip text (e.g. status text or error) placed first
-    * `:mode` - `:live` (default, includes relative age) or `:historical`
-    * `:now_ms` - reference clock in Unix ms (default: current system time)
-  """
-  @spec tooltip_text(t(), map() | nil, keyword()) :: String.t() | nil
-  def tooltip_text(freshness, datainfo \\ nil, opts \\ []) do
-    base = Keyword.get(opts, :base)
-    mode = Keyword.get(opts, :mode, :live)
-    now_ms = Keyword.get(opts, :now_ms, System.system_time(:millisecond))
-
-    age = if mode == :live, do: format_age(freshness.ts_ms, now_ms)
-
-    abs_time =
-      case format_utc(freshness.ts_ms) do
-        nil -> nil
-        utc when freshness.source == :received_at -> utc <> " (received)"
-        utc -> utc
-      end
-
-    e_text = format_e(freshness.e, datainfo)
-
-    parts =
-      [
-        if(is_binary(base) and base != "", do: base),
-        age,
-        abs_time,
-        e_text
-      ]
-      |> Enum.reject(&is_nil/1)
-
-    case parts do
-      [] -> nil
-      list -> Enum.join(list, " · ")
-    end
   end
 end

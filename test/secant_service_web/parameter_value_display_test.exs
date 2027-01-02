@@ -236,8 +236,6 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
   end
 
   describe "ParameterValueDisplay freshness and qualifier retention" do
-    @now_ms 1_700_000_100_000
-
     test "retains qualifiers and received_at on value_update and Set reply" do
       di = %{"type" => "double", "unit" => "K"}
 
@@ -334,11 +332,10 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
         parameter_error: nil,
         parameter_qualifiers: %{t: 1_700_000_000.0, e: 0.05},
         parameter_received_at: nil,
-        pollinterval_ms: 2_000,
-        now_ms: @now_ms
+        pollinterval_ms: 2_000
       }
 
-      # Read-only :hero past 10 * 2 s = 20 s threshold -> stale with inline age & dev detail
+      # Read-only :hero past 10 * 2 s = 20 s threshold -> can be stale, with inline age & dev detail
       hero_html =
         render_component(
           &ParameterValueDisplay.render/1,
@@ -348,9 +345,9 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
           })
         )
 
-      assert hero_html =~ ~s(data-value-stale="true")
+      assert hero_html =~ ~s(data-readonly="true")
       assert hero_html =~ ~s(data-threshold-ms="20000")
-      assert hero_html =~ "updated 1 min ago"
+      assert hero_html =~ "data-freshness-age"
       assert hero_html =~ "sc-adv"
       assert hero_html =~ "± 0.05 K"
 
@@ -364,7 +361,7 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
           })
         )
 
-      refute target_html =~ ~s(data-value-stale="true")
+      assert target_html =~ ~s(data-readonly="false")
       refute target_html =~ "data-freshness-age"
       assert target_html =~ "current target"
       assert target_html =~ "14.11.2023 22:13:20 UTC"
@@ -381,7 +378,7 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
         )
 
       refute gastype_card_html =~ "data-freshness-age"
-      assert gastype_card_html =~ "14.11.2023 22:13:20 UTC"
+      assert gastype_card_html =~ ~s(data-ts-ms="1700000000000")
 
       # Main parameter (`target`) rendered as :row on a custom card keeps freshness metadata
       target_card_row_html =
@@ -420,17 +417,15 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
           })
         )
 
-      refute status_insp_html =~ "data-value-stale"
+      assert status_insp_html =~ ~s(data-readonly="false")
       refute status_insp_html =~ "data-freshness-age"
-      assert status_insp_html =~ "updated 1 min ago"
+      assert status_insp_html =~ ~s(data-ts-ms="1700000000000")
       assert status_insp_html =~ "14.11.2023 22:13:20 UTC"
       assert status_insp_html =~ "sc-adv"
     end
   end
 
   describe "ModuleIndicator freshness" do
-    @now_ms 1_700_000_100_000
-
     test "never marks status stale while still exposing last update time on hover" do
       alias SecantServiceWeb.Components.ModuleIndicator
 
@@ -445,23 +440,23 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
           stat_color: :idle,
           stat_string: "idle"
         },
-        now_ms: @now_ms,
         indicator_select: :inner
       }
 
       online_html =
         render_component(&ModuleIndicator.render/1, Map.put(base, :node_state, :initialized))
 
-      refute online_html =~ "data-value-stale"
       assert online_html =~ ~s(data-readonly="false")
-      assert online_html =~ "idle · updated 1 min ago · 14.11.2023 22:13:20 UTC"
+      assert online_html =~ ~s(data-base-title="idle")
+      assert online_html =~ ~s(data-ts-ms="1700000000000")
 
       offline_html =
         render_component(&ModuleIndicator.render/1, Map.put(base, :node_state, :disconnected))
 
-      refute offline_html =~ "data-value-stale"
+      assert offline_html =~ ~s(data-readonly="false")
       assert offline_html =~ "Offline"
-      assert offline_html =~ "last known: idle · updated 1 min ago · 14.11.2023 22:13:20 UTC"
+      assert offline_html =~ ~s(data-base-title="last known: idle")
+      assert offline_html =~ ~s(data-ts-ms="1700000000000")
     end
   end
 end

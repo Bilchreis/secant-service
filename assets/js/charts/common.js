@@ -168,12 +168,3 @@ export const formatBucket = (ms) => {
   }
   return `${ms} ms`;
 };
-
-// Time of a reading for tooltips and labels: the time of day for today,
-// with the date for other days (long recordings span several).
-export function formatTime(ms) {
-  const d = new Date(ms);
-  return d.toDateString() === new Date().toDateString()
-    ? d.toLocaleTimeString([], { hour12: false })
-    : d.toLocaleString([], { hour12: false });
-}

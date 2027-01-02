@@ -389,7 +389,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     default: false,
     doc: "show inline relative reading age next to the value in live views"
 
-  attr :now_ms, :integer, default: nil
   attr :class, :any, default: nil
 
   @doc """
@@ -404,7 +403,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     assigns =
       derive(
         assigns,
-        [:at, :role, :param, :path, :key, :digits, :unit, :blank, :width, :freshness, :now_ms],
+        [:at, :role, :param, :path, :key, :digits, :unit, :blank, :width, :freshness],
         fn a ->
           role = role_path(a.at, a.role)
           shown = lookup(a.sys, role, a.param, a.path)
@@ -421,8 +420,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
               readonly: meta.readonly,
               threshold_ms: meta.threshold_ms,
               mode: a.sys.mode,
-              base_title: base_title,
-              now_ms: a.now_ms
+              base_title: base_title
             })
 
           %{
@@ -432,15 +430,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             text: text,
             state: value_class(part.part, shown, a.blank),
             base_title: base_title,
-            tooltip: prepared.tooltip,
+            details?: prepared.details?,
             ts_ms: prepared.ts_ms,
             ts_source: prepared.ts_source,
-            threshold_ms: prepared.live? && meta.threshold_ms,
-            readonly_attr: prepared.live? && to_string(meta.readonly),
+            threshold_ms: prepared.threshold_ms,
+            readonly_attr: prepared.readonly_attr,
             e_text: prepared.e_text,
-            stale_attr: prepared.stale_attr,
-            age_text: if(prepared.live? and a.freshness, do: prepared.age_text),
-            age_visible?: prepared.live? and a.freshness and prepared.age_visible?,
+            age?: a.freshness and a.sys.mode == :live and prepared.ts_ms != nil,
             abs_text: if(a.freshness, do: prepared.abs_text),
             mode: a.sys.mode,
             id: dom_id(a.sys, [:v, role, a.param, a.path], a.key)
@@ -452,8 +448,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     <span
       id={@id}
       phx-hook={ValueFreshnessComponent.hook_name()}
-      tabindex={@tooltip && "0"}
-      title={@tooltip}
+      tabindex={@details? && "0"}
       data-mode={@mode}
       data-ts-ms={@ts_ms}
       data-ts-source={@ts_source}
@@ -461,12 +456,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-readonly={@readonly_attr}
       data-e={@e_text}
       data-base-title={@base_title}
-      data-value-stale={@stale_attr}
       data-offline={@offline}
       data-part={@part}
       class={[
         "font-mono tabular-nums",
-        @tooltip && "sc-freshness-focusable",
+        @details? && "sc-freshness-focusable",
         @width && "inline-block whitespace-nowrap",
         @width && @align == :right && "text-right",
         @state,
@@ -475,13 +469,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       style={@width && "min-width: #{@width}ch"}
     >
       <.offline_icon :if={@offline} /><.part_text part={@part} />{@text}<span
-        :if={@age_text != nil}
+        :if={@age?}
         data-freshness-age
-        class={[
-          "ml-1.5 font-sans text-xs font-normal text-muted tabular-nums whitespace-nowrap",
-          not @age_visible? && "hidden"
-        ]}
-      >{@age_text}</span><span
+        class="ml-1.5 font-sans text-xs font-normal text-muted tabular-nums whitespace-nowrap empty:hidden"
+      ></span><span
         :if={@freshness and (@abs_text != nil or @e_text != nil)}
         class="sc-adv inline-flex ml-1.5 items-center gap-1.5 font-mono text-xs font-normal text-muted"
       ><span :if={@abs_text} data-freshness-abs>{@abs_text}</span><span
@@ -564,7 +555,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     default: nil,
     doc: "a fixed width in characters, the text cut off to fit (its whole text is the tooltip)"
 
-  attr :now_ms, :integer, default: nil
   attr :class, :any, default: nil
 
   @doc """
@@ -574,7 +564,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   """
   def sv_status(assigns) do
     assigns =
-      derive(assigns, [:at, :role, :param, :key, :now_ms], fn a ->
+      derive(assigns, [:at, :role, :param, :key], fn a ->
         role = role_path(a.at, a.role)
         {color, text} = status_of(a.sys, role, a.param)
         offline = offline?(a.sys, role)
@@ -590,8 +580,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             freshness: meta.freshness,
             readonly: false,
             mode: a.sys.mode,
-            base_title: base_title,
-            now_ms: a.now_ms
+            base_title: base_title
           })
 
         %{
@@ -600,9 +589,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           offline: offline,
           part: part.part,
           base_title: base_title,
-          tooltip: prepared.tooltip,
+          details?: prepared.details?,
           ts_ms: prepared.ts_ms,
           ts_source: prepared.ts_source,
+          readonly_attr: prepared.readonly_attr,
           e_text: prepared.e_text,
           mode: a.sys.mode,
           id: dom_id(a.sys, [:s, role, a.param], a.key)
@@ -613,12 +603,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     <span
       id={@id}
       phx-hook={ValueFreshnessComponent.hook_name()}
-      tabindex={@tooltip && "0"}
-      title={@tooltip}
+      tabindex={@details? && "0"}
       data-mode={@mode}
       data-ts-ms={@ts_ms}
       data-ts-source={@ts_source}
-      data-readonly={@mode == :live && "false"}
+      data-readonly={@readonly_attr}
       data-e={@e_text}
       data-base-title={@base_title}
       data-status={@color}
@@ -626,7 +615,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-part={@part}
       class={[
         "inline-flex items-center gap-1.5 text-sm",
-        @tooltip && "sc-freshness-focusable",
+        @details? && "sc-freshness-focusable",
         @width && "justify-end align-middle",
         @class
       ]}
@@ -1780,14 +1769,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :param, :string, required: true
   attr :path, :string, default: nil
   attr :key, :string, default: nil
-  attr :now_ms, :integer, default: nil
   attr :class, :any, default: nil
   attr :rest, :global, include: ~w(x y dx dy text-anchor dominant-baseline font-size)
 
   @doc "An SVG `<text>` showing what `sv_value` shows."
   def sv_svg_text(assigns) do
     assigns =
-      derive(assigns, [:at, :role, :param, :path, :key, :now_ms], fn a ->
+      derive(assigns, [:at, :role, :param, :path, :key], fn a ->
         role = role_path(a.at, a.role)
         shown = lookup(a.sys, role, a.param, a.path)
         meta = widget_freshness(a.sys, role, a.param, shown)
@@ -1803,8 +1791,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
             readonly: meta.readonly,
             threshold_ms: meta.threshold_ms,
             mode: a.sys.mode,
-            base_title: base_title,
-            now_ms: a.now_ms
+            base_title: base_title
           })
 
         %{
@@ -1815,13 +1802,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           text: text,
           state: if(!part.part, do: state_class(shown)),
           base_title: base_title,
-          tooltip: prepared.tooltip,
+          details?: prepared.details?,
           ts_ms: prepared.ts_ms,
           ts_source: prepared.ts_source,
-          threshold_ms: prepared.live? && meta.threshold_ms,
-          readonly_attr: prepared.live? && to_string(meta.readonly),
+          threshold_ms: prepared.threshold_ms,
+          readonly_attr: prepared.readonly_attr,
           e_text: prepared.e_text,
-          stale_attr: prepared.stale_attr,
           mode: a.sys.mode,
           id: dom_id(a.sys, [:vt, role, a.param, a.path], a.key)
         }
@@ -1838,13 +1824,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-readonly={@readonly_attr}
       data-e={@e_text}
       data-base-title={@base_title}
-      data-value-stale={@stale_attr}
       data-offline={@offline}
       data-part={@part}
       class={["fill-current font-mono", @state, @class]}
       {@rest}
     >
-      <title :if={@tooltip} data-freshness-title>{@tooltip}</title>
+      <title :if={@details?} data-freshness-title></title>
       <tspan :if={@part == "missing"} class="sv-part-mark">⚠&#xFE0E; missing</tspan>
       <tspan :if={@part} class={@part == "missing" && "sv-part-dash"}>—</tspan>
       {@text}

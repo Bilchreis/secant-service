@@ -1,4 +1,4 @@
-import { formatTime } from "./common.js";
+import { formatTime } from "../time.mjs";
 
 export const ArrayLatest = {
   // Server events of a long-array plot (see the time slider below).

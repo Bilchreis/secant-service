@@ -135,12 +135,18 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       a = %{sys: s, role: "manifold", param: "value", path: "pressure"}
       d = doc(&Widgets.sv_value/1, a)
       assert text_of(d, "[data-offline]") =~ "1.2"
-      assert [title] = d |> LazyHTML.query("[data-offline]") |> LazyHTML.attribute("title")
+
+      assert [title] =
+               d |> LazyHTML.query("[data-offline]") |> LazyHTML.attribute("data-base-title")
+
       assert title =~ "Node disconnected"
 
       past = sys(mode: :historical, writable?: false, offline: MapSet.new(["manifold"]))
       d = doc(&Widgets.sv_value/1, %{a | sys: past})
-      assert [title] = d |> LazyHTML.query("[data-offline]") |> LazyHTML.attribute("title")
+
+      assert [title] =
+               d |> LazyHTML.query("[data-offline]") |> LazyHTML.attribute("data-base-title")
+
       assert title =~ "not recorded at this time"
       refute title =~ "disconnected"
 
@@ -301,8 +307,13 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
             Map.merge(%{sys: sys, role: "manifold", param: "value"}, assigns)
           )
 
-        assert text_of(d, "span[title]") == shown
-        assert [title] = d |> LazyHTML.query("span[title]") |> LazyHTML.attribute("title")
+        assert text_of(d, "span[data-base-title]") == shown
+
+        assert [title] =
+                 d
+                 |> LazyHTML.query("span[data-base-title]")
+                 |> LazyHTML.attribute("data-base-title")
+
         assert title =~ "9.977031 K"
       end
 
@@ -1009,9 +1020,8 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
         |> Enum.to_list()
 
       assert LazyHTML.attribute(status_span, "style") == ["width: 20ch"]
-      assert [status_title] = LazyHTML.attribute(status_span, "title")
-      assert String.starts_with?(status_title, "ramping · ")
-      assert status_title =~ "01.01.1970 00:00:01 UTC"
+      assert LazyHTML.attribute(status_span, "data-base-title") == ["ramping"]
+      assert LazyHTML.attribute(status_span, "data-ts-ms") == ["1000"]
 
       err_values =
         Map.put(stored_values(), {"manifold", "mode"}, %{
@@ -1029,7 +1039,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
         |> Enum.to_list()
 
       assert LazyHTML.text(err_span) |> String.trim() == "HardwareError"
-      assert LazyHTML.attribute(err_span, "title") == ["HardwareError: valve stuck"]
+      assert LazyHTML.attribute(err_span, "data-base-title") == ["HardwareError: valve stuck"]
     end
   end
 
@@ -1227,8 +1237,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
   end
 
   describe "freshness in display widgets" do
-    @now_ms 1_700_000_100_000
-
     defp readonly_sys(overrides \\ []) do
       ro_manifold = %{
         manifold()
@@ -1272,99 +1280,56 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       )
     end
 
-    test "live sv_value is layout-safe by default, greys out readonly stale values, and supports opt-in freshness" do
+    test "a live sv_value tells the browser when a readonly value is stale, and shows its age if asked" do
+      pressure = %{sys: readonly_sys(), role: "manifold", param: "value", path: "pressure"}
+
       [span] =
-        doc(&Widgets.sv_value/1, %{
-          sys: readonly_sys(),
-          role: "manifold",
-          param: "value",
-          path: "pressure",
-          width: 10,
-          now_ms: @now_ms
-        })
+        doc(&Widgets.sv_value/1, Map.put(pressure, :width, 10))
         |> LazyHTML.query("span")
         |> Enum.to_list()
 
       assert LazyHTML.text(span) |> String.trim() == "1.2 mbar"
-      assert LazyHTML.attribute(span, "data-value-stale") == ["true"]
+      assert LazyHTML.attribute(span, "data-ts-ms") == ["1700000000000"]
       assert LazyHTML.attribute(span, "data-threshold-ms") == ["20000"]
-      assert [tip] = LazyHTML.attribute(span, "title")
-      assert tip =~ "updated 1 min ago"
-      assert tip =~ "14.11.2023 22:13:20 UTC"
-      assert tip =~ "± 0.05 mbar"
+      assert LazyHTML.attribute(span, "data-readonly") == ["true"]
+      assert LazyHTML.attribute(span, "data-e") == ["± 0.05 mbar"]
+      assert LazyHTML.attribute(span, "tabindex") == ["0"]
 
-      # Opt-in inline freshness renders age span alongside value
-      inline_html =
-        html(&Widgets.sv_value/1, %{
-          sys: readonly_sys(),
-          role: "manifold",
-          param: "value",
-          path: "pressure",
-          freshness: true,
-          now_ms: @now_ms
-        })
+      # empty until the browser fills it, and as wide then
+      assert html(&Widgets.sv_value/1, Map.put(pressure, :freshness, true)) =~
+               ~r/<span[^>]*data-freshness-age[^>]*empty:hidden[^>]*><\/span>/
 
-      assert inline_html =~ "data-freshness-age"
-      assert inline_html =~ "updated 1 min ago"
-      assert inline_html =~ "tabular-nums"
-
-      # Fresh opt-in sv_value below staleness threshold (10x pollinterval = 20 s) hides inline age
-      fresh_inline_html =
-        html(&Widgets.sv_value/1, %{
-          sys: readonly_sys(),
-          role: "manifold",
-          param: "value",
-          path: "pressure",
-          freshness: true,
-          now_ms: 1_700_000_010_000
-        })
-
-      assert fresh_inline_html =~ ~r/<span[^>]*data-freshness-age[^>]*class="[^"]*hidden[^"]*"/
-
-      # Writable parameter never greys out
       writable_html =
-        html(&Widgets.sv_value/1, %{
-          sys: readonly_sys(),
-          role: "manifold",
-          param: "mode",
-          now_ms: @now_ms
-        })
+        html(&Widgets.sv_value/1, %{sys: readonly_sys(), role: "manifold", param: "mode"})
 
-      refute writable_html =~ ~s(data-value-stale="true")
-      assert writable_html =~ "14.11.2023 22:13:20 UTC"
+      assert writable_html =~ ~s(data-readonly="false")
+      assert writable_html =~ ~s(data-ts-ms="1700000000000")
     end
 
-    test "live sv_status never marks stale while exposing tooltips, and sv_svg_text marks stale readonly values" do
-      status_html =
-        html(&Widgets.sv_status/1, %{sys: readonly_sys(), role: "manifold", now_ms: @now_ms})
+    test "a live status is never one to become stale, a readonly value in a drawing is" do
+      status_html = html(&Widgets.sv_status/1, %{sys: readonly_sys(), role: "manifold"})
 
-      refute status_html =~ "data-value-stale"
       assert status_html =~ ~s(data-readonly="false")
-      assert status_html =~ "ramping · updated 1 min ago"
-      assert status_html =~ "14.11.2023 22:13:20 UTC"
+      assert status_html =~ ~s(data-base-title="ramping")
+      assert status_html =~ ~s(data-ts-ms="1700000000000")
 
       status_value_html =
-        html(&Widgets.sv_value/1, %{
-          sys: readonly_sys(),
-          role: "manifold",
-          param: "status",
-          now_ms: @now_ms
-        })
+        html(&Widgets.sv_value/1, %{sys: readonly_sys(), role: "manifold", param: "status"})
 
-      refute status_value_html =~ "data-value-stale"
-      assert status_value_html =~ "14.11.2023 22:13:20 UTC"
+      assert status_value_html =~ ~s(data-readonly="false")
+      assert status_value_html =~ ~s(data-ts-ms="1700000000000")
 
       svg_html =
         html(&Widgets.sv_svg_text/1, %{
           sys: readonly_sys(),
           role: "manifold",
           param: "value",
-          path: "pressure",
-          now_ms: @now_ms
+          path: "pressure"
         })
 
-      assert svg_html =~ ~s(data-value-stale="true")
-      assert svg_html =~ "<title data-freshness-title>"
+      assert svg_html =~ ~s(data-readonly="true")
+      assert svg_html =~ ~s(data-threshold-ms="20000")
+      assert svg_html =~ "<title data-freshness-title></title>"
       assert svg_html =~ "± 0.05 mbar"
     end
 
@@ -1377,12 +1342,11 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
           role: "manifold",
           param: "value",
           path: "pressure",
-          freshness: true,
-          now_ms: @now_ms
+          freshness: true
         })
 
       assert val_html =~ ~s(data-mode="historical")
-      refute val_html =~ "data-value-stale"
+      refute val_html =~ "data-threshold-ms"
       refute val_html =~ "data-freshness-age"
       assert val_html =~ "14.11.2023 22:13:20 UTC"
       assert val_html =~ "± 0.05 mbar"
@@ -1392,13 +1356,12 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
           sys: hist_sys,
           role: "manifold",
           param: "value",
-          path: "pressure",
-          now_ms: @now_ms
+          path: "pressure"
         })
 
       assert svg_html =~ ~s(data-mode="historical")
-      refute svg_html =~ "data-value-stale"
-      assert svg_html =~ "14.11.2023 22:13:20 UTC"
+      refute svg_html =~ "data-threshold-ms"
+      assert svg_html =~ ~s(data-ts-ms="1700000000000")
     end
   end
 end

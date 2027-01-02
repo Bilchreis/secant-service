@@ -1,5 +1,6 @@
 // Pure geometry and lookup helpers for the lightweight SVG Sparkline and
 // ArraySpark renderers.
+import { countUntil } from "./follow.mjs";
 
 const SPARK_SPAN_OF_LIMITS = 0.02;
 const SPARK_SPAN_OF_VALUE = 0.01;
@@ -87,34 +88,17 @@ export function linePath(points, xMin, xMax, yMin, yMax, width = 1000, height = 
   return parts.join("");
 }
 
-// Latest point with timestamp <= t (for step-end held tooltip readout).
-export function valueAt(points, t) {
-  let lo = 0;
-  let hi = points.length - 1;
-  if (hi < 0 || points[0][0] > t) return null;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (points[mid][0] <= t) lo = mid;
-    else hi = mid - 1;
-  }
-  return points[lo][1];
-}
+const xOf = (p) => p[0];
 
-// Nearest point by x coordinate (for array sparkline hover readout).
+// The value in force at `t`: each reading holds until the next. null before the first.
+export const valueAt = (points, t) => points[countUntil(points, t, xOf) - 1]?.[1] ?? null;
+
+// The point whose x is closest to `x`, null without points.
 export function nearestPoint(points, x) {
-  if (!points || points.length === 0) return null;
-  let lo = 0;
-  let hi = points.length - 1;
-  if (x <= points[0][0]) return points[0];
-  if (x >= points[hi][0]) return points[hi];
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (points[mid][0] < x) lo = mid + 1;
-    else hi = mid;
-  }
-  const right = points[lo];
-  const left = points[lo - 1];
-  return Math.abs(x - left[0]) <= Math.abs(right[0] - x) ? left : right;
+  const i = countUntil(points, x, xOf);
+  const [left, right] = [points[i - 1], points[i]];
+  if (!left || !right) return left ?? right ?? null;
+  return x - left[0] <= right[0] - x ? left : right;
 }
 
 // Accepts either [[index, value], ...] or compact [v0, v1, ...].

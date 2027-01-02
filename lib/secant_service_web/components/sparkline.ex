@@ -266,6 +266,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
       phx-hook="Sparkline"
       phx-update="ignore"
       data-batched-ready={@at == nil && "true"}
+      data-window-ms={window_ms()}
       data-label={@name}
       data-offline={@offline}
       data-unit={@unit}

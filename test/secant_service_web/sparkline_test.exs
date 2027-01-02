@@ -1,6 +1,8 @@
 defmodule SecantServiceWeb.SparklineTest do
   use ExUnit.Case, async: true
 
+  import Phoenix.LiveViewTest, only: [render_component: 2]
+
   alias Phoenix.LiveView.Utils
   alias SecantServiceWeb.Components.Sparkline
 
@@ -14,6 +16,12 @@ defmodule SecantServiceWeb.SparklineTest do
       {:ok, socket} = Sparkline.update(%{loaded: update}, socket)
       socket.assigns
     end
+  end
+
+  test "the browser is told how long a time the trend shows" do
+    param = %{id: 1, name: "value", datainfo: %{"type" => "double"}}
+    html = render_component(Sparkline, id: "trend", value_param: param)
+    assert html =~ ~s(data-window-ms="#{Sparkline.window_ms()}")
   end
 
   test "a live trend takes what the page loaded, the last reading included" do
