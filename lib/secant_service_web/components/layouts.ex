@@ -139,7 +139,7 @@ defmodule SecantServiceWeb.Layouts do
       </header>
 
       <div class="sc-stage">
-        <main class="mx-auto max-w-[2560px] p-3 md:p-4">
+        <main class="p-3 md:p-4">
           <div :if={@title} class="mb-4 flex flex-wrap items-end justify-between gap-x-6 gap-y-3">
             <div class="min-w-0">
               <h1 class="sc-title">{@title}</h1>

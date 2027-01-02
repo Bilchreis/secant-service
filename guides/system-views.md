@@ -358,7 +358,8 @@ scrolls in its frame. An own `max-width` keeps a small drawing small when
 fitted. If the view box depends on the setup, so must the width.
 
 - Draw for a full screen of 2560 × 1440. With a ratio of about 1.9:1 the
-  drawing fills the window there; smaller screens show it smaller.
+  drawing fills the window there; smaller screens shrink it and larger ones
+  scale it up to fit.
 - Text of 12 units is about 8 px high on a laptop. Do not go below that.
 - The height allows for 26 px of padding and border around the drawing
   (12 px and 1 px on each side). A frame with more makes the page a little smaller.
