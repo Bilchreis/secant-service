@@ -44,6 +44,7 @@ defmodule SecantServiceWeb.DistributedSystems do
   alias SecantService.Acquisition
   alias SecantService.ClientNode
   alias SecantService.DistributedSystems, as: Records
+  alias SecantService.NodeGroups
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
   alias SecantService.Systems.Distributed
@@ -901,12 +902,10 @@ defmodule SecantServiceWeb.DistributedSystems do
   end
 
   # what a node is remembered by
-  defp name(contributor), do: contributor.equipment_id || contributor.address
+  defp name(contributor), do: NodeGroups.name(contributor.equipment_id, contributor.address)
 
-  defp node_name(node_id, %{equipment_id: name}) when name in [nil, ""],
-    do: Topics.node_address(node_id)
-
-  defp node_name(_node_id, node), do: node.equipment_id
+  defp node_name(node_id, node),
+    do: NodeGroups.name(node.equipment_id, Topics.node_address(node_id))
 
   defp names(nil), do: []
   defp names(assembly), do: Enum.map(assembly.contributors, &name/1)

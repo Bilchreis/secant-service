@@ -218,6 +218,11 @@ defmodule SecantService.SystemsTest do
                ~w(mfc_2 mfc_9 mfc_10)
     end
 
+    test "upper and lower case count only between names that are otherwise equal" do
+      names = ~w(b_10 B_9 a Ab b_9 ab)
+      assert Enum.sort_by(names, &Systems.natural_key/1) == ~w(a Ab ab B_9 b_9 b_10)
+    end
+
     test "a node without systems has none" do
       assert Systems.tree(%{custom_properties: %{}, modules: []}) == []
     end

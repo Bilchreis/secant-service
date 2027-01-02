@@ -1,7 +1,7 @@
 defmodule SecantService.AcquisitionRecorder.Common do
   @moduledoc false
 
-  import SecantService.Util, only: [is_node_time: 1]
+  import SecantService.Util, only: [is_node_time: 1, from_node_time: 1]
 
   require Logger
 
@@ -24,8 +24,7 @@ defmodule SecantService.AcquisitionRecorder.Common do
   def at(%{"t" => t}) when is_number(t), do: from_seconds(t)
   def at(_qualifiers), do: DateTime.utc_now()
 
-  def from_seconds(t) when is_node_time(t),
-    do: DateTime.from_unix!(round(t * 1_000_000), :microsecond)
+  def from_seconds(t) when is_node_time(t), do: from_node_time(t)
 
   # a node's clock or unit gone wrong is now
   def from_seconds(_t), do: DateTime.utc_now()

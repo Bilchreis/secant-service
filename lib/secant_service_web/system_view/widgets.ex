@@ -48,6 +48,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   """
   use Phoenix.Component
 
+  import SecantService.Util, only: [is_number_type: 1]
   import SecantServiceWeb.CoreComponents, only: [icon: 1]
   import SecantServiceWeb.SystemView, only: [role_path: 2]
 
@@ -142,23 +143,20 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   @doc "The absent roles that are shown as missing, in natural order."
   def missing_roles(sys) do
-    for({role, why} when why != :optional <- absent(sys), do: role)
+    for({role, why} when why != :optional <- sys.absent, do: role)
     |> Enum.sort_by(&Systems.natural_key/1)
   end
 
   defp missing_under(sys, role),
-    do: for({path, why} when why != :optional <- absent(sys), under?(path, role), do: why)
+    do: for({path, why} when why != :optional <- sys.absent, under?(path, role), do: why)
 
   defp under?(path, role), do: path == role or String.starts_with?(path, role <> ".")
-
-  # contexts built by hand need not have it
-  defp absent(sys), do: Map.get(sys, :absent, %{})
 
   # What a widget of `role` shows of its part when that is not there: `part`
   # for `data-part`, nil for a role that is there or that the view does not
   # declare, and the tooltip.
   defp part(sys, role) do
-    if not present?(sys, role) and is_map_key(absent(sys), role),
+    if not present?(sys, role) and is_map_key(sys.absent, role),
       do: describe_part(sys, role),
       else: %{part: nil, part_title: nil}
   end
@@ -263,7 +261,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   nodes, was not recorded at the time shown.
   """
   def offline?(%{mode: :historical} = sys, role),
-    do: present?(sys, role) and MapSet.member?(Map.get(sys, :offline, MapSet.new()), role)
+    do: present?(sys, role) and MapSet.member?(sys.offline, role)
 
   def offline?(sys, role), do: present?(sys, role) and not Context.online?(sys, role)
 
@@ -297,7 +295,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   defp role_session(sys, role) do
-    case Map.get(sys, :nodes, %{}) do
+    case sys.nodes do
       %{^role => %{uuid: uuid}} -> uuid <> "-"
       _ -> ""
     end
@@ -509,7 +507,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     do: cls
 
   defp value_text({:ok, value, %{"type" => type} = info}, digits, unit?, _blank, _width)
-       when is_number(value) and type in ~w(double int scaled) do
+       when is_number(value) and is_number_type(type) do
     number =
       cond do
         not is_integer(digits) ->
@@ -2087,7 +2085,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     reads? = param in Map.get(sys.reads, role, [])
     param_meta = parameter(sys, role, param)
     processed = if reads? and shown != :missing, do: Map.get(sys.values, {role, param})
-    pollinterval_ms = Map.get(Map.get(sys, :poll_intervals, %{}), role)
+    pollinterval_ms = Map.get(sys.poll_intervals, role)
 
     info =
       case shown do

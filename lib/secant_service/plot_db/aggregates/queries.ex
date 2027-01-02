@@ -4,6 +4,8 @@ defmodule SecantService.PlotDB.Aggregates.Queries do
   # every variant from these functions when it compiles, so its queries are
   # fixed strings, and the parameter, width and window are always parameters.
 
+  alias SecantService.SecNodes.Reading.AggregateViews
+
   @doc "The watermark of the view named by parameter $1, in Unix microseconds."
   def watermark, do: "SELECT " <> watermark_of("$1::text")
 
@@ -13,16 +15,19 @@ defmodule SecantService.PlotDB.Aggregates.Queries do
   the window's start and end (timestamps).
   """
   def read(kind, tier) do
-    {prefix, keys, rollup} = kind(kind)
-    view = prefix <> if(tier == :hour, do: "_1h", else: "_1m")
-    keys_sql = Enum.join(keys, ", ")
+    view = AggregateViews.view(kind, tier)
+    rollup = rollup(kind)
+    keys_sql = kind |> AggregateViews.row_keys() |> Enum.join(", ")
 
     # for the 1-hour tier the 1-minute view's watermark counts too, since the
     # hourly view is built from it
     until =
       case tier do
-        :hour -> "LEAST(#{watermark_of("'#{view}'")}, #{watermark_of("'#{prefix}_1m'")})"
-        :minute -> watermark_of("'#{view}'")
+        :hour ->
+          "LEAST(#{watermark_of("'#{view}'")}, #{watermark_of("'#{AggregateViews.view(kind, :minute)}'")})"
+
+        :minute ->
+          watermark_of("'#{view}'")
       end
 
     # The LEFT JOIN keeps the watermark row when there are no buckets. `w` is
@@ -49,26 +54,17 @@ defmodule SecantService.PlotDB.Aggregates.Queries do
     """
   end
 
-  # view name prefix, group keys, and the rollup of each kind
-  defp kind(:numbers), do: {"reading_numbers", ["idx"], number_rollup()}
-  defp kind(:member_numbers), do: {"reading_member_numbers", ["member", "idx"], number_rollup()}
-  defp kind(:states), do: {"reading_states", ["idx", "state"], state_rollup()}
+  defp rollup(kind) when kind in [:numbers, :member_numbers] do
+    %{lo: lo, hi: hi, first: first, last: last} = AggregateViews.rollup_keys()
 
-  defp kind(:member_states),
-    do: {"reading_member_states", ["member", "idx", "state"], state_rollup()}
-
-  # `[value, time]` and `[time, value]` keys, as in the 1-hour views (see
-  # AggregateViews); the time of a maximum is negated, so that the earliest of
-  # equal ones wins
-  defp number_rollup do
     """
-    min(ARRAY[lo, lo_us::float8]) AS lo, max(ARRAY[hi, -hi_us::float8]) AS hi,
-    min(ARRAY[first_us::float8, first]) AS first, max(ARRAY[last_us::float8, last]) AS last,
+    #{lo} AS lo, #{hi} AS hi,
+    #{first} AS first, #{last} AS last,
     sum(sum) AS sum, sum(count)::bigint AS count
     """
   end
 
-  defp state_rollup do
+  defp rollup(_states) do
     "min(first_at) AS first_at, max(last_at) AS last_at, sum(count)::bigint AS count"
   end
 

@@ -68,9 +68,14 @@ defmodule SecantService.NodeGroups do
   def key(%{equipment_id: id}) when is_binary(id) and id != "", do: {:equipment, id}
   def key(%{address: address}), do: {:node, address}
 
-  @doc "What groups are ordered by: the equipment id, or the address without one."
+  @doc "What a node is remembered by: its equipment id, or its address without one."
+  @spec name(String.t() | nil, String.t()) :: String.t()
+  def name(equipment_id, address) when equipment_id in [nil, ""], do: address
+  def name(equipment_id, _address), do: equipment_id
+
+  @doc "What groups are ordered by: the `name/2` of the member."
   @spec sort_name(identity()) :: String.t()
-  def sort_name(member), do: member |> key() |> elem(1)
+  def sort_name(member), do: name(member.equipment_id, member.address)
 
   @doc "What a node is called: its equipment id prettified, or its address without one."
   @spec display_name(identity()) :: String.t()

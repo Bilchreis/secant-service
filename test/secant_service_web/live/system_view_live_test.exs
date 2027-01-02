@@ -721,7 +721,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     # the DOM id of the view's component
     defp mover(ctx),
       do:
-        Widgets.dom_id(%{location: Context.location(uuid(ctx.node_id), "queue1")}, [
+        Widgets.dom_id(%Context{location: Context.location(uuid(ctx.node_id), "queue1")}, [
           "queue",
           "mover"
         ])

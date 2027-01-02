@@ -36,6 +36,7 @@ defmodule SecantService.Systems.Distributed do
   is given up past 5000 systems (subsystems shared at many levels multiply).
   """
 
+  alias SecantService.NodeGroups
   alias SecantService.Systems
   alias SecantService.Topics
 
@@ -330,6 +331,6 @@ defmodule SecantService.Systems.Distributed do
   defp usable_name?(name), do: name != "" and not String.contains?(name, [".", "/"])
 
   defp provider({part, target, _}), do: "#{label(part)} (#{target})"
-  defp label(part), do: part.node.equipment_id || part.address
+  defp label(part), do: NodeGroups.name(part.node.equipment_id, part.address)
   defp problem(acc, text), do: %{acc | problems: [text | acc.problems]}
 end

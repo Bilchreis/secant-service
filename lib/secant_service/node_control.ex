@@ -5,6 +5,8 @@ defmodule SecantService.NodeControl do
   """
 
   require Logger
+  import SecantService.Util, only: [is_number_type: 1]
+
   alias SecantClient.NodeStatem
   alias SecantService.AcquisitionData.Decode
   alias SecantService.ClientNode
@@ -833,10 +835,10 @@ defmodule SecantService.NodeControl do
       raw == "" ->
         nil
 
-      type in ["double", "scaled", "int"] and Regex.match?(~r/^[+-]?\d*,\d+$/, raw) ->
+      is_number_type(type) and Regex.match?(~r/^[+-]?\d*,\d+$/, raw) ->
         "Use a decimal point, e.g. #{String.replace(raw, ",", ".")}"
 
-      type in ["double", "scaled", "int"] ->
+      is_number_type(type) ->
         "Not a number"
 
       true ->

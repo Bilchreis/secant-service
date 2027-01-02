@@ -11,7 +11,7 @@ defmodule SecantService.PlotDB.Traces do
       sources), once per parameter, before any window is fetched. It runs in
       the plot's async load.
 
-  Element traces read arrays of at most #{100} elements: longer arrays would
+  Element traces read arrays of at most `TimePlot.max_array_len/0` elements: longer arrays would
   have their whole readings fetched for every window.
   """
 
@@ -22,11 +22,12 @@ defmodule SecantService.PlotDB.Traces do
   alias SecantService.PlotDB.History.Channels
   alias SecantService.PlotDB.LabelSource
   alias SecantService.PlotDB.LinesPlot
+  alias SecantService.PlotDB.TimePlot
   alias SecantService.PlotDB.Trace
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
 
-  @max_elements 100
+  @max_elements TimePlot.max_array_len()
   @max_traces 16
 
   @type entry :: %{
@@ -156,7 +157,7 @@ defmodule SecantService.PlotDB.Traces do
   defp trace_param(%Trace{param: param}), do: param
 
   # the declared type gives a number at the trace's path (an element of a
-  # numeric array of at most 100 elements when it picks one), and History
+  # numeric array of at most @max_elements when it picks one), and History
   # can thin the parameter
   defp drawable_trace?(nil, _trace), do: false
 

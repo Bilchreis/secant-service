@@ -5,6 +5,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   """
 
   use Phoenix.Component
+  import SecantService.Util, only: [is_number_type: 1]
   import SecantServiceWeb.CoreComponents
   alias SecantServiceWeb.ValueFormat
 
@@ -42,7 +43,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
           name={@name}
           parameter_id={@parameter_id}
         />
-      <% type when type in ["double", "int", "scaled"] -> %>
+      <% type when is_number_type(type) -> %>
         <.input_numeric
           datainfo={@datainfo}
           location={@location}

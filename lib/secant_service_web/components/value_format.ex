@@ -4,10 +4,10 @@ defmodule SecantServiceWeb.ValueFormat do
   strings. Shared by the live dashboard and the data browser.
   """
 
+  import SecantService.Util, only: [is_number_type: 1]
+
   alias SecantService.EnumColour
   alias SecantService.PlotDB.Thinning
-
-  @numeric ["double", "int", "scaled"]
 
   # the most significant digits, and decimals from 1 upwards, of a reading on
   # screen: 9.978, 293.15, 0.01234
@@ -186,10 +186,12 @@ defmodule SecantServiceWeb.ValueFormat do
   def unit(%{"unit" => unit}) when is_binary(unit), do: unit
   def unit(_), do: ""
 
-  def numeric?(%{"type" => type}), do: type in @numeric
+  def numeric?(%{"type" => type}), do: is_number_type(type)
   def numeric?(_), do: false
 
-  def numeric_array?(%{"type" => "array", "members" => %{"type" => type}}), do: type in @numeric
+  def numeric_array?(%{"type" => "array", "members" => %{"type" => type}}),
+    do: is_number_type(type)
+
   def numeric_array?(_), do: false
 
   @doc "Name of an enum member for a raw integer value."
@@ -220,7 +222,7 @@ defmodule SecantServiceWeb.ValueFormat do
 
   def short(nil, _datainfo, _digits), do: "—"
 
-  def short(raw, %{"type" => type} = datainfo, digits) when type in @numeric do
+  def short(raw, %{"type" => type} = datainfo, digits) when is_number_type(type) do
     text = if digits == :exact, do: exact(raw, datainfo), else: reading(raw, datainfo)
     String.trim("#{text} #{unit(datainfo)}")
   end
@@ -278,7 +280,7 @@ defmodule SecantServiceWeb.ValueFormat do
   def type_label(_), do: "?"
 
   @doc "Allowed range from datainfo, or nil."
-  def limits(%{"type" => type} = datainfo) when type in @numeric do
+  def limits(%{"type" => type} = datainfo) when is_number_type(type) do
     case {datainfo["min"], datainfo["max"]} do
       {nil, nil} -> nil
       {min, nil} -> "≥ #{exact(min, datainfo)}"

@@ -25,7 +25,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
     <%= cond do %>
       <% @value == nil -> %>
         <span class="text-muted italic">waiting for data…</span>
-      <% @type in ["double", "int", "scaled"] -> %>
+      <% ValueFormat.numeric?(@datainfo) -> %>
         <span class={[
           "tabular-nums",
           if(@size == :lg,

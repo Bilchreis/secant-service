@@ -17,6 +17,7 @@ defmodule SecantServiceWeb.ExportController do
   use SecantServiceWeb, :controller
 
   import Ecto.Query, only: [from: 2]
+  import SecantService.Util, only: [from_ms: 1, is_unix_ms: 1]
 
   alias SecantService.NexusExport
   alias SecantService.OphydClass
@@ -27,9 +28,6 @@ defmodule SecantServiceWeb.ExportController do
   alias SecantService.SecNodes.Reading.Storage
   alias SecantService.SecNodes.SecNode
 
-  # Calendar.ISO valid DateTime range in Unix milliseconds (0001-01-01..9999-12-31)
-  @min_unix_ms -62_135_596_800_000
-  @max_unix_ms 253_402_300_799_999
   @csv_chunk_rows 500
 
   def parameter(conn, %{"id" => id} = params) do
@@ -106,11 +104,8 @@ defmodule SecantServiceWeb.ExportController do
   defp put_time(args, _key, value) when value in [nil, ""], do: {:ok, args}
 
   defp put_time(args, key, ms) when is_binary(ms) do
-    with {ms, ""} <- Integer.parse(ms),
-         true <- ms in @min_unix_ms..@max_unix_ms,
-         {:ok, dt} <- DateTime.from_unix(ms, :millisecond) do
-      {:ok, Map.put(args, key, dt)}
-    else
+    case Integer.parse(ms) do
+      {ms, ""} when is_unix_ms(ms) -> {:ok, Map.put(args, key, from_ms(ms))}
       _ -> {:error, :invalid_time}
     end
   end

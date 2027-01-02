@@ -65,6 +65,9 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     end)
   end
 
+  @doc "The pixels a plot of `fields` rows needs at least."
+  def min_height(fields), do: fields * 80
+
   @doc """
   Re-fit a struct plot's sub-grids, titles and colour scales to the real chart
   height in pixels, so title bands, gaps and the time axis keep their size on
@@ -156,10 +159,9 @@ defmodule SecantService.PlotDB.DTypes.Struct do
         di["type"] != "enum" and DTypePlot.for_datainfo(di) != ArrayHeatmap
       end)
 
-    # Built for the usual chart height (HistoryDB.chart_height/2); fit_height/2
-    # redoes the positions once the real height is known.
+    # positions for the time until fit_height/2 knows the real height
     %{band: title_band, top: top_offset, gap: gap, row: row_height} =
-      layout(n, max(n * 80, 240), has_legend)
+      layout(n, max(min_height(n), 240), has_legend)
 
     row_h = row_height + gap
 

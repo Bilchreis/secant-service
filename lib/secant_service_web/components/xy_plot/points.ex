@@ -14,7 +14,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   %{t: s}]]` per quantity (or `%{t_us: µs}`, for readings not yet stored), and works through them in a fixed order:
   segment reports (a change of value resets the plot), series reports
   (they advance the series in force), then `x` and `y`, paired as the load
-  pairs them: by the stored timestamp (`trunc(t * 1_000_000)`), keeping an
+  pairs them: by the stored timestamp, keeping an
   unmatched reading until its partner arrives in a later batch, or as-of
   against the latest `x` at or before the `y` (of the latest 2 000). Reports at or before what the load covered
   (`until`) are skipped, and so are those of a quantity at or before its
@@ -22,7 +22,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   come again in the next batches, and a reading is never drawn twice.
   """
 
-  import SecantService.Util, only: [is_node_time: 1]
+  import SecantService.Util, only: [is_node_time: 1, node_time_us: 1]
 
   alias SecantService.PlotDB.XY.Quantity
   alias SecantServiceWeb.ValueFormat
@@ -353,7 +353,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
     reports
     |> Enum.flat_map(fn
       [raw, %{t_us: t}] when is_integer(t) -> value_at(quantity, raw, t)
-      [raw, %{t: t}] when is_node_time(t) -> value_at(quantity, raw, trunc(t * 1_000_000))
+      [raw, %{t: t}] when is_node_time(t) -> value_at(quantity, raw, node_time_us(t))
       _ -> []
     end)
     |> Enum.sort_by(&elem(&1, 0))

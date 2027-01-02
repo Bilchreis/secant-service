@@ -19,6 +19,7 @@ defmodule SecantServiceWeb.DashboardComponents do
 
   alias SecantService.Acquisition
   alias SecantService.SecNodes.Module
+  alias SecantService.Systems
   alias SecantService.Util
   alias SecantService.Visibility
 
@@ -29,7 +30,7 @@ defmodule SecantServiceWeb.DashboardComponents do
   def group_modules(modules) do
     {ungrouped, grouped} =
       modules
-      |> Enum.sort_by(&natural_key(&1.name))
+      |> Enum.sort_by(&Systems.natural_key(&1.name))
       |> Enum.group_by(& &1.group)
       |> Map.pop(nil, [])
 
@@ -61,9 +62,6 @@ defmodule SecantServiceWeb.DashboardComponents do
       {label, controllers, others}
     end)
   end
-
-  # "contr10" sorts after "contr9"
-  defp natural_key(name), do: SecantService.Systems.natural_key(String.downcase(name))
 
   @doc "Groups parameters or commands by their SECoP `group`, ungrouped first."
   def group_accessibles(accessibles) do

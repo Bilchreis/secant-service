@@ -64,7 +64,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
       for node_id <- SecantService.NodeSupervisor.list_node_id_services(),
           {:ok, node} <- [NodeValues.get_node_db(node_id)],
           into: %{},
-          do: {node_id, trim_node(node)}
+          do: {node_id, DistributedSystems.trim(node)}
 
     {:ok,
      socket
@@ -84,7 +84,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
     nodes =
       case NodeValues.get_node_db(node_id) do
-        {:ok, node} -> Map.put(nodes, node_id, trim_node(node))
+        {:ok, node} -> Map.put(nodes, node_id, DistributedSystems.trim(node))
         _ -> Map.delete(nodes, node_id)
       end
 
@@ -417,16 +417,5 @@ defmodule SecantServiceWeb.SystemsLive.Index do
       </li>
     </ul>
     """
-  end
-
-  # Drop large description/export blobs not used by the systems list
-  defp trim_node(node) do
-    %{
-      node
-      | describe_message: nil,
-        describe_message_raw: nil,
-        ophyd_class: nil,
-        check_result: nil
-    }
   end
 end

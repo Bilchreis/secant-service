@@ -83,6 +83,8 @@ defmodule SecantService.NodeGroupsTest do
   test "is named by the equipment id, or by the address without one" do
     assert NodeGroups.display_name(online("h:1", "sim_gas_dosing")) == "Sim Gas Dosing"
     assert NodeGroups.display_name(online("h:1", nil)) == "h:1"
+
+    assert for(id <- ["a_1", "", nil], do: NodeGroups.name(id, "h:1")) == ["a_1", "h:1", "h:1"]
   end
 
   test "a paused node counts as online, one that does not answer as offline" do

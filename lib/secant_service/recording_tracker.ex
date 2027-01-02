@@ -1,7 +1,5 @@
 defmodule SecantService.RecordingTracker do
   @heartbeat_interval 10_000
-  # an open span this much older than its heartbeat is not adopted
-  @adopt_within 45_000
   # wall clock ahead of the monotonic clock by more than this: a suspend
   @suspend_threshold 30_000
   # a value update this recent counts as the start of recording
@@ -56,9 +54,9 @@ defmodule SecantService.RecordingTracker do
   ## Restarts
 
   At start the tracker reads its session's open span, if any, before it
-  opens one. One that was opened in the current run (see `new_run/0`) and
-  alive within the last #{div(@adopt_within, 1000)} s, with recording still
-  possible, is carried on (same id); any other is closed at its `alive_until`
+  opens one. One that was opened in the current run (see `new_run/0`) and is
+  still alive (`RecordingSpan.alive?/2`), with recording still possible, is
+  carried on (same id); any other is closed at its `alive_until`
   as `:interrupted`. A crash of the tracker leaves its span open for that:
   the values were still stored. After a restart of the service they were
   not, however short it was, so a span of an earlier run is never carried
@@ -96,6 +94,7 @@ defmodule SecantService.RecordingTracker do
   alias SecantService.PlotCache
   alias SecantService.RowQueue
   alias SecantService.SecNodes
+  alias SecantService.SecNodes.RecordingSpan
   alias SecantService.Topics
 
   # the ids of the spans opened in the current run
@@ -304,7 +303,7 @@ defmodule SecantService.RecordingTracker do
           span ->
             alive = DateTime.to_unix(span.alive_until, :millisecond)
 
-            if possible?(state) and this_run?(span.id) and now - alive < @adopt_within do
+            if possible?(state) and this_run?(span.id) and RecordingSpan.alive?(alive, now) do
               Logger.info("Carrying on the recording span of #{state.uuid}")
               %{state | status: :recording, span: from_record(span)} |> beat_row()
             else
@@ -510,7 +509,7 @@ defmodule SecantService.RecordingTracker do
     case read_open_span(state.uuid) do
       {:ok, %{} = other} ->
         alive = DateTime.to_unix(other.alive_until, :millisecond)
-        alive? = now_ms(state) - alive < @adopt_within
+        alive? = RecordingSpan.alive?(alive, now_ms(state))
         current? = state.span != nil and state.span.id == row.id
 
         case {alive?, this_run?(other.id)} do

@@ -10,9 +10,9 @@ defmodule SecantService.PlotDB.Gaps do
     * A gap is time after the session's first span that no span covers,
       including the time after its last span. Time before the first span is
       no gap.
-    * An open span whose `alive_until` is more than #{div(45_000, 1000)} s old
-      ends there: its tracker is gone (a server kill, a power loss). An open
-      span alive more recently ends now.
+    * An open span that is no longer alive (`RecordingSpan.alive?/2`) ends at
+      its `alive_until`: its tracker is gone (a server kill, a power loss). One
+      that is alive ends now.
     * A gap's reason is the `end_reason` of the span whose end starts it, as
       a string: why recording stopped. A stale open span gives
       `"interrupted"`, as the tracker closes such a span once it finds it.
@@ -28,11 +28,11 @@ defmodule SecantService.PlotDB.Gaps do
   """
 
   import Ecto.Query
+  import SecantService.Util, only: [to_ms: 1]
 
   alias SecantService.PlotDB.DTypes.Scalar
   alias SecantService.Repo
-
-  @stale_ms 45_000
+  alias SecantService.SecNodes.RecordingSpan
 
   @type gap :: [integer | nil | String.t()]
 
@@ -134,8 +134,8 @@ defmodule SecantService.PlotDB.Gaps do
   defp span_end(_alive, ended, _now, reason) when is_integer(ended),
     do: {ended, reason_text(reason)}
 
-  defp span_end(alive, nil, now, _reason) when now - alive > @stale_ms, do: {alive, "interrupted"}
-  defp span_end(_alive, nil, now, _reason), do: {now, nil}
+  defp span_end(alive, nil, now, _reason),
+    do: if(RecordingSpan.alive?(alive, now), do: {now, nil}, else: {alive, "interrupted"})
 
   defp reason_text(nil), do: nil
   defp reason_text(reason) when is_atom(reason), do: Atom.to_string(reason)
@@ -236,8 +236,7 @@ defmodule SecantService.PlotDB.Gaps do
   end
 
   defp ms(nil), do: nil
-  defp ms(%NaiveDateTime{} = ts), do: ts |> DateTime.from_naive!("Etc/UTC") |> ms()
-  defp ms(%DateTime{} = ts), do: DateTime.to_unix(ts, :millisecond)
+  defp ms(at), do: to_ms(at)
 
   defp now_ms, do: System.os_time(:millisecond)
 end

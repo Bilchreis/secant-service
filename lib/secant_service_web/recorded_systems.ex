@@ -13,6 +13,7 @@ defmodule SecantServiceWeb.RecordedSystems do
   """
   use SecantServiceWeb, :verified_routes
 
+  alias SecantService.NodeGroups
   alias SecantService.PlotDB.Gaps
   alias SecantService.RecordedSystems
   alias SecantServiceWeb.SystemNav
@@ -272,11 +273,8 @@ defmodule SecantServiceWeb.RecordedSystems do
     end
   end
 
-  # as `SecantService.RecordedSystems` names it
-  defp node_name(%{equipment_id: id, host: host, port: port}) when id in [nil, ""],
-    do: "#{host}:#{port}"
-
-  defp node_name(node), do: node.equipment_id
+  defp node_name(%{equipment_id: id, host: host, port: port}),
+    do: NodeGroups.name(id, "#{host}:#{port}")
 
   @doc "The system that the `params` of an address name (`path/1`)."
   @spec key(map()) :: key() | nil

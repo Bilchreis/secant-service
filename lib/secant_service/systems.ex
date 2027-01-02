@@ -162,9 +162,11 @@ defmodule SecantService.Systems do
   end
 
   @doc """
-  The sort key of a name in natural order: `"mfc_10"` sorts after `"mfc_9"`.
+  The sort key of a name in natural order: `"mfc_10"` sorts after `"mfc_9"`,
+  and upper and lower case count only between names that are otherwise equal.
   """
-  def natural_key(name) when is_binary(name), do: scan_natural(name, [])
+  def natural_key(name) when is_binary(name),
+    do: {name |> String.downcase() |> scan_natural([]), name}
 
   defp scan_natural(<<>>, acc), do: Enum.reverse(acc)
 

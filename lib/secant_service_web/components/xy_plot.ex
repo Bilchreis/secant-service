@@ -68,7 +68,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
   alias SecantService.SecNodes.Reading.Storage
   alias SecantServiceWeb.Components.XYPlot.Points
 
-  @max_points 20_000
+  @max_points XY.default_max()
   # a live load keeps half, so live points have room before the next one
   @live_points div(@max_points, 2)
   # a historical load soon after another one (ms): the time is moving across

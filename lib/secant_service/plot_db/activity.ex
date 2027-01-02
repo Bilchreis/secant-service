@@ -56,6 +56,7 @@ defmodule SecantService.PlotDB.Activity do
   """
 
   import SecantService.StatusCode, only: [activity_class: 1]
+  import SecantService.Util, only: [from_ms: 1, to_ms: 1]
 
   require Logger
 
@@ -64,6 +65,7 @@ defmodule SecantService.PlotDB.Activity do
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.Gaps
   alias SecantService.PlotDB.History
+  alias SecantService.PlotDB.History.Envelope
   alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading
@@ -577,7 +579,7 @@ defmodule SecantService.PlotDB.Activity do
   def pending_events(rows, after_ms) do
     for row <- rows,
         [code, text | _] <- [Storage.raw_value(struct(Reading, row))],
-        ms = DateTime.to_unix(row.timestamp, :millisecond),
+        ms = to_ms(row.timestamp),
         ms > after_ms,
         do: {ms, code, text}
   end
@@ -614,7 +616,7 @@ defmodule SecantService.PlotDB.Activity do
         tail_from =
           case until do
             nil -> from
-            until -> until |> ms_of() |> min(to) |> bucket_floor(width) |> max(from)
+            until -> until |> to_ms() |> min(to) |> Envelope.floor_to(width) |> max(from)
           end
 
         tail = if tail_from <= to, do: transitions(param.id, tail_from, to + 1, resumes), else: []
@@ -639,23 +641,15 @@ defmodule SecantService.PlotDB.Activity do
           {nil, nil}
 
         _ ->
-          {busy |> Enum.map(&ms_of(&1.first_at)) |> Enum.min(),
-           busy |> Enum.map(&ms_of(&1.last_at)) |> Enum.max()}
+          {busy |> Enum.map(&to_ms(&1.first_at)) |> Enum.min(),
+           busy |> Enum.map(&to_ms(&1.last_at)) |> Enum.max()}
       end
 
     for %{state: code, first_at: a, last_at: b} <- codes,
-        at <- Enum.uniq([ms_of(a), ms_of(b)]),
+        at <- Enum.uniq([to_ms(a), to_ms(b)]),
         lo == nil or activity_class(code) in ["run", "prep"] or at < lo or at > hi,
         do: {at, code, nil}
   end
-
-  defp ms_of(%DateTime{} = t), do: DateTime.to_unix(t, :millisecond)
-
-  # time_bucket's buckets of intervals start at 2000-01-03 UTC and every
-  # `width` from there
-  @bucket_origin 946_857_600_000
-  defp bucket_floor(ms, width),
-    do: @bucket_origin + Integer.floor_div(ms - @bucket_origin, width) * width
 
   defp round_minutes(ms) when rem(ms, 60_000) == 0, do: ms
   defp round_minutes(ms), do: (div(ms, 60_000) + 1) * 60_000
@@ -673,10 +667,9 @@ defmodule SecantService.PlotDB.Activity do
 
     cycles =
       node
-      |> SecNodes.controller_cycles_in_window!(controller, dt(from - res), dt(to + res))
+      |> SecNodes.controller_cycles_in_window!(controller, from_ms(from - res), from_ms(to + res))
       |> Enum.map(fn c ->
-        {DateTime.to_unix(c.started_at, :millisecond),
-         if(c.ended_at, do: DateTime.to_unix(c.ended_at, :millisecond), else: now)}
+        {to_ms(c.started_at), if(c.ended_at, do: to_ms(c.ended_at), else: now)}
       end)
 
     Enum.map(entries, fn
@@ -800,14 +793,13 @@ defmodule SecantService.PlotDB.Activity do
   defp watermark do
     case Aggregates.materialized_until("reading_member_states_1h") do
       nil -> nil
-      until -> DateTime.to_unix(until, :millisecond)
+      until -> to_ms(until)
     end
   end
 
   defp floor_hour(ms), do: div(ms, @hour_ms) * @hour_ms
 
-  defp naive(ms), do: ms |> trunc() |> DateTime.from_unix!(:millisecond) |> DateTime.to_naive()
-  defp dt(ms), do: ms |> trunc() |> DateTime.from_unix!(:millisecond)
+  defp naive(ms), do: ms |> from_ms() |> DateTime.to_naive()
 
   defp now_ms, do: System.os_time(:millisecond)
 end

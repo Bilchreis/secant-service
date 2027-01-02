@@ -6,6 +6,8 @@ defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
 
   @behaviour SecantService.PlotDB.DTypePlot
 
+  import SecantService.Util, only: [is_number_type: 1]
+
   alias SecantService.PlotDB.Builders
 
   @heatmap_colors [
@@ -22,11 +24,9 @@ defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
     "#a50026"
   ]
 
-  @plottable_member_types ["double", "int", "scaled"]
-
   @impl true
   def supported_type?(%{"type" => "array", "members" => %{"type" => mt}})
-      when mt in @plottable_member_types,
+      when is_number_type(mt),
       do: true
 
   def supported_type?(_), do: false
