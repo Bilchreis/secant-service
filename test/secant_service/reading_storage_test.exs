@@ -212,6 +212,30 @@ defmodule SecantService.ReadingStorageTest do
     assert Storage.raw_value(reading) == huge
   end
 
+  test "json_float8 reads a number float8 can hold, and nothing else" do
+    zeros = String.duplicate("0", 400)
+
+    for {json, expected} <- [
+          {"3", 3.0},
+          {"-0.30000000000000004", -0.30000000000000004},
+          {"0", 0.0},
+          {"1.7976931348623157e308", 1.797_693_134_862_315_7e308},
+          {"1" <> zeros, nil},
+          {"-1" <> zeros, nil},
+          {"1e-400", nil},
+          {~s("5"), nil},
+          {~s("NaN"), nil},
+          {"true", nil},
+          {"null", nil},
+          {"[1]", nil},
+          {~s({"a": 1}), nil},
+          {nil, nil}
+        ] do
+      assert %{rows: [[value]]} = Repo.query!("SELECT json_float8($1::text::jsonb)", [json])
+      assert value == expected, "#{json} read as #{inspect(value)}"
+    end
+  end
+
   describe "the history table (AshPagify over :for_parameter)" do
     setup do
       p = generate(parameter(datainfo: @double))

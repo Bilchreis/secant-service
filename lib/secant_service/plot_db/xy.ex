@@ -524,10 +524,7 @@ defmodule SecantService.PlotDB.XY do
 
   defp raw_number(%{column: :value_json, keys: keys}, a, params) do
     n = length(params) + 1
-    path = "#{a}.value_json #> $#{n}::text[]"
-
-    {"(CASE WHEN jsonb_typeof(#{path}) = 'number' THEN (#{a}.value_json #>> $#{n}::text[])::float8 END)",
-     params ++ [["value" | keys]]}
+    {"json_float8(#{a}.value_json #> $#{n}::text[])", params ++ [["value" | keys]]}
   end
 
   @state_columns [

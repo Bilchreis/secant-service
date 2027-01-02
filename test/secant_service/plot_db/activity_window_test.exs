@@ -103,6 +103,25 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
       end)
     end
 
+    test "a code that isn't a small number is no code" do
+      unboxed(fn ->
+        start = start()
+        {_node, param} = controller!()
+        junk = ["300", nil, Integer.pow(10, 400), 1_000_000]
+
+        status!(
+          param,
+          start,
+          [{0, 100}] ++ for({code, i} <- Enum.with_index(junk, 1), do: {i, code}) ++ [{9, 300.0}]
+        )
+
+        assert [{t0, 100, _}, {t1, 300, _}] =
+                 Activity.transitions(param.id, ms(start, 0), ms(start, 10))
+
+        assert {t0, t1} == {ms(start, 0), ms(start, 9)}
+      end)
+    end
+
     test "the state isn't carried across a recording gap, and a resume isn't swallowed" do
       unboxed(fn ->
         start = start()

@@ -171,6 +171,22 @@ defmodule SecantService.PlotDB.XYTest do
     end
   end
 
+  # a node can send any number, and the reading is stored as it was sent
+  test "a number beyond float8's range is no value, and does not fail the query" do
+    x = param(%{"type" => "struct", "members" => %{"f" => %{"type" => "double"}}})
+    y = double()
+    huge = Integer.pow(10, 400)
+    insert(x, [{1, %{"f" => 0.1}}, {2, %{"f" => huge}}, {3, %{"f" => 0.3}}, {4, %{"f" => -huge}}])
+    insert(y, [{1, 10.0}, {2, 20.0}, {3, 30.0}])
+
+    assert XY.aligned([q(y), q(x, "f")], span()) == [[t(1), 10.0, 0.1], [t(3), 30.0, 0.3]]
+
+    assert XY.aligned([q(y), q(x, "f")], span(pair: {:asof, 5_000})) ==
+             [[t(1), 10.0, 0.1], [t(2), 20.0, 0.1], [t(3), 30.0, 0.3]]
+
+    assert XY.latest(q(x, "f"), t(10)) == {t(3), 0.3}
+  end
+
   test "more_than? counts the readings of the span" do
     x = double()
     insert(x, for(i <- 1..5, do: {i, 1.0}))
