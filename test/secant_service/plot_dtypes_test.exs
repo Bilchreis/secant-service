@@ -186,6 +186,19 @@ defmodule SecantService.PlotDB.DTypesTest do
       assert %{data: [[3, 1.0], [4, 2.0]]} = Enum.find(updates, &(&1.seriesIndex == t_index))
     end
 
+    test "the number lines take the palette's slots in turn, other series none" do
+      struct =
+        update_in(@struct["members"], fn members ->
+          Map.merge(members, %{"a" => %{"type" => "array", "members" => @double}, "u" => @double})
+        end)
+
+      reading = %{"a" => [1.0], "mode" => 1, "t" => 1.0, "u" => 2.0}
+      plot = Struct.build_struct_option("p", [1], [reading], struct, :historical)
+
+      assert Enum.map(plot.series, &{&1.name, &1[:_paletteSlot]}) ==
+               [{"p.a", nil}, {"p.mode", nil}, {"p.t", 0}, {"p.u", 1}]
+    end
+
     test "a nested struct is not drawn" do
       nested =
         put_in(@struct, ["members", "inner"], %{

@@ -8,7 +8,7 @@ defmodule SecantService.PlotDB.Aggregates do
   parameter's numbers: a number, each element and the length (`idx` 0) of
   an array, or each number member of a struct or tuple. `states/4` returns
   one entry per state that occurs per bucket for enums and bools. Either is
-  one query. Arrays declared longer than 100 elements, or without a `maxlen`,
+  one query. Arrays declared longer than `AggregateViews.max_elements/0`, or without a `maxlen`,
   have only their length.
 
   The bucket width must be a whole number of minutes. It is rolled up from
@@ -25,6 +25,8 @@ defmodule SecantService.PlotDB.Aggregates do
   The historical plots read them for envelope windows (see "Envelope" in
   `SecantService.PlotDB.History`).
   """
+
+  import SecantService.Util, only: [from_ms: 1, is_number_type: 1]
 
   alias SecantService.PlotDB.Aggregates.Queries
   alias SecantService.Repo
@@ -45,7 +47,6 @@ defmodule SecantService.PlotDB.Aggregates do
   @minute_ms 60_000
   @hour_ms 60 * @minute_ms
 
-  @number_types ~w(double int scaled)
   @state_types ~w(enum bool)
   @max_elements AggregateViews.max_elements()
 
@@ -135,10 +136,10 @@ defmodule SecantService.PlotDB.Aggregates do
 
   defp none, do: {:error, :not_aggregated}
 
-  defp number?(%{"type" => type}) when type in @number_types, do: true
+  defp number?(%{"type" => type}) when is_number_type(type), do: true
 
   defp number?(%{"type" => "array", "members" => %{"type" => type}}),
-    do: type in @number_types or type in @state_types
+    do: is_number_type(type) or type in @state_types
 
   defp number?(_datainfo), do: false
 
@@ -166,8 +167,8 @@ defmodule SecantService.PlotDB.Aggregates do
       run(kind, tier, [
         param.id,
         %Postgrex.Interval{secs: div(bucket_ms, 1000)},
-        to_naive(from_ms),
-        to_naive(to_ms)
+        from_ms |> from_ms() |> DateTime.to_naive(),
+        to_ms |> from_ms() |> DateTime.to_naive()
       ])
 
     [[until | _] | _] = rows
@@ -230,8 +231,4 @@ defmodule SecantService.PlotDB.Aggregates do
 
   defp from_us(us), do: us |> trunc() |> DateTime.from_unix!(:microsecond)
   defp utc(%NaiveDateTime{} = t), do: DateTime.from_naive!(t, "Etc/UTC")
-
-  defp to_naive(ms) do
-    ms |> trunc() |> DateTime.from_unix!(:millisecond) |> DateTime.to_naive()
-  end
 end

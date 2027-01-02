@@ -1,7 +1,7 @@
 defmodule SecantService.Util do
   @moduledoc """
   Small helpers for what a node sends: display names, short value renderings,
-  byte sizes, http(s) links, describe messages, and which timestamps are usable.
+  byte sizes, http(s) links, describe messages, number types and times.
   """
 
   # the years 0 to 9999, which `DateTime` and the database both have. Up to a
@@ -15,6 +15,36 @@ defmodule SecantService.Util do
   fails, and above about 1e302 already the multiplication does.
   """
   defguard is_node_time(t) when is_number(t) and t >= @min_time and t <= @max_time
+
+  @doc "As `is_node_time/1`, for a time in Unix milliseconds."
+  defguard is_unix_ms(ms)
+           when is_integer(ms) and ms >= @min_time * 1000 and ms <= @max_time * 1000 + 999
+
+  @doc "The earliest time of `is_unix_ms/1`."
+  def min_unix_ms, do: @min_time * 1000
+
+  @doc """
+  The `t` of a report in Unix microseconds, as its reading is stored; finer
+  digits are cut off. Another rule would store the values that a node sends
+  again after a restart a second time, as of another microsecond.
+  """
+  def node_time_us(t) when is_node_time(t), do: trunc(t * 1_000_000)
+
+  @doc "The `t` of a report in Unix milliseconds, as its stored reading is plotted."
+  def node_time_ms(t), do: Integer.floor_div(node_time_us(t), 1000)
+
+  @doc "The `t` of a report as a `DateTime`."
+  def from_node_time(t), do: t |> node_time_us() |> DateTime.from_unix!(:microsecond)
+
+  @doc "The `DateTime` of a time in Unix milliseconds, of which a fraction is cut off."
+  def from_ms(ms), do: ms |> trunc() |> DateTime.from_unix!(:millisecond)
+
+  @doc "A time in Unix milliseconds; a naive one, as the plots' queries give it, is UTC."
+  def to_ms(%DateTime{} = at), do: DateTime.to_unix(at, :millisecond)
+  def to_ms(%NaiveDateTime{} = at), do: at |> DateTime.from_naive!("Etc/UTC") |> to_ms()
+
+  @doc "Whether the `type` of a datainfo is one of SECoP's numbers."
+  defguard is_number_type(type) when type in ["double", "int", "scaled"]
 
   @doc """
   Human-readable name from a SECoP identifier: underscores become spaces and

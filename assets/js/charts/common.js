@@ -1,4 +1,4 @@
-// Shared by the chart hooks: theme, palette, number formatting and the
+// Shared by the chart hooks: theme, number formatting and the
 // timers and observers that keep many charts on a page cheap.
 
 export const maxPoints = 20000;
@@ -143,10 +143,6 @@ export function isDarkTheme() {
   if (theme === "light") return false;
   return prefersDark.matches;
 }
-
-// Series palette: HZB light blue first, then colours that stay apart in both
-// themes (and differ in lightness, not only hue).
-export const CHART_PALETTE = ["#009ee0", "#8b5cf6", "#f59e0b", "#10b981", "#f43f5e", "#a3a3a8", "#ec4899", "#84cc16"];
 
 // Notify mounted charts when the theme changes (theme toggle or OS setting).
 export const ThemeWatch = {

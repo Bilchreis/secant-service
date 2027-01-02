@@ -10,6 +10,8 @@ defmodule SecantServiceWeb.SessionInterval do
   that picks it is `SecantServiceWeb.SessionInterval.Bar`.
   """
 
+  alias SecantServiceWeb.SystemView.History
+
   @type interval :: {integer, integer} | nil
   @type range :: %{start: integer, end: integer, gaps: [[integer]]}
 
@@ -20,8 +22,8 @@ defmodule SecantServiceWeb.SessionInterval do
   """
   @spec parse(map, range) :: interval
   def parse(params, range) when is_map(params) do
-    with from when is_integer(from) <- to_ms(params["from"]),
-         to when is_integer(to) <- to_ms(params["to"]) do
+    with from when is_integer(from) <- History.to_ms(params["from"]),
+         to when is_integer(to) <- History.to_ms(params["to"]) do
       clamp({from, to}, range)
     else
       _ -> nil
@@ -49,7 +51,7 @@ defmodule SecantServiceWeb.SessionInterval do
   @doc "The address parameters of an interval: `[from: iso, to: iso]`, or `[]`."
   @spec query(interval) :: keyword
   def query(nil), do: []
-  def query({from, to}), do: [from: iso(from), to: iso(to)]
+  def query({from, to}), do: [from: History.iso(from), to: History.iso(to)]
 
   @doc "`{start, end}` of the interval, or of the whole range when `nil`."
   @spec bounds(interval, range) :: {integer, integer}
@@ -78,15 +80,4 @@ defmodule SecantServiceWeb.SessionInterval do
   @spec member?(interval, integer) :: boolean
   def member?(nil, _t), do: true
   def member?({from, to}, t), do: from <= t and t <= to
-
-  defp iso(ms), do: ms |> DateTime.from_unix!(:millisecond) |> DateTime.to_iso8601()
-
-  defp to_ms(t) when is_binary(t) do
-    case DateTime.from_iso8601(t) do
-      {:ok, datetime, _offset} -> DateTime.to_unix(datetime, :millisecond)
-      _ -> nil
-    end
-  end
-
-  defp to_ms(_t), do: nil
 end

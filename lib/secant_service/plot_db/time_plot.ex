@@ -29,10 +29,10 @@ defmodule SecantService.PlotDB.TimePlot do
   alias SecantService.PlotDB.Gaps
   alias SecantService.PlotDB.Trace
 
-  # longest array the heatmap carries; longer ones are plotted as their
-  # latest reading
+  # longer ones are plotted as their latest reading
   @max_array_len 100
 
+  @doc "The longest array whose elements are plotted over time: every window reads it whole."
   def max_array_len, do: @max_array_len
 
   # the height a plot on panels is laid out for until `fit_height/2` knows

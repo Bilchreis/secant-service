@@ -1,6 +1,5 @@
 import * as echarts from "echarts";
 import {
-  CHART_PALETTE,
   ChartFlushDriver,
   ChartVisibilityObserver,
   escHtml,
@@ -20,6 +19,7 @@ import { Setpoints } from "./setpoints";
 import { Gaps, regionPatches, regionSeries, seriesSymbols, stackedSeries, timeAxes } from "./gaps.mjs";
 import { keepRanges, scopeVisualMap, sliderGrids, stretchGrids } from "./layout.mjs";
 import { Cursor } from "./cursor.mjs";
+import { CHART_PALETTE, paletteColor } from "./palette.mjs";
 import { SessionIntervalPlot } from "./interval.mjs";
 import { Readout } from "./readout";
 import { ActivityStrip } from "./activity.mjs";
@@ -442,6 +442,7 @@ export const EChartsChart = {
     const series = (option.series || []).map((s, i) => {
       if (s && s._enumBand) return this._enumBand(s, live);
       if (s && s._arrayHeat) return this._arrayHeat(s, live, i);
+      if (s && s._paletteSlot != null) s = { ...s, itemStyle: { color: paletteColor(s._paletteSlot) } };
       // a held line (a setpoint) runs to the end; a target is also muted
       if (s && (s._held || s._target)) {
         this._targetIdx.add(String(s._src != null ? s._src : i));

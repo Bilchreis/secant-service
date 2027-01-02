@@ -96,6 +96,22 @@ defmodule SecantServiceWeb.ValueFormatTest do
     assert exact.(100.25, Map.put(kelvin, "fmtstr", "%.0f")) == "100.25 K"
   end
 
+  describe "enum_class/1" do
+    test "a code has the hue it has in the plots, also a negative one" do
+      pairs =
+        for code <- -45..45 do
+          info = SecantService.PlotDB.DTypes.Enum.enum_int_to_info(%{"m" => code})
+          {ValueFormat.enum_class(code), info[to_string(code)].color}
+        end
+
+      hues = length(Enum.uniq(pairs))
+      assert hues == pairs |> Enum.uniq_by(&elem(&1, 0)) |> length()
+      assert hues == pairs |> Enum.uniq_by(&elem(&1, 1)) |> length()
+      # neighbours differ on both sides of zero
+      refute ValueFormat.enum_class(-1) == ValueFormat.enum_class(1)
+    end
+  end
+
   describe "short/3" do
     test "shortens numbers, unless all their digits are wanted" do
       datainfo = %{

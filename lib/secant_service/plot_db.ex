@@ -5,6 +5,8 @@ defmodule SecantService.PlotDB do
   turning later readings into updates of its series.
   """
 
+  import SecantService.Util, only: [is_number_type: 1]
+
   alias SecantService.AcquisitionData
   alias SecantService.PlotDB.ArrayPlot
   alias SecantService.PlotDB.Builders
@@ -244,7 +246,7 @@ defmodule SecantService.PlotDB do
 
   def plottable?(%Parameter{} = parameter) do
     case parameter.datainfo do
-      %{"type" => numeric} when numeric in ["double", "int", "scaled", "enum"] ->
+      %{"type" => type} when is_number_type(type) or type == "enum" ->
         true
 
       # short arrays as a time × index heatmap, long ones as their latest reading

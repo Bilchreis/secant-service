@@ -4,9 +4,10 @@ defmodule SecantServiceWeb.ValueFormat do
   strings. Shared by the live dashboard and the data browser.
   """
 
-  alias SecantService.PlotDB.Thinning
+  import SecantService.Util, only: [is_number_type: 1]
 
-  @numeric ["double", "int", "scaled"]
+  alias SecantService.EnumColour
+  alias SecantService.PlotDB.Thinning
 
   # the most significant digits, and decimals from 1 upwards, of a reading on
   # screen: 9.978, 293.15, 0.01234
@@ -129,37 +130,53 @@ defmodule SecantServiceWeb.ValueFormat do
 
   def closer?(_text, _other, _val), do: false
 
-  # Rotating colours for enum members, indexed by rem(code, 20). Neutral hues
-  # come first and the status-like ones (green, yellow, orange, red) last, so
-  # common codes 0..3 don't read as alarms. Same order as
-  # the plot colours in SecantService.PlotDB.DTypes.Enum, so a member has the
-  # same colour on cards, in the inspector and in plots.
-  @enum_classes [
-    "bg-slate-100 text-slate-800 dark:bg-slate-800/50 dark:text-slate-300 border-slate-300 dark:border-slate-700",
-    "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300 border-blue-300 dark:border-blue-800",
-    "bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300 border-teal-300 dark:border-teal-800",
-    "bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-300 border-purple-300 dark:border-purple-800",
-    "bg-pink-100 text-pink-800 dark:bg-pink-900/50 dark:text-pink-300 border-pink-300 dark:border-pink-800",
-    "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-300 border-cyan-300 dark:border-cyan-800",
-    "bg-lime-100 text-lime-800 dark:bg-lime-900/50 dark:text-lime-300 border-lime-300 dark:border-lime-800",
-    "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-300 border-indigo-300 dark:border-indigo-800",
-    "bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/50 dark:text-fuchsia-300 border-fuchsia-300 dark:border-fuchsia-800",
-    "bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-300 border-sky-300 dark:border-sky-800",
-    "bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-300 border-violet-300 dark:border-violet-800",
-    "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800",
-    "bg-zinc-100 text-zinc-800 dark:bg-zinc-800/50 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700",
-    "bg-stone-100 text-stone-800 dark:bg-stone-800/50 dark:text-stone-300 border-stone-300 dark:border-stone-700",
-    "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300 border-green-300 dark:border-green-800",
-    "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/50 dark:text-yellow-300 border-yellow-300 dark:border-yellow-800",
-    "bg-orange-100 text-orange-800 dark:bg-orange-900/50 dark:text-orange-300 border-orange-300 dark:border-orange-800",
-    "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border-amber-300 dark:border-amber-800",
-    "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300 border-red-300 dark:border-red-800",
-    "bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-300 border-rose-300 dark:border-rose-800"
-  ]
+  # Literal, as Tailwind reads them from this file.
+  @enum_classes %{
+    slate:
+      "bg-slate-100 text-slate-800 dark:bg-slate-800/50 dark:text-slate-300 border-slate-300 dark:border-slate-700",
+    blue:
+      "bg-blue-100 text-blue-800 dark:bg-blue-900/50 dark:text-blue-300 border-blue-300 dark:border-blue-800",
+    teal:
+      "bg-teal-100 text-teal-800 dark:bg-teal-900/50 dark:text-teal-300 border-teal-300 dark:border-teal-800",
+    purple:
+      "bg-purple-100 text-purple-800 dark:bg-purple-900/50 dark:text-purple-300 border-purple-300 dark:border-purple-800",
+    pink:
+      "bg-pink-100 text-pink-800 dark:bg-pink-900/50 dark:text-pink-300 border-pink-300 dark:border-pink-800",
+    cyan:
+      "bg-cyan-100 text-cyan-800 dark:bg-cyan-900/50 dark:text-cyan-300 border-cyan-300 dark:border-cyan-800",
+    lime:
+      "bg-lime-100 text-lime-800 dark:bg-lime-900/50 dark:text-lime-300 border-lime-300 dark:border-lime-800",
+    indigo:
+      "bg-indigo-100 text-indigo-800 dark:bg-indigo-900/50 dark:text-indigo-300 border-indigo-300 dark:border-indigo-800",
+    fuchsia:
+      "bg-fuchsia-100 text-fuchsia-800 dark:bg-fuchsia-900/50 dark:text-fuchsia-300 border-fuchsia-300 dark:border-fuchsia-800",
+    sky:
+      "bg-sky-100 text-sky-800 dark:bg-sky-900/50 dark:text-sky-300 border-sky-300 dark:border-sky-800",
+    violet:
+      "bg-violet-100 text-violet-800 dark:bg-violet-900/50 dark:text-violet-300 border-violet-300 dark:border-violet-800",
+    emerald:
+      "bg-emerald-100 text-emerald-800 dark:bg-emerald-900/50 dark:text-emerald-300 border-emerald-300 dark:border-emerald-800",
+    zinc:
+      "bg-zinc-100 text-zinc-800 dark:bg-zinc-800/50 dark:text-zinc-300 border-zinc-300 dark:border-zinc-700",
+    stone:
+      "bg-stone-100 text-stone-800 dark:bg-stone-800/50 dark:text-stone-300 border-stone-300 dark:border-stone-700",
+    green:
+      "bg-green-100 text-green-800 dark:bg-green-900/50 dark:text-green-300 border-green-300 dark:border-green-800",
+    yellow:
+      "bg-yellow-100 text-yellow-800 dark:bg-yellow-900/50 dark:text-yellow-300 border-yellow-300 dark:border-yellow-800",
+    orange:
+      "bg-orange-100 text-orange-800 dark:bg-orange-900/50 dark:text-orange-300 border-orange-300 dark:border-orange-800",
+    amber:
+      "bg-amber-100 text-amber-800 dark:bg-amber-900/50 dark:text-amber-300 border-amber-300 dark:border-amber-800",
+    red:
+      "bg-red-100 text-red-800 dark:bg-red-900/50 dark:text-red-300 border-red-300 dark:border-red-800",
+    rose:
+      "bg-rose-100 text-rose-800 dark:bg-rose-900/50 dark:text-rose-300 border-rose-300 dark:border-rose-800"
+  }
 
   @doc "Colour classes (background, text, border) for an enum member code."
   def enum_class(code) when is_integer(code),
-    do: Enum.at(@enum_classes, rem(abs(code), length(@enum_classes)))
+    do: Map.fetch!(@enum_classes, EnumColour.hue(code))
 
   def enum_class(_), do: "border-line text-muted"
 
@@ -169,10 +186,12 @@ defmodule SecantServiceWeb.ValueFormat do
   def unit(%{"unit" => unit}) when is_binary(unit), do: unit
   def unit(_), do: ""
 
-  def numeric?(%{"type" => type}), do: type in @numeric
+  def numeric?(%{"type" => type}), do: is_number_type(type)
   def numeric?(_), do: false
 
-  def numeric_array?(%{"type" => "array", "members" => %{"type" => type}}), do: type in @numeric
+  def numeric_array?(%{"type" => "array", "members" => %{"type" => type}}),
+    do: is_number_type(type)
+
   def numeric_array?(_), do: false
 
   @doc "Name of an enum member for a raw integer value."
@@ -203,7 +222,7 @@ defmodule SecantServiceWeb.ValueFormat do
 
   def short(nil, _datainfo, _digits), do: "—"
 
-  def short(raw, %{"type" => type} = datainfo, digits) when type in @numeric do
+  def short(raw, %{"type" => type} = datainfo, digits) when is_number_type(type) do
     text = if digits == :exact, do: exact(raw, datainfo), else: reading(raw, datainfo)
     String.trim("#{text} #{unit(datainfo)}")
   end
@@ -261,7 +280,7 @@ defmodule SecantServiceWeb.ValueFormat do
   def type_label(_), do: "?"
 
   @doc "Allowed range from datainfo, or nil."
-  def limits(%{"type" => type} = datainfo) when type in @numeric do
+  def limits(%{"type" => type} = datainfo) when is_number_type(type) do
     case {datainfo["min"], datainfo["max"]} do
       {nil, nil} -> nil
       {min, nil} -> "≥ #{exact(min, datainfo)}"

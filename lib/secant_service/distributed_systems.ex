@@ -13,6 +13,7 @@ defmodule SecantService.DistributedSystems do
   require Ash.Query
 
   alias SecantService.DistributedSystems.{Node, Session, System}
+  alias SecantService.NodeGroups
   alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.Systems.Distributed
@@ -68,15 +69,12 @@ defmodule SecantService.DistributedSystems do
     |> Enum.reduce(%{}, fn {equipment_id, host, port, at}, acc ->
       Map.update(
         acc,
-        node_name(equipment_id, "#{host}:#{port}"),
+        NodeGroups.name(equipment_id, "#{host}:#{port}"),
         at,
         &Enum.max([&1, at], DateTime)
       )
     end)
   end
-
-  defp node_name(equipment_id, address) when equipment_id in [nil, ""], do: address
-  defp node_name(equipment_id, _address), do: equipment_id
 
   @typedoc """
   A stretch in which a session of a system was recorded: `name` and `address`
@@ -141,7 +139,7 @@ defmodule SecantService.DistributedSystems do
 
       span
       |> Map.drop([:host, :port, :equipment_id])
-      |> Map.merge(%{address: address, name: node_name(span.equipment_id, address)})
+      |> Map.merge(%{address: address, name: NodeGroups.name(span.equipment_id, address)})
     end)
   end
 

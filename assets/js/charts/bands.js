@@ -2,7 +2,6 @@
 // Methods of the EChartsChart hook (see ./echarts_chart.js).
 
 import {
-  CHART_PALETTE,
   escHtml,
   formatAxisNumber,
   formatTime,
@@ -12,6 +11,7 @@ import {
 } from "./common";
 import { breakRows } from "./gaps.mjs";
 import { labelOf } from "./labels.mjs";
+import { paletteColor } from "./palette.mjs";
 
 export const Bands = {
   // payloads by series index: {bucket_ms, from, until, rows}
@@ -107,7 +107,7 @@ export const Bands = {
     map.forEach((m, j) => {
       if (!this._bandParent(m)) return;
       const parent = base[j];
-      const color = CHART_PALETTE[j % CHART_PALETTE.length];
+      const color = paletteColor(j);
       const key = `env-${m.src}`;
       const common = {
         type: "line",

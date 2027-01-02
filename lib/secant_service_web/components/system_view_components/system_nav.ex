@@ -324,7 +324,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
         <.forget_node
           :if={@listed.known? and not node.connected?}
           root={@listed.root}
-          name={node.equipment_id || node.address}
+          name={NodeGroups.name(node.equipment_id, node.address)}
         />
       </li>
       <li

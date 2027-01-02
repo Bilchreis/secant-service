@@ -32,6 +32,7 @@ defmodule SecantServiceWeb.Systems.Build do
   alias Phoenix.HTML.Safe
   alias SecantService.PlotDB.ArrayPlot
   alias SecantService.PlotDB.LinesPlot
+  alias SecantServiceWeb.Systems
   alias SecantServiceWeb.Systems.CompileOrder
 
   @type diagnostic :: %{
@@ -374,15 +375,8 @@ defmodule SecantServiceWeb.Systems.Build do
   defp definitions(modules) do
     modules
     |> Map.keys()
-    |> Enum.filter(&behaviour?(&1, SecantServiceWeb.SystemDefinition))
+    |> Enum.filter(&Systems.definition?/1)
     |> Enum.sort()
-  end
-
-  defp behaviour?(module, behaviour) do
-    module.module_info(:attributes)
-    |> Keyword.get_values(:behaviour)
-    |> List.flatten()
-    |> Enum.member?(behaviour)
   end
 
   defp check_contracts(definitions, modules) do

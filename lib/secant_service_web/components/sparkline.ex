@@ -27,7 +27,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
   """
   use Phoenix.LiveComponent
 
-  import SecantService.Util, only: [is_node_time: 1]
+  import SecantService.Util, only: [is_node_time: 1, node_time_ms: 1]
 
   alias SecantServiceWeb.LiveTrends
   alias SecantServiceWeb.ValueFormat
@@ -196,7 +196,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
       [value, %{t: t}] when is_node_time(t) ->
         case number(value) do
           nil -> []
-          v -> [[trunc(t * 1000), v]]
+          v -> [[node_time_ms(t), v]]
         end
 
       _ ->

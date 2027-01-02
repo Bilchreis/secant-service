@@ -5,7 +5,7 @@ defmodule SecantService.PlotDB.Builders do
   """
 
   import Ecto.Query
-  import SecantService.Util, only: [is_node_time: 1]
+  import SecantService.Util, only: [is_node_time: 1, from_ms: 1, node_time_ms: 1, to_ms: 1]
 
   alias SecantService.NodeValues
   alias SecantService.PlotDB.History
@@ -142,7 +142,7 @@ defmodule SecantService.PlotDB.Builders do
   end
 
   defp last_before(param, from_ms) do
-    end_ts = DateTime.from_unix!(trunc(from_ms) - 1, :millisecond)
+    end_ts = from_ms(trunc(from_ms) - 1)
 
     [param.id]
     |> SecNodes.latest_readings(at: end_ts)
@@ -171,8 +171,8 @@ defmodule SecantService.PlotDB.Builders do
   def fetch_param_data_in_range(param, from_ms, to_ms) do
     args =
       %{}
-      |> maybe_put(:start_timestamp, from_ms && DateTime.from_unix!(trunc(from_ms), :millisecond))
-      |> maybe_put(:end_timestamp, to_ms && DateTime.from_unix!(trunc(to_ms), :millisecond))
+      |> maybe_put(:start_timestamp, from_ms && from_ms(from_ms))
+      |> maybe_put(:end_timestamp, to_ms && from_ms(to_ms))
 
     select = Enum.uniq([:timestamp, Storage.column(param), :value_json])
 
@@ -195,7 +195,7 @@ defmodule SecantService.PlotDB.Builders do
   """
   def plot_start_ms(param) do
     started = SecNodes.parameter_session_started_at(param)
-    started_ms = DateTime.to_unix(started, :millisecond)
+    started_ms = to_ms(started)
 
     case second_reading_ms(param, started) do
       ms when is_integer(ms) and ms < started_ms -> ms
@@ -215,7 +215,7 @@ defmodule SecantService.PlotDB.Builders do
         select: r.timestamp
 
     case Repo.all(query) do
-      [_first, ts] -> ts |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:millisecond)
+      [_first, ts] -> to_ms(ts)
       _ -> nil
     end
   end
@@ -231,7 +231,7 @@ defmodule SecantService.PlotDB.Builders do
            parameter.name
          ) do
       {:ok, %{data_report: [value, %{t: ts}]}} when is_node_time(ts) ->
-        {[SecantService.ValuePath.stringify(value)], [round(ts * 1000)]}
+        {[SecantService.ValuePath.stringify(value)], [node_time_ms(ts)]}
 
       _ ->
         {[], []}
@@ -276,26 +276,6 @@ defmodule SecantService.PlotDB.Builders do
   # Range helpers — shared by all dtype option assemblers
   # ---------------------------------------------------------------------------
 
-  @default_range_buttons [
-    %{label: "1m", step: "minute", count: 1},
-    %{label: "10m", step: "minute", count: 10},
-    %{label: "30m", step: "minute", count: 30},
-    %{label: "1h", step: "hour", count: 1},
-    %{label: "1d", step: "day", count: 1},
-    %{label: "all", step: "all"}
-  ]
-  @default_active_range_index 1
-
-  def range_buttons do
-    plot_db_config() |> Keyword.get(:range_buttons, @default_range_buttons)
-  end
-
-  def default_active_range_index do
-    plot_db_config() |> Keyword.get(:default_active_range_index, @default_active_range_index)
-  end
-
-  defp plot_db_config, do: Application.get_env(:secant_service, :plot_db, [])
-
   @doc """
   Resolve the configured default range button against the current time.
   Shared by the mode-aware fetch above and the dtype option builders' initial
@@ -305,8 +285,9 @@ defmodule SecantService.PlotDB.Builders do
   behavior and is intentional.
   """
   def default_live_range_ms do
-    buttons = range_buttons()
-    active = default_active_range_index()
+    config = Application.fetch_env!(:secant_service, :plot_db)
+    buttons = Keyword.fetch!(config, :range_buttons)
+    active = Keyword.fetch!(config, :default_active_range_index)
     now_ms = DateTime.utc_now() |> DateTime.to_unix(:millisecond)
     {x_min, x_max} = compute_range(Enum.at(buttons, active), now_ms)
     {x_min, x_max, buttons, active}

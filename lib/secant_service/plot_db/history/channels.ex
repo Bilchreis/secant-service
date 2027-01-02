@@ -14,7 +14,7 @@ defmodule SecantService.PlotDB.History.Channels do
       value, nested structs included
 
   How a channel picks its readings is its *picker*, chosen by the SECoP type
-  of its values (for an array, of its elements) and set in the config:
+  of its values (for an array, of its elements) and can be set in the config:
 
       config :secant_service, SecantService.PlotDB.History,
         pickers: %{"double" => :extremes, "enum" => :each_state}
@@ -29,9 +29,9 @@ defmodule SecantService.PlotDB.History.Channels do
   array keeps a few readings per bucket instead of a few per element.
   """
 
-  alias SecantService.SecNodes.Reading.Storage
+  import SecantService.Util, only: [is_number_type: 1]
 
-  @number_types ["double", "int", "scaled"]
+  alias SecantService.SecNodes.Reading.Storage
 
   @default_pickers %{
     "double" => :extremes,
@@ -116,7 +116,7 @@ defmodule SecantService.PlotDB.History.Channels do
 
   # -- breaking a datainfo down ------------------------------------------------
 
-  defp channels(%{"type" => type} = datainfo, source) when type in @number_types do
+  defp channels(%{"type" => type} = datainfo, source) when is_number_type(type) do
     [channel(:number, type, source, datainfo)]
   end
 
@@ -125,7 +125,7 @@ defmodule SecantService.PlotDB.History.Channels do
   end
 
   defp channels(%{"type" => "array", "members" => %{"type" => member}} = datainfo, source)
-       when member in @number_types do
+       when is_number_type(member) do
     elements = declared_length(datainfo) || @default_array_len
 
     [

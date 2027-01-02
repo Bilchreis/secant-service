@@ -23,25 +23,25 @@ defmodule SecantService.AcquisitionData do
   `cycle.started_at`). Non-finite `t` samples (`NaN` / infinity) are omitted.
   """
   import Ecto.Query, only: [from: 2]
+  import SecantService.Util, only: [is_node_time: 1]
   require Ash.Query
 
   alias SecantService.AcquisitionData.Decode
   alias SecantService.PlotDB.History
   alias SecantService.PlotDB.Thinning
+  alias SecantService.PlotDB.XY
   alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.AcquisitionChannelChunk
   alias SecantService.SecNodes.AcquisitionChannelData
   alias SecantService.SecNodes.AcquisitionCycle
+  alias SecantService.Util
 
   # 2000-01-01T00:00:00Z in Unix seconds
-  @absolute_epoch_threshold 946_684_800.0
-  @absolute_epoch_threshold_s 946_684_800
+  @absolute_epoch_threshold 946_684_800
 
-  # Default point budget for time-series plots (matches PlotDB.History)
+  # Default point budget for time-series plots
   @time_budget 4_000
-  # Default point budget for x-y plots (matches PlotDB.XY)
-  @xy_budget 20_000
   # Number of cycles fetched per DB batch to keep BEAM memory flat
   @cycle_batch_size 20
 
@@ -146,7 +146,7 @@ defmodule SecantService.AcquisitionData do
   `SecantService.PlotDB.XY.aligned/2`.
 
   Options:
-    * `:max` — maximum rows returned (default #{@xy_budget}, minimum 2);
+    * `:max` — maximum rows returned (default `XY.default_max/0`, minimum 2);
     * `:positive` — indices into `[y, x]` (`0` for `y`, `1` for `x`) that
       must be strictly positive (for log axes);
     * `:batch_size` — cycles loaded per DB batch (default #{@cycle_batch_size}).
@@ -158,7 +158,7 @@ defmodule SecantService.AcquisitionData do
         opts \\ []
       )
       when is_integer(from_us) and is_integer(to_us) do
-    max_rows = opts |> Keyword.get(:max, @xy_budget) |> max(2)
+    max_rows = opts |> Keyword.get(:max, XY.default_max()) |> max(2)
     positive = MapSet.new(Keyword.get(opts, :positive, []))
     batch_size = opts |> Keyword.get(:batch_size, @cycle_batch_size) |> max(1)
     y_pos? = MapSet.member?(positive, 0)
@@ -402,7 +402,7 @@ defmodule SecantService.AcquisitionData do
     started_s = DateTime.to_unix(cycle.started_at, :second)
 
     if is_number(first_t) and first_t >= @absolute_epoch_threshold and
-         started_s >= @absolute_epoch_threshold_s do
+         started_s >= @absolute_epoch_threshold do
       fn t -> round(t * 1_000_000) end
     else
       start_us = origin(cycle)
@@ -411,7 +411,7 @@ defmodule SecantService.AcquisitionData do
   end
 
   # the node's start of the acquisition (its id), or else the cycle's start
-  defp origin(%{acquisition: id}) when is_number(id) and id > 0, do: round(id * 1_000_000)
+  defp origin(%{acquisition: id}) when is_node_time(id) and id > 0, do: Util.node_time_us(id)
   defp origin(cycle), do: DateTime.to_unix(cycle.started_at, :microsecond)
 
   defp build_xy_rows(cycle, y_role, x_role, numbers_by_role, from_us, to_us, y_pos?, x_pos?) do
@@ -559,7 +559,7 @@ defmodule SecantService.AcquisitionData do
   end
 
   defp ms_to_dt(nil), do: nil
-  defp ms_to_dt(ms), do: ms |> trunc() |> DateTime.from_unix!(:millisecond)
+  defp ms_to_dt(ms), do: Util.from_ms(ms)
 
   defp ms_to_end_dt(nil), do: nil
   defp ms_to_end_dt(ms), do: ms |> ms_to_dt() |> DateTime.add(999, :microsecond)

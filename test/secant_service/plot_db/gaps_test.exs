@@ -48,6 +48,10 @@ defmodule SecantService.PlotDB.GapsTest do
     test "an open span ends now while alive, at its last heartbeat once stale" do
       assert gaps([{0, 100, nil}], 120) == {:spans, []}
       assert gaps([{0, 100, nil}], 700) == {:spans, [[ms(100), nil, "interrupted"]]}
+
+      # as the tracker, which closes a span this old
+      assert gaps([{0, 100, nil}], 144) == {:spans, []}
+      assert gaps([{0, 100, nil}], 145) == {:spans, [[ms(100), nil, "interrupted"]]}
     end
 
     test "time before the first span is no gap; no spans at all is :no_spans" do

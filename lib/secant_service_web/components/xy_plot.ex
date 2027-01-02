@@ -68,7 +68,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
   alias SecantService.SecNodes.Reading.Storage
   alias SecantServiceWeb.Components.XYPlot.Points
 
-  @max_points 20_000
+  @max_points XY.default_max()
   # a live load keeps half, so live points have room before the next one
   @live_points div(@max_points, 2)
   # a historical load soon after another one (ms): the time is moving across
@@ -615,7 +615,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
     {:noreply, rest(socket)}
   end
 
-  # the series keep the keys and colours they have in the run
+  # the series keep the keys they have in the run
   defp push_exact(socket, at, {:ok, result}) do
     %{id: id, config: config, thinned: %{state: state, info: info}} = socket.assigns
     result = Map.merge(result, info)
@@ -716,8 +716,7 @@ defmodule SecantServiceWeb.Components.XYPlot do
       to: to,
       at: at,
       origin: result.origin,
-      window: if(result.segment == nil, do: div(config.window_us, 1000)),
-      colours: Points.colours()
+      window: if(result.segment == nil, do: div(config.window_us, 1000))
     }
 
     assign(socket,
@@ -770,8 +769,8 @@ defmodule SecantServiceWeb.Components.XYPlot do
         :reset, socket ->
           push_event(socket, "xy-reset-#{id}", %{})
 
-        {:add, series, muted}, socket ->
-          push_event(socket, "xy-add-#{id}", %{series: series, mute: muted})
+        {:add, series}, socket ->
+          push_event(socket, "xy-add-#{id}", %{series: series})
       end)
 
     # past the budget, or the window moved on by a tenth: load again (not

@@ -17,7 +17,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   use Phoenix.LiveComponent
   use SecantServiceWeb, :verified_routes
-  import SecantService.Util, only: [is_node_time: 1]
+  import SecantService.Util, only: [is_node_time: 1, node_time_ms: 1, to_ms: 1]
   import SecantServiceWeb.CoreComponents
   import SecantServiceWeb.SystemViewComponents.OfflineMark
   require Logger
@@ -73,7 +73,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   end
 
   defp chart_height(%{option: %{_structFields: fields}}, base) when is_map(fields) do
-    max(map_size(fields) * 80, base)
+    max(StructDType.min_height(map_size(fields)), base)
   end
 
   defp chart_height(plot, base), do: max(TimePlot.min_height(plot), base)
@@ -310,7 +310,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
            parameter in PlotDB.drawn_params(socket.assigns.plot.result, socket.assigns.secop_obj) do
         datapoints =
           for [value, %{t: t}] when is_node_time(t) <- value_update_list,
-              do: {value, trunc(t * 1000)}
+              do: {value, node_time_ms(t)}
 
         live_update(socket, parameter, datapoints)
       else
@@ -881,11 +881,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   defp latest_reading_plot?(_plot), do: false
 
-  defp utc_ms(%DateTime{} = ts), do: DateTime.to_unix(ts, :millisecond)
-
-  defp utc_ms(%NaiveDateTime{} = ts),
-    do: ts |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:millisecond)
-
   defp micros(%{microsecond: {us, _precision}}), do: us
 
   @impl true
@@ -1060,7 +1055,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
                   <%!-- UTC until the hook shows it in the browser's time zone, like the charts --%>
                   <span
                     class="font-mono"
-                    data-utc-ms={utc_ms(parameter_value.timestamp)}
+                    data-utc-ms={to_ms(parameter_value.timestamp)}
                     data-us={micros(parameter_value.timestamp)}
                   >
                     {Calendar.strftime(parameter_value.timestamp, "%d.%m.%Y %H:%M:%S.%f")} UTC

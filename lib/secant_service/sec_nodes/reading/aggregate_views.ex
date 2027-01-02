@@ -11,7 +11,8 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
   @state_types "('enum','bool')"
   @element_types "('double','int','scaled','enum','bool')"
 
-  # Arrays declared longer than this have only their length aggregated.
+  # Arrays declared longer than this have only their length aggregated. It is in
+  # the SQL of the views: another limit needs a migration that builds them anew.
   @max_elements 100
 
   # Bounds preventing float8 underflow/overflow casts from JSON numbers.
@@ -27,10 +28,43 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
 
   @doc """
   The longest array, by the `maxlen` its datainfo declares, whose elements are
-  aggregated. As many as a plot draws (`SecantService.PlotDB.Traces`): a
-  spectrum would add thousands of rows a minute that nothing reads.
+  aggregated: a spectrum would add thousands of rows a minute that nothing
+  reads, as the plots draw the elements of short arrays only.
   """
   def max_elements, do: @max_elements
+
+  # Each kind of view: its 1-minute and its 1-hour view, and the keys that
+  # identify a row within a bucket.
+  @kinds [
+    numbers: {:reading_numbers_1m, :reading_numbers_1h, ["idx"]},
+    states: {:reading_states_1m, :reading_states_1h, ["idx", "state"]},
+    member_numbers: {:reading_member_numbers_1m, :reading_member_numbers_1h, ["member", "idx"]},
+    member_states:
+      {:reading_member_states_1m, :reading_member_states_1h, ["member", "idx", "state"]}
+  ]
+
+  @doc "The name of the view of `kind` at `tier` (`:minute` or `:hour`)."
+  def view(kind, :minute), do: @kinds |> Keyword.fetch!(kind) |> elem(0)
+  def view(kind, :hour), do: @kinds |> Keyword.fetch!(kind) |> elem(1)
+
+  @doc "The columns that identify a row of `kind` within a bucket."
+  def row_keys(kind), do: @kinds |> Keyword.fetch!(kind) |> elem(2)
+
+  @doc """
+  How rows of number buckets join into one of a wider bucket: the SQL of the
+  `[value, time]` keys that choose `lo` and `hi`, and of the `[time, value]`
+  keys of `first` and `last`. The time of `hi` is negated, so that the earliest
+  of equal ones wins. The buckets don't overlap, so two of them never have the
+  same time, and the keys order them as `number_aggregates/2` does.
+  """
+  def rollup_keys do
+    %{
+      lo: "min(ARRAY[lo, lo_us::float8])",
+      hi: "max(ARRAY[hi, -hi_us::float8])",
+      first: "min(ARRAY[first_us::float8, first])",
+      last: "max(ARRAY[last_us::float8, last])"
+    }
+  end
 
   @doc """
   The custom statements, as `%{name:, up:, down:}` (with `code?: true` for
@@ -40,6 +74,8 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
   the view, which drops its index, columnstore and policies with it.
   """
   def statements do
+    # the 1-minute views first, so a migration's down drops the 1-hour views
+    # before their sources
     [
       %{
         name: :reading_member_values,
@@ -47,59 +83,49 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
         down: "DROP FUNCTION reading_member_values(jsonb, jsonb)"
       }
     ] ++
-      Enum.map(kinds(), fn {minute, _hour, keys, select, _rollup} ->
-        minute_view(minute, keys, select)
-      end) ++
-      Enum.map(kinds(), fn {minute, hour, _keys, _select, rollup} ->
-        hour_view(hour, minute, rollup)
-      end)
+      Enum.map(Keyword.keys(@kinds), &minute_view/1) ++
+      Enum.map(Keyword.keys(@kinds), &hour_view/1)
   end
 
   @doc "The names of the views, 1-minute views first."
   def views do
-    Enum.map(kinds(), &Atom.to_string(elem(&1, 0))) ++
-      Enum.map(kinds(), &Atom.to_string(elem(&1, 1)))
-  end
-
-  # Each kind of view: the names of its 1-minute and 1-hour views, the keys
-  # that order its compressed rows after the bucket, its 1-minute query over
-  # readings, and its 1-hour rollup of the 1-minute view.
-  # All 1-minute views come first, so the migration's down drops the 1-hour
-  # views before their sources.
-  defp kinds do
-    [
-      {:reading_numbers_1m, :reading_numbers_1h, "idx", numbers_1m(), number_rollup("idx")},
-      {:reading_states_1m, :reading_states_1h, "idx", states_1m(), state_rollup("idx, state")},
-      {:reading_member_numbers_1m, :reading_member_numbers_1h, "member, idx", member_numbers_1m(),
-       number_rollup("member, idx")},
-      {:reading_member_states_1m, :reading_member_states_1h, "member, idx", member_states_1m(),
-       state_rollup("member, idx, state")}
-    ]
+    for tier <- [:minute, :hour], {kind, _} <- @kinds, do: Atom.to_string(view(kind, tier))
   end
 
   # The chunk intervals are set on every view: by default a view's is ten
   # times that of `readings`, and a view on a view inherits it. Uncompressed,
   # the 1-minute views grow about as fast as the readings, so theirs are a day
   # long and compressed soon after.
-  defp minute_view(name, keys, select) do
-    view(
+  defp minute_view(kind) do
+    name = view(kind, :minute)
+    # the state is no key of the compressed rows' order
+    keys = Enum.join(row_keys(kind) -- ["state"], ", ")
+
+    create_view(
       name,
-      select,
+      minute_select(kind),
       [chunk_interval(name, "1 day")] ++
         columnstore(name, keys, "6 hours", "1 hour") ++
         [policy(name, "1 minute", "1 minute", @minute_batch)]
     )
   end
 
+  defp minute_select(:numbers), do: numbers_1m()
+  defp minute_select(:states), do: states_1m()
+  defp minute_select(:member_numbers), do: member_numbers_1m()
+  defp minute_select(:member_states), do: member_states_1m()
+
   # Of the 1-hour views only the numbers are worth compressing: the others
   # have so few rows per parameter and chunk that it makes them larger.
-  defp hour_view(name, source, rollup) do
-    columnstore =
-      if name == :reading_numbers_1h, do: columnstore(name, "idx", "1 day", "6 hours"), else: []
+  defp hour_view(kind) do
+    name = view(kind, :hour)
 
-    view(
+    columnstore =
+      if kind == :numbers, do: columnstore(name, "idx", "1 day", "6 hours"), else: []
+
+    create_view(
       name,
-      String.replace(rollup, "$source", "#{source}"),
+      hour_select(kind),
       [chunk_interval(name, "10 days")] ++
         columnstore ++ [policy(name, "1 hour", "15 minutes", @hour_batch)]
     )
@@ -140,24 +166,27 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
   end
 
   # 1-hour rollups: cast count back to bigint and group by the bucket
-  # expression. The minutes of an hour don't overlap, so two of their extremes
-  # never have the same time, and `[value, time]` keys order them as
-  # `number_aggregates/2` does.
-  defp number_rollup(keys) do
+  # expression.
+  defp hour_select(kind) when kind in [:numbers, :member_numbers] do
+    keys = Enum.join(row_keys(kind), ", ")
+    %{lo: lo, hi: hi, first: first, last: last} = rollup_keys()
+
     """
     SELECT
       parameter_id,
       time_bucket(INTERVAL '1 hour', bucket) AS bucket,
       #{keys},
-      #{plain_columns("min(ARRAY[lo, lo_us::float8])", "max(ARRAY[hi, -hi_us::float8])", "min(ARRAY[first_us::float8, first])", "max(ARRAY[last_us::float8, last])", 2)},
+      #{plain_columns(lo, hi, first, last, 2)},
       sum(sum) AS sum,
       sum(count)::bigint AS count
-    FROM $source
+    FROM #{view(kind, :minute)}
     GROUP BY parameter_id, time_bucket(INTERVAL '1 hour', bucket), #{keys}
     """
   end
 
-  defp state_rollup(keys) do
+  defp hour_select(kind) do
+    keys = Enum.join(row_keys(kind), ", ")
+
     """
     SELECT
       parameter_id,
@@ -166,7 +195,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
       min(first_at) AS first_at,
       max(last_at) AS last_at,
       sum(count)::bigint AS count
-    FROM $source
+    FROM #{view(kind, :minute)}
     GROUP BY parameter_id, time_bucket(INTERVAL '1 hour', bucket), #{keys}
     """
   end
@@ -175,7 +204,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
   # (parameter_id, bucket), then `more` (chunks, columnstore and policies). The group
   # indexes TimescaleDB would add are off: the only one it would add besides
   # that, on (idx, bucket), no query uses.
-  defp view(name, select, more) do
+  defp create_view(name, select, more) do
     sql = [
       """
       CREATE MATERIALIZED VIEW #{name}

@@ -15,14 +15,14 @@ defmodule SecantService.PlotDB.XY.Quantity do
     * `datainfo`: the datainfo the path leads to.
   """
 
+  import SecantService.Util, only: [is_number_type: 1]
+
   alias SecantService.SecNodes.Reading.Storage
   alias SecantService.ValuePath
 
   @enforce_keys [:parameter_id, :kind, :column, :keys, :path, :datainfo, :parameter_datainfo]
   defstruct @enforce_keys ++ [:scale]
 
-  @numbers ["double", "int", "scaled"]
-  @states @numbers ++ ["enum", "bool", "string"]
   @array_columns [:value_float_array, :value_int_array]
 
   @doc """
@@ -51,8 +51,11 @@ defmodule SecantService.PlotDB.XY.Quantity do
     end
   end
 
-  defp of_kind?(%{"type" => type}, :number), do: type in @numbers
-  defp of_kind?(%{"type" => type}, :state), do: type in @states
+  defp of_kind?(%{"type" => type}, :number), do: is_number_type(type)
+
+  defp of_kind?(%{"type" => type}, :state),
+    do: is_number_type(type) or type in ["enum", "bool", "string"]
+
   defp of_kind?(_datainfo, _kind), do: false
 
   # where the member can be read: the column itself, a JSON path, or one

@@ -2,7 +2,7 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
   @moduledoc """
   The x–y plot's points without the component: what a load gives the
   chart, and live batches: exact pairs across batches, as-of pairs against
-  the latest `x`, a segment change, series names and colours, log axes.
+  the latest `x`, a segment change, series names and keys, log axes.
   """
   use ExUnit.Case, async: true
 
@@ -45,7 +45,7 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
   end
 
   defp added(events),
-    do: for({:add, series, _muted} <- events, s <- series, do: {s.name, s.points})
+    do: for({:add, series} <- events, s <- series, do: {s.name, s.points})
 
   describe "exact pairing" do
     test "pairs reports with equal times, also across batches" do
@@ -228,7 +228,7 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       }
 
       {state, events} = Points.apply_batch(state, batch, config)
-      assert [:reset, {:add, [%{points: [[0.4, 40.0]]}], []}] = events
+      assert [:reset, {:add, [%{points: [[0.4, 40.0]]}]}] = events
       assert state.segment == {us(3), 3}
     end
 
@@ -319,17 +319,17 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       {state, _series} = Points.loaded(config, rows, %{until: us(2), series_value: 2})
 
       batch = %{series: [r(3, 3)], x: [r(3, 3.0)], y: [r(3, 3.0)]}
-      {previous, [{:add, [%{k: 2}], []}]} = Points.apply_batch(state, batch, config)
+      {previous, [{:add, [%{k: 2}]}]} = Points.apply_batch(state, batch, config)
 
       # the reload's rows end before cycle 3; the writer still holds it
       info = %{until: us(2), series_history: [{us(1), 1}, {us(2), 2}, {us(3), 3}]}
       {state, _series} = Points.loaded(config, rows, info, previous)
       pending = %{x: [[3.0, %{t_us: us(3)}]], y: [[3.0, %{t_us: us(3)}]]}
-      {_state, [{:add, [series], []}]} = Points.apply_batch(state, pending, config)
-      assert %{k: 2, c: 2, name: "cycle 3"} = series
+      {_state, [{:add, [series]}]} = Points.apply_batch(state, pending, config)
+      assert %{k: 2, name: "cycle 3"} = series
     end
 
-    test "a reload of the same plot keeps the series' keys and colours" do
+    test "a reload of the same plot keeps the series' keys" do
       cycle = quantity(%{"type" => "int"}, nil, :state)
       config = config(series: cycle, series_name: "cycle")
       rows = for i <- 0..2, do: {us(i), i * 1.0, i * 1.0, i}
@@ -339,11 +339,8 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       rows = for i <- 1..3, do: {us(i), i * 1.0, i * 1.0, i}
       {state, series} = Points.loaded(config, rows, %{until: us(3)}, previous)
 
-      assert Enum.map(series, &{&1.name, &1.k, &1.c}) == [
-               {"cycle 1", 1, 1},
-               {"cycle 2", 2, 2},
-               {"cycle 3", 3, 3}
-             ]
+      assert Enum.map(series, &{&1.name, &1.k}) ==
+               [{"cycle 1", 1}, {"cycle 2", 2}, {"cycle 3", 3}]
 
       refute Map.has_key?(state.ordinals, 0)
 
@@ -359,24 +356,6 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       rows = [{us(1), 1.0, 1.0, 1.00000001}, {us(2), 2.0, 2.0, 1.00000002}]
       {_state, series} = Points.loaded(config, rows, %{until: us(2)})
       assert [%{k: 0, name: name}, %{k: 1, name: name}] = series
-    end
-
-    test "the latest 12 series have their own colours, older ones are muted" do
-      cycle = quantity(%{"type" => "int"}, nil, :state)
-      config = config(series: cycle, series_name: "cycle")
-      rows = for i <- 0..29, do: {us(i), i * 1.0, i * 1.0, i}
-      {state, series} = Points.loaded(config, rows, %{until: us(30)})
-
-      assert length(series) == 30
-      assert Enum.count(series, & &1.muted) == 18
-      assert %{name: "cycle 29", c: 5, muted: false} = List.last(series)
-      assert %{name: "cycle 17", muted: true} = Enum.at(series, 17)
-
-      # a 31st cycle mutes cycle 18
-      batch = %{series: [r(31, 30)], x: [r(32, 1.0)], y: [r(32, 1.0)]}
-
-      {_state, [{:add, [%{k: 30, name: "cycle 30", c: 6, muted: false}], [18]}]} =
-        Points.apply_batch(state, batch, config)
     end
   end
 end

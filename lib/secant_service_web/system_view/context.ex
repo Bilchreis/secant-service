@@ -134,25 +134,24 @@ defmodule SecantServiceWeb.SystemView.Context do
   end
 
   @doc "The node of the module in `role`."
-  def node(sys, role), do: Map.get(Map.get(sys, :nodes, %{}), role, sys.node)
+  def node(sys, role), do: Map.get(sys.nodes, role, sys.node)
 
   @doc "The session (uuid) of the node of `role`, which writes and commands name."
   def session(sys, role), do: Map.get(node(sys, role), :uuid)
 
   @doc "The key of the module `name` on the node of `role` (`t:module_key/0`)."
   def module_key(sys, role, name) do
-    case Map.get(sys, :nodes, %{}) do
+    case sys.nodes do
       %{^role => %{uuid: uuid}} -> {uuid, name}
       _ -> name
     end
   end
 
   @doc "Whether the system is in conflict, and nothing but `stop` is sent."
-  def locked?(sys), do: Map.get(sys, :locked?, false)
+  def locked?(sys), do: sys.locked?
 
   @doc "Whether the node of `role` is connected, in a live view."
-  def online?(sys, role),
-    do: sys.writable? and not MapSet.member?(Map.get(sys, :offline, MapSet.new()), role)
+  def online?(sys, role), do: sys.writable? and not MapSet.member?(sys.offline, role)
 
   @doc "The DOM id prefix of a view: the session and the local system name."
   def location(uuid, local_name), do: "sv-#{uuid}-#{Base.encode16(local_name, case: :lower)}"

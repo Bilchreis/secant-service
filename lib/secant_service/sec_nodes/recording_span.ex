@@ -108,4 +108,13 @@ defmodule SecantService.SecNodes.RecordingSpan do
       public? true
     end
   end
+
+  # several heartbeats of the tracker
+  @stale_after_ms 45_000
+
+  @doc """
+  Whether an open span last alive at `alive_until_ms` is still being recorded at
+  `now_ms` (Unix ms); if not, recording ended then without the span being closed.
+  """
+  def alive?(alive_until_ms, now_ms), do: now_ms - alive_until_ms < @stale_after_ms
 end

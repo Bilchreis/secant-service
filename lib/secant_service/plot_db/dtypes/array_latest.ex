@@ -8,6 +8,8 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   max of equal chunks, so narrow peaks survive.
   """
 
+  import SecantService.Util, only: [from_ms: 1, is_unix_ms: 1]
+
   alias SecantService.PlotDB.DTypes.ArrayHeatmap
   alias SecantService.PlotDB.Thinning
   alias SecantService.SecNodes
@@ -28,19 +30,12 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   @doc "Latest stored reading of `param` as `{list, ms}`, or nil."
   def fetch_latest(param), do: latest(param, %{})
 
-  @min_unix_ms -62_135_596_800_000
-  @max_unix_ms 253_402_300_799_999
-
   @doc """
   Reading of `param` at `ms` (or the last one before it) as `{list, ms}`, or
   nil. Timestamps are stored in microseconds; the browser only has ms.
   """
-  def fetch_at(param, ms) when is_integer(ms) and ms >= @min_unix_ms and ms <= @max_unix_ms do
-    case DateTime.from_unix(ms, :millisecond) do
-      {:ok, dt} -> latest(param, %{end_timestamp: DateTime.add(dt, 999, :microsecond)})
-      _ -> nil
-    end
-  end
+  def fetch_at(param, ms) when is_unix_ms(ms),
+    do: latest(param, %{end_timestamp: ms |> from_ms() |> DateTime.add(999, :microsecond)})
 
   def fetch_at(_param, _ms), do: nil
 

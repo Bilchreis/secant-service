@@ -3,12 +3,14 @@ defmodule SecantService.PlotDB.DTypes.Scalar do
 
   @behaviour SecantService.PlotDB.DTypePlot
 
+  import SecantService.Util, only: [is_number_type: 1]
+
   alias SecantService.PlotDB.Builders
 
   @markersize 5
 
   @impl true
-  def supported_type?(%{"type" => t}) when t in ["double", "int", "scaled"], do: true
+  def supported_type?(%{"type" => t}) when is_number_type(t), do: true
   def supported_type?(_), do: false
 
   @doc """

@@ -35,6 +35,9 @@ defmodule SecantService.PlotDB.XY do
   # a load of a long run may take seconds (the pool's default is 15 s)
   @timeout 60_000
 
+  @doc "The rows an x–y plot is given at most, unless it asks for another number."
+  def default_max, do: @default_max
+
   @doc """
   Rows `[t_us, v1, …, vn]` of `quantities`, in time order, for the span
   `(from, to]` (Unix microseconds).

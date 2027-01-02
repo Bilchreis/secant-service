@@ -111,7 +111,8 @@ defmodule SecantServiceWeb.Systems do
     end
   end
 
-  defp definition?(module) do
+  @doc "Whether `module` is a system definition: it declares the behaviour."
+  def definition?(module) do
     Code.ensure_loaded?(module) and
       module.module_info(:attributes)
       |> Keyword.get_values(:behaviour)
@@ -167,7 +168,8 @@ defmodule SecantServiceWeb.Systems do
   A system entry of a node matched to a view (`views/1`): the definition and
   version that give it, the modules of its declared roles, what the view
   reads and may run on each, and the plot of each role. `absent` has the
-  declared roles that lead to no module, by their level.
+  declared roles that lead to no module, by their level, and `nodes` the node
+  of each role, which only a distributed system has.
   """
   @type view_match :: %{
           local_name: String.t(),
@@ -179,7 +181,8 @@ defmodule SecantServiceWeb.Systems do
           reads: %{String.t() => [String.t()]},
           commands: %{String.t() => [String.t()]},
           plots: %{String.t() => struct() | nil},
-          absent: %{String.t() => :expected | :optional}
+          absent: %{String.t() => :expected | :optional},
+          nodes: %{String.t() => map()}
         }
 
   @doc """
@@ -368,7 +371,8 @@ defmodule SecantServiceWeb.Systems do
           Map.new(modules_by_role, fn {role_path, module} ->
             {role_path, role_plot(node, entry, role_path, module, systems)}
           end),
-        absent: absent(view, modules_by_role)
+        absent: absent(view, modules_by_role),
+        nodes: %{}
       }
     end
   end

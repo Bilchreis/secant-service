@@ -1188,7 +1188,12 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}/systems/queue1")
       render_async(view, 2_000)
 
-      id = Widgets.dom_id(%{location: Context.location(node.uuid, "queue1")}, ["queue", "mover"])
+      id =
+        Widgets.dom_id(%Context{location: Context.location(node.uuid, "queue1")}, [
+          "queue",
+          "mover"
+        ])
+
       assert has_element?(view, "#history-body #sv-queue-value", "4.0")
       assert has_element?(view, ~s(#history-body #sv-queue-value [data-mode="historical"]))
       refute has_element?(view, ~s(#history-body #sv-queue-value [data-value-stale]))

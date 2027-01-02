@@ -13,14 +13,13 @@ defmodule SecantService.PlotDB.Window do
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.Gaps
   alias SecantService.PlotDB.History
-
-  @earliest_window_ms -62_167_219_200_000
+  alias SecantService.Util
 
   @doc "Clamps a browser-supplied millisecond timestamp to the accepted window bounds."
   def clamp_range(from_ms, to_ms) do
     latest = System.os_time(:millisecond) + :timer.hours(24)
-    from_ms = from_ms && from_ms |> max(@earliest_window_ms) |> min(latest) |> trunc()
-    to_ms = to_ms |> max(from_ms || @earliest_window_ms) |> min(latest) |> trunc()
+    from_ms = from_ms && from_ms |> max(Util.min_unix_ms()) |> min(latest) |> trunc()
+    to_ms = to_ms |> max(from_ms || Util.min_unix_ms()) |> min(latest) |> trunc()
     {from_ms, to_ms}
   end
 

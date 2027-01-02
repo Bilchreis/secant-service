@@ -48,6 +48,7 @@ defmodule SecantService.PlotDB.History do
   """
 
   import Ecto.Query
+  import SecantService.Util, only: [from_ms: 1, is_number_type: 1, to_ms: 1]
 
   alias SecantService.PlotDB.Aggregates
   alias SecantService.PlotDB.History.Channels
@@ -89,8 +90,6 @@ defmodule SecantService.PlotDB.History do
           until_ms: integer,
           rows: [list]
         }
-
-  @number_types ~w(double int scaled)
 
   @doc "Whether a parameter's readings can be thinned out: anything the plots draw."
   def thinnable?(%Parameter{datainfo: datainfo}), do: Channels.from_datainfo(datainfo) != []
@@ -237,7 +236,7 @@ defmodule SecantService.PlotDB.History do
   end
 
   defp to_naive(ms) do
-    ms |> trunc() |> DateTime.from_unix!(:millisecond) |> DateTime.to_naive()
+    ms |> from_ms() |> DateTime.to_naive()
   end
 
   # The end of a window, `to_ms` inclusive: the last microsecond of that
@@ -524,12 +523,12 @@ defmodule SecantService.PlotDB.History do
   defp enveloped(param, col, from, to, bucket_ms) do
     {a, b} = Envelope.edges(to_ms(from), to_ms(to), bucket_ms)
 
-    with true <- param.datainfo["type"] in @number_types,
+    with true <- is_number_type(param.datainfo["type"]),
          true <- a < b,
          {:ok, %{buckets: buckets, materialized_until: until_dt}} <-
            Aggregates.numbers(param, a, to_ms(to), bucket_ms),
          until =
-           Envelope.until(a, b, until_dt && DateTime.to_unix(until_dt, :millisecond), bucket_ms),
+           Envelope.until(a, b, until_dt && to_ms(until_dt), bucket_ms),
          {rows, points} when rows != [] <- envelope_rows(buckets, bucket_ms, until) do
       head = bucketed(param, col, from, {:before, to_naive(a)}, bucket_ms)
       tail = bucketed(param, col, to_naive(until), to, bucket_ms)
@@ -558,10 +557,8 @@ defmodule SecantService.PlotDB.History do
   # the span of the bucket's readings.
   defp envelope_rows(buckets, bucket_ms, until) do
     buckets
-    |> Enum.filter(
-      &(&1.idx == 1 and DateTime.to_unix(&1.bucket, :millisecond) + bucket_ms <= until)
-    )
-    |> Enum.sort_by(&DateTime.to_unix(&1.bucket, :millisecond))
+    |> Enum.filter(&(&1.idx == 1 and to_ms(&1.bucket) + bucket_ms <= until))
+    |> Enum.sort_by(&to_ms(&1.bucket))
     |> Enum.map(fn r ->
       t = point_time(r.bucket, bucket_ms, r)
       {[t, r.min, r.mean, r.max], {t, r.mean}}
@@ -570,12 +567,7 @@ defmodule SecantService.PlotDB.History do
   end
 
   defp point_time(bucket, bucket_ms, %{first_at: first, last_at: last}) do
-    Envelope.point_time(
-      DateTime.to_unix(bucket, :millisecond),
-      bucket_ms,
-      DateTime.to_unix(first, :millisecond),
-      DateTime.to_unix(last, :millisecond)
-    )
+    Envelope.point_time(to_ms(bucket), bucket_ms, to_ms(first), to_ms(last))
   end
 
   defp window_points(%{timestamps: ts, values: vs}), do: Enum.zip(ts, vs)
@@ -607,9 +599,6 @@ defmodule SecantService.PlotDB.History do
 
     %{values: values, timestamps: timestamps, aggregated: aggregated, bucket_ms: bucket_ms}
   end
-
-  defp to_ms(%NaiveDateTime{} = ts),
-    do: ts |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:millisecond)
 
   # as `Storage.raw_value/1` reads a stored value back
   defp decode(:value_json, %{"type" => _, "json" => text}) when is_binary(text),
