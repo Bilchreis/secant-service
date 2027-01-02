@@ -18,7 +18,7 @@ defmodule SecantService.StatusCode do
   ]
 
   # the first that fits is the class
-  @activity_classes [{"prep", [@preparing]}, {"run", [@busy]}, {"held", @prepared}]
+  @activity_classes [{"prep", [@preparing]}, {"busy", [@busy]}, {"held", @prepared}]
 
   @type range :: :disabled | :idle | :warning | :busy | :error | :unknown
 
@@ -37,7 +37,7 @@ defmodule SecantService.StatusCode do
   def prepared?(code), do: Enum.any?(@prepared, &(code in &1))
 
   @doc ~S"""
-  The class of a code in the activity of a controller: `"run"`, `"prep"`,
+  The class of a code in the activity of a controller: `"busy"`, `"prep"`,
   `"held"` or `"other"`; nil for what is not an integer.
   """
   def activity_class(code) when is_integer(code) do

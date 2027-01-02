@@ -31,7 +31,7 @@ defmodule SecantService.NodeRuntime do
     SecantService.Recording,
     SecantService.NodeSupervisor
   ]
-  @wait_for_previous_run 4_000
+  @wait_for_previous_runtime 4_000
   # for the partitions and tables of these processes, which have no names here
   @settle 100
 
@@ -41,9 +41,9 @@ defmodule SecantService.NodeRuntime do
 
   @impl true
   def init(_opts) do
-    wait_for_previous_run()
-    # the table of the run is ours, so it is gone when we are
-    RecordingTracker.new_run()
+    wait_for_previous_runtime()
+    # the table of the recording period is ours, so it is gone when we are
+    RecordingTracker.new_period()
 
     children = [
       # nodes and discovery come with the recording group
@@ -63,9 +63,9 @@ defmodule SecantService.NodeRuntime do
   # A killed supervisor leaves its children behind for a moment, with their names.
   # Replacements started right away fail with `:already_started` until the restarts
   # of the application are used up.
-  defp wait_for_previous_run do
+  defp wait_for_previous_runtime do
     if :persistent_term.get(__MODULE__, false) do
-      deadline = System.monotonic_time(:millisecond) + @wait_for_previous_run
+      deadline = System.monotonic_time(:millisecond) + @wait_for_previous_runtime
       wait_until_gone(deadline)
       Process.sleep(@settle)
     else

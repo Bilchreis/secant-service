@@ -43,7 +43,7 @@ The controller's state SHALL be derived from its recorded `status` readings, by 
 - **WHEN** the controller goes 100 IDLE → 340 PREPARING → 150 PREPARED, and stays there
 - **THEN** it is idle all along
 
-#### Scenario: Queue reload during a run
+#### Scenario: Queue reload during an acquisition
 - **WHEN** the controller goes BUSY → 340 PREPARING → BUSY within one acquisition
 - **THEN** it is acquiring throughout
 
@@ -108,7 +108,7 @@ The strip SHALL be a slim band along the top edge of the plot area, inside it. I
 - **THEN** its legend lists the same entries as before
 
 ### Requirement: Short acquisitions stay visible
-An acquiring or held interval narrower than a minimum mark width SHALL be drawn at that width, at any zoom. Intervals separated by less than that width SHALL be drawn as one run.
+An acquiring or held interval narrower than a minimum mark width SHALL be drawn at that width, at any zoom. Intervals separated by less than that width SHALL be merged: drawn as one.
 
 #### Scenario: Single shots over a day
 - **WHEN** a plot shows one day in which a single-shot controller acquired for 4 s every 10 minutes
@@ -116,7 +116,7 @@ An acquiring or held interval narrower than a minimum mark width SHALL be drawn 
 
 #### Scenario: Single shots over a month
 - **WHEN** the same controller is plotted over 30 days, so that neighbouring acquisitions are closer than the minimum mark width
-- **THEN** the strip shows runs, not a tick per acquisition, and zooming in separates them again
+- **THEN** the strip shows merged acquisitions, not a tick per acquisition, and zooming in separates them again
 
 ### Requirement: Hovering the strip describes the state
 With the pointer over the strip, the plot SHALL show a readout instead of the readings, containing:
@@ -125,7 +125,7 @@ With the pointer over the strip, the plot SHALL show a readout instead of the re
 - its end, or "ongoing";
 - its duration;
 - for an ended acquisition or hold, its end status when it is not IDLE;
-- for a run, the number of acquisitions in it and their total duration, where they are known.
+- for merged acquisitions, their number and their total duration, where they are known.
 
 Hovering the plot outside the strip SHALL behave exactly as without a strip.
 
@@ -141,9 +141,9 @@ Hovering the plot outside the strip SHALL behave exactly as without a strip.
 - **WHEN** the pointer is over the empty strip between two acquisitions
 - **THEN** the readout shows "Idle" with the start, end and duration of that idle time
 
-#### Scenario: Pointer over a run
-- **WHEN** the pointer is over a run of 12 acquisitions at a 30-day zoom
-- **THEN** the readout shows 12 acquisitions, the run's start and end, and the total duration of the 12 acquisitions
+#### Scenario: Pointer over merged acquisitions
+- **WHEN** the pointer is over 12 merged acquisitions at a 30-day zoom
+- **THEN** the readout shows 12 acquisitions, the start of the first and the end of the last, and the total duration of the 12 acquisitions
 
 #### Scenario: Pointer below the strip
 - **WHEN** the pointer moves from the strip down to the readings

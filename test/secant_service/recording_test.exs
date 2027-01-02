@@ -234,8 +234,8 @@ defmodule SecantService.RecordingTest do
       assert Process.whereis(SecantService.Supervisor) == ctx.app
     end
 
-    test "starts a new run each time, in a table that outlives it", ctx do
-      table = :secant_service_recording_run
+    test "starts a new recording period each time, in a table that outlives it", ctx do
+      table = :secant_service_recording_period
       :ets.insert(table, {"a span"})
 
       Supervisor.stop(Recording, :shutdown)

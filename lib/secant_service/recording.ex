@@ -33,7 +33,7 @@ defmodule SecantService.Recording do
 
   @impl true
   def init(known_nodes) do
-    RecordingTracker.new_run()
+    RecordingTracker.new_period()
 
     children =
       if automatic?() do

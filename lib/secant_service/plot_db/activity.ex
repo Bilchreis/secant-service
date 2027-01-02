@@ -16,14 +16,14 @@ defmodule SecantService.PlotDB.Activity do
 
   A plot gets them as `[t0, t1, state, extra]` (Unix ms), in time order:
 
-    * `state` is `"acq"`, `"held"`, `"idle"` or `"run"`;
+    * `state` is `"acq"`, `"held"`, `"idle"` or `"merged"`;
     * `t1` is nil only when the state lasts to the end of the recorded data
       (ongoing);
     * `extra` of an ended `"acq"` or `"held"` is `[name, text]` when the
       status that ended it is not IDLE, else nil: `name` is that of its range
       (`"ERROR"`), or the code outside the ranges;
-    * `extra` of a `"run"` (acquisitions too close together to draw apart,
-      see `merge_runs/2`) is `[count, total_ms]`, or nil where they are not
+    * `extra` of a `"merged"` (acquisitions too close together to draw apart,
+      see `merge_close/2`) is `[count, total_ms]`, or nil where they are not
       known.
 
   Time in a recording gap, and before the session's first status reading, is
@@ -31,7 +31,7 @@ defmodule SecantService.PlotDB.Activity do
   and end.
 
   A long window is read from the status aggregates, where held and acquiring
-  can't be told apart: its runs get their count and total from the recorded
+  can't be told apart: its merged entries get their count and total from the recorded
   cycles, if the controller has any (`cycles?`).
   """
 
@@ -55,7 +55,7 @@ defmodule SecantService.PlotDB.Activity do
   @max_entries 1000
   @raw_max_ms 12 * 3_600_000
   @hour_ms 3_600_000
-  @classes ~w(run prep held other)
+  @classes ~w(busy prep held other)
   # no end: a node's clock may run ahead of the server's
   @far_future 32_503_680_000_000
 
@@ -73,13 +73,13 @@ defmodule SecantService.PlotDB.Activity do
   def step(%{state: s} = state, {ms, code, text}) do
     case {s, activity_class(code)} do
       {_, nil} -> {state, nil}
-      {:unknown, "run"} -> {%{state: :acq, since: ms}, nil}
+      {:unknown, "busy"} -> {%{state: :acq, since: ms}, nil}
       {:unknown, _} -> {%{state: :idle, since: ms}, nil}
-      {:idle, "run"} -> {%{state: :acq, since: ms}, entry(state, ms, nil)}
+      {:idle, "busy"} -> {%{state: :acq, since: ms}, entry(state, ms, nil)}
       {:idle, _} -> {state, nil}
-      {:acq, c} when c in ["run", "prep"] -> {state, nil}
+      {:acq, c} when c in ["busy", "prep"] -> {state, nil}
       {:acq, "held"} -> {%{state: :held, since: ms}, entry(state, ms, nil)}
-      {:held, c} when c in ["run", "prep"] -> {%{state: :acq, since: ms}, entry(state, ms, nil)}
+      {:held, c} when c in ["busy", "prep"] -> {%{state: :acq, since: ms}, entry(state, ms, nil)}
       {:held, "held"} -> {state, nil}
       {_active, "other"} -> {%{state: :idle, since: ms}, entry(state, ms, end_status(code, text))}
     end
@@ -123,11 +123,11 @@ defmodule SecantService.PlotDB.Activity do
   defp push(acc, entry), do: [entry | acc]
 
   @doc """
-  Joins active entries separated by idle time shorter than `res_ms` into runs. An
+  Joins active entries separated by idle time shorter than `res_ms` into one. An
   acquisition and its holds without idle time between them stay as they are, and
-  so does an open entry. A run with a part of unknown count has none either.
+  so does an open entry. A merged entry with a part of unknown count has none either.
   """
-  def merge_runs(entries, res_ms) do
+  def merge_close(entries, res_ms) do
     entries
     |> chunk_groups(res_ms)
     |> Enum.flat_map(&emit_group/1)
@@ -187,21 +187,21 @@ defmodule SecantService.PlotDB.Activity do
 
   defp emit_group({:active, [[t0 | _] | _] = elems, true}) do
     [_, t1 | _] = List.last(elems)
-    [[t0, t1, "run", run_extra(elems)]]
+    [[t0, t1, "merged", merged_extra(elems)]]
   end
 
   # an acquisition and the holds it goes on after count as one
-  defp run_extra(elems) do
+  defp merged_extra(elems) do
     {count, total, known?, _prev} =
       Enum.reduce(elems, {0, 0, true, nil}, fn
         [_t0, _t1, "idle", _], {c, t, k, _} ->
           {c, t, k, "idle"}
 
-        [_t0, _t1, "run", nil], {c, t, _k, _} ->
-          {c, t, false, "run"}
+        [_t0, _t1, "merged", nil], {c, t, _k, _} ->
+          {c, t, false, "merged"}
 
-        [_t0, _t1, "run", [n, d]], {c, t, k, _} ->
-          {c + n, t + d, k, "run"}
+        [_t0, _t1, "merged", [n, d]], {c, t, k, _} ->
+          {c + n, t + d, k, "merged"}
 
         [t0, t1, "acq", _], {c, t, k, prev} ->
           {if(prev == "held", do: c, else: c + 1), t + (t1 - t0), k, "acq"}
@@ -214,14 +214,19 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   @doc """
-  Turns each stretch of contiguous active entries into one run of unknown count.
+  Turns each stretch of contiguous active entries into a merged one of unknown count.
   """
-  def as_runs(entries) do
+  def as_merged(entries) do
     entries
     |> Enum.reduce([], fn
-      [_t0, _t1, "idle", _] = e, acc -> [e | acc]
-      [t0, t1 | _], [[r0, r1, "run", nil] | rest] when r1 == t0 -> [[r0, t1, "run", nil] | rest]
-      [t0, t1 | _], acc -> [[t0, t1, "run", nil] | acc]
+      [_t0, _t1, "idle", _] = e, acc ->
+        [e | acc]
+
+      [t0, t1 | _], [[r0, r1, "merged", nil] | rest] when r1 == t0 ->
+        [[r0, t1, "merged", nil] | rest]
+
+      [t0, t1 | _], acc ->
+        [[t0, t1, "merged", nil] | acc]
     end)
     |> Enum.reverse()
   end
@@ -382,11 +387,11 @@ defmodule SecantService.PlotDB.Activity do
     end
   end
 
-  defp state_from_class(search, "run", t, bound), do: acquiring(search, t, bound)
+  defp state_from_class(search, "busy", t, bound), do: acquiring(search, t, bound)
   defp state_from_class(search, "other", t, bound), do: idle(search, t, bound)
 
   defp state_from_class(search, "prep", t, bound) do
-    case last_before(search, t, bound, ~w(run held other)) do
+    case last_before(search, t, bound, ~w(busy held other)) do
       {_, code, _} when is_integer(code) ->
         if activity_class(code) == "other",
           do: idle(search, t, bound),
@@ -398,11 +403,11 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   defp state_from_class(search, "held", t, bound) do
-    case last_before(search, t, bound, ~w(run other)) do
+    case last_before(search, t, bound, ~w(busy other)) do
       {_, code, _} ->
-        if activity_class(code) == "run" do
+        if activity_class(code) == "busy" do
           since =
-            case last_before(search, t, bound, ~w(run prep other)) do
+            case last_before(search, t, bound, ~w(busy prep other)) do
               {ms, _, _} -> first_ms(search, ms, t, ~w(held))
               nil -> first_ms(search, bound - 1, t, ~w(held))
             end
@@ -421,11 +426,11 @@ defmodule SecantService.PlotDB.Activity do
     since =
       case last_before(search, t, bound, ~w(held other)) do
         {ms, code, _} ->
-          classes = if activity_class(code) == "held", do: ~w(run prep), else: ~w(run)
+          classes = if activity_class(code) == "held", do: ~w(busy prep), else: ~w(busy)
           first_ms(search, ms, t, classes)
 
         nil ->
-          first_ms(search, (bound || 0) - 1, t, ~w(run))
+          first_ms(search, (bound || 0) - 1, t, ~w(busy))
       end
 
     %{state: :acq, since: since}
@@ -433,7 +438,7 @@ defmodule SecantService.PlotDB.Activity do
 
   defp idle(search, t, bound) do
     since =
-      case last_before(search, t, bound, ~w(run)) do
+      case last_before(search, t, bound, ~w(busy)) do
         {ms, _, _} -> first_ms(search, ms, t, ~w(other))
         nil -> first_ms(search, (bound || 0) - 1, t, @classes)
       end
@@ -458,8 +463,8 @@ defmodule SecantService.PlotDB.Activity do
     classes =
       case s do
         "acq" -> ~w(held other)
-        "held" -> ~w(run prep other)
-        "idle" -> ~w(run)
+        "held" -> ~w(busy prep other)
+        "idle" -> ~w(busy)
         _ -> []
       end
 
@@ -515,9 +520,9 @@ defmodule SecantService.PlotDB.Activity do
 
     entries =
       if aggregated? do
-        entries |> as_runs() |> count_runs(source, from, to, res) |> merge_runs(res)
+        entries |> as_merged() |> count_merged(source, from, to, res) |> merge_close(res)
       else
-        merge_runs(entries, res)
+        merge_close(entries, res)
       end
 
     %{entries: entries, aggregated: aggregated?}
@@ -584,9 +589,9 @@ defmodule SecantService.PlotDB.Activity do
 
   # A bucket's codes as readings at their first and last time. Codes between its
   # first and last busy reading are left out, so that single shots close together
-  # join into a run instead of leaving an idle stretch per bucket.
+  # are merged instead of leaving an idle stretch per bucket.
   defp bucket_events(codes) do
-    busy = for %{state: c} = b <- codes, activity_class(c) in ["run", "prep"], do: b
+    busy = for %{state: c} = b <- codes, activity_class(c) in ["busy", "prep"], do: b
 
     {lo, hi} =
       case busy do
@@ -600,14 +605,14 @@ defmodule SecantService.PlotDB.Activity do
 
     for %{state: code, first_at: a, last_at: b} <- codes,
         at <- Enum.uniq([to_ms(a), to_ms(b)]),
-        lo == nil or activity_class(code) in ["run", "prep"] or at < lo or at > hi,
+        lo == nil or activity_class(code) in ["busy", "prep"] or at < lo or at > hi,
         do: {at, code, nil}
   end
 
   defp round_minutes(ms) when rem(ms, 60_000) == 0, do: ms
   defp round_minutes(ms), do: (div(ms, 60_000) + 1) * 60_000
 
-  defp count_runs(
+  defp count_merged(
          entries,
          %{cycles?: true, sec_node_id: node, controller: controller},
          from,
@@ -624,17 +629,17 @@ defmodule SecantService.PlotDB.Activity do
       end)
 
     Enum.map(entries, fn
-      [t0, t1, "run", nil] ->
+      [t0, t1, "merged", nil] ->
         stop = t1 || now
         mine = for {a, b} <- cycles, a < stop + res and b > t0 - res, do: b - a
-        [t0, t1, "run", if(mine == [], do: nil, else: [length(mine), Enum.sum(mine)])]
+        [t0, t1, "merged", if(mine == [], do: nil, else: [length(mine), Enum.sum(mine)])]
 
       e ->
         e
     end)
   end
 
-  defp count_runs(entries, _source, _from, _to, _res), do: entries
+  defp count_merged(entries, _source, _from, _to, _res), do: entries
 
   defp gaps(param_id) do
     case Gaps.for_param(param_id, nil, nil) do
