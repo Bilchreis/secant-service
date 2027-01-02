@@ -10,8 +10,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   alias SecantService.Visibility
   alias SecantServiceWeb.Components.CommandDisplay
   alias SecantServiceWeb.Components.DashParameter
-  alias SecantServiceWeb.Components.HistoryDB
   alias SecantServiceWeb.Components.ModuleIndicator
+  alias SecantServiceWeb.Components.ModulePlot
   alias SecantServiceWeb.Systems
   alias SecantServiceWeb.ValueFormat
 
@@ -234,7 +234,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         </div>
         <%= if @plot_parameter || @has_value || @acquisition_source do %>
           <.live_component
-            module={HistoryDB}
+            module={ModulePlot}
             id={@plot_id}
             secop_obj={@plot_obj}
             plot_spec={@plot_spec}

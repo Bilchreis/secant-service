@@ -1,6 +1,6 @@
-defmodule SecantServiceWeb.Components.HistoryDB do
+defmodule SecantServiceWeb.Components.ModulePlot do
   @moduledoc """
-  The history of a module or parameter: a chart of its recorded readings, or a table for
+  The plot of a module or parameter: a chart of its recorded readings, or a table for
   values that are not plotted.
 
   The page that renders a live one passes on by `send_update/2`:

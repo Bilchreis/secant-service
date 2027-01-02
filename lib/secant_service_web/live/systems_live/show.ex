@@ -837,7 +837,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   def handle_info({:recording, {_, uuid} = session, event}, %{assigns: %{sys: sys}} = socket)
       when sys != nil and shown(socket, session) do
     for role <- Map.keys(sys.modules), Context.node(sys, role).uuid == uuid do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: Widgets.plot_id(uuid, role),
         recording: event
       )
@@ -874,7 +874,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     for {role, _module} <- sys.modules,
         Context.node(sys, role).uuid == uuid,
         %{mode: :incremental} <- [Map.get(sys.acquisition_sources, module_key(sys, role))] do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: Widgets.plot_id(uuid, role),
         acquisition_update: cycle_id
       )
@@ -1005,7 +1005,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     roles = roles_by_module(sys)
 
     for {module, param, report} <- batch, role <- Map.get(roles, module, []) do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: Widgets.plot_id(Context.node(sys, role).uuid, role),
         value_update: report,
         parameter: param
@@ -1079,7 +1079,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           %{controller: controller} <- [Map.get(sys.activity_sources, module_key(sys, role))],
           reports = Map.get(statuses, Context.module_key(sys, role, controller)),
           reports != nil do
-        send_update(SecantServiceWeb.Components.HistoryDB,
+        send_update(SecantServiceWeb.Components.ModulePlot,
           id: Widgets.plot_id(Context.node(sys, role).uuid, role),
           activity_status: reports
         )

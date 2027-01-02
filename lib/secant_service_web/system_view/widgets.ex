@@ -1376,7 +1376,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-sv-end={@span && elem(@span, 1)}
     >
       <.live_component
-        module={SecantServiceWeb.Components.HistoryDB}
+        module={SecantServiceWeb.Components.ModulePlot}
         id={@id}
         secop_obj={@module}
         plot_spec={@plot_spec}

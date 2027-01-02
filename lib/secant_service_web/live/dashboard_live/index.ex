@@ -836,7 +836,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     %{selected_module: selected, plot_param: plot_param} = socket.assigns
 
     if selected do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: plot_id(node, selected, plot_param),
         recording: event
       )
@@ -854,7 +854,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     %{current_node: node, selected_module: selected, plot_param: plot_param} = socket.assigns
 
     if match?(%{uuid: ^uuid}, node) and selected != nil and plot_param in [nil, "value"] do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: plot_id(node, selected, plot_param),
         acquisition_update: cycle_id
       )
@@ -888,7 +888,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   defp push_selected_plot_data(node, selected, plot_param, batch) when selected != nil do
     for {^selected, accessible, data_report} <- batch do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: plot_id(node, selected, plot_param),
         value_update: data_report,
         parameter: accessible
@@ -1363,7 +1363,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
          %{controller: controller} <- Acquisition.activity_source(module, node.modules),
          [_ | _] = reports <-
            for({^controller, "status", reports} <- batch, report <- reports, do: report) do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: plot_id(node, selected, plot_param),
         activity_status: reports
       )
