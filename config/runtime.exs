@@ -45,6 +45,10 @@ if config_env() == :prod do
   config :secant_service, SecantService.Repo,
     url: database_url,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
+    # How long (ms) a query may wait for a connection before queries are refused.
+    # With the default of 50, slow plot queries make writes of readings fail. Much
+    # longer, and pages hang when the database is down.
+    queue_target: 1_000,
     socket_options: maybe_ipv6
 
   secret_key_base =
