@@ -252,9 +252,14 @@ defmodule SecantService.AcquisitionData.Decode do
   index 0. Overlapping chunks give each index once. Joining stops at the
   first gap, or at a chunk whose element type or inner dimensions differ.
   nil when no chunk starts at 0.
+
+  With `first`, samples from index 0 in the stored form, the chunks only add
+  what comes after them.
   """
-  def join(chunks) do
-    case Enum.sort_by(chunks, &{&1.start, -&1.count}) do
+  def join(chunks, first \\ nil) do
+    first = first && Map.merge(first, %{start: 0, count: List.last(first.len)})
+
+    case List.wrap(first) ++ Enum.sort_by(chunks, &{&1.start, -&1.count}) do
       [%{start: 0, elementtype: type, len: len} | _] = sorted ->
         inner = Enum.drop(len, -1)
         {:ok, size} = element_size(type)

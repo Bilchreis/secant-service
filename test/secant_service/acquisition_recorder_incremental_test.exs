@@ -9,8 +9,8 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
   alias SecantService.AcquisitionData
   alias SecantService.AcquisitionData.Decode
-  alias SecantService.AcquisitionRecorder.{Finaliser, Incremental}
-  alias SecantService.FakeNodeStatem
+  alias SecantService.AcquisitionRecorder.Incremental
+  alias SecantService.{FakeNodeStatem, FinaliserJobs}
   alias SecantService.SecNodes
   alias SecantService.SecNodes.{AcquisitionChannelChunk, AcquisitionChannelData, AcquisitionCycle}
 
@@ -26,7 +26,10 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     on_exit(fn -> Application.delete_env(:secant_service, :acquisition_poll_interval) end)
 
     node = generate(sec_node())
+    store_modules(node)
     node_id = unique_node_id()
+    # the services of its session run
+    {:ok, _} = Registry.register(Registry.NodeServices, node_id, node.uuid)
 
     node_db = %{
       node_id: node_id,
@@ -100,6 +103,28 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
       end
 
     [controller | channels]
+  end
+
+  # as the finaliser reads them
+  defp store_modules(node) do
+    for module <- modules() do
+      {commands, module} = Map.pop!(module, :commands)
+
+      %{id: id} =
+        Ash.create!(
+          SecantService.SecNodes.Module,
+          module
+          |> Map.delete(:parameters)
+          |> Map.merge(%{description: "", sec_node_id: node.uuid})
+        )
+
+      for command <- commands do
+        Ash.create!(
+          SecantService.SecNodes.Command,
+          Map.merge(command, %{description: "", module_id: id})
+        )
+      end
+    end
   end
 
   # sample k of each channel: t = k/2, u = k, i = 2k (+ 1000 per later acquisition)
@@ -257,8 +282,10 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
       state = :sys.get_state(pid)
 
       state.poll == nil and state.writes == [] and state.in_flight == nil and
-        not state.poll_due? and Finaliser.idle?()
+        not state.poll_due?
     end)
+
+    FinaliserJobs.run()
   end
 
   defp cycles(ctx, pid) do
@@ -570,6 +597,74 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     assert values(old.id, "u") == [0.0, 1.0, 2.0, 3.0, 4.0]
     assert %{state: :open, acquisition: new_id} = new
     assert new_id == @t0 + 1
+  end
+
+  test "an open row without an id and samples ends, and the next acquisition is recorded", ctx do
+    left =
+      SecNodes.record_acquisition_cycle!(%{
+        id: Ecto.UUID.generate(),
+        sec_node_id: ctx.node.uuid,
+        controller: "queue",
+        started_at: dt(@t0 - 10),
+        state: :open
+      })
+
+    recorded_before(ctx)
+    node(ctx, n: 4)
+    pid = start_recorder(ctx)
+    poll(pid)
+
+    assert [
+             %{state: :done, complete: false, sample_count: nil} = old,
+             %{state: :open, acquisition: @t0, sample_count: 4}
+           ] = cycles(ctx, pid)
+
+    assert old.id == left.id
+    assert old.ended_at == old.started_at
+  end
+
+  @tag :capture_log
+  test "a row without an id is not taken for empty when its chunks can't be read", ctx do
+    cycle =
+      SecNodes.record_acquisition_cycle!(%{
+        id: Ecto.UUID.generate(),
+        sec_node_id: ctx.node.uuid,
+        controller: "queue",
+        started_at: dt(@t0),
+        state: :open
+      })
+
+    SecNodes.store_acquisition_chunk!(%{
+      cycle_id: cycle.id,
+      role: "u",
+      acquisition: @t0,
+      start: 0,
+      count: 1,
+      elementtype: "<f8",
+      len: [1],
+      data: <<0.0::float-little-64>>
+    })
+
+    Application.put_env(:secant_service, :acquisition_settle_retry, 50)
+    on_exit(fn -> Application.delete_env(:secant_service, :acquisition_settle_retry) end)
+
+    # reading chunks fails as without a connection
+    for sql <- [
+          "ALTER TABLE acquisition_channel_chunks RENAME TO chunks_away",
+          "CREATE FUNCTION no_chunks() RETURNS SETOF chunks_away LANGUAGE plpgsql AS " <>
+            "$$ BEGIN RAISE EXCEPTION 'DBConnection.ConnectionError'; END $$",
+          "CREATE VIEW acquisition_channel_chunks AS SELECT * FROM no_chunks()"
+        ],
+        do: Repo.query!(sql)
+
+    pid = start_recorder(ctx)
+    assert %{started?: false, writes: []} = :sys.get_state(pid)
+
+    Repo.query!("DROP VIEW acquisition_channel_chunks")
+    Repo.query!("ALTER TABLE chunks_away RENAME TO acquisition_channel_chunks")
+
+    eventually(fn -> match?(%{active: %{acquisition: @t0}}, :sys.get_state(pid)) end)
+    assert [%{state: :open}] = Ash.read!(AcquisitionCycle)
   end
 
   test "a stale cycle without a stored id is finalised with its chunks' acquisition", ctx do
@@ -1313,6 +1408,8 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     status(ctx, pid, 300, @t0 + 1)
     node(ctx, n: 5, complete: true)
     send_value_update(ctx.node_id, "queue", "status", [[100, "done"], %{t: @t0 + 2}])
+    eventually(fn -> FinaliserJobs.waiting() != [] end)
+    job = Task.async(&FinaliserJobs.run/0)
 
     # Finaliser is now blocked storing the first channel of cycle A
     assert_receive {:storing, cycle_a_id, finaliser_task}, 5_000
@@ -1344,6 +1441,8 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
       assert_receive {:storing, ^cycle_a_id, ^finaliser_task}, 5_000
       send(finaliser_task, :go_on)
     end
+
+    Task.await(job)
 
     assert [
              %{id: ^cycle_a_id, state: :done, complete: true, sample_count: 5},

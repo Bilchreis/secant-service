@@ -10,7 +10,7 @@ defmodule SecantService.NodeCase do
   use ExUnit.CaseTemplate
 
   alias Ecto.Adapters.SQL.Sandbox
-  alias SecantService.AcquisitionRecorder.Finaliser
+  alias SecantService.FinaliserJobs
   alias SecantServiceWeb.DistributedSystems
 
   using do
@@ -29,8 +29,8 @@ defmodule SecantService.NodeCase do
     pid = Sandbox.start_owner!(SecantService.Repo, shared: not tags[:async])
     on_exit(fn -> Sandbox.stop_owner(pid) end)
 
-    # the sweep of a session that has just ended
-    on_exit(&Finaliser.idle?/0)
+    # the jobs of a session that has just ended
+    on_exit(&FinaliserJobs.stored/0)
 
     # Registered after the sandbox, so it runs before the sandbox is stopped
     on_exit(&stop_all_node_services/0)

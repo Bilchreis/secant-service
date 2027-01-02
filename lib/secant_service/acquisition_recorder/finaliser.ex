@@ -1,85 +1,81 @@
 defmodule SecantService.AcquisitionRecorder.Finaliser do
-  @max_concurrency 2
-  @store_budget 600_000
-  @initial_sweep_delay 5_000
-  @default_sweep_interval :timer.minutes(5)
-  @stale_pending_seconds 30
-  @retry_delay 10_000
-
   @moduledoc """
-  Database-only worker that joins stored `AcquisitionChannelChunk` rows into
-  `AcquisitionChannelData`, marks the `AcquisitionCycle` `:done`, broadcasts
-  the update, and deletes the chunks.
+  Joins the stored `AcquisitionChannelChunk` rows of a cycle that has ended
+  into `AcquisitionChannelData`, marks the `AcquisitionCycle` `:done`, and
+  deletes the chunks.
 
-  Runs outside `SecantService.NodeRuntime` (directly under the application
-  supervisor) using `SecantService.TaskSupervisor`, so slow joins of large
-  acquisitions never block live polling on any controller, and in-progress
-  joins survive node disconnects and recorder restarts.
+  An Oban worker, so slow joins of large acquisitions never block a recorder,
+  and what waits is in the database and outlasts a restart. A job with a
+  `cycle_id` finalises that cycle. One without arguments (the sweep, every five
+  minutes, and when a session is archived) creates a job for each cycle that
+  waits for one. So the sweep is also what tries again: a job has one attempt.
 
-  In addition to explicit handoffs from `SecantService.AcquisitionRecorder.Incremental`,
-  a startup and periodic sweep (plus `sweep_session/1` when a session is
-  archived) finds any orphaned cycles with unjoined chunks — for example left
-  behind by a service restart during a run — and finalises them as well.
+  ## Whose turn it is
 
-  A cycle is not orphaned, and the sweep skips it, while
+  A cycle that its recorder works on, or may still take up, is not touched
+  (`turn?/2`). A job can be older than the recorder, so it checks this itself.
+  It is a cycle's turn, unless a recorder polls it (registered in
+  `Registry.AcquisitionPolling`), when
 
-    * a recorder polls it (registered in `Registry.AcquisitionPolling`);
-    * its session is `:active` but has no running services: they are about to
-      start and carry the cycle on, or `SecantService.NodeManager` archives
-      the session, which sweeps it;
-    * the services run, unless the cycle has been `:pending` for
-      #{@stale_pending_seconds} s and the controller's recorder has read its
-      unfinished cycles (`recorder_ready?/2`) without taking this one up.
+    * it is done and has chunks left;
+    * its session is over and has no running services. One that is `:active`
+      without services is about to be recorded, or archived;
+    * it is `:pending`, and the controller's recorder has read its unfinished
+      cycles (`recorder_ready?/2`) without taking this one up.
+
+  It is nobody's turn before the web server runs: a service that is started a
+  second time on the same port must end without changing anything.
+
+  ## No sample is lost
+
+  A cycle is done only once every channel is stored. Only chunks whose samples
+  are in the channel data are deleted. Chunks that turn up after that, from a
+  recorder that was started again meanwhile, are found by the next sweep and
+  added to the channel data.
   """
-  use GenServer
+  use Oban.Worker, queue: :acquisition_finaliser, max_attempts: 1
+
+  import Ash.Expr, only: [expr: 1]
   require Logger
 
   alias SecantService.Acquisition
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.Common
   alias SecantService.NodeSupervisor
+  alias SecantService.RecordingControl
   alias SecantService.SecNodes
 
-  # -- client API ----------------------------------------------------------------
-
-  def start_link(opts \\ []) do
-    name = Keyword.get(opts, :name, __MODULE__)
-    GenServer.start_link(__MODULE__, opts, name: name)
-  end
+  # -- handing over --------------------------------------------------------------
 
   @doc """
-  Queue `cycle_id` for finalisation. Deduplicated while queued or running.
-
-  Options:
-    * `:channels` - pre-resolved recordable channels of the cycle's controller;
-      when omitted, loaded from the cycle's stored `SecNode` description.
+  Has `cycle_id` finalised in the background. Returns at once: a busy database
+  must not hold up the caller. If the job can't be stored, the next sweep finds
+  the cycle.
   """
-  def enqueue(cycle_id, opts \\ []) when is_binary(cycle_id) do
-    GenServer.cast(__MODULE__, {:enqueue, cycle_id, opts})
+  def enqueue(cycle_id) when is_binary(cycle_id),
+    do: insert_later(cycle_job(cycle_id), "cycle #{cycle_id}")
+
+  @doc "Has the cycles of sessions that have ended looked for now. Returns at once."
+  def sweep_soon, do: insert_later(new(%{}), "the cycles of ended sessions")
+
+  # one job at a time for each cycle
+  defp cycle_job(cycle_id),
+    do: new(%{"cycle_id" => cycle_id}, unique: [period: :infinity, states: :incomplete])
+
+  defp insert_later(job, what) do
+    Task.Supervisor.start_child(SecantService.TaskSupervisor, fn -> insert(job, what) end)
+    :ok
   end
 
-  @doc """
-  Scan Postgres for orphaned cycles needing finalisation or chunk cleanup and
-  queue them. Returns the list of queued cycle ids.
-  """
-  def sweep(timeout \\ 30_000) do
-    GenServer.call(__MODULE__, :sweep, timeout)
+  defp insert(job, what) do
+    with {:error, error} <- Common.safely(fn -> Oban.insert(job) end) do
+      Logger.warning(
+        "Could not have #{what} finalised now, the next sweep does it: " <> short(error)
+      )
+    end
   end
 
-  @doc """
-  Scan Postgres for cycles of an ended/archived session that still have
-  unjoined chunks (or pending incremental state) and queue them. Returns at
-  once: a busy database must not hold up the caller. What a finaliser that is
-  not running misses, its next sweep finds.
-  """
-  def sweep_session(sec_node_id) when is_binary(sec_node_id) do
-    GenServer.cast(__MODULE__, {:sweep_session, sec_node_id})
-  end
-
-  @doc "Whether no finalisation jobs are running, queued, or awaiting retry."
-  def idle? do
-    GenServer.call(__MODULE__, :idle?)
-  end
+  # -- whose turn it is ----------------------------------------------------------
 
   @doc "Whether a live incremental recorder is currently polling `cycle_id`."
   def polled?(cycle_id), do: registered?(cycle_id)
@@ -97,389 +93,220 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
   end
 
-  # -- GenServer callbacks -------------------------------------------------------
-
-  @impl true
-  def init(opts) do
-    sweep_interval =
-      Keyword.get(
-        opts,
-        :sweep_interval,
-        Application.get_env(
-          :secant_service,
-          :acquisition_finaliser_sweep_interval,
-          @default_sweep_interval
-        )
-      )
-
-    max_concurrency = Keyword.get(opts, :max_concurrency, @max_concurrency)
-
-    if is_integer(sweep_interval) and sweep_interval > 0 do
-      Process.send_after(self(), :sweep, @initial_sweep_delay)
-    end
-
-    {:ok,
-     %{
-       running: %{},
-       queued: [],
-       queued_opts: %{},
-       retry_timers: %{},
-       max_concurrency: max_concurrency,
-       sweep_interval: sweep_interval
-     }}
+  @doc "Whether `cycle`, of a session in `session_state`, may be finalised now."
+  def turn?(cycle, session_state) do
+    # `polled?` last: a recorder registers the cycles it takes up before it
+    # says that it has read them all
+    up?() and given_up?(cycle, session_state) and not polled?(cycle.id)
   end
 
-  @impl true
-  def handle_cast({:enqueue, cycle_id, opts}, state) do
-    {:noreply, state |> add_to_queue(cycle_id, opts) |> dispatch()}
+  # the application starts RecordingControl last, after the web server
+  defp up?, do: Process.whereis(RecordingControl) != nil
+
+  defp given_up?(%{state: :done}, _session_state), do: true
+
+  defp given_up?(cycle, session_state) do
+    if MapSet.member?(NodeSupervisor.running_uuids(), cycle.sec_node_id),
+      do: cycle.state == :pending and recorder_ready?(cycle.sec_node_id, cycle.controller),
+      else: session_state != :active
   end
 
-  def handle_cast({:sweep_session, sec_node_id}, state) do
-    {_ids, state} = do_sweep(state, sec_node_id: sec_node_id)
-    {:noreply, dispatch(state)}
+  # -- the jobs ------------------------------------------------------------------
+
+  # before the lifeline (30 min) takes the job for lost
+  @impl Oban.Worker
+  def timeout(_job), do: :timer.minutes(20)
+
+  @impl Oban.Worker
+  def perform(%Oban.Job{args: %{"cycle_id" => cycle_id}}) do
+    with {:error, error} <- Common.safely(fn -> finalise(cycle_id) end),
+         do: failed("finalise acquisition cycle #{cycle_id}", error)
   end
 
-  @impl true
-  def handle_call(:idle?, _from, state) do
-    idle? =
-      map_size(state.running) == 0 and state.queued == [] and map_size(state.retry_timers) == 0
-
-    {:reply, idle?, state}
+  def perform(%Oban.Job{}) do
+    with {:error, error} <- Common.safely(&sweep/0),
+         do: failed("look for acquisition cycles to finalise", error)
   end
 
-  def handle_call(:sweep, _from, state) do
-    {ids, state} = do_sweep(state, [])
-    {:reply, ids, dispatch(state)}
+  defp failed(what, error) do
+    reason = short(error)
+    Logger.error("Could not #{what}, the next sweep tries again: #{reason}")
+    {:error, reason}
   end
 
-  @impl true
-  def handle_info(:sweep, state) do
-    {_ids, state} = do_sweep(state, [])
+  # an Ash error can hold the samples that were refused
+  defp short(error) when is_exception(error),
+    do: error |> Exception.message() |> String.slice(0, 500)
 
-    if is_integer(state.sweep_interval) and state.sweep_interval > 0 do
-      Process.send_after(self(), :sweep, state.sweep_interval)
-    end
+  defp short(error) when is_binary(error), do: error
+  defp short(error), do: error |> inspect(limit: 5, printable_limit: 200) |> String.slice(0, 500)
 
-    {:noreply, dispatch(state)}
-  end
+  defp sweep do
+    with {:ok, cycles} <- SecNodes.cycles_needing_finalisation() do
+      for cycle <- cycles,
+          turn?(cycle, cycle.session_state),
+          do: Oban.insert!(cycle_job(cycle.id))
 
-  def handle_info({:retry, cycle_id, opts}, state) do
-    state = %{state | retry_timers: Map.delete(state.retry_timers, cycle_id)}
-    {:noreply, state |> add_to_queue(cycle_id, opts) |> dispatch()}
-  end
-
-  def handle_info({ref, result}, state) when is_reference(ref) do
-    case pop_running(state, ref) do
-      nil ->
-        {:noreply, state}
-
-      {{cycle_id, opts}, state} ->
-        Process.demonitor(ref, [:flush])
-        state = handle_result(state, cycle_id, opts, result)
-        {:noreply, dispatch(state)}
+      :ok
     end
   end
 
-  def handle_info({:DOWN, ref, :process, _pid, reason}, state) do
-    case pop_running(state, ref) do
-      nil ->
-        {:noreply, state}
-
-      {{cycle_id, opts}, state} ->
-        Logger.error("Finalising acquisition cycle #{cycle_id} crashed: #{inspect(reason)}")
-        state = schedule_retry(state, cycle_id, opts)
-        {:noreply, dispatch(state)}
-    end
-  end
-
-  def handle_info(_msg, state), do: {:noreply, state}
-
-  # -- queue & dispatch ----------------------------------------------------------
-
-  defp add_to_queue(state, cycle_id, opts) do
-    cond do
-      running?(state, cycle_id) ->
-        state
-
-      Map.has_key?(state.queued_opts, cycle_id) ->
-        merged = Keyword.merge(state.queued_opts[cycle_id], opts)
-        %{state | queued_opts: Map.put(state.queued_opts, cycle_id, merged)}
-
-      true ->
-        state = cancel_retry(state, cycle_id)
-
-        %{
-          state
-          | queued: state.queued ++ [cycle_id],
-            queued_opts: Map.put(state.queued_opts, cycle_id, opts)
-        }
-    end
-  end
-
-  defp dispatch(%{queued: []} = state), do: state
-
-  defp dispatch(%{running: running, max_concurrency: max} = state)
-       when map_size(running) >= max,
-       do: state
-
-  defp dispatch(%{queued: [cycle_id | rest]} = state) do
-    {opts, queued_opts} = Map.pop(state.queued_opts, cycle_id, [])
-
-    task =
-      Task.Supervisor.async_nolink(SecantService.TaskSupervisor, fn ->
-        finalise_cycle(cycle_id, opts)
-      end)
-
-    state = %{
-      state
-      | queued: rest,
-        queued_opts: queued_opts,
-        running: Map.put(state.running, task.ref, {cycle_id, opts})
-    }
-
-    dispatch(state)
-  end
-
-  defp running?(state, cycle_id) do
-    Enum.any?(state.running, fn {_ref, {id, _opts}} -> id == cycle_id end)
-  end
-
-  defp pop_running(state, ref) do
-    case Map.pop(state.running, ref) do
-      {nil, _} -> nil
-      {entry, running} -> {entry, %{state | running: running}}
-    end
-  end
-
-  defp handle_result(state, _cycle_id, _opts, :ok), do: state
-
-  defp handle_result(state, cycle_id, opts, {:retry, _reason}) do
-    schedule_retry(state, cycle_id, opts)
-  end
-
-  defp schedule_retry(state, cycle_id, opts) do
-    state = cancel_retry(state, cycle_id)
-    ref = Process.send_after(self(), {:retry, cycle_id, opts}, @retry_delay)
-    %{state | retry_timers: Map.put(state.retry_timers, cycle_id, ref)}
-  end
-
-  defp cancel_retry(state, cycle_id) do
-    case Map.pop(state.retry_timers, cycle_id) do
-      {nil, _} ->
-        state
-
-      {ref, timers} ->
-        Process.cancel_timer(ref)
-        %{state | retry_timers: timers}
-    end
-  end
-
-  # -- sweeping orphaned cycles --------------------------------------------------
-
-  defp do_sweep(state, query_opts) do
-    case SecNodes.cycles_needing_finalisation(query_opts) do
-      {:ok, candidates} ->
-        now = DateTime.utc_now()
-        running_uuids = running_session_uuids()
-        ids = for c <- candidates, sweepable?(c, running_uuids, now), do: c.id
-
-        state = Enum.reduce(ids, state, fn id, acc -> add_to_queue(acc, id, []) end)
-        {ids, state}
-
-      {:error, error} ->
-        Logger.warning(
-          "Could not sweep acquisition cycles for finalisation: #{inspect(error, limit: 5)}"
-        )
-
-        {[], state}
-    end
-  end
-
-  defp running_session_uuids do
-    if Process.whereis(Registry.NodeServices),
-      do: NodeSupervisor.running_uuids(),
-      else: MapSet.new()
-  end
-
-  defp sweepable?(%{state: :done}, _running_uuids, _now), do: true
-
-  defp sweepable?(
-         %{id: id, sec_node_id: uuid} = cycle,
-         running_uuids,
-         now
-       ) do
-    left? =
-      if MapSet.member?(running_uuids, uuid),
-        do: left_pending?(cycle, now),
-        else: cycle.session_state != :active
-
-    # Last: a recorder registers the cycles it takes up before it says that it
-    # has read them all
-    left? and not polled?(id)
-  end
-
-  defp left_pending?(%{state: :pending, updated_at: %{} = updated_at} = cycle, now) do
-    DateTime.diff(now, updated_at, :second) >= @stale_pending_seconds and
-      recorder_ready?(cycle.sec_node_id, cycle.controller)
-  end
-
-  defp left_pending?(_cycle, _now), do: false
-
-  # -- finalisation logic (runs inside Task.Supervisor task) ---------------------
-
-  @doc false
-  def finalise_cycle(cycle_id, opts \\ []) do
-    deadline = System.monotonic_time(:millisecond) + Keyword.get(opts, :budget, @store_budget)
-
-    case Common.retrying(
-           fn -> SecNodes.get_acquisition_cycle(cycle_id, not_found_error?: false) end,
-           deadline,
-           "read acquisition cycle #{cycle_id}"
-         ) do
-      {:ok, nil} ->
-        :ok
-
-      {:ok, %{state: :done}} ->
-        delete_chunks(cycle_id, deadline)
-        :ok
-
-      {:ok, cycle} ->
-        finalise_loaded(cycle, opts, deadline)
-
-      :error ->
-        {:retry, :read_cycle_failed}
-    end
-  end
-
-  defp finalise_loaded(cycle, opts, deadline) do
-    with {:ok, channels} <- resolve_channels(cycle, opts, deadline),
-         {:ok, chunks} <-
-           Common.retrying(
-             fn -> SecNodes.acquisition_chunks(cycle.id) end,
-             deadline,
-             "read the chunks of cycle #{cycle.id}"
-           ) do
-      store_and_finish(cycle, channels, chunks, deadline)
+  defp finalise(cycle_id) do
+    with {:ok, %{} = cycle} <- read_cycle(cycle_id),
+         true <- turn_now?(cycle),
+         :ok <- store_channels(cycle) do
+      SecNodes.delete_stored_acquisition_chunks(cycle_id)
     else
-      :error -> {:retry, :db_unavailable}
+      # deleted with its session
+      {:ok, nil} -> :ok
+      false -> :ok
+      {:error, _} = error -> error
     end
   end
 
-  defp resolve_channels(cycle, opts, deadline) do
-    case Keyword.fetch(opts, :channels) do
-      {:ok, channels} when is_list(channels) -> {:ok, channels}
-      _ -> resolve_channels_from_db(cycle, deadline)
+  defp read_cycle(cycle_id),
+    do: SecNodes.get_acquisition_cycle(cycle_id, not_found_error?: false)
+
+  defp turn_now?(cycle) do
+    case SecNodes.get_sec_node_state(cycle.sec_node_id, not_found_error?: false) do
+      {:ok, %{state: session_state}} -> turn?(cycle, session_state)
+      {:ok, nil} -> false
+      {:error, _} = error -> error
     end
   end
 
-  defp resolve_channels_from_db(cycle, deadline) do
-    case Common.retrying(
-           fn -> SecNodes.get_sec_node(cycle.sec_node_id, not_found_error?: false) end,
-           deadline,
-           "read node #{cycle.sec_node_id} for cycle #{cycle.id}"
-         ) do
-      {:ok, %{modules: modules}} when is_list(modules) ->
-        {:ok, controller_channels(modules, cycle.controller)}
+  # -- joining -------------------------------------------------------------------
 
-      {:ok, _} ->
-        {:ok, []}
-
-      :error ->
-        :error
+  # Stores what the channel data lacks. `false` if the recorder has worked on
+  # the cycle meanwhile.
+  defp store_channels(cycle) do
+    with {:ok, chunks} <- SecNodes.acquisition_chunks(cycle.id),
+         {:ok, stored} <- SecNodes.stored_acquisition_channels(cycle.id),
+         cycle = %{cycle | acquisition: cycle.acquisition || Common.first_acquisition(chunks)},
+         stored = Map.new(stored, &{&1.role, &1}),
+         ends = Enum.reduce(chunks, lengths(stored), &later_end/2),
+         {:ok, channels} <- channels(cycle),
+         :ok <- described(Map.keys(ends), channels),
+         stride = stride(chunks ++ Map.values(stored), ends),
+         {:ok, rows} <- store_channels(cycle, channels, stored, ends, stride),
+         :ok <- finish(cycle, Common.summary(channels, rows, cycle.complete)) do
+      Common.broadcast(cycle.sec_node_id, cycle.id)
     end
   end
 
-  defp controller_channels(modules, controller) do
-    modules
-    |> Acquisition.recordable_controllers()
-    |> Enum.find_value([], fn
-      {%{name: ^controller}, chs} -> chs
-      _ -> nil
+  # how many samples each channel has
+  defp lengths(stored), do: Map.new(stored, fn {role, row} -> {role, List.last(row.len)} end)
+
+  defp later_end(%{role: role, start: start, count: count}, ends),
+    do: Map.update(ends, role, start + count, &max(&1, start + count))
+
+  defp channels(cycle) do
+    with {:ok, node} <- SecNodes.get_sec_node(cycle.sec_node_id) do
+      controllers = Acquisition.recordable_controllers(node.modules)
+      name = cycle.controller
+      {:ok, Enum.find_value(controllers, [], fn {c, channels} -> c.name == name && channels end)}
+    end
+  end
+
+  defp described(roles, channels) do
+    case roles -- Enum.map(channels, & &1.role) do
+      [] -> :ok
+      unknown -> {:error, "samples of #{Enum.join(unknown, ", ")}, which is not described"}
+    end
+  end
+
+  # One for all one-dimensional channels, so their thinned copies line up.
+  # Channels need not have the same number of samples: some get one only for
+  # some records.
+  defp stride(parts, ends) do
+    for(%{role: role, len: [_]} <- parts, uniq: true, do: role)
+    |> Enum.map(&[ends[&1]])
+    |> Common.common_stride()
+  end
+
+  # one channel after the other: each can be large
+  defp store_channels(cycle, channels, stored, ends, stride) do
+    channels
+    |> Enum.filter(&Map.has_key?(ends, &1.role))
+    |> Enum.reduce_while({:ok, []}, fn channel, {:ok, rows} ->
+      case store_channel(cycle, channel, stored[channel.role], ends[channel.role], stride) do
+        {:ok, row} -> {:cont, {:ok, [{channel, row} | rows]}}
+        {:error, error} -> {:halt, {:error, "channel #{channel.role}: " <> short(error)}}
+      end
     end)
   end
 
-  defp store_and_finish(cycle, channels, chunks, deadline) do
-    acquisition =
-      cycle.acquisition || chunks |> Enum.map(& &1.acquisition) |> Enum.min(fn -> nil end)
-
-    by_role =
-      chunks |> Enum.filter(&(&1.acquisition == acquisition)) |> Enum.group_by(& &1.role)
-
-    # every channel keeps all of its samples: channels need not have the same
-    # number of them (some get a sample only for some records)
-    lens =
-      for {_role, [first | _] = cs} <- by_role,
-          do: Enum.drop(first.len, -1) ++ [Decode.joined_end(cs)]
-
-    stride = Common.common_stride(lens)
-
-    stored =
-      for channel <- channels,
-          Map.has_key?(by_role, channel.role),
-          data = join_channel(cycle.id, channel, acquisition, deadline),
-          data != nil,
-          row = Common.channel_row(cycle.id, channel, data, stride),
-          :ok == Common.store_row(row, deadline),
-          do: {channel, row}
-
-    summary =
-      Common.summary(channels, stored, cycle.complete) |> Map.put(:acquisition, acquisition)
-
-    done_row =
-      Map.merge(
-        %{
-          id: cycle.id,
-          sec_node_id: cycle.sec_node_id,
-          controller: cycle.controller,
-          started_at: cycle.started_at,
-          ended_at: cycle.ended_at,
-          end_status_code: cycle.end_status_code,
-          end_status_text: cycle.end_status_text,
-          state: :done,
-          catch_up: false
-        },
-        summary
-      )
-
-    done = fn -> SecNodes.record_acquisition_cycle(done_row) end
-
-    case Common.retrying(done, deadline, "finish cycle #{cycle.id}") do
-      {:ok, _} ->
-        Common.broadcast(cycle.sec_node_id, cycle.id)
-
-        if length(stored) == map_size(by_role) do
-          delete_chunks(cycle.id, deadline)
-        end
-
-        :ok
-
-      :error ->
-        {:retry, :write_done_failed}
+  defp store_channel(cycle, channel, stored, count, stride) do
+    if stored && List.last(stored.len) == count && stored.thin_stride in [nil, stride] do
+      {:ok, stored}
+    else
+      with {:ok, data} <- joined(cycle, channel.role, stored, count),
+           row = Common.channel_row(cycle.id, channel, data, stride),
+           {:ok, _} <- Common.store_channel().(row),
+           do: {:ok, row}
     end
   end
 
-  defp join_channel(cycle_id, channel, acquisition, deadline) do
-    read = fn ->
-      SecNodes.acquisition_chunks(cycle_id,
-        query: [filter: [role: channel.role, acquisition: acquisition]],
-        load: [:data]
-      )
-    end
+  defp joined(cycle, role, stored, count) do
+    query = [filter: [role: role, acquisition: cycle.acquisition]]
 
-    case Common.retrying(read, deadline, "read #{channel.role} of cycle #{cycle_id}") do
-      {:ok, chunks} -> Decode.join(chunks)
-      :error -> nil
+    with {:ok, chunks} <- SecNodes.acquisition_chunks(cycle.id, query: query, load: [:data]),
+         {:ok, first} <- samples(stored),
+         do: chunks |> Decode.join(first) |> whole(count)
+  end
+
+  defp whole(nil, _count), do: {:error, "the first samples are missing"}
+
+  defp whole(%{len: len} = data, count) do
+    case List.last(len) do
+      n when n >= count -> {:ok, data}
+      n -> {:error, "only #{n} of #{count} samples can be joined"}
     end
   end
 
-  defp delete_chunks(cycle_id, deadline) do
-    delete = fn ->
-      case SecNodes.delete_acquisition_chunks(cycle_id) do
-        :ok -> {:ok, :deleted}
-        error -> error
-      end
-    end
+  defp samples(nil), do: {:ok, nil}
 
-    Common.retrying(delete, deadline, "delete the chunks of cycle #{cycle_id}")
+  defp samples(stored) do
+    with {:ok, %{elementtype: type} = row} <- Ash.load(stored, [:data]),
+         do:
+           {:ok,
+            %{elementtype: type, len: row.len, data: Decode.decode(row.encoding, type, row.data)}}
+  end
+
+  # the row of a done cycle never changes
+  defp finish(%{state: :done}, _summary), do: :ok
+
+  # Its recorder may have been started again during a long join. If it works on
+  # the cycle, or has written its row since, what was joined is not the last
+  # word: the row stays as it is, and a later sweep starts over.
+  defp finish(cycle, summary) do
+    unchanged = expr(state != :done and updated_at == ^cycle.updated_at)
+
+    with true <- turn_now?(cycle),
+         {:ok, %{state: :done}} <-
+           SecNodes.record_acquisition_cycle(done_row(cycle, summary),
+             upsert_condition: unchanged
+           ) do
+      :ok
+    else
+      {:error, _} = error -> error
+      _taken_up -> false
+    end
+  end
+
+  defp done_row(cycle, summary) do
+    cycle
+    |> Map.take([
+      :id,
+      :sec_node_id,
+      :controller,
+      :started_at,
+      :ended_at,
+      :end_status_code,
+      :end_status_text,
+      :acquisition
+    ])
+    |> Map.merge(%{state: :done, catch_up: false})
+    |> Map.merge(summary)
   end
 end

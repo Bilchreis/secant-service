@@ -172,15 +172,31 @@ defmodule SecantService.SecNodes do
   @doc "Schedule the cleanup trigger now (old sessions move to the trash in the background)."
   def schedule_cleanup, do: AshOban.schedule(SecNode, :cleanup_old_nodes)
 
-  @doc "Deletes every chunk of an acquisition cycle (once they are joined into its channel data)."
-  def delete_acquisition_chunks(cycle_id) do
-    SecantService.SecNodes.AcquisitionChannelChunk
+  @doc """
+  The stored channels of an acquisition cycle, without their samples (load
+  `:data` for them).
+  """
+  def stored_acquisition_channels(cycle_id) do
+    SecantService.SecNodes.AcquisitionChannelData
     |> Ash.Query.filter(cycle_id == ^cycle_id)
-    |> Ash.bulk_destroy(:destroy, %{}, strategy: [:atomic, :stream], return_errors?: true)
-    |> case do
-      %Ash.BulkResult{status: :success} -> :ok
-      %Ash.BulkResult{errors: errors} -> {:error, errors}
-    end
+    |> Ash.read()
+  end
+
+  @doc """
+  Deletes the chunks of an acquisition cycle whose samples are in its channel
+  data. In one statement, so that no plot finds a part of them.
+  """
+  def delete_stored_acquisition_chunks(cycle_id) do
+    SecantService.Repo.delete_all(
+      from(ch in SecantService.SecNodes.AcquisitionChannelChunk,
+        join: cd in SecantService.SecNodes.AcquisitionChannelData,
+        on: cd.cycle_id == ch.cycle_id and cd.role == ch.role,
+        where: ch.cycle_id == ^cycle_id,
+        where: ch.start + ch.count <= fragment("?[cardinality(?)]", cd.len, cd.len)
+      )
+    )
+
+    :ok
   end
 
   @doc """
@@ -243,13 +259,10 @@ defmodule SecantService.SecNodes do
   has rows in `acquisition_channel_chunks`, plus any `:pending` incremental
   cycle (`acquisition` is not nil).
 
-  Returns `{:ok, [%{id, sec_node_id, session_state, controller, state,
-  updated_at}]}` (optionally filtered to one `sec_node_id`); `session_state` is
-  the state of the cycle's session.
+  Returns `{:ok, [%{id, sec_node_id, session_state, controller, state}]}`;
+  `session_state` is the state of the cycle's session.
   """
-  def cycles_needing_finalisation(opts \\ []) do
-    sec_node_id = Keyword.get(opts, :sec_node_id)
-
+  def cycles_needing_finalisation do
     has_chunks =
       from(ch in SecantService.SecNodes.AcquisitionChannelChunk,
         where: ch.cycle_id == parent_as(:cycle).id,
@@ -267,16 +280,10 @@ defmodule SecantService.SecNodes do
           sec_node_id: c.sec_node_id,
           session_state: s.state,
           controller: c.controller,
-          state: c.state,
-          updated_at: c.updated_at
+          state: c.state
         },
         order_by: [asc: c.inserted_at]
       )
-
-    query =
-      if sec_node_id,
-        do: from(c in query, where: c.sec_node_id == ^sec_node_id),
-        else: query
 
     {:ok, SecantService.Repo.all(query)}
   rescue

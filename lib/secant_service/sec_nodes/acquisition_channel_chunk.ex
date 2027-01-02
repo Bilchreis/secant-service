@@ -45,10 +45,6 @@ defmodule SecantService.SecNodes.AcquisitionChannelChunk do
       filter expr(cycle_id == ^arg(:cycle_id))
       prepare build(sort: [role: :asc, start: :asc, count: :desc])
     end
-
-    destroy :destroy do
-      primary? true
-    end
   end
 
   attributes do

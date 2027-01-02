@@ -52,8 +52,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   Once an acquisition finishes (all channels `complete`, another acquisition
   ID or ID `0` arrives, a new `BUSY` supersedes a `:pending` cycle, or
-  #{@poll_tries} tail polls fail), this process unregisters `cycle_id`,
-  writes the `:pending` row with `complete: whole?`, hands `cycle_id` to
+  #{@poll_tries} tail polls fail), this process writes the `:pending` row with
+  `complete: whole?`, unregisters `cycle_id`, hands it to
   `SecantService.AcquisitionRecorder.Finaliser`, and immediately returns to
   idle (or starts polling the new acquisition) without waiting for Postgres
   chunk joining. A cycle that waited for that when the service stopped is handed
@@ -336,8 +336,9 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   defp settle(state) do
     with {:ok, records} <- read_unfinished(state.uuid, state.controller),
+         {:ok, latest} <- latest_unfinished(records),
          {:ok, recorded?} <- recorded_before(state) do
-      settled(%{state | recorded?: recorded?}, records)
+      settled(%{state | recorded?: recorded?}, records, latest)
     else
       {:error, error} ->
         if Common.retry_read?(error) do
@@ -356,7 +357,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
               "recording them without: " <> inspect(error, limit: 5)
           )
 
-          settled(state, [])
+          settled(state, [], nil)
         end
     end
   end
@@ -383,7 +384,21 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     :exit, reason -> {:error, {:exit, reason}}
   end
 
-  defp settled(state, records) do
+  # The one to go on with. Its chunks know the acquisition if the row doesn't.
+  defp latest_unfinished([]), do: {:ok, nil}
+
+  defp latest_unfinished(records) do
+    case Common.latest_record(records) do
+      %{acquisition: nil} = record ->
+        with {:ok, chunks} <- Common.safely(fn -> SecNodes.acquisition_chunks(record.id) end),
+             do: {:ok, %{record | acquisition: Common.first_acquisition(chunks)}}
+
+      record ->
+        {:ok, record}
+    end
+  end
+
+  defp settled(state, records, latest) do
     controller = state.controller
 
     state =
@@ -402,49 +417,41 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
         statuses_missed?: Common.statuses_missed?(state)
     }
 
-    state =
-      case records do
-        [] ->
-          poll_if_busy(state)
+    state = if latest, do: adopt_latest(state, latest), else: poll_if_busy(state)
 
-        _ ->
-          latest = Common.latest_record(records)
-
-          for old <- records, old.id != latest.id do
-            Finaliser.enqueue(old.id, channels: state.channels)
-          end
-
-          adopt_latest(state, latest)
-      end
-
-    # those it goes on with are registered by now
+    # Those it goes on with are registered by now. The finaliser leaves the
+    # others alone until it is said that this process has read them.
     Common.register_ready(state.uuid, [controller])
+
+    for %{id: id} <- records,
+        id != state.active[:id],
+        not waiting?(state, id),
+        do: Finaliser.enqueue(id)
+
     ask_for_missed(state)
   end
 
   defp poll_if_busy(state),
     do: if(Common.busy?(state.status), do: %{state | poll_due?: true}, else: state)
 
+  # it is handed over once its row is written
+  defp waiting?(state, id), do: Enum.any?(state.writes, &(&1.row.id == id))
+
   # it has every sample and only waits to be joined
-  defp adopt_latest(state, %{state: :pending, complete: true} = record) do
-    Finaliser.enqueue(record.id, channels: state.channels)
-    poll_if_busy(state)
+  defp adopt_latest(state, %{state: :pending, complete: true}), do: poll_if_busy(state)
+
+  # Left behind without an acquisition ID or chunks: it ends here, empty. There
+  # is nothing to finalise, but no cycle may open before this one is done.
+  defp adopt_latest(state, %{acquisition: nil} = record) do
+    ended = %{ended_at: record.ended_at || record.started_at}
+
+    state
+    |> enqueue(row(state, active_from_record(record), :done, ended), true)
+    |> poll_if_busy()
   end
 
   defp adopt_latest(state, record) do
-    case record.acquisition || chunks_acquisition(record.id) do
-      nil ->
-        # Leftover row without an acquisition ID or chunks: finalise as empty incomplete
-        Finaliser.enqueue(record.id, channels: state.channels)
-        state
-
-      acq ->
-        adopt_with_acquisition(state, record, acq)
-    end
-  end
-
-  defp adopt_with_acquisition(state, record, acq) do
-    active = active_from_record(record, acq)
+    active = active_from_record(record)
     code = state.status
     register_polling(active.id)
 
@@ -471,10 +478,10 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     end
   end
 
-  defp active_from_record(record, acq) do
+  defp active_from_record(record) do
     %{
       id: record.id,
-      acquisition: acq,
+      acquisition: record.acquisition,
       started_at: record.started_at,
       ended_at: record.ended_at,
       end_status_code: record.end_status_code,
@@ -493,13 +500,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     do: code != nil and not Common.busy?(code) and not Common.prepared?(code)
 
   defp plain_busy?(code), do: Common.busy?(code) and not Common.preparing?(code)
-
-  defp chunks_acquisition(cycle_id) do
-    case Common.safely(fn -> SecNodes.acquisition_chunks(cycle_id) end) do
-      {:ok, chunks} -> chunks |> Enum.map(& &1.acquisition) |> Enum.min(fn -> nil end)
-      _ -> nil
-    end
-  end
 
   # -- status updates ------------------------------------------------------------
 
@@ -1334,7 +1334,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
         if handoff? do
           unregister_polling(row.id)
-          Finaliser.enqueue(row.id, channels: state.channels)
+          Finaliser.enqueue(row.id)
         end
 
         state
@@ -1362,7 +1362,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp drain(state, deadline) do
     state
     |> drain_in_flight(deadline)
-    |> Enum.each(&drain_item(&1, state.channels, deadline))
+    |> Enum.each(&drain_item(&1, deadline))
 
     %{state | writes: [], in_flight: nil}
   end
@@ -1383,22 +1383,22 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp drain_in_flight(state, _deadline), do: state.writes
 
   defp finish_drained_head(
-         %{writes: [%{row: row, handoff: head_handoff?} | rest]} = state,
+         %{writes: [%{row: row, handoff: head_handoff?} | rest]},
          row,
          in_flight_handoff?
        ) do
     if in_flight_handoff? or head_handoff?,
-      do: Finaliser.enqueue(row.id, channels: state.channels)
+      do: Finaliser.enqueue(row.id)
 
     rest
   end
 
   defp finish_drained_head(state, row, in_flight_handoff?) do
-    if in_flight_handoff?, do: Finaliser.enqueue(row.id, channels: state.channels)
+    if in_flight_handoff?, do: Finaliser.enqueue(row.id)
     state.writes
   end
 
-  defp drain_item(%{row: row, handoff: handoff?}, channels, deadline) do
+  defp drain_item(%{row: row, handoff: handoff?}, deadline) do
     task = Task.async(fn -> Common.safely(fn -> SecNodes.record_acquisition_cycle(row) end) end)
 
     if match?(
@@ -1406,7 +1406,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
          Task.yield(task, Common.remaining(deadline)) || Task.shutdown(task, :brutal_kill)
        ) and
          handoff? do
-      Finaliser.enqueue(row.id, channels: channels)
+      Finaliser.enqueue(row.id)
     end
   end
 end

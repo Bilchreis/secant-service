@@ -44,6 +44,7 @@ defmodule SecantService.NodeRuntime do
     Registry.NodeValues,
     Registry.NodeServices,
     Registry.PlotCache,
+    Registry.AcquisitionPolling,
     SecantService.RecordingSupervisor,
     SecantService.Recording,
     SecantService.NodeSupervisor
@@ -69,6 +70,8 @@ defmodule SecantService.NodeRuntime do
       {Registry, keys: :unique, name: Registry.NodeValues},
       {Registry, keys: :unique, name: Registry.NodeServices},
       {Registry, keys: :unique, name: Registry.PlotCache},
+      # cycles being polled by an incremental acquisition recorder
+      {Registry, keys: :unique, name: Registry.AcquisitionPolling},
       # holds the recording group
       {DynamicSupervisor, name: SecantService.RecordingSupervisor}
     ]
