@@ -80,6 +80,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
   end
 
   defp uuid(node_id), do: SecantService.NodeSupervisor.running_uuid(node_id)
+  defp session(node_id), do: {node_id, uuid(node_id)}
   defp assigns(view), do: :sys.get_state(view.pid).socket.assigns
   defp hex(text), do: Base.encode16(text, case: :lower)
   defp row(address, name), do: "#system-" <> hex(address <> "/" <> name)
@@ -161,8 +162,8 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
 
     # the plot of a role carries the session of its node, and takes its data
     assert has_element?(view, ~s([id*="#{Widgets.plot_id(uuid(ctx.a), "current")}"]))
-    send(view.pid, {:node_plots, ctx.a, {:plot_data, [{"dev", "value", [[2.0, %{t: @t}]]}]}})
-    send(view.pid, {:node_plots, ctx.a, {:recording, :stopped, 1_700_000_200_000, nil}})
+    send(view.pid, {:plot_data, session(ctx.a), [{"dev", "value", [[2.0, %{t: @t}]]}]})
+    send(view.pid, {:recording, session(ctx.a), {:stopped, 1_700_000_200_000, nil}})
     assert render(view) =~ "sv-body"
   end
 
@@ -305,7 +306,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     start_b(ctx)
     assembled(2)
     # what it publishes at its start would be one more message below
-    assert_receive {:value_updates, ^b, _}, 1_000
+    assert_receive {:value_updates, {^b, _}, _}, 1_000
     [{slow, _}] = Registry.lookup(Registry.NodeValues, ctx.b)
     reading = %{data_report: [7.5, %{t: @t}], datainfo: %{"type" => "double"}}
 
@@ -314,7 +315,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
       {:ok, view, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet.X")
       # asked by the first render, by the page, and in the background
       eventually(fn -> Process.info(slow, :message_queue_len) == {:message_queue_len, 3} end)
-      send(view.pid, {:value_updates, ctx.b, came})
+      send(view.pid, {:value_updates, session(ctx.b), came})
       _ = :sys.get_state(view.pid)
 
       # answers these three and nothing after
@@ -365,6 +366,8 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     assembled(2)
     {:ok, view, _html} = live(ctx.conn, ~p"/distributed/HZB_magnet.X")
 
+    before = session(ctx.a)
+
     # all this waits for the page: the new session, then a reading of the old
     :sys.suspend(view.pid)
     raw = description(ctx.a, @systems_a, %{"dev" => ~w(value status target)})
@@ -376,7 +379,7 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     end)
 
     late = %{data_report: [999.5, %{t: @t}], datainfo: %{"type" => "double"}}
-    send(view.pid, {:value_updates, ctx.a, %{{"dev", "value"} => late}})
+    send(view.pid, {:value_updates, before, %{{"dev", "value"} => late}})
     :sys.resume(view.pid)
 
     eventually(fn -> has_element?(view, "[id*='#{uuid}']") end)
@@ -480,16 +483,16 @@ defmodule SecantServiceWeb.DistributedSystemsLiveTest do
     render_async(view, 2_000)
     id = Widgets.plot_id(uuid(ctx.a), "current")
     t = System.os_time(:microsecond) / 1_000_000
-    batch = fn value -> {:plot_data, [{"dev", "value", [[value, %{t: t}]]}]} end
+    batch = fn value -> [{"dev", "value", [[value, %{t: t}]]}] end
 
-    send(view.pid, {:node_plots, ctx.b, batch.(9.0)})
-    send(view.pid, {:node_plots, ctx.b, {:recording, :stopped, 1_700_000_200_000, nil}})
+    send(view.pid, {:plot_data, session(ctx.b), batch.(9.0)})
+    send(view.pid, {:recording, session(ctx.b), {:stopped, 1_700_000_200_000, nil}})
     render(view)
     refute_push_event(view, "extend-chart-" <> id, _, 50)
     refute_push_event(view, "gap-chart-" <> id, _, 50)
 
-    send(view.pid, {:node_plots, ctx.a, batch.(2.0)})
-    send(view.pid, {:node_plots, ctx.a, {:recording, :stopped, 1_700_000_200_000, nil}})
+    send(view.pid, {:plot_data, session(ctx.a), batch.(2.0)})
+    send(view.pid, {:recording, session(ctx.a), {:stopped, 1_700_000_200_000, nil}})
     render(view)
     assert_push_event(view, "extend-chart-" <> ^id, _)
     assert_push_event(view, "gap-chart-" <> ^id, _)

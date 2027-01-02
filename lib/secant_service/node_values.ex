@@ -6,7 +6,7 @@ defmodule SecantService.NodeValues do
   current value per parameter (its latest reading and, if one came after it,
   the latest error), and published together once per `:values_publish_interval`
   (250 ms by default) as
-  `{:value_updates, node_id, %{{module, parameter} => processed}}` on
+  `{:value_updates, {node_id, uuid}, %{{module, parameter} => processed}}` on
   `SecantService.Topics.processed_values/1`. Every dashboard viewer of the
   node then handles a few messages per second instead of one per update.
 
@@ -18,11 +18,11 @@ defmodule SecantService.NodeValues do
   `Registry.NodeValues`, so `get_value/3` reads it without asking the process.
   """
   use GenServer
+  alias SecantService.ClientEvents
   alias SecantService.ClientNode
   alias SecantService.Topics
   require Logger
 
-  @pubsub_name :secant_client_pubsub
   @default_publish_interval 250
   @default_timestamp_publish_interval 900
 
@@ -86,8 +86,9 @@ defmodule SecantService.NodeValues do
 
   @impl true
   def init(state) do
-    Phoenix.PubSub.subscribe(@pubsub_name, Topics.value_update(state.node_db.node_id))
-    Phoenix.PubSub.subscribe(@pubsub_name, Topics.error_update(state.node_db.node_id))
+    node_id = state.node_db.node_id
+    ClientEvents.subscribe([{:value_update, node_id}, {:error_update, node_id}])
+
     # A check (or schemata) that finished before this subscription is not
     # in node_db; Model.set_current_node/2 reads it then.
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
@@ -165,10 +166,12 @@ defmodule SecantService.NodeValues do
   def handle_info({:schemata, _uuid, _schemata}, state), do: {:noreply, state}
 
   def handle_info(:publish, state) do
+    %{node_id: node_id, uuid: uuid} = state.node_db
+
     Phoenix.PubSub.broadcast(
       SecantService.PubSub,
-      Topics.processed_values(state.node_db.node_id),
-      {:value_updates, state.node_db.node_id, state.pending}
+      Topics.processed_values(node_id),
+      {:value_updates, {node_id, uuid}, state.pending}
     )
 
     {:noreply, %{state | pending: %{}}}

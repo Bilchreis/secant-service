@@ -14,9 +14,11 @@ defmodule SecantService.NodeValuesTest do
     node_id = unique_node_id()
     Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.processed_values(node_id))
     connect_node(node_id, raw_description("eq-#{elem(node_id, 1)}", @desc))
-    assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
     # the values known at the start, for pages that are open already
-    assert_receive {:value_updates, ^node_id, %{{"temp", "value"} => %{data_report: [1.0, _]}}}
+    assert_receive {:value_updates, {^node_id, ^uuid},
+                    %{{"temp", "value"} => %{data_report: [1.0, _]}}}
+
     {:ok, node_id: node_id, values_pid: values_pid(node_id)}
   end
 
@@ -237,7 +239,7 @@ defmodule SecantService.NodeValuesTest do
       send_error_update(node_id, "temp", "value", @error)
     end)
 
-    assert_receive {:value_updates, ^node_id, batch}, 1_000
+    assert_receive {:value_updates, _, batch}, 1_000
     assert %{data_report: [6.0, _], error_report: @error} = batch[{"temp", "value"}]
     assert {:ok, current} = NodeValues.get_value(node_id, "temp", "value")
 
@@ -252,7 +254,7 @@ defmodule SecantService.NodeValuesTest do
       send_value_update(node_id, "temp", "value", [7.0, %{t: 1_700_000_700.0}])
     end)
 
-    assert_receive {:value_updates, ^node_id, batch}, 1_000
+    assert_receive {:value_updates, _, batch}, 1_000
     assert %{data_report: [7.0, _]} = current = batch[{"temp", "value"}]
     refute Map.has_key?(current, :error_report)
   end
@@ -267,7 +269,7 @@ defmodule SecantService.NodeValuesTest do
       send_value_update(node_id, "temp", "target", [5.0, %{t: 1_700_000_504.0}])
     end)
 
-    assert_receive {:value_updates, ^node_id, batch}, 1_000
+    assert_receive {:value_updates, _, batch}, 1_000
     assert %{data_report: [3.0, _]} = batch[{"temp", "value"}]
     assert %{data_report: [5.0, _]} = batch[{"temp", "target"}]
     refute_receive {:value_updates, _, _}, 100

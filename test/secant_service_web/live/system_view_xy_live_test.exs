@@ -58,7 +58,8 @@ defmodule SecantServiceWeb.SystemViewXYLiveTest do
   defp now, do: System.os_time(:microsecond) / 1_000_000
 
   defp batch(view, reports) do
-    send(view.pid, {:plot_data, reports})
+    %{node: node} = :sys.get_state(view.pid).socket.assigns
+    send(view.pid, {:plot_data, {node.node_id, node.uuid}, reports})
     render(view)
   end
 

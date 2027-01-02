@@ -9,6 +9,7 @@ defmodule SecantServiceWeb.PulseLive do
   """
   use SecantServiceWeb, :live_view
 
+  alias SecantService.ClientEvents
   alias SecantService.Model
   alias SecantService.NodeGroups
   alias SecantService.NodeSupervisor
@@ -20,9 +21,7 @@ defmodule SecantServiceWeb.PulseLive do
   @impl true
   def mount(_params, _session, socket) do
     if connected?(socket) do
-      for topic <- ~w(state_change secop_conn_state new_node descriptive_data_change),
-          do: Phoenix.PubSub.subscribe(:secant_client_pubsub, topic)
-
+      ClientEvents.subscribe([:state_change, :conn_state, :new_node, :description_change])
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
     end
 

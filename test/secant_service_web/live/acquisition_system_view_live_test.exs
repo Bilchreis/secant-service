@@ -337,7 +337,7 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
 
       send(
         view.pid,
-        {:plot_data,
+        {:plot_data, {node_id, uuid},
          [
            {"queue_u", "value", [[5.5, %{t: t_live}]]},
            {"queue_i", "value", [[6.6, %{t: t_live}]]}

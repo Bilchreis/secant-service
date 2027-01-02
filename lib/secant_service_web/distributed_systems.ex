@@ -423,7 +423,7 @@ defmodule SecantServiceWeb.DistributedSystems do
   def handle_info(_message, state), do: {:noreply, state}
 
   defp subscribe(state),
-    do: %{state | subscribed?: ClientSubscription.subscribe(["new_node", "state_change"])}
+    do: %{state | subscribed?: ClientSubscription.subscribe([:new_node, :state_change])}
 
   ## Reading descriptions, each in its own task: a slow node delays no other
 

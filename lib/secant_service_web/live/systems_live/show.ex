@@ -82,6 +82,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   require Logger
 
   alias SecantClient.NodeStatem
+  alias SecantService.ClientEvents
   alias SecantService.ClientNode
   alias SecantService.NodeControl
   alias SecantService.NodeValues
@@ -188,8 +189,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     if node_id do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
+      ClientEvents.subscribe([:state_change, :new_node])
     end
 
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
@@ -222,7 +222,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     case NodeValues.get_snapshot(node_id) do
       {:ok, {node, values}} ->
         views = Systems.views(node)
-        socket = socket |> forget_xy_plots(node.uuid) |> sync_acquisition_subscription(node.uuid)
+
+        socket =
+          socket
+          |> forget_xy_plots(node.uuid)
+          |> sync_acquisition_subscription(node.uuid)
+          |> assign(:sessions, %{node_id => node.uuid})
 
         case Map.get(views, socket.assigns.local_name) do
           nil ->
@@ -457,8 +462,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       for session <- Map.to_list(now) -- Map.to_list(before),
           topic <- session_topics(session),
           do: Phoenix.PubSub.subscribe(SecantService.PubSub, topic)
-
-      for {node_id, _uuid} <- gone, do: drop_updates(node_id)
     end
 
     socket
@@ -485,21 +488,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     |> assign(:xy_acq_plots, Map.take(socket.assigns.xy_acq_plots, Map.keys(plots)))
   end
 
-  # What the session before sent names only the address, and would be taken
-  # for the new one's. Its services ended before the new ones started, so all
-  # of it is here; what the new session sent already is in its snapshot.
-  defp drop_updates(node_id) do
-    receive do
-      {kind, ^node_id, _} when kind in [:value_updates, :node_plots] -> drop_updates(node_id)
-    after
-      0 -> :ok
-    end
-  end
-
   defp session_topics({node_id, uuid}) do
     [
       Topics.processed_values(node_id),
-      Topics.node_plot_data(node_id),
+      Topics.plot_data(node_id),
       Topics.acquisition_cycles(uuid)
     ]
   end
@@ -892,26 +884,21 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   ## Messages
 
+  # A message of another session can still be queued when the page changes to
+  # the next one: it ends in the last clause.
+  defguardp shown(socket, session)
+            when :erlang.map_get(elem(session, 0), socket.assigns.sessions) == elem(session, 1)
+
   @impl true
-  def handle_info(
-        {:value_updates, node_id, batch},
-        %{assigns: %{node_id: node_id, sys: sys}} = socket
-      )
-      when sys != nil,
-      do: {:noreply, apply_values(socket, batch)}
-
-  # of a node that contributes to the distributed system on screen
-  def handle_info({:value_updates, node_id, batch}, socket)
-      when is_map_key(socket.assigns.sessions, node_id) do
-    %{sessions: %{^node_id => uuid}, slow: slow, sys: sys} = socket.assigns
-
-    batch =
-      Map.new(batch, fn {{module, param}, value} -> {{{uuid, module}, param}, value} end)
+  def handle_info({:value_updates, session, batch}, socket) when shown(socket, session) do
+    %{slow: slow, sys: sys} = socket.assigns
+    key = keys_of(socket, session)
+    batch = Map.new(batch, fn {{module, param}, value} -> {{key.(module), param}, value} end)
 
     socket =
       case slow do
-        %{{^node_id, ^uuid} => came} ->
-          assign(socket, :slow, %{slow | {node_id, uuid} => Map.merge(came, batch)})
+        %{^session => came} ->
+          assign(socket, :slow, %{slow | session => Map.merge(came, batch)})
 
         _ ->
           socket
@@ -920,33 +907,28 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     {:noreply, if(sys, do: apply_values(socket, batch), else: socket)}
   end
 
-  def handle_info({:node_plots, node_id, message}, %{assigns: %{sys: sys}} = socket)
-      when sys != nil and is_map_key(socket.assigns.sessions, node_id) do
-    uuid = socket.assigns.sessions[node_id]
+  def handle_info({:plot_data, session, batch}, %{assigns: %{sys: sys}} = socket)
+      when sys != nil and shown(socket, session) do
+    key = keys_of(socket, session)
 
-    case message do
-      {:plot_data, batch} ->
-        forward_plot_data(
-          socket,
-          for({module, param, reports} <- batch, do: {{uuid, module}, param, reports})
-        )
+    forward_plot_data(
+      socket,
+      for({module, param, reports} <- batch, do: {key.(module), param, reports})
+    )
 
-      {:recording, kind, ms, reason} ->
-        forward_recording(sys, uuid, {kind, ms, reason})
-    end
-
-    {:noreply, socket}
-  end
-
-  def handle_info({:plot_data, batch}, %{assigns: %{sys: sys}} = socket) when sys != nil do
-    forward_plot_data(socket, batch)
     {:noreply, socket}
   end
 
   # recording of the node stopped or resumed: the open plots break their lines
-  def handle_info({:recording, kind, ms, reason}, %{assigns: %{sys: sys}} = socket)
-      when sys != nil do
-    forward_recording(sys, sys.node.uuid, {kind, ms, reason})
+  def handle_info({:recording, {_, uuid} = session, event}, %{assigns: %{sys: sys}} = socket)
+      when sys != nil and shown(socket, session) do
+    for role <- Map.keys(sys.modules), Context.node(sys, role).uuid == uuid do
+      send_update(SecantServiceWeb.Components.HistoryDB,
+        id: Widgets.plot_id(uuid, role),
+        recording: event
+      )
+    end
+
     {:noreply, socket}
   end
 
@@ -1092,6 +1074,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
+  # the module keys of a session's messages (`t:Context.module_key/0`)
+  defp keys_of(%{assigns: %{distributed?: true}}, {_node_id, uuid}), do: &{uuid, &1}
+  defp keys_of(_socket, _session), do: & &1
+
   defp apply_values(%{assigns: %{sys: sys}} = socket, batch) do
     values_res = apply_batch(sys.values, socket.assigns.index, batch)
     polls_res = apply_poll_intervals(sys.poll_intervals, socket.assigns.poll_index, batch)
@@ -1148,15 +1134,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
     forward_activity_status(sys, batch)
     forward_to_xy_plots(socket.assigns.xy_plots, batch)
-  end
-
-  defp forward_recording(sys, uuid, recording) do
-    for role <- Map.keys(sys.modules), Context.node(sys, role).uuid == uuid do
-      send_update(SecantServiceWeb.Components.HistoryDB,
-        id: Widgets.plot_id(uuid, role),
-        recording: recording
-      )
-    end
   end
 
   defp own_state_change(%{assigns: %{node: node}} = socket, state) when node != nil do

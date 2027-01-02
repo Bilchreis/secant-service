@@ -3,19 +3,18 @@ defmodule SecantService.Topics do
   PubSub topic names, built in one place so publishers and subscribers agree.
 
   A node is identified by `{host, port}`, with the host as a charlist (as
-  SecantClient reports it) or a string.
+  SecantClient reports it) or a string. A session is a node id with the uuid of
+  the stored node: the topics of a node stay the same when its session changes,
+  so a page matches the session of each message and drops the others.
 
-  On `:secant_client_pubsub` (published by SecantClient):
-    * `value_update/1`: raw value updates of a node
-    * `error_update/1`: error reports of a node
-
-  On `SecantService.PubSub`:
-    * `processed_values/1`: values that changed, from `SecantService.NodeValues`
-    * `plot_data/1`: batched plot points, `{:plot_data, batch}`, and the
-      starts and ends of recording, `{:recording, :stopped | :resumed, ms, reason}`,
-      from `SecantService.PlotCache`
-    * `node_plot_data/1`: the same messages as `{:node_plots, node_id, message}`,
-      for a page that follows several nodes
+  All of them are on `SecantService.PubSub`; what SecantClient publishes is in
+  `SecantService.ClientEvents`.
+    * `processed_values/1`: values that changed, `{:value_updates, session, batch}`,
+      from `SecantService.NodeValues`
+    * `plot_data/1`: batched plot points, `{:plot_data, session, batch}`, and the
+      starts and ends of recording,
+      `{:recording, session, {:stopped | :resumed, ms, reason}}`, from
+      `SecantService.PlotCache`
     * `node_services/0`: services started and stopped, and nodes that are gone,
       from `SecantService.NodeManager`
     * `secop_checks/0`: `{:secop_check, uuid, check_result}` when the SECoP
@@ -37,21 +36,13 @@ defmodule SecantService.Topics do
   """
 
   @type node_id :: {charlist() | String.t(), :inet.port_number()}
-
-  @spec value_update(node_id) :: String.t()
-  def value_update(node_id), do: "value_update:" <> address(node_id)
-
-  @spec error_update(node_id) :: String.t()
-  def error_update(node_id), do: "error_update:" <> address(node_id)
+  @type session :: {node_id, uuid :: String.t()}
 
   @spec processed_values(node_id) :: String.t()
   def processed_values(node_id), do: "value_update:processed:" <> address(node_id)
 
   @spec plot_data(node_id) :: String.t()
   def plot_data(node_id), do: "plot_data:" <> address(node_id)
-
-  @spec node_plot_data(node_id) :: String.t()
-  def node_plot_data(node_id), do: "node_plot_data:" <> address(node_id)
 
   @spec node_services() :: String.t()
   def node_services, do: "node_services"

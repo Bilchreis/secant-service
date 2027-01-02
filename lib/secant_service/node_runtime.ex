@@ -35,7 +35,7 @@ defmodule SecantService.NodeRuntime do
   # The named processes below, in start order
   @names [
     SecantClient.Supervisor,
-    :secant_client_pubsub,
+    SecantService.ClientEvents.pubsub(),
     SecantClient.Registry.TcpConnection,
     SecantClient.Registry.NodeStatem,
     SecantClient.Registry.NodeServices,

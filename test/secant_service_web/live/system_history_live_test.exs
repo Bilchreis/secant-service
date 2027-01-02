@@ -385,7 +385,11 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       refute Map.has_key?(of_target, "target")
 
       # a recorded trend takes no live readings
-      send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: 1.0}]]}]})
+      send(
+        view.pid,
+        {:plot_data, {{~c"127.0.0.1", 1}, node.uuid}, [{"magcur_x", "value", [[2.0, %{t: 1.0}]]}]}
+      )
+
       render(view)
       add = "spark-add-" <> id
       refute_receive {^ref, {:push_event, ^add, _}}
