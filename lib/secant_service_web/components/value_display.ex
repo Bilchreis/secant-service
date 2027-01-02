@@ -148,9 +148,10 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
     assigns =
       if assigns.as_spectrum do
         {points, lo, hi} = ValueFormat.spectrum(values)
+        encoded = encode_spectrum_points(points, length(values))
 
         assign(assigns,
-          points: Jason.encode!(points),
+          points: encoded,
           lo: lo,
           hi: hi,
           unit: ArrayHeatmap.unit(assigns.datainfo) || ""
@@ -213,4 +214,20 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
     <% end %>
     """
   end
+
+  # When points cover indices 0..count-1 without gaps, encode a flat JSON array
+  # `[v0, v1, ...]` instead of `[[0, v0], [1, v1], ...]` to halve attribute size.
+  defp encode_spectrum_points(points, count) when length(points) == count do
+    if contiguous_indices?(points, 0) do
+      points |> Enum.map(&Enum.at(&1, 1)) |> Jason.encode!()
+    else
+      Jason.encode!(points)
+    end
+  end
+
+  defp encode_spectrum_points(points, _count), do: Jason.encode!(points)
+
+  defp contiguous_indices?([[idx, _v] | rest], idx), do: contiguous_indices?(rest, idx + 1)
+  defp contiguous_indices?([], _idx), do: true
+  defp contiguous_indices?(_, _idx), do: false
 end

@@ -48,6 +48,8 @@
               mode={:live}
               node_state={conn_state(@active_nodes[@current_node.node_id])}
               status_map={@status_map}
+              card_statuses={@card_statuses}
+              layout={@node_layout}
               class="lg:max-xl:hidden xl:static xl:max-h-none xl:w-full"
             />
           </div>
@@ -86,7 +88,10 @@
             schemata={@schemata}
           >
             <:actions>
-              <.group_switch node={@current_node} />
+              <.group_switch
+                node={@current_node}
+                multiple_groups={@node_layout.has_multiple_groups}
+              />
               <.link
                 navigate={~p"/browse/node/#{@current_node.uuid}?#{%{module: @selected_module}}"}
                 class="btn btn-sm sc-btn"
@@ -102,6 +107,10 @@
             selected={@selected_module}
             node_state={conn_state(@active_nodes[@current_node.node_id])}
             status_map={@status_map}
+            card_statuses={@card_statuses}
+            card_values={@card_values}
+            card_pollintervals={@card_pollintervals}
+            layout={@node_layout}
             matches={@systems.matches}
           />
         </div>

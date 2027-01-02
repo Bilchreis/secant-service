@@ -189,8 +189,9 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp bound(v) when is_number(v) and abs(v) < 1.0e9, do: v
   defp bound(_), do: nil
 
+  @doc false
   # [[value, %{t: seconds}], ...] -> [[ms, value], ...]
-  defp to_points(reports) do
+  def to_points(reports) do
     Enum.flat_map(reports, fn
       [value, %{t: t}] when is_node_time(t) ->
         case number(value) do

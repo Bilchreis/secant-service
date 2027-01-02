@@ -63,16 +63,7 @@ defmodule SecantServiceWeb.DashboardComponents do
   end
 
   # "contr10" sorts after "contr9"
-  defp natural_key(name) do
-    ~r/(\d+)/
-    |> Regex.split(String.downcase(name), include_captures: true, trim: true)
-    |> Enum.map(fn part ->
-      case Integer.parse(part) do
-        {n, ""} -> {0, n, ""}
-        _ -> {1, 0, part}
-      end
-    end)
-  end
+  defp natural_key(name), do: SecantService.Systems.natural_key(String.downcase(name))
 
   @doc "Groups parameters or commands by their SECoP `group`, ungrouped first."
   def group_accessibles(accessibles) do

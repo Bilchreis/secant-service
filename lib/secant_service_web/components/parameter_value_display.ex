@@ -586,13 +586,72 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     """
   end
 
-  # The current value of the parameter, as NodeValues keeps it: the latest
-  # reading, its qualifiers and receive time, and the error reported after it,
-  # if any. Both are shown, the same way on mount and on a live update.
-  defp assign_current(socket, current) do
+  attr :id_str, :string, required: true
+  attr :parameter, :map, required: true
+  attr :value_map, :map, default: nil
+  attr :pollinterval_ms, :integer, default: nil
+  attr :class, :string, default: ""
+  attr :now_ms, :integer, default: nil
+
+  @doc """
+  Function component for read-only `:hero` card value displays on the live
+  dashboard. Renders the exact same freshness wrapper, value block, and error
+  banner as `ParameterValueDisplay` without per-card LiveComponent overhead.
+  """
+  def hero_display(assigns) do
+    current = assigns.value_map
+    {value, error, freshness} = extract_current(current)
+    status_param? = assigns.parameter.name == "status"
+    show_card_age? = assigns.parameter.name in @card_freshness_params
+
+    assigns =
+      assigns
+      |> assign(:parameter_value, value)
+      |> assign(:parameter_error, error)
+      |> assign(:parameter_qualifiers, freshness.qualifiers)
+      |> assign(:freshness, freshness)
+      |> assign(:threshold_ms, ValueFreshness.threshold_ms(assigns.pollinterval_ms))
+      |> assign(:stale_eligible?, assigns.parameter.readonly and not status_param?)
+      |> assign(:show_card_age?, show_card_age?)
+      |> assign(:show_age?, show_card_age? and not status_param?)
+
+    ~H"""
+    <div class={["min-w-0", @class]}>
+      <.freshness_wrap
+        id={"freshness:" <> @id_str}
+        freshness={@freshness}
+        datainfo={@parameter.datainfo}
+        readonly={@stale_eligible?}
+        threshold_ms={@threshold_ms}
+        mode={:live}
+        show_age={@show_age?}
+        show_dev={@show_card_age?}
+        base_title={exact_title(@parameter_value, @parameter)}
+        now_ms={@now_ms}
+      >
+        <.value_block
+          id={"value:" <> @id_str}
+          value={@parameter_value}
+          datainfo={@parameter.datainfo}
+          qualifiers={@parameter_qualifiers}
+          size={:lg}
+        />
+      </.freshness_wrap>
+
+      <div
+        :if={@parameter_error != nil}
+        class="mt-1 rounded border border-st-error/50 px-2 py-1 font-mono text-xs text-st-error"
+      >
+        {Enum.at(@parameter_error, 0)}: {Enum.at(@parameter_error, 1)}
+      </div>
+    </div>
+    """
+  end
+
+  defp extract_current(current) do
     value =
       case current do
-        %{data_report: [value, _qualifiers]} -> value
+        %{data_report: [v, _qualifiers]} -> v
         _ -> nil
       end
 
@@ -602,7 +661,14 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
         _ -> nil
       end
 
-    freshness = ValueFreshness.extract(current)
+    {value, error, ValueFreshness.extract(current)}
+  end
+
+  # The current value of the parameter, as NodeValues keeps it: the latest
+  # reading, its qualifiers and receive time, and the error reported after it,
+  # if any. Both are shown, the same way on mount and on a live update.
+  defp assign_current(socket, current) do
+    {value, error, freshness} = extract_current(current)
 
     assign(socket,
       parameter_value: value,

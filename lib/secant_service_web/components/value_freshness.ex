@@ -46,22 +46,31 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         s -> s
       end
 
+    age_text = if live?, do: ValueFreshness.format_age(ts_ms, now_ms)
+    e_text = ValueFreshness.format_e(freshness.e, datainfo)
+
     tooltip =
-      ValueFreshness.tooltip_text(freshness, datainfo,
-        base: base_title,
-        mode: mode,
-        now_ms: now_ms
-      )
+      [
+        if(is_binary(base_title) and base_title != "", do: base_title),
+        age_text,
+        abs_text,
+        e_text
+      ]
+      |> Enum.reject(&is_nil/1)
+      |> case do
+        [] -> nil
+        parts -> Enum.join(parts, " · ")
+      end
 
     %{
       live?: live?,
       ts_ms: ts_ms,
       ts_source: freshness.source && Atom.to_string(freshness.source),
       stale_attr: stale_attr,
-      age_text: if(live?, do: ValueFreshness.format_age(ts_ms, now_ms)),
+      age_text: age_text,
       age_visible?: live? and ValueFreshness.show_age?(ts_ms, threshold_ms, now_ms),
       abs_text: abs_text,
-      e_text: ValueFreshness.format_e(freshness.e, datainfo),
+      e_text: e_text,
       tooltip: tooltip
     }
   end
@@ -169,8 +178,11 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
       </div>
     <% end %>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".ValueFreshness">
+      const allMounted = new WeakMap();
       const activeLive = new Map();
       let ticker = null;
+      let hoveredEl = null;
+      let delegatedListenersBound = false;
 
       const pad = (n, w = 2) => String(n).padStart(w, "0");
       const zoneFormat = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" });
@@ -203,63 +215,47 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         return `updated ${Math.floor(s / 86400)} d ago`;
       };
 
+      const absTextOf = (st) => {
+        if (st.absText !== undefined) return st.absText;
+        const local = Number.isFinite(st.tsMs) ? formatLocal(st.tsMs) : null;
+        st.absText = local ? (st.source === "received_at" ? `${local} (received)` : local) : null;
+        return st.absText;
+      };
+
       const readState = (el) => {
         const rawTs = el.dataset.tsMs;
         const tsMs = rawTs ? Number(rawTs) : NaN;
         const isLive = el.dataset.mode !== "historical";
-        const source = el.dataset.tsSource;
-        const local = Number.isFinite(tsMs) ? formatLocal(tsMs) : null;
-        const absText = local ? (source === "received_at" ? `${local} (received)` : local) : null;
         const thresholdMs = Number(el.dataset.thresholdMs);
+        const isSvg = el.namespaceURI === "http://www.w3.org/2000/svg";
+        const ageEl = el.querySelector("[data-freshness-age]");
+        const absEl = el.querySelector("[data-freshness-abs]");
         return {
           tsMs,
           isLive,
-          absText,
+          source: el.dataset.tsSource || null,
+          absText: undefined,
           errText: el.dataset.e || null,
           baseTitle: el.dataset.baseTitle || null,
           thresholdMs: Number.isFinite(thresholdMs) && thresholdMs > 0 ? thresholdMs : 0,
           readonly: el.dataset.readonly === "true",
-          isSvg: el.namespaceURI === "http://www.w3.org/2000/svg",
-          ageEl: el.querySelector("[data-freshness-age]"),
-          absEl: el.querySelector("[data-freshness-abs]"),
-          titleEl: el.namespaceURI === "http://www.w3.org/2000/svg"
-            ? el.querySelector("[data-freshness-title]")
-            : null,
+          isSvg,
+          ageEl,
+          absEl,
+          titleEl: isSvg ? el.querySelector("[data-freshness-title]") : null,
           lastAge: null,
-          lastHidden: null,
+          lastHidden: ageEl ? ageEl.classList.contains("hidden") : null,
           lastAbs: null,
           lastTip: null,
-          lastStale: null,
+          lastStale: el.dataset.valueStale || null,
         };
       };
 
-      const refresh = (el, st, now) => {
-        if (!Number.isFinite(st.tsMs)) return;
-
-        const elapsedMs = st.isLive ? Math.max(0, now - st.tsMs) : 0;
-        const age = st.isLive ? formatAge(elapsedMs) : null;
-        const pastThreshold = st.isLive && st.thresholdMs > 0 ? elapsedMs > st.thresholdMs : false;
-
-        if (st.ageEl && age) {
-          if (st.lastAge !== age) {
-            st.ageEl.textContent = age;
-            st.lastAge = age;
-          }
-          const hidden = !pastThreshold;
-          if (st.lastHidden !== hidden) {
-            st.ageEl.classList.toggle("hidden", hidden);
-            st.lastHidden = hidden;
-          }
-        }
-
-        if (st.absEl && st.absText && st.lastAbs !== st.absText) {
-          st.absEl.textContent = st.absText;
-          st.lastAbs = st.absText;
-        }
-
-        const parts = [st.baseTitle, age, st.absText, st.errText].filter(Boolean);
+      const refreshTip = (el, st, now, age) => {
+        const resolvedAge = age !== undefined ? age : (st.isLive ? formatAge(Math.max(0, now - st.tsMs)) : null);
+        const absText = absTextOf(st);
+        const parts = [st.baseTitle, resolvedAge, absText, st.errText].filter(Boolean);
         const tip = parts.join(" · ");
-
         if (tip && st.lastTip !== tip) {
           if (st.isSvg) {
             if (st.titleEl) st.titleEl.textContent = tip;
@@ -267,6 +263,41 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
             el.setAttribute("title", tip);
           }
           st.lastTip = tip;
+        }
+      };
+
+      const refresh = (el, st, now, isMountOrUpdate) => {
+        if (!Number.isFinite(st.tsMs)) return;
+
+        const elapsedMs = st.isLive ? Math.max(0, now - st.tsMs) : 0;
+        const pastThreshold = st.isLive && st.thresholdMs > 0 ? elapsedMs > st.thresholdMs : false;
+        let age;
+
+        if (st.ageEl) {
+          const hidden = !pastThreshold;
+          if (st.lastHidden !== hidden) {
+            st.ageEl.classList.toggle("hidden", hidden);
+            st.lastHidden = hidden;
+          }
+          if (pastThreshold) {
+            age = formatAge(elapsedMs);
+            if (st.lastAge !== age) {
+              st.ageEl.textContent = age;
+              st.lastAge = age;
+            }
+          }
+        }
+
+        if (isMountOrUpdate && st.absEl) {
+          const absText = absTextOf(st);
+          if (absText && st.lastAbs !== absText) {
+            st.absEl.textContent = absText;
+            st.lastAbs = absText;
+          }
+        }
+
+        if (st.isSvg || el === hoveredEl) {
+          refreshTip(el, st, now, age);
         }
 
         if (st.isLive && st.readonly && st.thresholdMs > 0) {
@@ -278,12 +309,32 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
         }
       };
 
+      const ensureDelegatedListeners = () => {
+        if (delegatedListenersBound) return;
+        delegatedListenersBound = true;
+        const onEnter = (e) => {
+          const target = e.target;
+          if (!target || target.nodeType !== 1) return;
+          const st = allMounted.get(target);
+          if (!st || !Number.isFinite(st.tsMs)) return;
+          hoveredEl = target;
+          refreshTip(target, st, Date.now());
+        };
+        const onLeave = (e) => {
+          if (e.target === hoveredEl) hoveredEl = null;
+        };
+        document.addEventListener("pointerenter", onEnter, true);
+        document.addEventListener("focusin", onEnter, true);
+        document.addEventListener("pointerleave", onLeave, true);
+        document.addEventListener("focusout", onLeave, true);
+      };
+
       const ensureTicker = () => {
         if (ticker !== null || activeLive.size === 0) return;
         ticker = window.setInterval(() => {
           if (document.hidden) return;
           const now = Date.now();
-          for (const [el, st] of activeLive) refresh(el, st, now);
+          for (const [el, st] of activeLive) refresh(el, st, now, false);
         }, 1000);
       };
 
@@ -295,6 +346,8 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
       };
 
       const syncRegistration = (el, st) => {
+        allMounted.set(el, st);
+        ensureDelegatedListeners();
         if (st.isLive && Number.isFinite(st.tsMs)) {
           activeLive.set(el, st);
           ensureTicker();
@@ -307,15 +360,17 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
       export default {
         mounted() {
           const st = readState(this.el);
-          refresh(this.el, st, Date.now());
+          refresh(this.el, st, Date.now(), true);
           syncRegistration(this.el, st);
         },
         updated() {
           const st = readState(this.el);
-          refresh(this.el, st, Date.now());
+          refresh(this.el, st, Date.now(), true);
           syncRegistration(this.el, st);
         },
         destroyed() {
+          if (hoveredEl === this.el) hoveredEl = null;
+          allMounted.delete(this.el);
           activeLive.delete(this.el);
           stopTickerIfEmpty();
         },

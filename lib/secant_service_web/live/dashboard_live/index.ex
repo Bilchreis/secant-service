@@ -9,13 +9,18 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   alias SecantService.NodeGroups
   alias SecantService.NodeManager
   alias SecantService.Recording
+  alias SecantService.SecNodes.Module
   alias SecantServiceWeb.Components.AcquisitionGoal
+  alias SecantServiceWeb.Components.Sparkline
 
   alias SecantService.Topics
   alias SecantServiceWeb.DashboardComponents
+  alias SecantServiceWeb.DashboardComponents.ModuleGrid
   alias SecantServiceWeb.DistributedSystems
   alias SecantServiceWeb.SECoPComponents
   alias SecantServiceWeb.SystemNav
+  alias SecantServiceWeb.ValueFormat
+  alias SecantServiceWeb.ValueFreshness
   require Logger
 
   alias SecantClient.NodeStatem
@@ -93,6 +98,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> Model.to_socket(model)
       |> sync_acquisition_subscription()
       |> assign_systems()
+      |> assign_node_layout()
+      |> assign_card_snapshots(model.values)
       |> assign(:show_connect_modal, false)
       |> assign(:hidden_groups, MapSet.new())
       |> assign(:close_request, nil)
@@ -102,7 +109,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> assign(:selected_node_id, nil)
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
-      |> assign(:status_map, %{})
       |> assign(:flash_timers, %{})
       |> assign(:scanning, nil)
       |> assign(:connect_error, nil)
@@ -144,9 +150,183 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     |> Model.to_socket(model)
     |> sync_acquisition_subscription()
     |> assign_systems()
-    |> assign(:status_map, status_map(model.values))
+    |> assign_node_layout()
+    |> assign_card_snapshots(model.values)
     |> assign_selected_module(socket.assigns.selected_module)
     |> drop_stale_plot_param()
+  end
+
+  # Precomputed per-node layout and routing sets, refreshed only when the
+  # description or matched system cards change.
+  defp assign_node_layout(socket) do
+    node = socket.assigns.current_node
+    uuid = node && node.uuid
+    matches = socket.assigns.systems.matches
+
+    case socket.assigns[:node_layout] do
+      %{uuid: ^uuid, matches: ^matches} ->
+        socket
+
+      _ ->
+        assign(socket, :node_layout, build_node_layout(node, matches))
+    end
+  end
+
+  defp build_node_layout(nil, matches) do
+    %{
+      uuid: nil,
+      matches: matches,
+      rail_groups: [],
+      rail_acquisition: MapSet.new(),
+      card_groups: [],
+      card_meta: %{},
+      acq_meta: %{},
+      headed: false,
+      has_multiple_groups: false,
+      custom_card_modules: MapSet.new(),
+      acq_goal_modules: MapSet.new(),
+      target_card_modules: MapSet.new(),
+      sparkline_series: %{}
+    }
+  end
+
+  defp build_node_layout(node, matches) do
+    modules = node.modules || []
+
+    rail_acquisition =
+      for module <- modules,
+          Acquisition.controller?(module),
+          into: Acquisition.channel_names(modules),
+          do: module.name
+
+    rail_groups =
+      for {label, mods} <- DashboardComponents.group_modules(modules) do
+        entries =
+          for module <- mods do
+            %{
+              module: module,
+              has_status: Module.has_status?(module),
+              search_label:
+                "#{label} #{module.name}" |> String.replace("_", " ") |> String.downcase()
+            }
+          end
+
+        {label, entries}
+      end
+
+    card_groups = DashboardComponents.group_cards(modules)
+
+    custom_card_modules =
+      for {name, match} <- matches,
+          SecantServiceWeb.Systems.card(match) != nil,
+          into: MapSet.new(),
+          do: name
+
+    card_meta =
+      for {_label, _controllers, mods} <- card_groups,
+          module <- mods,
+          not MapSet.member?(custom_card_modules, module.name),
+          into: %{} do
+        {module.name, ModuleGrid.module_card_meta(node, module)}
+      end
+
+    acq_meta =
+      for {_label, controllers, _mods} <- card_groups,
+          controller <- controllers,
+          into: %{} do
+        {controller.name, ModuleGrid.acquisition_card_meta(node, controller)}
+      end
+
+    target_card_modules =
+      for {name, %{target_param: param}} <- card_meta,
+          param != nil,
+          into: MapSet.new(),
+          do: name
+
+    acq_channel_names = Acquisition.channel_names(modules)
+
+    acq_goal_modules =
+      for module <- modules,
+          MapSet.member?(acq_channel_names, module.name),
+          Module.get_parameter(module, "goal") != nil,
+          into: MapSet.new(),
+          do: module.name
+
+    sparkline_series = build_sparkline_series(modules, acq_channel_names)
+
+    %{
+      uuid: node.uuid,
+      matches: matches,
+      rail_groups: rail_groups,
+      rail_acquisition: rail_acquisition,
+      card_groups: card_groups,
+      card_meta: card_meta,
+      acq_meta: acq_meta,
+      headed: length(card_groups) > 1,
+      has_multiple_groups: match?([_, _ | _], card_groups),
+      custom_card_modules: custom_card_modules,
+      acq_goal_modules: acq_goal_modules,
+      target_card_modules: target_card_modules,
+      sparkline_series: sparkline_series
+    }
+  end
+
+  defp build_sparkline_series(modules, acq_channel_names) do
+    for module <- modules,
+        value_param = Module.get_parameter(module, "value"),
+        value_param != nil and ValueFormat.numeric?(value_param.datainfo),
+        into: %{} do
+      {module.name, sparkline_series_for(module, acq_channel_names)}
+    end
+  end
+
+  defp sparkline_series_for(module, acq_channel_names) do
+    if MapSet.member?(acq_channel_names, module.name) do
+      ["value"]
+    else
+      target = DashboardComponents.plotted_target(module)
+
+      if target != nil and ValueFormat.numeric?(Map.get(target, :datainfo)),
+        do: ["value", "target"],
+        else: ["value"]
+    end
+  end
+
+  defp assign_card_snapshots(socket, nil) do
+    assign(socket,
+      status_map: %{},
+      card_statuses: %{},
+      card_values: %{},
+      card_pollintervals: %{}
+    )
+  end
+
+  defp assign_card_snapshots(socket, values) do
+    {status_map, card_statuses, card_values, card_pollintervals} =
+      Enum.reduce(values, {%{}, %{}, %{}, %{}}, fn {module, params}, {sm, cs, cv, cp} ->
+        status = Map.get(params, "status")
+        value = Map.get(params, "value")
+        poll = Map.get(params, "pollinterval")
+
+        sm = Map.put(sm, module, status_level(status))
+        cs = if status != nil, do: Map.put(cs, module, status), else: cs
+        cv = if value != nil, do: Map.put(cv, module, value), else: cv
+
+        cp =
+          case ValueFreshness.pollinterval_ms(poll) do
+            nil -> cp
+            ms -> Map.put(cp, module, ms)
+          end
+
+        {sm, cs, cv, cp}
+      end)
+
+    assign(socket,
+      status_map: status_map,
+      card_statuses: card_statuses,
+      card_values: card_values,
+      card_pollintervals: card_pollintervals
+    )
   end
 
   # The node's SECoP system bindings and their matched role modules, worked
@@ -296,7 +476,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         |> Model.to_socket(model)
         |> sync_acquisition_subscription()
         |> assign_systems()
-        |> assign(:status_map, status_map(model.values))
+        |> assign_node_layout()
+        |> assign_card_snapshots(model.values)
         |> assign(selected_module: nil, plot_param: nil)
       else
         socket
@@ -318,8 +499,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     selected =
       case Enum.find(modules, &(&1.name == name)) do
         nil ->
-          case DashboardComponents.group_modules(modules) do
-            [{_label, [first | _]} | _] -> first.name
+          case socket.assigns.node_layout.rail_groups do
+            [{_label, [%{module: first} | _]} | _] -> first.name
             _ -> nil
           end
 
@@ -334,15 +515,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> assign(:selected_module, selected)
       |> assign(:plot_param, nil)
     end
-  end
-
-  # module name => status range atom (:idle, :busy, ...)
-  defp status_map(nil), do: %{}
-
-  defp status_map(values) do
-    Map.new(values, fn {module, params} ->
-      {module, status_level(params["status"])}
-    end)
   end
 
   # A status the node cannot read is an error, whatever it was before: the
@@ -651,24 +823,43 @@ defmodule SecantServiceWeb.DashboardLive.Index do
           selected = socket.assigns.selected_module
           shown = socket.assigns.systems.shown
           node = socket.assigns.current_node
+          layout = socket.assigns.node_layout
 
-          Enum.reduce(batch, socket, fn {{module, accessible}, data_report}, socket ->
-            if Map.has_key?(values, module) do
-              update_components(
-                node_id_str,
-                module,
-                accessible,
-                data_report,
-                selected,
-                shown,
-                node
-              )
+          acc0 = %{
+            status_map: socket.assigns.status_map,
+            card_statuses: socket.assigns.card_statuses,
+            card_values: socket.assigns.card_values,
+            card_pollintervals: socket.assigns.card_pollintervals,
+            status_changed?: false,
+            values_changed?: false,
+            polls_changed?: false
+          }
 
-              put_status_color(socket, module, accessible, data_report)
-            else
-              socket
-            end
-          end)
+          acc =
+            Enum.reduce(batch, acc0, fn {{module, accessible}, data_report}, acc ->
+              if Map.has_key?(values, module) do
+                update_components(
+                  node_id_str,
+                  module,
+                  accessible,
+                  data_report,
+                  selected,
+                  shown,
+                  node,
+                  layout
+                )
+
+                accumulate_card_update(acc, module, accessible, data_report)
+              else
+                acc
+              end
+            end)
+
+          socket
+          |> maybe_assign(acc.status_changed?, :status_map, acc.status_map)
+          |> maybe_assign(acc.status_changed?, :card_statuses, acc.card_statuses)
+          |> maybe_assign(acc.values_changed?, :card_values, acc.card_values)
+          |> maybe_assign(acc.polls_changed?, :card_pollintervals, acc.card_pollintervals)
 
         _ ->
           socket
@@ -679,13 +870,22 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   @impl true
   def handle_info({:plot_data, batch}, socket) do
-    %{current_node: node, selected_module: selected, plot_param: plot_param} = socket.assigns
+    %{
+      current_node: node,
+      selected_module: selected,
+      plot_param: plot_param,
+      node_layout: layout
+    } = socket.assigns
 
-    for {module, accessible, data_report} <- batch do
-      push_plot_data(node, selected, plot_param, module, accessible, data_report)
-    end
-
+    spark_adds = collect_spark_adds(node, batch, layout.sparkline_series)
+    push_selected_plot_data(node, selected, plot_param, batch)
     push_activity_status(node, selected, plot_param, batch)
+
+    socket =
+      if spark_adds == %{},
+        do: socket,
+        else: push_event(socket, "live-trends-add", spark_adds)
+
     {:noreply, socket}
   end
 
@@ -715,6 +915,81 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     {:noreply, socket}
   end
+
+  defp maybe_assign(socket, true, key, val), do: assign(socket, key, val)
+  defp maybe_assign(socket, false, _key, _val), do: socket
+
+  defp collect_spark_adds(nil, _batch, _sparkline_series), do: %{}
+
+  defp collect_spark_adds(node, batch, sparkline_series) do
+    Enum.reduce(batch, %{}, fn {module, accessible, data_report}, acc ->
+      if accessible in Map.get(sparkline_series, module, []) do
+        merge_spark_points(acc, node, module, accessible, Sparkline.to_points(data_report))
+      else
+        acc
+      end
+    end)
+  end
+
+  defp merge_spark_points(acc, _node, _module, _accessible, []), do: acc
+
+  defp merge_spark_points(acc, node, module, accessible, points) do
+    id = DashboardComponents.sparkline_id(node, module)
+
+    Map.update(acc, id, %{accessible => points}, fn existing ->
+      Map.update(existing, accessible, points, &(&1 ++ points))
+    end)
+  end
+
+  defp push_selected_plot_data(node, selected, plot_param, batch)
+       when node != nil and selected != nil do
+    for {^selected, accessible, data_report} <- batch do
+      send_update(SecantServiceWeb.Components.HistoryDB,
+        id: plot_id(node, selected, plot_param),
+        value_update: data_report,
+        parameter: accessible
+      )
+    end
+  end
+
+  defp push_selected_plot_data(_node, _selected, _plot_param, _batch), do: :ok
+
+  defp accumulate_card_update(acc, module, "status", data_report) do
+    %{
+      acc
+      | status_map: Map.put(acc.status_map, module, status_level(data_report)),
+        card_statuses: Map.put(acc.card_statuses, module, data_report),
+        status_changed?: true
+    }
+  end
+
+  defp accumulate_card_update(acc, module, "value", data_report) do
+    %{
+      acc
+      | card_values: Map.put(acc.card_values, module, data_report),
+        values_changed?: true
+    }
+  end
+
+  defp accumulate_card_update(acc, module, "pollinterval", data_report) do
+    case ValueFreshness.pollinterval_ms(data_report) do
+      nil ->
+        %{
+          acc
+          | card_pollintervals: Map.delete(acc.card_pollintervals, module),
+            polls_changed?: true
+        }
+
+      ms ->
+        %{
+          acc
+          | card_pollintervals: Map.put(acc.card_pollintervals, module, ms),
+            polls_changed?: true
+        }
+    end
+  end
+
+  defp accumulate_card_update(acc, _module, _accessible, _data_report), do: acc
 
   @impl true
   def handle_event("toggle-conn-state", _unsigned_params, socket) do
@@ -992,7 +1267,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     |> Model.to_socket(%{Model.from_socket(socket) | current_node: nil, values: nil})
     |> sync_acquisition_subscription()
     |> assign_systems()
-    |> assign(status_map: %{}, selected_module: nil, plot_param: nil, selected_node_id: nil)
+    |> assign_node_layout()
+    |> assign_card_snapshots(nil)
+    |> assign(selected_module: nil, plot_param: nil, selected_node_id: nil)
   end
 
   # Ends this tab's attempt. The error goes next to the form when one is on
@@ -1010,10 +1287,22 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     node_id
   end
 
-  # The module cards are rendered for every module, the inspector only for
-  # the selected one: skip the inspector components of the others.
-  defp update_components(node_id_str, module, accessible, data_report, selected, shown, node) do
-    update_cards(node_id_str, module, accessible, data_report)
+  # The module rail and generic/acquisition card status and hero values are
+  # updated in one batched LiveView diff via keyed comprehensions; only custom
+  # system cards, writable targets, acquisition goals and the open inspector
+  # use stateful LiveComponents.
+  defp update_components(
+         node_id_str,
+         module,
+         accessible,
+         data_report,
+         selected,
+         shown,
+         node,
+         layout
+       ) do
+    custom? = MapSet.member?(layout.custom_card_modules, module)
+    update_cards(node_id_str, module, accessible, data_report, custom?, layout)
 
     if card_route(shown, module, accessible) do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
@@ -1027,15 +1316,17 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
 
     if accessible == "pollinterval" do
-      update_pollinterval(node_id_str, module, data_report, selected, shown, node)
+      update_pollinterval(node_id_str, module, data_report, selected, shown, node, custom?)
     end
   end
 
-  defp update_pollinterval(node_id_str, module, data_report, selected, shown, node) do
-    send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-      id: "module_dash:" <> node_id_str <> ":" <> module <> ":value",
-      pollinterval_update: data_report
-    )
+  defp update_pollinterval(node_id_str, module, data_report, selected, shown, node, custom?) do
+    if custom? do
+      send_update(SecantServiceWeb.Components.ParameterValueDisplay,
+        id: "module_dash:" <> node_id_str <> ":" <> module <> ":value",
+        pollinterval_update: data_report
+      )
+    end
 
     for {^module, param} <- shown, param not in ["value", "target", "status"] do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
@@ -1063,41 +1354,47 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   @doc """
   Whether a reading of `module`'s `param` goes to a custom system card's
   display (`module_dash:…:<param>`): when a matched card shows it (`shown`,
-  see `SecantServiceWeb.Systems.shown_parameters/1`) and `update_cards/4`
+  see `SecantServiceWeb.Systems.shown_parameters/1`) and `update_cards/6`
   doesn't already send it there, which it does for `value` and `target` only.
   """
   def card_route(_shown, _module, param) when param in ["value", "target"], do: false
   def card_route(shown, module, param), do: MapSet.member?(shown, {module, param})
 
-  defp update_cards(node_id_str, module, "status", data_report) do
-    send_update(SecantServiceWeb.Components.ModuleIndicator,
-      id: "module_indicator:" <> node_id_str <> ":" <> module,
-      value_update: data_report
-    )
-
+  defp update_cards(node_id_str, module, "status", data_report, true, _layout) do
     send_update(SecantServiceWeb.Components.ModuleIndicator,
       id: "module_indicator_mod:" <> node_id_str <> ":" <> module,
       value_update: data_report
     )
   end
 
-  defp update_cards(node_id_str, module, accessible, data_report)
-       when accessible in ["value", "target"] do
-    if accessible == "value",
-      do: update_acquisition_goal(node_id_str, module, accessible, data_report)
+  defp update_cards(node_id_str, module, "value", data_report, custom?, layout) do
+    if MapSet.member?(layout.acq_goal_modules, module),
+      do: update_acquisition_goal(node_id_str, module, "value", data_report)
 
-    send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-      id: "module_dash:" <> node_id_str <> ":" <> module <> ":" <> accessible,
-      value_update: data_report
-    )
+    if custom? do
+      send_update(SecantServiceWeb.Components.ParameterValueDisplay,
+        id: "module_dash:" <> node_id_str <> ":" <> module <> ":value",
+        value_update: data_report
+      )
+    end
   end
 
-  defp update_cards(node_id_str, module, accessible, data_report)
+  defp update_cards(node_id_str, module, "target", data_report, custom?, layout) do
+    if custom? or MapSet.member?(layout.target_card_modules, module) do
+      send_update(SecantServiceWeb.Components.ParameterValueDisplay,
+        id: "module_dash:" <> node_id_str <> ":" <> module <> ":target",
+        value_update: data_report
+      )
+    end
+  end
+
+  defp update_cards(node_id_str, module, accessible, data_report, _custom?, layout)
        when accessible in ["goal", "goal_enable"] do
-    update_acquisition_goal(node_id_str, module, accessible, data_report)
+    if MapSet.member?(layout.acq_goal_modules, module),
+      do: update_acquisition_goal(node_id_str, module, accessible, data_report)
   end
 
-  defp update_cards(_node_id_str, _module, _accessible, _data_report), do: :ok
+  defp update_cards(_node_id_str, _module, _accessible, _data_report, _custom?, _layout), do: :ok
 
   defp update_inspector(node_id_str, module, accessible, data_report) do
     if accessible == "status" do
@@ -1111,34 +1408,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       id: "parameter_value:" <> node_id_str <> ":" <> module <> ":" <> accessible,
       value_update: data_report
     )
-  end
-
-  defp put_status_color(socket, module, "status", status),
-    do:
-      assign(
-        socket,
-        :status_map,
-        Map.put(socket.assigns.status_map, module, status_level(status))
-      )
-
-  defp put_status_color(socket, _module, _accessible, _data_report), do: socket
-
-  defp push_plot_data(node, selected, plot_param, module, accessible, data_report) do
-    if node && accessible in ["value", "target"] do
-      send_update(SecantServiceWeb.Components.Sparkline,
-        id: DashboardComponents.sparkline_id(node, module),
-        append: data_report,
-        series: accessible
-      )
-    end
-
-    if node && module == selected do
-      send_update(SecantServiceWeb.Components.HistoryDB,
-        id: plot_id(node, module, plot_param),
-        value_update: data_report,
-        parameter: accessible
-      )
-    end
   end
 
   # The status of the open channel's controller, for its plot's activity

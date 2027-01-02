@@ -263,8 +263,23 @@ defmodule SecantServiceWeb.LiveTrends do
   end
 
   defp lines(params, points) do
-    Map.new(params, fn %{series: series, id: id} -> {series, points[id] || []} end)
+    Map.new(params, fn %{series: series, id: id} ->
+      {series, compress_step_runs(points[id] || [])}
+    end)
   end
+
+  # For a step-end line, interior points of a flat run (prev.v == cur.v == next.v)
+  # neither change the drawn path nor the held hover value at any timestamp.
+  defp compress_step_runs([first | rest]), do: [first | do_compress_step(rest, first)]
+  defp compress_step_runs([]), do: []
+
+  defp do_compress_step([last], _prev), do: [last]
+
+  defp do_compress_step([[_t, v] | [[_nt, v] | _] = rest], [_pt, v] = prev),
+    do: do_compress_step(rest, prev)
+
+  defp do_compress_step([cur | rest], _prev), do: [cur | do_compress_step(rest, cur)]
+  defp do_compress_step([], _prev), do: []
 
   defp load(wants) do
     params = for {_id, {_ref, params}} <- wants, param <- params, do: param
