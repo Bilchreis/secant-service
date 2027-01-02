@@ -1,13 +1,11 @@
 defmodule SecantService.SecNodes.Changes.RunSecopCheck do
   @moduledoc """
-  Checks the stored description of a sec node and stores the result in
-  `check_result`, then broadcasts it on `SecantService.Topics.secop_checks/0`
-  as `{:secop_check, uuid, check_result}`.
+  Checks the stored description of a session, stores the result in `check_result`, and
+  announces it on `SecantService.Topics.secop_checks/0`.
 
-  When the checker marks a failure as retryable (a remote `schemata`
-  repository that timed out or answered 429 or 5xx), the action fails so its
-  job is retried, unless `final?: true` (the last attempt): then that failure
-  is stored as the result. Any other result is stored right away.
+  After a transient failure (`SecantService.SecopCheck.run/2`) the action fails, so that
+  its job is repeated. With `final?: true` (the last attempt) that failure is stored as
+  the result.
   """
 
   use Ash.Resource.Change

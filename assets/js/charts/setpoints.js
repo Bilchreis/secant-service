@@ -1,12 +1,9 @@
-// Setpoints (held lines): each reading holds until the next one, the last
-// one to the end of the chart, and a zoomed window starts with the one in
-// force.
-// Methods of the EChartsChart hook (see ./echarts_chart.js).
+// Setpoints: each reading holds until the next one.
+// Methods of the EChartsChart hook.
 
 export const Setpoints = {
-  // A setpoint holds until the next one: draw its last reading on to now
-  // (live) or to the newest reading of any series (history). Only the drawn
-  // copy gets the extra point; the buffer keeps the real readings.
+  // Draws the last reading on to now (live) or to the newest reading of any series
+  // (history). Only the drawn copy gets the extra point, not the buffer.
   _heldTarget(data, allSeries) {
     if (!data || data.length === 0) return data;
     const last = data[data.length - 1];
@@ -26,8 +23,8 @@ export const Setpoints = {
   },
 
   // A zoomed history plot drops every point outside the window (filterMode
-  // "filter"), and a setpoint has only a few readings: the one in force at
-  // an edge would vanish with its line. Repeat it at both edges.
+  // "filter"), and with it a setpoint's line whose readings are all outside.
+  // Repeat the one in force at both edges.
   _pinToWindow(data) {
     if (!this._windowFetch || data.length === 0) return data;
     const win = this._visibleWindow();
@@ -48,7 +45,6 @@ export const Setpoints = {
     return out;
   },
 
-  // series patch that redraws only the setpoint lines, or null if none
   _targetSeriesPatch() {
     if (!this._chart || !this._targetIdx || this._targetIdx.size === 0) return null;
     const map = this._seriesMap || Object.keys(this._seriesData).map((src) => ({ src, elem: null }));

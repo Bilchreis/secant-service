@@ -3,8 +3,8 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { createPrefs, effective, other } from "./view_prefs.mjs";
 
-// The definitions, from the inline script that applies them before the first
-// paint: the two must agree in every window.
+// The definitions in the inline script that applies them before the first paint:
+// it must agree with view_prefs.mjs in every window.
 const layout = readFileSync(
   new URL("../../lib/secant_service_web/components/layouts/root.html.heex", import.meta.url),
   "utf8",

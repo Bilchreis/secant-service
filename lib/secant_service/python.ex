@@ -1,10 +1,7 @@
 defmodule SecantService.Python do
   @moduledoc "Runs Python code through Pythonx."
 
-  @doc """
-  `Pythonx.eval/3` with Python's stdout and stderr sent to /dev/null. The
-  handle is closed afterwards, so repeated calls do not leak io processes.
-  """
+  @doc "`Pythonx.eval/3` without Python's stdout and stderr."
   def eval_quietly(code, globals) do
     null = File.open!("/dev/null", [:write])
 

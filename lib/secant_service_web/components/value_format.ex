@@ -1,32 +1,25 @@
 defmodule SecantServiceWeb.ValueFormat do
-  @moduledoc """
-  Pure helpers that turn SECoP values and datainfo into short display
-  strings. Shared by the live dashboard and the data browser.
-  """
+  @moduledoc "Turns SECoP values and datainfo into short display strings."
 
   import SecantService.Util, only: [is_number_type: 1]
 
   alias SecantService.EnumColour
   alias SecantService.PlotDB.Thinning
 
-  # the most significant digits, and decimals from 1 upwards, of a reading on
-  # screen: 9.978, 293.15, 0.01234
+  # the most significant digits, and decimals from 1 upwards: 9.978, 293.15, 0.01234
   @digits 5
   @decimals 3
 
-  # of a number with all its digits: a 32 bit float has about seven, and what
-  # follows them is noise
+  # a 32 bit float has about seven digits, what follows them is noise
   @all_digits 7
-  # from here on in exponent notation: fixed decimals get too long to print
+  # fixed decimals get too long to print from here on
   @fixed_below 1.0e15
 
   @doc """
-  A reading as it is shown (no unit): with no more than #{@digits} significant
-  digits and #{@decimals} decimals, below 1 with #{@digits - 1} significant ones; what is
-  before the decimal point is never cut, up to 100000. Larger ones, and those
-  below 0.001, are in exponent notation. In the format of the node when its
-  datainfo has one with a fixed number of decimals (`fmtstr`, `"%.3f"`).
-  `number/1` has all digits.
+  A reading as it is shown (no unit): with at most #{@digits} significant digits and
+  #{@decimals} decimals, below 1 with #{@digits - 1} significant ones. In exponent notation from
+  100000 on and below 0.001. When the datainfo has a `fmtstr` with a fixed number of decimals
+  (`"%.3f"`), in that. `number/1` has all digits.
   """
   def reading(val, datainfo \\ nil)
 
@@ -53,9 +46,8 @@ defmodule SecantServiceWeb.ValueFormat do
   defp decimals(_datainfo), do: nil
 
   @doc """
-  A number with all its digits (no unit): six decimals, and below 1 at least
-  seven significant digits. In exponent notation, with as many, below 0.001 and
-  from 1e15 on.
+  A number with all its digits (no unit): six decimals, and below 1 at least seven significant
+  digits. In exponent notation below 0.001 and from 1e15 on.
   """
   def number(nil), do: "—"
   def number(val) when is_integer(val), do: Integer.to_string(val)
@@ -102,17 +94,14 @@ defmodule SecantServiceWeb.ValueFormat do
 
   defp trim_trailing_zeros(_text, 0), do: 0
 
-  @doc """
-  What the tooltip of a value adds to `shown`, its text on screen: all digits,
-  or nil when these are there already.
-  """
+  @doc "All digits of a value for its tooltip, or nil when `shown`, its text on screen, has them."
   def exact_title(raw, datainfo, shown) do
     text = short(raw, datainfo, :exact)
     if text != shown, do: text
   end
 
-  # the reading as it is when no digits are missing there: "1.00 K" says no
-  # less than "1.0 K", and a node can ask for more decimals than `number/1` has
+  # the reading when no digits are missing there: "1.00 K" says no less than "1.0 K", and a node
+  # can ask for more decimals than `number/1` has
   defp exact(val, datainfo) do
     reading = reading(val, datainfo)
     number = number(val)
@@ -194,7 +183,6 @@ defmodule SecantServiceWeb.ValueFormat do
 
   def numeric_array?(_), do: false
 
-  @doc "Name of an enum member for a raw integer value."
   def enum_name(raw, %{"members" => members}) when is_map(members) do
     case Enum.find(members, fn {_name, val} -> val == raw end) do
       {name, _} -> name
@@ -213,11 +201,7 @@ defmodule SecantServiceWeb.ValueFormat do
     |> Enum.intersperse({:safe, "_<wbr>"})
   end
 
-  @doc """
-  One-line rendering of any value, used in compact places: numbers as
-  `reading/2`, or with all their digits (`:exact`), as in a tooltip or for
-  what was sent.
-  """
+  @doc "Any value in one line, its numbers as `reading/2` or with all their digits (`:exact`)."
   def short(raw, datainfo, digits \\ :reading)
 
   def short(nil, _datainfo, _digits), do: "—"
@@ -256,7 +240,7 @@ defmodule SecantServiceWeb.ValueFormat do
 
   def short(raw, _, _digits), do: SecantService.Util.short_inspect(raw, 80)
 
-  @doc "Reads a struct member regardless of whether keys are atoms or strings."
+  @doc "A struct member, whether the keys are atoms or strings."
   def member(value, name) when is_map(value) do
     case Map.fetch(value, name) do
       {:ok, v} ->
@@ -269,7 +253,7 @@ defmodule SecantServiceWeb.ValueFormat do
 
   def member(_, _), do: nil
 
-  @doc "Short type label, e.g. `double`, `array<double>`, `struct{6}`."
+  @doc "E.g. `double`, `array<double>`, `struct{6}`."
   def type_label(%{"type" => "array", "members" => members}), do: "array<#{type_label(members)}>"
 
   def type_label(%{"type" => "struct", "members" => m}) when is_map(m),

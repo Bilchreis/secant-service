@@ -15,7 +15,6 @@ let csrfToken = document
   .querySelector("meta[name='csrf-token']")
   .getAttribute("content");
 
-// Width of the module inspector, remembered per browser.
 const INSPECTOR_KEY = "secant:inspector-width";
 try {
   const saved = parseInt(localStorage.getItem(INSPECTOR_KEY), 10);
@@ -23,13 +22,13 @@ try {
     document.documentElement.style.setProperty("--inspector-w", `${saved}px`);
   }
 } catch (_e) {
-  // storage unavailable (private mode): keep the CSS default
+  // storage unavailable (private mode): the CSS default stays
 }
 
 let Hooks = {};
 
-// Drag handle on the left edge of the inspector panel. The width is kept in a
-// CSS variable on <html>, outside the LiveView DOM, so patches never reset it.
+// The width is a CSS variable on <html>, outside the LiveView DOM, so patches
+// never reset it.
 Hooks.ResizablePanel = {
   mounted() {
     const panel = this.el.parentElement;
@@ -90,8 +89,8 @@ Hooks.ArraySpark = ArraySpark;
 Hooks.XYChart = XYChart;
 Object.assign(Hooks, systemPageHooks);
 
-// The buttons drawn in a system's picture take the space bar as real ones do;
-// Enter they send to the server themselves (`sv_svg_state`).
+// An SVG element with role=button has no space bar click of its own. Enter is
+// handled by the server (`sv_svg_state`).
 document.addEventListener("keydown", (e) => {
   if (e.key !== " " || e.ctrlKey || e.metaKey || e.altKey || e.defaultPrevented) return;
   if (!e.target.matches?.("svg [role=button]")) return;
@@ -108,7 +107,6 @@ window.addEventListener("phx:reveal-panel", (e) => {
   if (r.top < 0 || r.top > window.innerHeight * 0.5) el.scrollIntoView({ behavior: "smooth", block: "start" });
 });
 
-// the row that an address opens, further down a list than fits the window
 window.addEventListener("phx:reveal-row", (e) => {
   const el = document.getElementById(e.detail.id);
   if (!el) return;

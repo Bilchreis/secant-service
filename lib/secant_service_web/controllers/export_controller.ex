@@ -1,18 +1,15 @@
 defmodule SecantServiceWeb.ExportController do
   @moduledoc """
-  Downloads of recorded data for analysis outside SECAnT.
+  Downloads of recorded data.
 
-  `GET /export/parameter/:id` returns every recorded value of one parameter
-  as CSV (UTC ISO 8601 timestamp, value). Optional `from`/`to` query
-  parameters (Unix milliseconds) restrict the time range. Non-scalar values
-  are written as JSON in the value column.
+    * `GET /export/parameter/:id`: every recorded value of a parameter as CSV (UTC ISO 8601
+      timestamp, value). Non-scalar values are JSON.
+    * `GET /export/node/:uuid`: everything recorded for a node as a NeXus (HDF5) file
+      (`SecantService.NexusExport`).
+    * `GET /export/node/:uuid/ophyd`: the ophyd-async device class of the node as Python source
+      (`SecantService.OphydClass`).
 
-  `GET /export/node/:uuid` returns everything recorded for one SEC node as a
-  NeXus (HDF5) file, see `SecantService.NexusExport`. It takes the same
-  `from`/`to` parameters.
-
-  `GET /export/node/:uuid/ophyd` returns the ophyd-async device class of the
-  node as Python source, see `SecantService.OphydClass`.
+  The first two take `from` and `to` (Unix milliseconds) as query parameters.
   """
   use SecantServiceWeb, :controller
 

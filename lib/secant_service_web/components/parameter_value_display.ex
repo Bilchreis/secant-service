@@ -1,5 +1,5 @@
 defmodule SecantServiceWeb.Components.ParameterValueDisplay do
-  @moduledoc "Shows a parameter's live value and the form to change it."
+  @moduledoc "A parameter's live value and the form to change it."
 
   use Phoenix.LiveComponent
 
@@ -50,10 +50,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
       ) do
     variant = Map.get(assigns, :variant, :row)
 
-    # The parent re-renders these components whenever its own assigns change
-    # (e.g. selecting another module). Only (re)initialise forms on first
-    # mount or when the parameter itself changed, so text typed into a Set
-    # field is not wiped by unrelated re-renders.
+    # The parent re-renders this whenever its own assigns change. Forms are only initialised
+    # for a new parameter, so that text typed into a Set field is not wiped.
     if socket.assigns[:parameter] && socket.assigns.parameter.id == parameter.id do
       {:ok, socket |> assign(:class, class) |> assign(:variant, variant)}
     else
@@ -209,7 +207,7 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   end
 
   def handle_event("set_parameter", unsigned_params, socket) do
-    # What to change comes from the component's own assigns, never from client params.
+    # what to change comes from the component's own assigns, never from client params
     unsigned_params = Map.merge(unsigned_params, target_params(socket))
     form_key = form_key(unsigned_params["form_type"])
     form = Map.fetch!(socket.assigns, form_key)
@@ -262,10 +260,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     {:noreply, assign(socket, show_parameter_value_modal: true)}
   end
 
-  # ---------------------------------------------------------------------------
-  # Render
-  # ---------------------------------------------------------------------------
-
   defp set_button_class({:ok, _}), do: "border-st-idle text-st-idle"
   defp set_button_class({:error, _}), do: "border-st-error text-st-error"
 
@@ -276,9 +270,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   attr :pending, :boolean, required: true
   attr :id, :string, required: true
 
-  # Result of the last Set, kept until the user edits the field again.
-  # Announced to screen readers; acceptance is not the same as the measured
-  # value reaching the target, so it says "Accepted", not "done".
+  # Acceptance is not the same as the measured value reaching the target, so it says
+  # "Accepted", not "done".
   defp set_feedback(assigns) do
     ~H"""
     <div id={@id} role="status" aria-live="polite" class="min-h-0 font-mono text-xs">
@@ -569,9 +562,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   attr :class, :string, default: ""
 
   @doc """
-  Function component for read-only `:hero` card value displays on the live
-  dashboard. Renders the exact same freshness wrapper, value block, and error
-  banner as `ParameterValueDisplay` without per-card LiveComponent overhead.
+  The `:hero` variant as a function component: a value that the page passes in, without a
+  LiveComponent per card.
   """
   def hero_display(assigns) do
     current = assigns.value_map
@@ -622,6 +614,8 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     """
   end
 
+  # `current` is as NodeValues keeps it: the latest reading, and the error reported after it, if
+  # any. Both are shown.
   defp extract_current(current) do
     value =
       case current do
@@ -638,9 +632,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
     {value, error, ValueFreshness.extract(current)}
   end
 
-  # The current value of the parameter, as NodeValues keeps it: the latest
-  # reading, its qualifiers and receive time, and the error reported after it,
-  # if any. Both are shown, the same way on mount and on a live update.
   defp assign_current(socket, current) do
     {value, error, freshness} = extract_current(current)
 

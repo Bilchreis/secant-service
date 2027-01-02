@@ -1,5 +1,4 @@
 defmodule SecantService.ValuePathTest do
-  @moduledoc "Paths into SECoP values, read and replaced alongside their datainfo."
   use ExUnit.Case, async: true
 
   alias SecantService.ValuePath
@@ -32,7 +31,7 @@ defmodule SecantService.ValuePathTest do
     "pos" => [3, "left"]
   }
 
-  # as a live reading arrives: members that are existing atoms are atom keys
+  # live readings arrive with existing atoms as keys
   @live %{
     valves: %{v1: false, v2: true, v3: false},
     pressure: 1.2,
@@ -149,9 +148,8 @@ defmodule SecantService.ValuePathTest do
 
       assert ValuePath.partial(outer, "valves.v3", true) == {:ok, %{"valves" => %{"v3" => true}}}
 
-      # `pressure` required at the outer level
+      # `valves` has only optional members, but `pressure` is required next to it
       assert ValuePath.partial(%{outer | "optional" => []}, "valves.v3", true) == :full
-      # `valves` optional members, but the outer value does not allow leaving `pressure` out
       assert ValuePath.partial(@value, "valves.v3", true) == :full
     end
 

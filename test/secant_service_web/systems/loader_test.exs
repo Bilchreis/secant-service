@@ -1,11 +1,6 @@
 defmodule SecantServiceWeb.Systems.LoaderTest do
-  @moduledoc """
-  When the loader loads: at start, after a change has settled, on reload, and
-  not again for a directory that failed unchanged. Also what it logs, what
-  `status/0` says, and that a load outlives a killed loader.
+  @moduledoc "When the loader loads. Scanning is driven by sending `:poll`; no timers run."
 
-  Scanning is driven by sending `:poll`; no timers run.
-  """
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureIO
@@ -60,7 +55,7 @@ defmodule SecantServiceWeb.Systems.LoaderTest do
       slow = unique_module("Slow")
       write(dir, "slow.ex", gate(slow))
 
-      # init returned although the first load is held at the gate
+      # init returns although the first load is held at the gate
       start_loader(dir)
       assert_receive {:compiling, gate_pid, ^slow}, 5_000
       send(gate_pid, :go)
@@ -127,7 +122,6 @@ defmodule SecantServiceWeb.Systems.LoaderTest do
       await_load()
       assert_receive {:system_definitions, 2}
 
-      # unchanged: nothing more
       poll()
       poll()
       refute loading?()
@@ -189,7 +183,6 @@ defmodule SecantServiceWeb.Systems.LoaderTest do
       send(gate_pid, :go)
       assert_receive {:system_definitions, 1}, 5_000
 
-      # one more load, for the reload
       assert_receive {:compiling, gate_pid, ^slow}, 5_000
       send(gate_pid, :go)
       assert Task.await(caller) == {:ok, 2}

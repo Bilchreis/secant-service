@@ -3,10 +3,9 @@ defmodule SecantService.BackoffSupervisorTest do
 
   alias SecantService.BackoffSupervisor
 
-  # the reports of the crashes
   @moduletag :capture_log
 
-  # A child that tells the test when it starts, and as what
+  # a child that tells the test when it starts, and as what
   defp worker(name, opts \\ []) do
     test = self()
 

@@ -1,38 +1,20 @@
 defmodule SecantService.NodeRuntime do
   @moduledoc """
   Everything that connects to nodes and records them, under one supervisor:
-  `secant_client`, the registries of the per-node services, and the recording
-  group (`SecantService.Recording`). `SecantService.RecordingControl` starts
-  that group, from outside: only once the web server runs.
+  `secant_client`, the registries of the per-node services, and the supervisor of
+  the recording group (`SecantService.Recording`), which
+  `SecantService.RecordingControl` starts later.
 
-  The client is started without nodes and without discovery. Both come with the
-  recording group. The client and the registries are always there, as the pages
-  read them.
-
-  These processes depend on each other in this order. The services of a node
-  are registered in the registries and subscribed to the client's PubSub, and
-  both link their entries: when a registry or the PubSub dies, every process
-  registered there dies with it and cannot start again before it is back.
-  Directly under the application supervisor that burned its three restarts in
-  a few milliseconds and stopped the whole application, the web interface
-  included.
-
-  Here the strategy is `:rest_for_one`: what comes after a child that died is
-  restarted with it, in order. And when the restarts still come too fast, only
-  this supervisor is restarted by the application: connections and recording
-  start over, everything else keeps running.
-
-  A restart of this supervisor first waits for the previous run to be gone.
-  A supervisor below that was killed (not stopped) leaves its children behind
-  for a moment, still holding their names; started right away, their
-  replacements would fail with `:already_started` again and again, and those
-  failures would use up the restarts of the application instead.
+  The registries and the client's PubSub are linked to what is registered with
+  them: when one dies, all that comes after it has to start again, in this order
+  (`:rest_for_one`). A supervisor of their own keeps those restarts from using up
+  the ones of the application, which would stop the web interface as well.
   """
   use Supervisor
 
   alias SecantService.RecordingTracker
 
-  # The named processes below, in start order
+  # the named processes below, in start order
   @names [
     SecantClient.Supervisor,
     SecantService.ClientEvents.pubsub(),
@@ -50,7 +32,7 @@ defmodule SecantService.NodeRuntime do
     SecantService.NodeSupervisor
   ]
   @wait_for_previous_run 4_000
-  # for what the processes above own themselves (partitions, tables)
+  # for the partitions and tables of these processes, which have no names here
   @settle 100
 
   def start_link(opts \\ []) do
@@ -64,22 +46,23 @@ defmodule SecantService.NodeRuntime do
     RecordingTracker.new_run()
 
     children = [
-      # connections to the nodes, their value tables and the client's PubSub
+      # nodes and discovery come with the recording group
       {SecantClient.Supervisor, discover: false},
       {Registry, keys: :unique, name: Registry.NodeDBWriter},
       {Registry, keys: :unique, name: Registry.NodeValues},
       {Registry, keys: :unique, name: Registry.NodeServices},
       {Registry, keys: :unique, name: Registry.PlotCache},
-      # cycles being polled by an incremental acquisition recorder
+      # the cycles that an incremental acquisition recorder polls
       {Registry, keys: :unique, name: Registry.AcquisitionPolling},
-      # holds the recording group
       {DynamicSupervisor, name: SecantService.RecordingSupervisor}
     ]
 
     Supervisor.init(children, strategy: :rest_for_one)
   end
 
-  # Nothing to wait for the first time: the application is starting.
+  # A killed supervisor leaves its children behind for a moment, with their names.
+  # Replacements started right away fail with `:already_started` until the restarts
+  # of the application are used up.
   defp wait_for_previous_run do
     if :persistent_term.get(__MODULE__, false) do
       deadline = System.monotonic_time(:millisecond) + @wait_for_previous_run

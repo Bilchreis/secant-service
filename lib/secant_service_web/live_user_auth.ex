@@ -1,6 +1,8 @@
 defmodule SecantServiceWeb.LiveUserAuth do
   @moduledoc """
-  Helpers for authenticating users in LiveViews.
+  `on_mount` hooks for LiveViews that want a user (`:live_user_required`), none
+  (`:live_no_user`) or either (`:live_user_optional`). A nested LiveView gets its
+  user with `:current_user`.
   """
 
   import Phoenix.Component
@@ -8,9 +10,6 @@ defmodule SecantServiceWeb.LiveUserAuth do
 
   alias AshAuthentication.Phoenix.LiveSession
 
-  # This is used for nested liveviews to fetch the current user.
-  # To use, place the following at the top of that liveview:
-  # on_mount {SecantServiceWeb.LiveUserAuth, :current_user}
   def on_mount(:current_user, _params, session, socket) do
     {:cont, LiveSession.assign_new_resources(socket, session)}
   end
@@ -27,8 +26,7 @@ defmodule SecantServiceWeb.LiveUserAuth do
     if socket.assigns[:current_user] do
       {:cont, socket}
     else
-      # The AshAuthentication sign-in page isn't mounted in the router yet,
-      # so this can't be a verified ~p route.
+      # the router has no sign-in page yet, so no verified ~p route
       {:halt, Phoenix.LiveView.redirect(socket, to: "/sign-in")}
     end
   end

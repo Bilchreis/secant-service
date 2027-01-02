@@ -1,5 +1,4 @@
 defmodule SecantService.SecNodes.SecopCheckTriggerTest do
-  @moduledoc "The SECoP check runs in the background, after the node is stored."
   use SecantService.DataCase, async: false
   use Oban.Testing, repo: SecantService.Repo
 
@@ -45,7 +44,6 @@ defmodule SecantService.SecNodes.SecopCheckTriggerTest do
   test "a remote repository that does not load is retried, and stored after the last attempt" do
     node = store_node(%{schemata: ["http://127.0.0.1:1/schema/repo.yaml"]})
 
-    # the worker raises, so Oban retries the job
     assert_raise Ash.Error.Invalid, ~r/SECoP check will be retried/, fn ->
       perform_job(RunSecopCheck, args(node), attempt: 1, max_attempts: 5)
     end

@@ -1,21 +1,15 @@
 defmodule SecantService.SecNodes.RecordingSpan do
   @moduledoc """
-  A stretch of time in which a session's node was being recorded: its
-  services ran, the node was connected and active, and values flowed. The
-  time between spans (and after the last one) is a gap, which the plots draw
-  as a break instead of joining the readings on either side (see
-  `SecantService.PlotDB.Gaps`).
+  A stretch of time in which a session was being recorded: its services ran, the node was
+  connected and active, and values flowed. The time between spans, and after the last one,
+  is a gap (`SecantService.PlotDB.Gaps`).
 
-  Spans are written by `SecantService.RecordingTracker`, one per session.
-  It generates the id, and every change is an upsert of the whole row by id
-  (`:record`):
+  Only `SecantService.RecordingTracker` writes spans, each time the whole row by id. A
+  heartbeat moves `alive_until` on while the span is open. A closed span (`ended_at` set)
+  never changes again, so a late heartbeat can't reopen it. A session has at most one open
+  span.
 
-    * `alive_until` is moved on by a heartbeat while the span is open;
-    * a closed span (`ended_at` set) is never changed again: the upsert's
-      condition skips it, so a late heartbeat can't reopen it;
-    * a session has at most one open span (a partial unique index).
-
-  Times are the server's UTC wall-clock time, not the node's.
+  Times are those of the server, not of the node.
   """
   use Ash.Resource,
     domain: SecantService.SecNodes,

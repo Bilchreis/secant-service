@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.WebHelpersTest do
   @moduledoc """
-  The two processes that prepare data for the pages, as the application runs
-  them: a crash of one never ends the service, and both follow the nodes again
-  after they have lost their subscriptions.
+  The two processes that prepare data for the pages, as the application runs them: a crash of one never ends the
+  service, and both follow the nodes again after they have lost their subscriptions.
   """
   use SecantService.NodeCase, async: false
 
@@ -15,10 +14,7 @@ defmodule SecantServiceWeb.WebHelpersTest do
   @moduletag :capture_log
   @helpers [Cache, DistributedSystems]
 
-  # No pause is left from a crash in another test, or for the next one
-  # (`NodeCase` does this for `DistributedSystems`). And the test process is
-  # subscribed to nothing: with few CPU cores a PubSub has one partition only,
-  # which would take it along.
+  # reset Cache backoff; test process stays unsubscribed so killing a single-partition PubSub doesn't kill it
   setup do
     previous = Application.fetch_env(:secant_service, :systems)
     Application.put_env(:secant_service, :systems, [PowerSupply, VectorMagnet])
@@ -90,18 +86,16 @@ defmodule SecantServiceWeb.WebHelpersTest do
 
   for pubsub <- [SecantService.PubSub, :secant_client_pubsub] do
     test "both follow the nodes again after a loss in #{inspect(pubsub)}" do
-      # it is subscribed as well, and would go with a partition
+      # stop NodeManager because it is linked to the PubSub partition we are about to kill
       :ok = stop_supervised(NodeManager)
 
       before = Enum.map(@helpers, &Process.whereis/1)
-      # once their start is over
       Enum.each(before, &:sys.get_state/1)
       topics = topics(before)
       refute [] in topics
 
       before |> Enum.map(&partition(unquote(pubsub), &1)) |> Enum.uniq() |> Enum.each(&kill/1)
 
-      # each subscription once
       eventually(fn ->
         pids = Enum.map(@helpers, &Process.whereis/1)
         nil not in pids and topics(pids) == topics

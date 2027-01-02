@@ -1,9 +1,5 @@
 defmodule SecantServiceWeb.PageHTML do
-  @moduledoc """
-  This module contains pages rendered by PageController.
-
-  See the `page_html` directory for all templates available.
-  """
+  @moduledoc "The start page."
   use SecantServiceWeb, :html
 
   embed_templates "page_html/*"
@@ -13,7 +9,6 @@ defmodule SecantServiceWeb.PageHTML do
   attr :label, :string, required: true, doc: "names the link, which shows only a logo"
   slot :inner_block, required: true
 
-  @doc "A square link around a brand logo, as on the source cards."
   def brand_link(assigns) do
     ~H"""
     <a
@@ -30,7 +25,6 @@ defmodule SecantServiceWeb.PageHTML do
 
   attr :class, :string, default: nil
 
-  @doc "The GitHub mark, in the current text colour."
   def github_mark(assigns) do
     ~H"""
     <svg viewBox="0 0 24 24" class={@class} fill="currentColor" aria-hidden="true">
@@ -41,10 +35,7 @@ defmodule SecantServiceWeb.PageHTML do
 
   attr :class, :string, default: nil
 
-  @doc """
-  The hex.pm mark in the current text colour. Its six segments are told apart
-  by shade, as the original tells them apart by hue.
-  """
+  @doc "The hex.pm mark, its segments told apart by shade, as the original does by hue."
   def hex_mark(assigns) do
     ~H"""
     <svg viewBox="0 0 136 120" class={@class} fill="currentColor" aria-hidden="true">

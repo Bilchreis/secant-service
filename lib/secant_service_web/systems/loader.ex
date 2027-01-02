@@ -1,28 +1,16 @@
 defmodule SecantServiceWeb.Systems.Loader do
   @moduledoc """
   Watches the definitions directory (`SECANT_SYSTEMS_DIR`) and decides when to
-  load it. Each load runs as a `SecantServiceWeb.Systems.Load` task under
-  `SecantService.TaskSupervisor`, so a load ends in a commit or a rollback
-  even if this process dies meanwhile.
+  load it. Each load is a `SecantServiceWeb.Systems.Load` task, which ends in a
+  commit or a rollback even if this process dies.
 
-  ## When a load runs
+  It loads the directory when it starts, on `reload/0`, and when the directory
+  has changed and then stayed the same for one scan (every `:systems_poll_ms`,
+  2 s). So a copy that pauses for longer than a scan is loaded halfway: replace
+  the directory in one step where you can. A directory that failed to load is
+  not tried again until it changes.
 
-    * once when the loader starts, without delaying the start;
-    * when the directory has changed and then stayed the same for one scan.
-      The directory is scanned every `:systems_poll_ms` (2 s) for each `.ex`
-      file's path, modification time and content; a copy in progress is
-      therefore not loaded halfway unless it pauses for longer than a scan.
-      Replace the directory in one step where you can;
-    * on `reload/0`.
-
-  A directory that failed to load is not loaded or logged again until it
-  changes. No scan runs while a load is in flight.
-
-  ## Finding out what happened
-
-  Every load is logged once. `status/0` returns the directory, the
-  generation, the definitions in use and the last attempt, also through the
-  release:
+  To find out what happened, also in a release:
 
       bin/secant_service rpc 'IO.inspect(SecantServiceWeb.Systems.Loader.status())'
 
@@ -30,18 +18,10 @@ defmodule SecantServiceWeb.Systems.Loader do
 
   Code in the directory runs inside the service with all its privileges:
   whoever can write to the directory can run code on the server. Mount it
-  read-only. The directory is named by the environment only; no request,
-  form or node message reaches the loader, and `reload/0` takes no
-  arguments. Compiler messages, which quote source lines, go to the log
-  only. The checks of a load guard against mistakes, not a hostile author.
-
-  ## Supervision
-
-  `supervisor_spec/1` is a small supervisor of its own (3 restarts in 5 s)
-  that the application starts only when a directory is set, and never
-  restarts: a crash-looping loader stops watching the directory but cannot
-  restart the application and its node connections. The definitions loaded
-  so far stay in use; restart the service to watch again.
+  read-only. Only the environment names the directory; no request, form or node
+  message reaches the loader. Compiler messages, which quote source lines, go to
+  the log only. The checks of a load guard against mistakes, not a hostile
+  author.
   """
 
   use GenServer
@@ -64,9 +44,10 @@ defmodule SecantServiceWeb.Systems.Loader do
         }
 
   @doc """
-  The child spec of the loader's own supervisor (`:one_for_one`, 3 restarts
-  in 5 s), started `:temporary`. `opts` go to the loader (`:dir`,
-  `:poll_ms`).
+  The child spec of a supervisor of the loader's own, which is `:temporary`: a
+  loader that keeps crashing stops watching, but does not restart the
+  application and its node connections. The definitions loaded so far stay in
+  use. `opts` go to the loader (`:dir`, `:poll_ms`).
   """
   def supervisor_spec(opts \\ []) do
     %{
@@ -85,18 +66,15 @@ defmodule SecantServiceWeb.Systems.Loader do
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
   @doc """
-  Loads the directory whether it changed or not, and returns the result of
-  the load that covers this call: `{:ok, generation}` or
-  `{:error, diagnostics}`. A call arriving during a load is covered by one
-  more load after it. Exits when the loader is not running.
+  Loads the directory whether it changed or not. A call during a load waits for
+  one more load after it. Exits when the loader is not running.
   """
   @spec reload() :: {:ok, pos_integer()} | {:error, list()}
   def reload, do: GenServer.call(__MODULE__, :reload, :infinity)
 
   @doc """
-  The directory, generation, definitions in use and the last attempt
-  (`nil` before the first one has ended). When the loader is not running,
-  answers from the registry, with the last attempt `:unknown`.
+  The directory, generation, definitions in use and the last attempt: nil before
+  the first one has ended, `:unknown` when the loader is not running.
   """
   @spec status() :: status()
   def status do
@@ -110,8 +88,6 @@ defmodule SecantServiceWeb.Systems.Loader do
     %{dir: dir, generation: generation, definitions: definitions, last: last}
   end
 
-  ## Server
-
   @impl true
   def init(opts) do
     state = %{
@@ -121,11 +97,11 @@ defmodule SecantServiceWeb.Systems.Loader do
         Keyword.get_lazy(opts, :poll_ms, fn ->
           Application.get_env(:secant_service, :systems_poll_ms, 2_000)
         end),
-      # fingerprint of the previous scan and of the last load started
+      # fingerprints of the last scan and of the last load started
       scanned: nil,
       attempted: nil,
       task: nil,
-      # callers of reload/0 the running load answers, and those waiting for the next one
+      # callers of reload/0 that the running load answers, and that the next one will
       covering: [],
       waiting: [],
       last: nil
@@ -168,7 +144,6 @@ defmodule SecantServiceWeb.Systems.Loader do
      finish(state, {:error, [%{severity: :error, message: message, file: nil, position: nil}]})}
   end
 
-  # the reply of a load this loader no longer waits for
   def handle_info(_message, state), do: {:noreply, state}
 
   defp schedule(%{poll_ms: poll_ms}) when is_integer(poll_ms),
@@ -215,9 +190,7 @@ defmodule SecantServiceWeb.Systems.Loader do
     end
   end
 
-  # each .ex file's relative path, modification time and content hash;
-  # :missing for a directory that does not exist. The directory comes from
-  # the environment only (see "Trust" below).
+  # The directory comes from the environment only, see "Trust" above.
   # sobelow_skip ["Traversal.FileModule"]
   defp fingerprint(dir) do
     if File.dir?(dir) do

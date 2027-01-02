@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.SystemsTest do
-  @moduledoc """
-  Matching a node's modules to the configured system definitions: system
-  name, version, role and required parameters, and the order rules.
-  """
   use ExUnit.Case, async: false
 
   alias SecantServiceWeb.Systems
@@ -281,7 +277,6 @@ defmodule SecantServiceWeb.SystemsTest do
       assert reads["voltage"] == ["value"]
       # the optional role `power` is not mapped: it is not read
       refute Map.has_key?(reads, "power")
-      # each role's plot is its own role definition's
       assert %SecantService.PlotDB.LinesPlot{} = plots["current"]
       assert plots["voltage"] == nil
     end
@@ -375,7 +370,6 @@ defmodule SecantServiceWeb.SystemsTest do
       assert %{"ga" => %{modules: modules_by_role}} = Systems.views(sys_node(systems, modules))
       assert Enum.sort(Map.keys(modules_by_role)) == ["gc.concentration", "ms.spectrum"]
 
-      # no device at all: still a view
       assert %{"ga" => %{modules: none}} = Systems.views(sys_node(analysis.([]), []))
       assert none == %{}
     end
@@ -457,7 +451,6 @@ defmodule SecantServiceWeb.SystemsTest do
       # the entry names a module the node does not have
       assert lacking.(ps(), []) == [{"current", :absent}]
       assert lacking.(ps(), [full("cur", ~w(value))]) == [{"current", ["target", "status"]}]
-      # no view for the version, or no such system
       assert lacking.(ps("PowerSupply:1"), @ps_modules) == nil
       assert lacking.(%{}, @ps_modules) == nil
     end

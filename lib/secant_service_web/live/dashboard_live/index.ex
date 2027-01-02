@@ -37,9 +37,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   on_mount SecantServiceWeb.LiveTrends
   on_mount SecantServiceWeb.NodeOperations
 
-  # Only the connected LiveView subscribes. The first, static render runs in
-  # the process of the HTTP request, which a keep-alive connection keeps
-  # around: subscribed, it would collect every batch of a busy node unread.
+  # Not in the static render: it runs in the process of the HTTP request, which a keep-alive
+  # connection keeps around, and that would collect every batch unread.
   defp subscribe_to_node(socket, node_id) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
@@ -102,13 +101,13 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       |> assign(:show_connect_modal, false)
       |> assign(:hidden_groups, MapSet.new())
       |> assign(:close_request, nil)
-      # the node on screen was closed: `%{node:, timer:, message:}` until the
-      # page switches, `message` being what the user is told then
+      # `%{node:, timer:, message:}` from when the node on screen was closed until the page switches
+      # and shows the message
       |> assign(:leaving, nil)
       |> assign(:selected_node_id, nil)
       |> assign(:selected_module, nil)
       |> assign(:plot_param, nil)
-      # those that stay until they are closed, `{id, text}`, the latest last
+      # `{id, text}`, shown until they are closed, the latest last
       |> assign(:errors, [])
       |> assign(:flash_refs, %{})
       |> assign(:scanning, nil)
@@ -121,7 +120,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:ok, socket}
   end
 
-  # Subscribe before reading the generation, so a load in between is not missed.
   defp follow_system_definitions(socket) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
@@ -129,14 +127,14 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
-  # Shows `node_id` as its running services have it. Without services the node
-  # on screen stays as it is, and another one leaves the page without a node.
+  # Without running services the node on screen stays as it is, and another one leaves the page
+  # without a node.
   defp load_node(socket, node_id) do
     model = Model.from_socket(socket)
     current_id = model.current_node && model.current_node.node_id
     if current_id, do: unsubscribe_from_node(current_id)
 
-    # Subscribe before taking the snapshot so no update falls in between.
+    # before the snapshot, so no update falls in between
     subscribe_to_node(socket, node_id)
 
     model = if current_id == node_id, do: model, else: %{model | current_node: nil, values: nil}
@@ -151,7 +149,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     |> assign_card_snapshots(model.values)
   end
 
-  # Shows a new session of the node, with the module and plot that were open
+  # keeps the module and plot that are open
   defp reload_node(socket, node_id) do
     socket
     |> load_node(node_id)
@@ -159,8 +157,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     |> drop_stale_plot_param()
   end
 
-  # Precomputed per-node layout and routing sets, refreshed only when the
-  # description or matched system cards change.
+  # what the cards and the rail show, and which of them get a reading: worked out once per
+  # session rather than on every render and batch
   defp assign_node_layout(socket) do
     node = socket.assigns.current_node
     uuid = node && node.uuid
@@ -332,10 +330,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     )
   end
 
-  # The node's SECoP system bindings and their matched role modules, worked
-  # out once per description (keyed by the session uuid) rather than on every
-  # render: `%{uuid:, bindings:, matches:, shown:}`, `shown` being the card
-  # parameters that need live updates.
+  # worked out once per session rather than on every render
   defp assign_systems(socket) do
     node = socket.assigns.current_node
     uuid = node && node.uuid
@@ -346,10 +341,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
-  # Where the node's systems are defined, as the background job stored it
-  # (`SecantService.SecNodes.Changes.ResolveSchemata`), so the header and the
-  # module panel can link each system to its schema; nil until it is done
-  # (see the `:schemata` broadcast). The page fetches nothing itself.
+  # nil until the background job has stored them, which the `:schemata` broadcast tells
   defp assign_schemata(socket, nil), do: assign(socket, :schemata, nil)
 
   defp assign_schemata(socket, node),
@@ -381,10 +373,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     |> put_view_links(node)
   end
 
-  # Where the systems of the node have a view: at the node, or for one that is
-  # only a part of a distributed system, in that. `distributed` are the
-  # assembled systems the node contributes to, with nil for one without a view.
-  # `view_nodes` has the number of nodes for the paths that lead to one.
+  # `view_paths`: where the systems of the node have a view, for a part of a distributed system in
+  # that, with its number of nodes in `view_nodes`. `distributed`: the assembled systems the node
+  # contributes to, `path` being nil for one without a view.
   defp put_view_links(systems, node) do
     address = "#{node.host}:#{node.port}"
     list = DistributedSystems.list()
@@ -430,7 +421,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     )
   end
 
-  # The plotted parameter may be gone after a description change.
+  # the plotted parameter may be gone after a description change
   defp drop_stale_plot_param(%{assigns: %{plot_param: nil}} = socket), do: socket
 
   defp drop_stale_plot_param(socket) do
@@ -475,8 +466,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign_selected_module(socket, params["module"])}
   end
 
-  # A node whose services are still starting: keep the requested module, so
-  # `reload_node/2` opens it once they are up.
+  # the services are still starting: `reload_node/2` opens the requested module once they are up
   defp assign_selected_module(%{assigns: %{current_node: nil}} = socket, name),
     do: assign(socket, selected_module: name, plot_param: nil)
 
@@ -504,8 +494,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
-  # A status the node cannot read is an error, whatever it was before: the
-  # last reading stays beside the error.
+  # a status the node cannot read is an error; the last reading stays beside it
   defp status_level(%{error_report: [_ | _]}), do: :error
   defp status_level(%{stat_color: color}), do: color
   defp status_level(_status), do: nil
@@ -518,7 +507,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     disabled: "disabled"
   ]
 
-  @doc "Summary line for the node header, e.g. 12 idle · 1 busy."
+  @doc "E.g. `12 idle · 1 busy`."
   def status_counts(status_map) do
     freq = status_map |> Map.values() |> Enum.reject(&is_nil/1) |> Enum.frequencies()
 
@@ -530,21 +519,18 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def selected_module(%{modules: modules}, name), do: Enum.find(modules, &(&1.name == name))
   def selected_module(_, _), do: nil
 
-  # Includes the uuid so a description change gives the history plot a fresh
-  # component instead of one initialised for the old parameter records.
+  # with the uuid, so that a description change gives a fresh component instead of one for the old
+  # parameter records
   def plot_id(node, module_name, plot_param) do
     "plot:#{node.uuid}:#{node.host}:#{node.port}:#{module_name}:#{plot_param || "module"}"
   end
-
-  ### New Values Map Update
 
   @impl true
   def handle_info({:description_change, pubsub_topic, state}, socket) do
     Logger.debug("node description change: #{pubsub_topic}")
 
-    # Only the node list is updated here. The NodeManager restarts the node
-    # services from the new description and then broadcasts
-    # :node_services_ready, which is where the page reloads the node.
+    # Only the node list: the page reloads the node on :node_services_ready, once its services run
+    # with the new description.
     node_id = pubsubtopic_to_node_id(pubsub_topic)
     active_nodes = Map.put(socket.assigns.active_nodes, node_id, Model.node_summary(state))
 
@@ -555,7 +541,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     current_node = socket.assigns.current_node
 
     cond do
-      # another node is selected and still waiting for its own services
       current_node == nil and socket.assigns.selected_node_id not in [nil, node_id] ->
         {:noreply, socket}
 
@@ -593,7 +578,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
-  # only the links: the node's description is the same
   def handle_info(:distributed_systems, %{assigns: %{current_node: %{} = node}} = socket),
     do: {:noreply, assign(socket, :systems, put_view_links(socket.assigns.systems, node))}
 
@@ -601,17 +585,17 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_info(:distributed_systems, socket), do: {:noreply, socket}
 
   def handle_info({:node_services_stopped, _node_id}, socket) do
-    # They may be about to start again (see :node_closed for a node that is
-    # gone). The node list shows the connection state; keep the last known data.
+    # They may be about to start again (a node that is gone sends :node_closed): the last known
+    # data stays.
     {:noreply, socket}
   end
 
-  # The client no longer has the node, whoever closed it.
+  # the client no longer has the node, whoever closed it
   def handle_info({:node_closed, node_id}, socket), do: {:noreply, drop_node(socket, node_id)}
 
   def handle_info(:leave_closed, socket), do: {:noreply, leave_closed(socket)}
 
-  # What became of the nodes this page asked to close
+  # what became of the nodes this page asked to close
   def handle_info({:nodes_closed, result}, socket) do
     message = result_message(result)
     leaving = socket.assigns.leaving && %{socket.assigns.leaving | message: message}
@@ -653,14 +637,10 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign(socket, active_nodes: active_nodes)}
   end
 
-  # This tab's manual connection reports its failure through fail_connect/2
-  # (next to the form, or an error that stays when none is on screen); failures
-  # of other nodes, e.g. discovered ones, as a flash.
   def handle_info({:new_node, pubsub_topic, :connection_failed}, socket) do
     Logger.debug("connection to: #{pubsub_topic} could not be established")
 
-    # The client has given it up. It is listed if it was connected once, and its
-    # process was started again before it said what it is
+    # it is still listed if it was connected once
     node_id = pubsubtopic_to_node_id(pubsub_topic)
 
     socket =
@@ -686,8 +666,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       socket.assigns.active_nodes
       |> Map.put(pubsubtopic_to_node_id(pubsub_topic), Model.node_summary(state))
 
-    # the node this tab is connecting to closes its form and opens in the
-    # dashboard; any other is news
     socket =
       if socket.assigns.connecting == pubsub_topic do
         socket
@@ -708,10 +686,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign(socket, :plot_param, plot_param)}
   end
 
-  # CommandDisplay reports how a command ended (done, error, not sent). An
-  # error stays until it is closed: whoever sent it may be looking elsewhere,
-  # also at another node with a module of the same name, or even of the same
-  # equipment: so with the address too.
+  # Whoever sent the command may be looking at another node by now, even one with the same equipment
+  # id and modules: so the error stays until it is closed, and names the address.
   @impl true
   def handle_info({:command_failed, node_id, message}, socket) do
     address = Topics.node_address(node_id)
@@ -732,8 +708,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, put_timed_flash(socket, type, message)}
   end
 
-  # A scan only sends a broadcast; nodes that answer arrive as :new_node and
-  # are announced there. Say so when none did.
+  # nodes that answer a scan arrive as :new_node and are announced there
   def handle_info({:scan_done, known}, socket) do
     socket = assign(socket, :scanning, nil)
 
@@ -744,10 +719,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
-  # secant_client reports a manual connection either way; should it not (a
-  # crash before it can), the form must not stay disabled.
-  # Each attempt carries its own ref, so the timer of an earlier attempt to the
-  # same address cannot end a later one.
+  # secant_client reports how a manual connection went unless it crashes before, and the form must
+  # not stay disabled then. The ref keeps the timer of an earlier attempt from ending a later one.
   def handle_info({:connect_timeout, ref}, %{assigns: %{connect_ref: ref}} = socket)
       when is_reference(ref) do
     {:noreply,
@@ -766,8 +739,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       else: {:noreply, socket}
   end
 
-  # The system definitions directory was loaded again: a node with systems
-  # re-mounts in place, keeping node and module, to show the new definitions.
+  # mounts again in place
   def handle_info({:system_definitions, generation}, socket) do
     %{systems_generation: seen, systems: systems, current_node: node} = socket.assigns
 
@@ -784,9 +756,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
-  # NodeValues publishes the changed values of a node in one batch per
-  # interval (250 ms by default), the current value per parameter, so each viewer handles
-  # a few messages per second however fast the node updates.
   @impl true
   def handle_info(
         {:value_updates, {node_id, uuid}, batch},
@@ -859,7 +828,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, socket}
   end
 
-  # recording of the node stopped or resumed: the open plot breaks its lines
+  # recording stopped or resumed: the plot breaks its lines
   def handle_info(
         {:recording, {node_id, uuid}, event},
         %{assigns: %{current_node: %{node_id: node_id, uuid: uuid} = node}} = socket
@@ -1027,8 +996,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     {:noreply, assign(socket, :close_request, nil)}
   end
 
-  # One of the nodes in the dialog. The dialog stays open and drops the node
-  # once it is closed.
+  # the dialog stays open
   @impl true
   def handle_event("close_one", %{"node" => address}, socket) do
     with %{members: members} <- socket.assigns.close_request,
@@ -1048,8 +1016,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_event("node-select", %{"pstopic" => new_pubsub_topic}, socket) do
     Logger.debug("Switching to node with pubsub topic: #{new_pubsub_topic}")
 
-    # A patch, not a navigate: handle_params switches the node, and the page
-    # state that is not per node (the hidden groups) survives the switch.
+    # a patch keeps the page state that is not per node (the hidden groups)
     {:noreply, push_patch(socket, to: ~p"/dashboard?node=#{new_pubsub_topic}")}
   end
 
@@ -1135,7 +1102,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   defp connect_node_at(params, socket) do
     host = String.trim(params["host"] || "")
     port = String.trim(params["port"] || "")
-    # rendered back into the form, so an error doesn't wipe what was typed
+    # so that an error doesn't wipe what was typed
     socket = assign(socket, :connect_input, %{"host" => host, "port" => port})
 
     case parse_node_param("#{host}:#{port}") do
@@ -1188,8 +1155,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   defp members_of_group(socket, id),
     do: Enum.filter(members(socket), &(NodeGroups.dom_id(NodeGroups.key(&1)) == id))
 
-  # Closing a group removes its nodes one by one. Switching after each would
-  # load node after node only to leave it again, so the page waits for a pause.
+  # Closing a group removes its nodes one by one. Switching after each would load node after node
+  # only to leave it again, so the page waits for a pause.
   @leave_after_ms 200
 
   defp leave_later(socket, closed) do
@@ -1211,8 +1178,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   defp drop_close_request(socket, node_ids),
     do: assign(socket, :close_request, drop_from_request(socket.assigns.close_request, node_ids))
 
-  # Switches from the closed node on screen to the primary node of its group,
-  # or the default node, or clears the page.
+  # to the primary node of the group, or the default node, or none
   defp leave_closed(%{assigns: %{leaving: nil}} = socket), do: socket
 
   defp leave_closed(%{assigns: %{leaving: %{node: closed} = leaving}} = socket) do
@@ -1255,8 +1221,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     |> assign(selected_module: nil, plot_param: nil, selected_node_id: nil)
   end
 
-  # Ends this tab's attempt. The error goes next to the form when one is on
-  # screen (the modal, or inline while no node is listed), else it stays on the page.
+  # the form is in the modal, or inline while no node is listed
   defp fail_connect(socket, message) do
     socket = assign(socket, connecting: nil, connect_ref: nil)
 
@@ -1270,10 +1235,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     node_id
   end
 
-  # The module rail and generic/acquisition card status and hero values are
-  # updated in one batched LiveView diff via keyed comprehensions; only custom
-  # system cards, writable targets, acquisition goals and the open inspector
-  # use stateful LiveComponents.
+  # The page draws the rail and most cards from its own assigns. Only the LiveComponents get the
+  # reading here: custom system cards, writable targets, goals and the open inspector.
   defp update_components(
          node_id_str,
          module,
@@ -1335,10 +1298,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   @doc """
-  Whether a reading of `module`'s `param` goes to a custom system card's
-  display (`module_dash:…:<param>`): when a matched card shows it (`shown`,
-  see `SecantServiceWeb.Systems.shown_parameters/1`) and `update_cards/6`
-  doesn't already send it there, which it does for `value` and `target` only.
+  Whether a reading goes to the display of a custom system card: when a matched card shows it
+  (`shown`, `SecantServiceWeb.Systems.shown_parameters/1`) and it is not `value` or `target`, which
+  every card gets.
   """
   def card_route(_shown, _module, param) when param in ["value", "target"], do: false
   def card_route(shown, module, param), do: MapSet.member?(shown, {module, param})
@@ -1393,8 +1355,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     )
   end
 
-  # The status of the open channel's controller, for its plot's activity
-  # strip (`SecantService.PlotDB.Activity`); only the plot of its value has one.
+  # only the plot of a channel's value has an activity strip
   defp push_activity_status(node, selected, plot_param, batch)
        when selected != nil and plot_param in [nil, "value"] do
     with true <- Enum.any?(batch, &match?({_module, "status", _reports}, &1)),
@@ -1411,7 +1372,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   defp push_activity_status(_node, _selected, _plot_param, _batch), do: nil
 
-  # goal progress on the acquisition channel tiles
   defp update_acquisition_goal(node_id_str, module, param, data_report) do
     send_update(AcquisitionGoal,
       id: AcquisitionGoal.id(node_id_str, module),
@@ -1426,7 +1386,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     socket |> update(:flash_refs, &Map.put(&1, type, ref)) |> put_flash(type, message)
   end
 
-  # below those that are still there; one that is, only once
+  # an error that is there already moves to the end
   defp put_error(socket, text) do
     others = Enum.reject(socket.assigns.errors, fn {_id, other} -> other == text end)
     assign(socket, :errors, others ++ [{System.unique_integer([:positive]), text}])

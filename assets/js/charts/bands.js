@@ -1,5 +1,6 @@
-// The min/mean/max band of history number lines, and its on/off toggle.
-// Methods of the EChartsChart hook (see ./echarts_chart.js).
+// The min/mean/max band of history number lines. The server puts each bucket's mean
+// into the line and sends the rows [t, min, mean, max] of each series apart.
+// Methods of the EChartsChart hook.
 
 import {
   escHtml,
@@ -14,7 +15,6 @@ import { labelOf } from "./labels.mjs";
 import { paletteColor } from "./palette.mjs";
 
 export const Bands = {
-  // payloads by series index: {bucket_ms, from, until, rows}
   _envelopesBySeries(list) {
     const out = {};
     (list || []).forEach((e) => {
@@ -23,31 +23,24 @@ export const Bands = {
     return out;
   },
 
-  // --- Band (min/mean/max per bucket) ---------------------------------------
-  // The server puts each bucket's mean into the line and sends the band
-  // rows apart (per series: [t, min, mean, max]). Overview rows show outside
-  // the zoomed window, its rows inside.
-
-  // a drawn line that can carry a band: one the server named (a Drivable's
-  // `value`, not its `target`)
+  // a drawn line the server named: a Drivable's `value`, not its `target`
   _bandParent(m) {
     if (!m || m.band || m.elem != null) return false;
     return (this._envMeta.series || []).includes(m.src);
   },
 
-  // the band the user wants for this plot right now
+  // the user wants bands
   _envFlag() {
     return !!this._envMeta && this._windowFetch && readBandPref();
   },
 
-  // bands are drawn: the overview the chart shows holds an envelope
+  // bands are drawn
   _envActive() {
     return !!this._envMeta && this._overviewEnvelope;
   },
 
-  // Band rows of a series as {t, min, mean, max}, overview outside the
-  // zoomed window and detail inside, with a break (null) wherever one
-  // segment ends and the next begins. Cached until either changes.
+  // The rows as {t, min, mean, max}, overview outside the zoomed window and detail
+  // inside, with a break (null) between the segments.
   _bandRowsOf(src) {
     this._bandCache = this._bandCache || {};
     if (this._bandCache[src]) return this._bandCache[src];
@@ -62,7 +55,6 @@ export const Bands = {
         if (k > 0) out.push(null);
         g.forEach((r) => out.push({ t: r[0], min: r[1], mean: r[2], max: r[3] }));
       });
-    // by time, for the tooltip
     this._bandCache[`${src}:at`] = new Map(out.filter(Boolean).map((r) => [r.t, r]));
     this._bandCache[src] = out;
     return out;
@@ -72,32 +64,28 @@ export const Bands = {
     return this._bandRowsOf(src).length > 0;
   },
 
-  // helper series data: the lower edge, and the range stacked on it
+  // `which`: the lower edge, or the range stacked on it
   _bandData(src, which) {
-    // a break wherever the band's line broke at a gap (./gaps.mjs)
     const rows = breakRows(this._bandRowsOf(src), this._lineBreaks(src));
     const out = [];
     rows.forEach((r, k) => {
       if (r) {
         out.push([r.t, which === "lower" ? r.min : r.max - r.min]);
       } else if (k > 0 && rows[k - 1]) {
-        // a break, at the time of the row before it
         out.push([rows[k - 1].t, null]);
       }
     });
     return out;
   },
 
-  // The band row at time t of a line, for the tooltip.
   _bandRowAt(src, t) {
     this._bandRowsOf(src);
     return this._bandCache[`${src}:at`].get(t) || null;
   },
 
-  // Adds the band helpers to a composed option: per band line a lower
-  // series and a range series stacked on it, after all other series so the
-  // server's series indexes stay put. Same name as the line, so its legend
-  // entry hides the band too.
+  // A band is a lower series and a range series stacked on it. They come after all
+  // other series, so that the server's series indexes stay, and have the name of
+  // their line, so that its legend entry hides them too.
   _withBands(option) {
     if (!this._envActive()) return option;
     const base = option.series || [];
@@ -137,15 +125,14 @@ export const Bands = {
     this._seriesMap = [...map, ...helperMap];
     const series = base.map((s, j) => {
       const m = map[j];
-      // a line of bucket means: every mean counts, and no markers on them
+      // every bucket mean counts
       return this._bandParent(m) && this._hasBand(m.src) ? { ...s, sampling: "none", showSymbol: false } : s;
     });
     const tooltip = { ...(option.tooltip || {}), trigger: "axis", formatter: (ps) => this._envelopeTooltip(ps) };
     return { ...option, tooltip, series: [...series, ...helpers] };
   },
 
-  // Axis tooltip of a line plot with bands: each line once, as
-  // "mean (min … max)" where a bucket's band is, else its value.
+  // "mean (min … max)" where the line has a band, else its value
   _envelopeTooltip(ps) {
     if (!ps || ps.length === 0) return "";
     const esc = escHtml;
@@ -167,7 +154,6 @@ export const Bands = {
     return head + rows.join("<br>");
   },
 
-  // The band switch: for historical plots with a number line.
   _renderEnvelopeToggle() {
     const el = document.getElementById(`envelope-toggle-${this.el.id}`);
     if (!el) return;
@@ -198,8 +184,6 @@ export const Bands = {
       : "Show each interval's min–max band and mean";
   },
 
-  // The wanted band mode changed: back to the loaded overview's mode at
-  // once, or load the overview in the new mode first.
   _onEnvFlagChange() {
     if (!this._envMeta || !this._windowFetch) return;
     this._bandCache = null;

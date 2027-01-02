@@ -1,7 +1,7 @@
 defmodule SecantServiceWeb.Components.DashParameter do
   @moduledoc """
-  One parameter row in the module inspector of the live dashboard: name,
-  type, access, description, live value and (when writable) a Set form.
+  A parameter in the module inspector of the live dashboard: what it is, its live value and,
+  when writable, a Set form.
   """
   use Phoenix.LiveComponent
 

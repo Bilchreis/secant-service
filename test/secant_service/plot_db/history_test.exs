@@ -16,7 +16,7 @@ defmodule SecantService.PlotDB.HistoryTest do
 
   @start ~U[2026-03-01 00:00:00.000000Z]
 
-  # One reading per second from @start; `value_fun` maps the index to a value.
+  # one reading per second from @start; `value_fun` maps the index to a value
   defp insert_readings(parameter, count, value_fun) do
     readings =
       for i <- 0..(count - 1) do
@@ -89,7 +89,6 @@ defmodule SecantService.PlotDB.HistoryTest do
       assert {raw, buckets} =
                History.limits(%Parameter{datainfo: %{"type" => "struct", "members" => valves}})
 
-      # ... while 3000 full readings still fit
       assert raw == 3000
       assert buckets == div(200_000, 27 * 56)
     end
@@ -100,7 +99,7 @@ defmodule SecantService.PlotDB.HistoryTest do
       assert History.bucket_width(:timer.hours(1), 400) == :timer.seconds(10)
       assert History.bucket_width(:timer.hours(24), 400) == :timer.minutes(5)
       assert History.bucket_width(:timer.hours(24 * 10), 400) == :timer.hours(1)
-      # beyond the list: whole days
+      # beyond the list of widths: whole days
       assert History.bucket_width(:timer.hours(24 * 2000), 400) == :timer.hours(24 * 5)
       assert History.bucket_width(0, 400) == 1
     end
@@ -141,7 +140,6 @@ defmodule SecantService.PlotDB.HistoryTest do
 
       assert window.aggregated
       assert window.bucket_ms == :timer.minutes(1)
-      # at most 4 readings per bucket
       assert length(window.values) <= 4 * 60
       assert length(window.values) < 3600
 
@@ -310,8 +308,7 @@ defmodule SecantService.PlotDB.HistoryTest do
       # each bucket's last reading stays, so the band ends in the right state
       for bucket <- 0..59, do: assert({ms(bucket * 60 + 59), 1} in points(window))
 
-      # per state its first and last run start, plus the last reading;
-      # never one per change
+      # per state its first and last run start, plus the last reading; never one per change
       assert length(window.values) <= 60 * (1 + 2 * 3)
     end
 
@@ -361,7 +358,7 @@ defmodule SecantService.PlotDB.HistoryTest do
         400 -> %{base | "inner" => %{"p" => 70}}
         # junk a node might send: must not break the query
         500 -> %{base | "flow" => "n/a", "temps" => "broken"}
-        # a number beyond float8's range
+        # exceeds float8 range
         600 -> %{base | "flow" => Integer.pow(10, 400), "temps" => [Integer.pow(10, 400), 1.0]}
         _ -> base
       end
@@ -438,7 +435,6 @@ defmodule SecantService.PlotDB.HistoryTest do
     end
   end
 
-  # the session of `parameter` started at `at`
   defp start_session_at(parameter, at) do
     %{module: %{sec_node: node}} = SecNodes.get_parameter!(parameter.id)
     {:ok, uuid} = Ecto.UUID.dump(node.uuid)
@@ -465,8 +461,6 @@ defmodule SecantService.PlotDB.HistoryTest do
       assert List.last(timestamps) == ms(3999)
     end
 
-    # Unchanged parameters carry the node's time of their last change, often
-    # long before the recording began; they must not stretch the time axis.
     test "arrays, enums and structs are loaded thinned out, and their plots fetch detail" do
       enum = %{"type" => "enum", "members" => %{"off" => 0, "on" => 1}}
 
@@ -495,8 +489,6 @@ defmodule SecantService.PlotDB.HistoryTest do
       end
     end
 
-    # The plot takes its resolution from the readings it loaded, instead of
-    # asking the database again for each parameter.
     test "a drivable plot reports its resolution without a second pass" do
       module = generate(sec_module(interface_classes: ["Drivable"]))
       value = generate(parameter(module_id: module.id, name: "value"))
@@ -529,11 +521,7 @@ defmodule SecantService.PlotDB.HistoryTest do
 
       assert %{aggregated: true} = plot.option._windowFetch
 
-      # per parameter: its session start, its second reading, the window
-      # (parameter, bounds, count, readings) and the held reading before it
-      # (in the last day, then in any earlier one);
-      # loading the resolution again doubled this. Per plot: its gaps, and
-      # (a session without spans) the value's poll interval.
+      # for 2 parameters the bounds, window and held reading, the gaps and the poll interval
       assert count_messages({ref, :query}) <= 18
     end
 
@@ -581,7 +569,7 @@ defmodule SecantService.PlotDB.HistoryTest do
 
     test "a parameter only set before the session plots from the start" do
       parameter = generate(parameter(datainfo: %{"type" => "double"}))
-      # stored twice (at-least-once delivery): still one stale reading
+      # duplicate row (at-least-once delivery) must still yield one pinned reading
       insert_readings(parameter, 1, fn _ -> 2.5 end)
       insert_readings(parameter, 1, fn _ -> 2.5 end)
       start_session_at(parameter, DateTime.add(@start, 3600, :second))
@@ -592,7 +580,6 @@ defmodule SecantService.PlotDB.HistoryTest do
     test "a node clock behind the server's hides no readings" do
       parameter = generate(parameter(datainfo: %{"type" => "double"}))
       insert_readings(parameter, 20, &(&1 * 1.0))
-      # every reading is stamped before the session start
       start_session_at(parameter, DateTime.add(@start, 60, :second))
 
       assert Builders.plot_start_ms(parameter) == ms(1)
@@ -669,7 +656,6 @@ defmodule SecantService.PlotDB.HistoryTest do
       assert Envelope.edges(before_2000, before_2000 + @day, @day) ==
                {@origin - 2 * @day, @origin - 2 * @day}
 
-      # and before 1970
       assert Envelope.floor_to(-1, @min) == -@min
     end
 
@@ -677,13 +663,10 @@ defmodule SecantService.PlotDB.HistoryTest do
       a = @origin + 10 * @hour
       b = a + 5 * @hour
 
-      # never refreshed
+      # the third argument is the watermark; nil: never refreshed
       assert Envelope.until(a, b, nil, @hour) == a
-      # watermark before the window
       assert Envelope.until(a, b, a - 3 * @hour, @hour) == a
-      # inside: floored to a bucket boundary
       assert Envelope.until(a, b, a + 2 * @hour + 17, @hour) == a + 2 * @hour
-      # after the window
       assert Envelope.until(a, b, b + @day, @hour) == b
     end
 
@@ -692,10 +675,9 @@ defmodule SecantService.PlotDB.HistoryTest do
       w = 15 * @min
 
       assert Envelope.point_time(bucket, w, bucket, bucket + w - 1) == bucket + div(w, 2)
-      # the only reading lies after the centre
+      # without readings at the centre, the point moves to the nearest one
       only = bucket + 10 * @min
       assert Envelope.point_time(bucket, w, only, only) == only
-      # all readings before the centre
       assert Envelope.point_time(bucket, w, bucket, bucket + @min) == bucket + @min
     end
   end

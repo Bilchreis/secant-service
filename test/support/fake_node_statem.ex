@@ -1,20 +1,12 @@
 defmodule SecantService.FakeNodeStatem do
   @moduledoc """
-  Stands in for a `SecantClient.NodeStatem` in tests.
+  Stands in for a `SecantClient.NodeStatem`, registered like it under the node id, so that tests control what
+  the client "knows" about a node without a TCP connection.
 
-  It registers under the node_id in `SecantClient.Registry.NodeStatem`, exactly like
-  the real state machine, answers `:get_state`, and stores its state for
-  `SecantClient.NodeStatem.fetch_state/1`. That is all the service side uses, so
-  tests control what the client "knows" about a node without any TCP connection.
-
-  It also answers the requests `SecantClient.NodeStatem.read/3`, `change/4`
-  and `execute_command/4` send. Each request is recorded (`requests/1`) and,
-  with the option `notify: pid`, sent to that pid as `{:fake_request,
-  node_id, request}`. Replies default to a successful one (a `change` echoes
-  the decoded value) and can be set per kind (`set_reply/3`, a term or a
-  1-arity function of the request), or held until `release/2`.
-
-  `SecantClient.NodeServices.stop/1` stops it like a real node.
+  Answers `:get_state`, `:read`, `:change`, and `:do`; records requests (`requests/1`)
+  and with `notify: pid` sends each to that pid as `{:fake_request, node_id, request}`.
+  Replies default to success (a `change` echoes the decoded value); they can be overridden
+  (`set_reply/3`) or held (`hold/2`, `release/2,3`).
   """
   use GenServer
 
@@ -30,10 +22,7 @@ defmodule SecantService.FakeNodeStatem do
 
   def put_state(node_id, state), do: GenServer.call(via(node_id), {:put_state, state})
 
-  @doc """
-  The node was connected again, and does not answer yet: the state machine waits
-  for it, and answers nobody until `release(node_id, :get_state)`.
-  """
+  @doc "Puts the node in `:connected` and holds `:get_state` until `release(node_id, :get_state)`."
   def handshake(node_id) do
     {:ok, state} = GenServer.call(via(node_id), :get_state)
     put_state(node_id, %{state | state: :connected})
@@ -117,7 +106,7 @@ defmodule SecantService.FakeNodeStatem do
     reply_or_hold(%{s | requests: [request | s.requests]}, kind, request, from)
   end
 
-  # as `SecantClient.NodeStatem` does with each change
+  # keeps SecantClient.NodeStatem.fetch_state/1 in sync
   defp publish(node_id, state) do
     {:ok, _table} = SecantClient.NodeTable.start(node_id)
     published = {self(), Map.put_new(state, :node_id, node_id)}

@@ -21,7 +21,7 @@ defmodule SecantServiceWeb.ExportControllerTest do
     "mode" => %{"type" => "string"}
   }
 
-  # One reading per second from @start, in SECoP wire format.
+  # one reading per second from @start, in SECoP wire format
   @readings %{
     "value" => [4.2, 4.3, 4.5],
     "status" => [[100, "at target"], [300, "ramping"], [100, "at target"]],
@@ -78,9 +78,8 @@ defmodule SecantServiceWeb.ExportControllerTest do
     node
   end
 
-  # Reads module T back out of the file with h5py: "logs" holds the values of
-  # each `<parameter>_log` NXlog, "fields" the parameters written as a plain
-  # field.
+  # Reads module T back with h5py: "logs" holds the values of each `<parameter>_log`
+  # NXlog, "fields" the parameters written as a plain field.
   defp read_nexus(file) do
     {result, _globals} =
       Pythonx.eval(
@@ -154,8 +153,7 @@ defmodule SecantServiceWeb.ExportControllerTest do
                "sample_field" => nil,
                "time" => [0.0, 1.0, 2.0],
                "unit" => "K",
-               # changing strings (status text, mode) are not written: an
-               # NXlog holds numbers
+               # NXlog holds numbers only, so string params are omitted
                "logs" => %{
                  "value" => [4.2, 4.3, 4.5],
                  "status" => [100, 300, 100],
@@ -175,8 +173,7 @@ defmodule SecantServiceWeb.ExportControllerTest do
 
       assert conn.status == 200
 
-      # a single reading per parameter never changes, so each one is a plain
-      # field instead of an NXlog
+      # a single reading never changes, so each parameter is a plain field instead of an NXlog
       assert %{
                "logs" => logs,
                "fields" => fields,
@@ -238,7 +235,6 @@ defmodule SecantServiceWeb.ExportControllerTest do
                "class Stored: pass"
     end
 
-    # logs the error of the generator
     @tag :capture_log
     test "says so when there is nothing to generate it from, or it fails", %{conn: conn} do
       assert get(conn, "/export/node/#{Ecto.UUID.generate()}/ophyd").status == 404

@@ -1,25 +1,15 @@
 defmodule SecantServiceWeb.Components.XYPlot.Points do
   @moduledoc """
-  The points of an x–y plot (`SecantServiceWeb.Components.XYPlot`) and
-  their series, without the component: what a load gives the chart, and
-  how a batch of live reports extends it.
+  The points of an x–y plot and their series: what a load gives the chart, and how a batch of live
+  reports extends it.
 
-  A point is `{t_us, x, y, series_key}`. A series is keyed by the raw value
-  of the `series` quantity (nil without one) and takes the next ordinal when
-  it first appears, by which the chart picks its colour.
+  A point is `{t_us, x, y, series_key}`. A series is keyed by the raw value of the `series` quantity
+  (nil without one) and takes the next ordinal when it first appears, by which the chart picks its
+  colour.
 
-  ## Live reports
-
-  `apply_batch/3` takes the reports of one plot-data batch, `[[value,
-  %{t: s}]]` per quantity (or `%{t_us: µs}`, for readings not yet stored), and works through them in a fixed order:
-  segment reports (a change of value resets the plot), series reports
-  (they advance the series in force), then `x` and `y`, paired as the load
-  pairs them: by the stored timestamp, keeping an
-  unmatched reading until its partner arrives in a later batch, or as-of
-  against the latest `x` at or before the `y` (of the latest 2 000). Reports at or before what the load covered
-  (`until`) are skipped, and so are those of a quantity at or before its
-  newest report applied: the readings a load took from the node's writer
-  come again in the next batches, and a reading is never drawn twice.
+  A reading is never drawn twice, although those that a load took from the node's writer come again
+  in the next batches: reports of a quantity at or before the newest one applied, or before the end
+  of the load (`until`), are skipped.
   """
 
   import SecantService.Util, only: [is_node_time: 1, node_time_us: 1]
@@ -29,38 +19,39 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
   # series values kept for points that come late
   @max_series_changes 100
-  # unmatched readings kept for a partner in a later batch, and x readings
-  # kept for as-of pairing, at most
+  # readings kept to be paired with later ones
   @max_pending 2_000
 
   defstruct until: 0,
-            # per role, the time of the newest report applied
+            # the time of the newest report applied, per role
             seen: %{},
             from: 0,
             segment: nil,
             series_value: nil,
-            # the latest values of `series` with their times, oldest first
+            # `[{t_us, value}]`, oldest first
             series_history: [],
             ordinals: %{},
             count: 0,
             pending_x: %{},
             pending_y: %{},
-            # the latest x readings, oldest first, for as-of pairing
+            # for as-of pairing, oldest first
             recent_x: [],
             sent: 0
 
   @doc """
-  The state after a load: `rows` are `{t_us, x, y, series_key}` in time
-  order. Returns `{state, series}`, `series` as the chart takes it.
+  The state after a load of `rows`, points in time order. Returns `{state, series}`, `series` as the
+  chart takes it. `previous` is the state this load replaces in the same plot: its series keep their
+  keys and colours.
 
-  `info`: `until` (the newest loaded point), `from`, `segment` (`{start,
-  value}`), `series_history` (the latest values of `series` and when they
-  took them, `[{t_us, value}]` oldest first), `recent_x` (the stored x
-  readings as-of pairing starts from, oldest first), `unmatched` (`%{x:,
-  y:}`, the stored readings after `until`, which exact pairing keeps for a
-  partner), and of a recorded plot `origin` (Unix ms): each point then carries
-  its time as well, in ms since that. `previous`: the state of the points this load replaces in the
-  same plot, whose series keep their keys.
+  `info`, times being µs and lists of `{t_us, value}` oldest first:
+
+    * `until`, `from`: the newest loaded point, and the start of the load;
+    * `segment`: `{start, value}`;
+    * `series_value`, `series_history`: the series in force, and the latest ones with their times;
+    * `recent_x`: the stored x readings that as-of pairing starts from;
+    * `unmatched`: `%{x:, y:}`, the stored readings after `until`, which exact pairing keeps for a
+      partner;
+    * `origin` (Unix ms), of a historical plot: each point then carries its time, in ms since that.
   """
   def loaded(config, rows, %{until: until} = info, previous \\ nil) do
     from = info[:from] || 0
@@ -75,8 +66,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
           segment: segment,
           series_value: info[:series_value],
           series_history: history(info, from),
-          # a segment or series report not yet stored may be older than the
-          # newest loaded point: those count from the value the load found
+          # not from `until`: a segment or series report not yet stored may be older than that
           seen:
             Map.merge(
               %{segment: since(segment, from), series: series_since(info, from)},
@@ -96,9 +86,13 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   end
 
   @doc """
-  Extends the plot with one batch of live reports, `%{x: reports, y: …,
-  series: …, segment: …}`. Returns `{state, events}`, events in order:
-  `:reset` (the segment changed; the chart empties) and `{:add, series}`.
+  Extends the plot with one batch of live reports, `%{x: reports, y: …, series: …, segment: …}`, a
+  report being `[value, %{t: seconds}]` or, if not yet stored, `[value, %{t_us: µs}]`. Returns
+  `{state, events}`, events in order: `:reset` (the segment changed; the chart empties) and `{:add,
+  series}`.
+
+  `x` and `y` are paired as `SecantService.PlotDB.XY` pairs them, an unmatched reading also with one
+  of a later batch.
   """
   def apply_batch(%__MODULE__{} = state, reports, config) do
     {state, events} = segments(state, Map.get(reports, :segment, []), config)
@@ -126,14 +120,14 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
     end
   end
 
-  @doc "The number of series values kept with their times."
+  @doc "How many series values are kept with their times."
   def max_series_changes, do: @max_series_changes
 
-  @doc "The number of x readings as-of pairing keeps."
+  @doc "How many readings are kept to be paired with later ones."
   def max_recent_x, do: @max_pending
 
-  # the stored readings waiting for a partner come again from the writer
-  # when stored meanwhile: marked as applied
+  # the newest stored reading waiting for a partner counts as applied: it may come again from the
+  # writer
   defp marks(unmatched) do
     for {role, [_ | _] = readings} <- unmatched,
         into: %{},
@@ -143,10 +137,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp since({start, _value}, _from), do: start
   defp since(nil, from), do: from
 
-  # the series of the same segment keep their ordinals (of those still
-  # shown), and new ones count on
-  # (also of a series whose points are not stored yet: the one in force,
-  # and those that started after the newest loaded point)
+  # in the same segment the series still shown keep their ordinals, also those whose points are not
+  # stored yet
   defp carry(state, %__MODULE__{} = old, rows) do
     if segment_value(old.segment) == segment_value(state.segment) do
       newer = for {t, v} <- old.series_history, t > state.until, do: v
@@ -163,8 +155,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp segment_value(nil), do: nil
 
   @doc """
-  The name of a series: the series module's name and the value, an enum
-  value by its member; the `y` name without a series quantity.
+  The name of a series: that of the series quantity and the value, an enum value by its member;
+  the `y` name without a series quantity.
   """
   def series_name(%{series: nil, y_name: y_name}, _key), do: y_name
 
@@ -179,10 +171,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp format(key, _datainfo) when is_float(key), do: ValueFormat.number(key)
   defp format(key, _datainfo), do: to_string(key)
 
-  # -- segments ---------------------------------------------------------------
-
-  # a change of the segment value resets the plot: what is older goes; an
-  # empty value ("") is no change (as in `XY.segment_start/2`)
+  # an empty value ("") is no change, as in `XY.segment_start/2`
   defp segments(state, reports, config) do
     {state, values} = fresh(state, :segment, values(reports, config.segment))
 
@@ -212,8 +201,6 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp segment_start(%{segment: {start, _}}), do: start
   defp segment_start(_state), do: 0
 
-  # -- series -------------------------------------------------------------------
-
   defp series_changes(state, reports, config),
     do: fresh(state, :series, values(reports, config.series))
 
@@ -222,7 +209,6 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp history(%{series_value: value} = info, from), do: [{info[:series_since] || from, value}]
   defp history(_info, _from), do: []
 
-  # when the value in force took it
   defp series_since(info, from) do
     case history(info, from) do
       [] -> from
@@ -230,8 +216,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
     end
   end
 
-  # the reports that change the value, the latest @max_series_changes kept
-  # (a node may report its unchanged value at every poll)
+  # only the changes, as a node may report its unchanged value at every poll
   defp add_changes(history, reports) do
     reports
     |> Enum.reduce(Enum.reverse(history), fn
@@ -242,8 +227,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
     |> Enum.reverse()
   end
 
-  # the series in force at `t`: the latest value at or before it, also for a
-  # point that comes after a newer change (its y from a slower module)
+  # a point can come after a newer change, when its y is from a slower module
   defp series_at([], _t), do: nil
 
   defp series_at([{_, first} | _] = history, t) do
@@ -256,16 +240,13 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp last_series(state, []), do: state.series_value
   defp last_series(_state, history), do: history |> List.last() |> elem(1)
 
-  # -- pairing ----------------------------------------------------------------
-
   defp pair(state, x_reports, y_reports, %{pair: :exact} = config) do
     {state, xs} = fresh(state, :x, values(x_reports, config.x))
     {state, ys} = fresh(state, :y, values(y_reports, config.y))
     exact(state, xs, ys)
   end
 
-  # every x is a candidate, also one at or before the newest loaded point:
-  # it only pairs, and a y not yet stored may need it
+  # also an x at or before the newest loaded point, which a y not yet stored may need
   defp pair(state, x_reports, y_reports, %{pair: {:asof, ms}} = config) do
     {state, ys} = fresh(state, :y, values(y_reports, config.y))
     asof(state, values(x_reports, config.x), ys, ms * 1000)
@@ -304,12 +285,9 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
       else: pending
   end
 
-  # each y with the latest x at or before it, within the tolerance: one walk
-  # through the x readings kept (from the load and earlier batches) and
-  # this batch's, so a y that comes late still finds the x read before it
+  # each y with the latest x at or before it, within the tolerance
   defp asof(state, xs, ys, tolerance) do
-    # in time order, once each: the stored ones the load gave and the
-    # writer's readings overlap
+    # in time order, once each: the stored ones and the writer's overlap
     candidates =
       if xs == [],
         do: state.recent_x,
@@ -331,9 +309,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp latest_x([{tx, _} = x | rest], _current, t) when tx <= t, do: latest_x(rest, x, t)
   defp latest_x(rest, current, _t), do: {rest, current}
 
-  # the values of a role newer than the load and than the role's newest
-  # report applied, and the state with that mark moved on; one mark per
-  # role, as a partner of an exact pair may come a batch later
+  # The values newer than the newest one applied, per role, as the partner of an exact pair may come
+  # a batch later.
   defp fresh(state, role, values) do
     mark = Map.get(state.seen, role, state.until)
 
@@ -346,7 +323,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   defp drawable?(x, y, config),
     do: not (config.x_log and x <= 0) and not (config.y_log and y <= 0)
 
-  # [{t_us, value}] of the reports with a value of the quantity's kind
+  # `[{t_us, value}]` of the reports with a value of the quantity's kind
   defp values(_reports, nil), do: []
 
   defp values(reports, quantity) do
@@ -366,10 +343,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
     end
   end
 
-  # -- series bookkeeping -----------------------------------------------------
-
-  # points grouped by series in order of first appearance; new series get
-  # the next ordinals
+  # points by series in order of first appearance
   defp group(state, points, origin \\ nil) do
     {state, by_key, order} =
       Enum.reduce(points, {state, %{}, []}, fn {t, x, y, key}, {state, by_key, order} ->

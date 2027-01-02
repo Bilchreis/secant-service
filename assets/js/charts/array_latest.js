@@ -1,48 +1,41 @@
 import { formatTime } from "../time.mjs";
 
 export const ArrayLatest = {
-  // Server events of a long-array plot (see the time slider below).
   _listenArrayLatest() {
-    // reading picked with the time slider
     this.handleEvent(`array-reading-${this.el.id}`, (snapshot) => {
-      // only the reading asked for last (the slider may have moved on)
+      // the slider may have moved on
       if (snapshot.requested === this._wantT) {
         this._wantT = null;
-        // an empty reply: no reading at or before that time
         this._beforeFirst = snapshot.t == null;
         this._applySnapshot(snapshot);
         this._renderScrub();
       }
-      // a system view's cursor may want a newer one by now (./cursor.mjs)
       if (this._readingArrived) this._readingArrived(snapshot.requested);
     });
   },
 
-  // A long array's new reading: onto the time slider, and shown when the
-  // slider follows the latest one.
   _onLatestReading(snapshot) {
     if (this._arrayTimes && snapshot.t != null && snapshot.t > (this._arrayTimes[this._arrayTimes.length - 1] ?? -Infinity)) {
       this._arrayTimes.push(snapshot.t);
     }
-    // recent readings may not be in the database yet (writes are batched):
-    // keep the last few here so the slider can show them
+    // recent readings may not be in the database yet (writes are batched), so the
+    // slider shows them from here
     if (snapshot.t != null) {
       this._liveReadings = this._liveReadings || new Map();
       this._liveReadings.set(snapshot.t, snapshot);
       if (this._liveReadings.size > 30) this._liveReadings.delete(this._liveReadings.keys().next().value);
     }
     if (this._scrubIndex == null) {
-      // a DB reply still on its way is older than this reading
+      // a reply still on its way is older than this reading
       this._wantT = null;
       this._applySnapshot(snapshot);
     }
     this._renderScrub();
   },
 
-  // Long arrays: the newest reading replaces the line.
   _applySnapshot({ data, ...info }) {
     this._arrayLatest = { ...(this._arrayLatest || {}), ...info };
-    // the buffer too: a rebuild (theme change) draws from it
+    // a rebuild draws from the buffer
     this._seriesData[0] = data;
     if (this._lastOption) {
       this._lastOption = {
@@ -59,8 +52,7 @@ export const ArrayLatest = {
     });
   },
 
-  // Time slider for long-array plots: step through the stored readings.
-  // At the right end it follows new readings; anywhere else it holds.
+  // At the right end the slider follows new readings; anywhere else it holds.
   _renderScrub() {
     const box = document.getElementById(`array-scrub-${this.el.id}`);
     const times = this._arrayTimes;
@@ -128,12 +120,11 @@ export const ArrayLatest = {
   _scrubTo(i, debounce = false) {
     const times = this._arrayTimes;
     if (!times || times.length === 0) return;
-    // the slider, not a system view's cursor, decides now
+    // the slider decides now, not a system view's cursor
     if (this._releaseCursorReading) this._releaseCursorReading();
     this._beforeFirst = false;
     const last = times.length - 1;
     const idx = Math.max(0, Math.min(last, i));
-    // the right end means "follow new readings"
     this._scrubIndex = idx === last ? null : idx;
     this._renderScrub();
     clearTimeout(this._scrubTimer);
@@ -144,8 +135,8 @@ export const ArrayLatest = {
       this._applySnapshot(cached);
       return;
     }
-    // claim the reading now, so a reply for an earlier position is dropped
-    // even while the debounce is still running
+    // claimed now, so that a reply for an earlier position is dropped even while
+    // the debounce is still running
     this._wantT = t;
     const load = () => this.pushEventTo(this.el, "fetch-array-reading", { t });
     if (debounce) this._scrubTimer = setTimeout(load, 120);

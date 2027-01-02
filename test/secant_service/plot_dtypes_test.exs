@@ -1,8 +1,4 @@
 defmodule SecantService.PlotDB.DTypesTest do
-  @moduledoc """
-  Which SECoP datatypes get a plot, and how readings become chart points for
-  each of them. Pure functions: no database, no node.
-  """
   use ExUnit.Case, async: true
 
   alias SecantService.PlotDB.DTypePlot

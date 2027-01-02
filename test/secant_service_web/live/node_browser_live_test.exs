@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.NodeBrowserLiveTest do
   use SecantServiceWeb.ConnCase, async: false
 
-  # A plot loads in an async task that queries the database; the default
-  # 100 ms isn't enough on a busy machine.
+  # async DB plot loads exceed the 100 ms default on busy machines
   @async_timeout 2_000
 
   test "the node header links to the NeXus export of the node" do
@@ -89,7 +88,6 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
     assert has_element?(view, "#module-implementation .badge", "dirty")
     assert has_element?(view, ~s(#implementation-url[href="#{class}"]), "frappy.io.StringIO")
     assert has_element?(view, ~s(a[href="https://example.org/manual"][target="_blank"]))
-    # files on GitHub and GitLab are marked with the logo of the forge
     assert has_element?(view, ~s(#cfg-url-0 svg[aria-label="GitLab"]))
     assert has_element?(view, ~s(#implementation-url svg[aria-label="GitHub"]))
     refute has_element?(view, ~s(a[href="https://example.org/manual"] svg[aria-label]))
@@ -438,7 +436,7 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
       value = generate(parameter(name: "value", datainfo: @spectrum, module_id: ms.id))
       mass = generate(parameter(name: "_mass", datainfo: @spectrum, module_id: ms.id))
 
-      # within the current hour: only raw readings are read in the test database
+      # within the current hour so aggregates' future watermark doesn't hide raw readings
       now = DateTime.utc_now() |> DateTime.truncate(:millisecond)
       t = &DateTime.add(now, &1, :second)
 
@@ -645,7 +643,7 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
       node = recorded_session()
       query = interval_query("2026-03-02T09:00:00Z", "2026-03-02T10:00:00Z")
       {:ok, view, _html} = live(build_conn(), page(node, [module: "galvanostat"] ++ query))
-      # a plot's query is not cut off by the next click
+      # wait for async load so the next click doesn't cancel a query on the shared sandbox
       render_async(view, 2_000)
       host = attr(view, "#history-panel", "data-session-interval")
 
@@ -798,7 +796,6 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
       assert attr(view, "#open-system-view", "href") == expected
       assert attr(view, "#system-view-link-panel1", "href") == expected
 
-      # after a gesture, too
       render_hook(view, "interval_end", %{
         "from" => ms("2026-03-02T15:00:00Z"),
         "to" => ms("2026-03-02T15:30:00Z")

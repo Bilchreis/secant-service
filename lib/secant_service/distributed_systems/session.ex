@@ -1,8 +1,5 @@
 defmodule SecantService.DistributedSystems.Session do
-  @moduledoc """
-  A session that contributed to a distributed system, and since when. Only
-  added to; it goes with the session or the system.
-  """
+  @moduledoc "A session that contributed to a distributed system, and since when."
   use Ash.Resource,
     otp_app: :secant_service,
     domain: SecantService.DistributedSystems,

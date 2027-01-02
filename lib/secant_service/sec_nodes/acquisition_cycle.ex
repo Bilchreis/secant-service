@@ -1,31 +1,21 @@
 defmodule SecantService.SecNodes.AcquisitionCycle do
   @moduledoc """
-  One acquisition of an AcquisitionController in a session: from its status
-  entering BUSY to leaving it for anything but BUSY or Prepared (see
-  `SecantService.AcquisitionRecorder`). The full data of its channels, as
-  their `get_data` returned it at the end, is in
-  `SecantService.SecNodes.AcquisitionChannelData`.
+  One acquisition of an AcquisitionController in a session.
 
-  `state` is `:open` while the acquisition runs, `:pending` once it ended
-  and until its data is fetched, and `:done` after that, whatever the
-  fetch's outcome: `complete` says whether every recordable channel was
-  stored, `truncated` whether a channel's buffer was full (the node may have
-  dropped its oldest samples), `catch_up` whether the data was fetched after
-  a reconnect or restart rather than right at the end.
+  If its channels support `_get_data_since`, a cycle is one acquisition by the node's own id,
+  `acquisition`: its data arrives in `SecantService.SecNodes.AcquisitionChannelChunk`s while it
+  runs, and `sample_count` grows. Otherwise it lasts from the controller's status entering BUSY to
+  leaving it for anything but BUSY or Prepared, and the data is fetched at the end. Either way the
+  full data ends up in `SecantService.SecNodes.AcquisitionChannelData`.
 
-  Times are the node's, from its status readings, like the readings'.
-  `acquisition` is the node's own id of the acquisition, its start time in
-  unix seconds, when the channels report one (`_get_data_since`).
+    * `state`: `:open` while the acquisition runs, `:pending` until its data is stored, then
+      `:done`, also if that failed
+    * `complete`: every recordable channel was stored
+    * `truncated`: a channel's buffer was full, so the node may have dropped its oldest samples
+    * `catch_up`: the data was fetched after a reconnect or restart, not right at the end
 
-  While a cycle whose channels support `_get_data_since` runs, its data
-  arrives in `SecantService.SecNodes.AcquisitionChannelChunk`s and
-  `sample_count` grows; `SecantService.AcquisitionRecorder.Finaliser` joins
-  them into channel data once polling finishes (or when an orphaned session
-  is swept).
-
-  The recorder generates the id, and every change is an upsert of the
-  whole row by id (`:record`). A `:done` cycle is never changed again, and a
-  session has at most one open cycle per controller.
+  Times are those of the node. A `:done` cycle never changes again, and a session has at most one
+  open cycle per controller.
   """
   use Ash.Resource,
     domain: SecantService.SecNodes,

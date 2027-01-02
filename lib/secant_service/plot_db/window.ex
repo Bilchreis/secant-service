@@ -1,10 +1,7 @@
 defmodule SecantService.PlotDB.Window do
   @moduledoc """
-  Server-side window, range, and overview fetches for interactive plots.
-
-  Keeps window-fetching orchestration (`History.window`, setpoint holding,
-  outgrown-array detection, envelope bands, and recording gaps) in `PlotDB`
-  rather than inside the `HistoryDB` LiveComponent.
+  The readings of a time window as updates for a plot that is drawn already:
+  what the browser asks for when it is zoomed or its live range is widened.
   """
 
   alias SecantService.AcquisitionData
@@ -15,7 +12,7 @@ defmodule SecantService.PlotDB.Window do
   alias SecantService.PlotDB.History
   alias SecantService.Util
 
-  @doc "Clamps a browser-supplied millisecond timestamp to the accepted window bounds."
+  @doc "Clamps a window from the browser between the year 0 and a day from now."
   def clamp_range(from_ms, to_ms) do
     latest = System.os_time(:millisecond) + :timer.hours(24)
     from_ms = from_ms && from_ms |> max(Util.min_unix_ms()) |> min(latest) |> trunc()
@@ -24,8 +21,9 @@ defmodule SecantService.PlotDB.Window do
   end
 
   @doc """
-  Fetches older readings (`from_ms`..`to_ms`) to prepend to a live chart.
-  Returns `{:rebuild, param}` when an array reading exceeds heatmap length.
+  The older readings (`from_ms`..`to_ms`) that a live chart prepends.
+  `{:rebuild, param}` when one of them outgrows the plot
+  (`SecantService.PlotDB.outgrown/3`).
   """
   def fetch_range(
         _secop_obj,
@@ -75,8 +73,8 @@ defmodule SecantService.PlotDB.Window do
   end
 
   @doc """
-  Fetches readings for a zoomed historical window (`from_ms`..`to_ms`),
-  optionally including min/mean/max envelopes.
+  The readings of the window a historical chart is zoomed to, with envelopes if
+  asked (`envelope: true`). `{:rebuild, param}` as `fetch_range/5`.
   """
   def fetch_window(
         _secop_obj,
@@ -127,7 +125,7 @@ defmodule SecantService.PlotDB.Window do
     end
   end
 
-  @doc "Reloads the full recording overview after toggling envelopes on or off."
+  @doc "The whole recording again, after envelopes were switched on or off."
   def fetch_overview(_secop_obj, %{plot_type: :acquisition, acquisition_source: source}, opts) do
     window = AcquisitionData.time_window(source, nil, nil)
 
@@ -174,15 +172,14 @@ defmodule SecantService.PlotDB.Window do
   end
 
   @doc """
-  Strips large initial data arrays (`series[*].data`, `_envelopes`,
-  `_arrayTimes`) from a loaded plot map once pushed to the browser, retaining
-  only the lightweight metadata needed for live updates and window fetches.
+  Drops the data of a loaded plot once the browser has it. What remains is
+  enough for live updates and window fetches.
   """
   def strip_payload(%{option: %{} = option} = plot) do
     stripped_option =
       option
       |> Map.drop([:_envelopes, :_arrayTimes])
-      # the activity strip's entries went to the client; it is marked as there
+      # kept, without entries, as the mark that the plot has the strip
       |> Map.replace_lazy(:_activity, &Map.put(&1, :entries, []))
       |> Map.update(:series, [], fn
         series when is_list(series) -> Enum.map(series, &Map.delete(&1, :data))
@@ -196,7 +193,7 @@ defmodule SecantService.PlotDB.Window do
 
   def strip_payload(plot), do: plot
 
-  @doc "Merges a list of `PlotDB.trace_updates/3` maps into a single payload."
+  @doc "Merges the `PlotDB.trace_updates/3` of several parameters into one payload."
   def merge_trace_updates(updates) do
     series_updates = Enum.flat_map(updates, &Map.get(&1, :seriesUpdates, []))
 
@@ -206,10 +203,7 @@ defmodule SecantService.PlotDB.Window do
     end
   end
 
-  @doc """
-  Reloads the active live acquisition window for incremental live refreshes
-  (`replace-chart-data`), preserving zoom/pan on the client.
-  """
+  @doc "An acquisition window to replace a live chart's data with."
   def fetch_acquisition_replace(source, from_ms \\ nil, to_ms \\ nil) do
     window = AcquisitionData.time_window(source, from_ms, to_ms)
 
@@ -269,7 +263,7 @@ defmodule SecantService.PlotDB.Window do
     end
   end
 
-  # where the plot starts, as its load found it (`Builders.put_starts/3`)
+  # as the load found it (`Builders.put_starts/3`), to save a look-up
   defp start_ms(%{starts: starts}, %{name: name}) when is_map_key(starts, name),
     do: Map.fetch!(starts, name)
 

@@ -1,21 +1,11 @@
 defmodule SecantService.Generators do
   @moduledoc """
-  Test data for the SecNodes resources, built with `Ash.Generator` through
-  the resources' create actions. Imported by `SecantService.DataCase` and
-  `SecantServiceWeb.ConnCase`:
+  Test data for the SecNodes resources, built with `Ash.Generator` through their create
+  actions.
 
-      node = generate(sec_node(host: "192.0.2.1"))
-      parameter = generate(parameter(datainfo: %{"type" => "double"}))
-      {node, parameter} = node_with_parameter(datainfo: %{"type" => "double"})
-
-  Identity values (`uuid`, `equipment_id`) are unique per record, so tests
-  can run concurrently without colliding. A module or parameter without a
-  parent gets a new one; pass `sec_node_id:` / `module_id:` to use your own.
-
-  Every other accepted attribute is its default (or nil) unless given. `Ash.Generator` would
-  otherwise fill optional attributes with random values (it is built for
-  property tests), and a random `describe_message_raw` or `description`
-  changes what a test sees.
+  `uuid` and `equipment_id` are unique, so tests can run concurrently. A module or parameter without a parent
+  gets a new one; pass `sec_node_id:` / `module_id:` for your own. Omitted attributes are their default or nil:
+  `Ash.Generator` alone would fill them with random values, which change what a test sees.
   """
   use Ash.Generator
 
@@ -57,8 +47,8 @@ defmodule SecantService.Generators do
   end
 
   @doc """
-  A node with one module holding one parameter, as `{node, parameter}`.
-  `parameter_opts` go to the parameter, `node:` to the node.
+  A node with one module and parameter, as `{node, parameter}`. `node:` holds the options of the node, the rest
+  go to the parameter.
   """
   def node_with_parameter(parameter_opts \\ []) do
     {node_opts, parameter_opts} = Keyword.pop(parameter_opts, :node, [])
@@ -67,10 +57,7 @@ defmodule SecantService.Generators do
     {node, generate(parameter(Keyword.put(parameter_opts, :module_id, module.id)))}
   end
 
-  @doc """
-  Bulk-inserts `{value, %DateTime{}}` or `{value, %DateTime{}, qualifiers}`
-  readings for `parameter` through `Storage.to_row/4`.
-  """
+  @doc "Bulk-inserts `{value, at}` or `{value, at, qualifiers}` readings via `Storage.to_row/4`."
   def insert_readings!(parameter, readings) do
     rows =
       Enum.map(readings, fn
@@ -83,8 +70,8 @@ defmodule SecantService.Generators do
   end
 
   @doc """
-  Records a `RecordingSpan` for `node_or_uuid` starting at `started_at` and
-  optionally ending at `ended_at`. Accepts `:alive_until` and `:reason` opts.
+  Records a `RecordingSpan`, open without `ended_at`. Options: `:alive_until` (default: the end, or the start)
+  and `:end_reason` (default of an ended span: `:stopped`).
   """
   def record_span!(node_or_uuid, %DateTime{} = started_at, ended_at \\ nil, opts \\ []) do
     sec_node_id = if is_map(node_or_uuid), do: node_or_uuid.uuid, else: node_or_uuid
@@ -101,10 +88,7 @@ defmodule SecantService.Generators do
     })
   end
 
-  @doc """
-  Runs `fun` and returns `{result, query_count}` where `query_count` is the
-  number of Ecto repo queries executed during `fun`.
-  """
+  @doc "Runs `fun` and returns `{result, query_count}`."
   def count_queries(fun) when is_function(fun, 0) do
     ref = make_ref()
     counter = :counters.new(1, [])
@@ -124,10 +108,7 @@ defmodule SecantService.Generators do
     end
   end
 
-  @doc """
-  Sets `:secant_service` application env `key` to `value` for the duration of
-  the current test and restores its previous state in `on_exit`.
-  """
+  @doc "Sets `:secant_service` env `key` for this test and restores it in `on_exit`."
   def put_env(key, value) do
     previous = Application.fetch_env(:secant_service, key)
     Application.put_env(:secant_service, key, value)

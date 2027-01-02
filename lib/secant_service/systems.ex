@@ -1,29 +1,23 @@
 defmodule SecantService.Systems do
   @moduledoc """
-  The SECoP systems (RFC-104) of a node, read from its `systems` node
-  property into per-module bindings (`SecantService.Systems.Binding`).
-
-  The property maps local system names to entries such as
+  The SECoP systems (RFC-104) of a node, read from its `systems` property. That maps local
+  system names to entries such as
 
       "mag5t_x": {"system": "PowerSupply:0", "description": "X axis",
                   "modules": {"current": "magcur_x", "voltage": "magvolt_x"}}
 
-  A role whose value names a module of the node binds that module. A role
-  whose value names another entry makes that entry a subsystem: its modules
-  keep the binding of its own entry, which records the containing systems as
-  parents.
+  A role whose value names a module of the node binds that module. One whose value names
+  another entry makes that entry a subsystem. A value that names both is the module.
 
-  The property ends up in the node's custom properties, with string keys in
-  the stored record (which the dashboard and the data browser both use) and
-  atom keys straight from a description. The node controls its content, so
-  everything here is total: malformed shapes are skipped, never raised on.
+  The node controls the content: malformed shapes are skipped, nothing raises. Keys can be
+  strings (a stored node) or atoms (straight from a description).
   """
 
   alias SecantService.Systems.Binding
 
   @doc """
-  The bindings of every bound module of `node`, as
-  `%{module_name => [Binding]}`, each list ordered by local system name.
+  The `SecantService.Systems.Binding`s of every bound module, by module name, each list
+  ordered by local system name.
   """
   def bindings(node) do
     module_names = node |> module_names() |> MapSet.new()
@@ -34,8 +28,6 @@ defmodule SecantService.Systems do
       Enum.reduce(entries, {[], []}, fn entry, acc ->
         Enum.reduce(entry.roles, acc, fn {role, value}, {bound, edges} ->
           cond do
-            # a module name wins over a local system name (RFC-104 forbids
-            # the clash)
             MapSet.member?(module_names, value) ->
               {[{entry, role, value} | bound], edges}
 
@@ -74,21 +66,17 @@ defmodule SecantService.Systems do
   end
 
   @doc """
-  The systems of `node` as a forest, ordered naturally by local name: each
-  system that is no other's subsystem, as
+  The systems of `node` as a forest, ordered naturally by local name. The roots are those
+  that are no other's subsystem:
 
       %{local_name:, system:, version:, description:, repeat?: false,
         modules: [{role, module_name}], subsystems: [{role, system}]}
 
-  with its subsystems nested the same way, ordered by role. Each entry is
-  expanded once, where it is first reached; a later reference to it (a
-  subsystem shared by two systems, or a cycle) is a leaf with `repeat?:
-  true` and no modules or subsystems, so the tree stays as large as the
-  property. Entries only reachable through a cycle are roots.
+  Each entry is expanded once, where it is first reached. A later reference to it (a shared
+  subsystem, or a cycle) is a leaf with `repeat?: true`. Entries only reachable through a
+  cycle are roots.
 
-  A subsystem several systems share is expanded under the first of them. The
-  roots named in `last` come after all others, so that what they share with
-  another is expanded there.
+  The roots named in `last` come after all others, so what they share is expanded elsewhere.
   """
   def tree(node, last \\ []) do
     module_names = node |> module_names() |> MapSet.new()
@@ -196,18 +184,11 @@ defmodule SecantService.Systems do
   defp take_non_digits(bin, _len), do: {bin, <<>>}
 
   @doc """
-  Resolves a role path of the system entry `local_name` of `node`: a role of
-  the entry (`"current"`) or a path of roles into its subsystems, joined with
-  `.` (`"X.current"`, role `current` of the subsystem in role `X`).
+  What a role path of the entry `local_name` leads to: a role (`"current"`), or roles into
+  its subsystems joined with `.` (`"X.current"`, role `current` of the subsystem in role `X`).
 
-  Returns `{:module, module_name}` when the path ends at a module of the
-  node, `{:system, local_name}` when it ends at another entry, and `:error`
-  otherwise: an unknown entry or role, a module before the last segment, or
-  a path that enters an entry it has already passed through. Only the given
-  path is walked, so two paths to one subsystem resolve independently. Role
-  names containing a `.` cannot be addressed. Like `bindings/1`, a value that
-  names both a module and an entry is read as the module, and the function
-  never raises, whatever the node declares.
+  `{:module, module_name}`, `{:system, local_name}` for another entry, or `:error`, also for
+  a path that enters an entry twice. Role names with a `.` can't be addressed.
   """
   def resolve(node, local_name, role_path)
       when is_binary(local_name) and is_binary(role_path) do
@@ -249,9 +230,9 @@ defmodule SecantService.Systems do
   @max_paths 1_000
 
   @doc """
-  The subsystems of the entry `local_name` of `node` by the role paths leading
-  to them, `%{role_path => local_name}`, as `resolve/3` resolves them; the
-  shortest 1000 at most, since shared subsystems multiply the paths.
+  The subsystems of the entry `local_name` by the role paths to them, `%{role_path =>
+  local_name}`, for `resolve/3`. Only the shortest #{@max_paths}: shared subsystems multiply
+  the paths.
   """
   def subsystem_paths(node, local_name) do
     by_name = node |> entries() |> Map.new(&{&1.local_name, &1})
@@ -278,14 +259,11 @@ defmodule SecantService.Systems do
     if next == [], do: found, else: subsystem_paths(next, below, found)
   end
 
-  @doc "The system references (`Name:version`) of `node`'s `systems` property."
   def references(node), do: node |> entries() |> Enum.map(&"#{&1.system}:#{&1.version}")
 
   @doc """
-  Parses a system reference `Name:version`. RFC-104 defines no version
-  syntax; this is the app's convention, borrowed from the schemas'
-  `Name:version` references. Without a `:` the version is 0. Returns
-  `{:ok, name, version}` or `:error`.
+  Parses a system reference `Name:version` as `{:ok, name, version}` or `:error`. Without a
+  `:` the version is 0. RFC-104 defines no syntax for it; this is the one of the schemas.
   """
   def parse_reference(reference) when is_binary(reference) do
     case String.split(reference, ":") do
@@ -308,9 +286,8 @@ defmodule SecantService.Systems do
 
   def parse_reference(_), do: :error
 
-  # The containing systems of `local_name`, innermost first. The first
-  # container by local name is followed; a chain stops before revisiting an
-  # entry.
+  # The systems around `local_name`, innermost first. Of several the first by name is
+  # followed, and none twice.
   defp parents(local_name, containers, visited) do
     case Enum.find(Map.get(containers, local_name, []), fn {outer, _} ->
            not MapSet.member?(visited, outer.local_name)
@@ -337,9 +314,8 @@ defmodule SecantService.Systems do
   defp module_names(_), do: []
 
   @doc """
-  The valid entries of the node's `systems` property, as
-  `%{local_name:, system:, version:, description:, roles: [{role, value}]}`,
-  subsystems included. Malformed entries are left out.
+  The valid entries of the `systems` property, subsystems included, as
+  `%{local_name:, system:, version:, description:, roles: [{role, value}]}`.
   """
   def entries(node) do
     case systems_property(node) do

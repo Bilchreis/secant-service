@@ -56,7 +56,6 @@ defmodule SecantServiceWeb.CommandDisplayTest do
 
     assert socket.assigns.last_result == {:error, "Not sent: node not connected"}
 
-    # the page adds the name of the node
     assert_received {:command_failed, {~c"127.0.0.1", 10_767}, "mod:go: not sent, " <> _}
   end
 
@@ -184,12 +183,10 @@ defmodule SecantServiceWeb.CommandDisplayTest do
     sock = init_socket(cmd)
     assert sock.assigns.arg_form.params["value"] == ""
 
-    # Submitting blank blocks execution
     assert {:noreply, sock} = CommandDisplay.handle_event("set_arg", %{"value" => ""}, sock)
     assert sock.assigns.running == false
     assert [{"Missing required fields: target", []}] = sock.assigns.arg_form[:value].errors
 
-    # Typing required field updates JSON preview and leaves optional omitted
     assert {:noreply, sock} =
              CommandDisplay.handle_event(
                "validate_arg",

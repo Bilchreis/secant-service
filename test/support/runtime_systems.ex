@@ -1,14 +1,10 @@
 defmodule SecantServiceWeb.RuntimeSystems do
   @moduledoc """
-  Writes system definition sources into a directory for the tests of
-  runtime-loaded definitions, and cleans up what those tests loaded.
+  Generates and cleans up runtime-loaded system definitions under `RuntimeSystemsTest.*`.
 
-  Every module the helpers write is named under `RuntimeSystemsTest.`, so
-  `cleanup/0` can find and unload them. Tests using this are `async: false`:
-  loaded modules, the registry term and the compiler option are VM-wide.
-
-  Files that block while compiling (`gate/1`, `hang/1`) report their compiling
-  process to the process registered as `:runtime_systems_test`.
+  Tests using this must be `async: false` (loaded modules, persistent_term, and
+  compiler options are VM-wide). `gate/1` and `hang/1` report the compiling process to the process registered
+  as `:runtime_systems_test`.
   """
 
   import ExUnit.Callbacks, only: [on_exit: 1]
@@ -18,10 +14,7 @@ defmodule SecantServiceWeb.RuntimeSystems do
 
   @namespace "RuntimeSystemsTest"
 
-  @doc """
-  Registers the cleanup of everything a test loads: call it in `setup`.
-  Also registers the test process as `:runtime_systems_test`.
-  """
+  @doc "Registers `:runtime_systems_test` and `on_exit` cleanup; call in `setup`."
   def setup_cleanup do
     options = Build.compiler_options()
     Process.register(self(), :runtime_systems_test)
@@ -34,10 +27,7 @@ defmodule SecantServiceWeb.RuntimeSystems do
     :ok
   end
 
-  @doc """
-  Waits for a running load process, unloads every module under the test
-  namespace and erases the registry term.
-  """
+  @doc "Waits for active loads, unloads `RuntimeSystemsTest.*` modules, and clears the registry term."
   def cleanup do
     wait_for_load()
 
@@ -50,8 +40,7 @@ defmodule SecantServiceWeb.RuntimeSystems do
     :ok
   end
 
-  # every load task, registered yet or not (a loader stopped by the test may
-  # just have started one), and loads run directly
+  # catch load tasks before they register, plus any direct Load process
   defp wait_for_load do
     tasks =
       for pid <- Task.Supervisor.children(SecantService.TaskSupervisor),
@@ -77,21 +66,16 @@ defmodule SecantServiceWeb.RuntimeSystems do
     end
   end
 
-  @doc """
-  Runs one load of `dir` (`SecantServiceWeb.Systems.Load.run/2`) in a task,
-  as the loader does, and returns its result.
-  """
+  @doc "Runs `Load.run/2` in a task and awaits its result."
   def load(dir, opts \\ []) do
     fn -> Load.run(dir, opts) end
     |> Task.async()
     |> Task.await(:infinity)
   end
 
-  @doc "A module name under the test namespace, unique per call: `RuntimeSystemsTest.<prefix>N`."
   def unique_module(prefix \\ "M"),
     do: Module.concat([@namespace, "#{prefix}#{System.unique_integer([:positive])}"])
 
-  @doc "Writes `source` to `path` below `dir`, creating subdirectories. Returns the path."
   def write(dir, path, source) do
     full = Path.join(dir, path)
     File.mkdir_p!(Path.dirname(full))
@@ -100,21 +84,17 @@ defmodule SecantServiceWeb.RuntimeSystems do
   end
 
   @doc """
-  Writes a system definition with one role into `dir`, as `<file>.ex` (the
-  definition) and `<file>/role.ex` (the role). Returns
-  `%{definition: module, role: module, file: path}`.
+  Writes a system definition with one role into `dir`, as `<file>.ex` and `<file>/role.ex`. Returns
+  `%{definition: module, role: module, file: name}`.
 
   Options:
     * `:system` (`"PowerSupply"`), `:version` (0), `:role` (`"current"`)
     * `:required`: the role's required parameters (`[]`)
-    * `:card`: text the card body shows, or nil for no card (nil); the body
-      is `<div id="rt-body-<module>">text</div>`
+    * `:card`: text of the card's body `<div id="rt-body-<module>">`, or nil for no card (nil)
     * `:plot`: whether the role has a lines plot of `value` (false)
-    * `:view`: text a view body shows, or nil for no view (nil); the body is
-      `<div id="rt-view">text</div>`
+    * `:view`: text of the view's body `<div id="rt-view">`, or nil for no view (nil)
     * `:view_required`: the view's required roles (`%{"current" => ["value"]}`)
-    * `:file`: the file name without `.ex` (unique)
-    * `:definition`, `:role_module`: the module names (unique)
+    * `:file`, `:definition`, `:role_module`: the file name without `.ex` and the module names (unique)
   """
   def definition(dir, opts \\ []) do
     definition = Keyword.get_lazy(opts, :definition, fn -> unique_module("Def") end)
@@ -127,7 +107,6 @@ defmodule SecantServiceWeb.RuntimeSystems do
     %{definition: definition, role: role, file: file}
   end
 
-  @doc "The source of a system definition `module` with one role module `role`."
   def definition_source(module, role, opts \\ []) do
     view =
       case Keyword.get(opts, :view) do
@@ -164,7 +143,6 @@ defmodule SecantServiceWeb.RuntimeSystems do
     """
   end
 
-  @doc "The source of a role module `module` (options as in `definition/2`)."
   def role_source(module, opts \\ []) do
     card = Keyword.get(opts, :card)
 
@@ -206,9 +184,8 @@ defmodule SecantServiceWeb.RuntimeSystems do
   end
 
   @doc """
-  The source of a module that, while compiling, tells `:runtime_systems_test`
-  `{:compiling, pid, module}` and waits for `:go`, then defines `f/0`
-  returning `value`, or fails to compile when `fail?`.
+  The source of a module that, while compiling, sends `{:compiling, pid, module}`, waits for `:go`, and then
+  defines `f/0` returning `value`, or fails to compile with `fail?`.
   """
   def gate(module, value \\ :gated, fail? \\ false) do
     tail = if fail?, do: "def f, do: undefined_variable", else: "def f, do: #{inspect(value)}"
@@ -226,10 +203,7 @@ defmodule SecantServiceWeb.RuntimeSystems do
     """
   end
 
-  @doc """
-  The source of a module that, while compiling, tells `:runtime_systems_test`
-  `{:compiling, pid, module}` and then never finishes.
-  """
+  @doc "Source for a module that sends `{:compiling, pid, module}` and sleeps forever."
   def hang(module) do
     """
     defmodule #{inspect(module)} do
@@ -239,7 +213,6 @@ defmodule SecantServiceWeb.RuntimeSystems do
     """
   end
 
-  @doc "The source of a plain module `module` with `f/0` returning `value`."
   def plain(module, value),
     do: "defmodule #{inspect(module)}, do: def(f, do: #{inspect(value)})\n"
 end

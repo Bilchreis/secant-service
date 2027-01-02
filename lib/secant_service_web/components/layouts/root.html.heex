@@ -32,13 +32,11 @@
     </script>
     <script>
       (() => {
-        // what is chosen per browser (assets/js/view_prefs.mjs): the first value is the
-        // default in a window at least `from` pixels wide, the second below
+        // The choices of assets/js/view_prefs.mjs: the first value is the default in a window
+        // at least `from` pixels wide, the second below.
         window.secantViewChoices = {
           scale: { key: "secant:view-scale", attr: "data-sv-scale", values: ["fit", "full"], from: 768 },
-          // what only developers and sample environment staff need: off unless asked for
           advanced: { key: "secant:advanced", attr: "data-advanced", values: ["off", "on"], from: 0 },
-          // the headings of the module groups on the dashboard, at every width
           groups: { key: "secant:module-groups", attr: "data-module-groups", values: ["on", "off"], from: 0 },
           rail: { key: "secant:system-rail", attr: "data-sv-rail", values: ["open", "collapsed"], from: 1800 },
         };

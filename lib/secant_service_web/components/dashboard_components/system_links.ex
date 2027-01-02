@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
   @moduledoc """
-  The SECoP systems of a node (RFC-104): a system reference linked to its
-  schema definition (`SecantService.Schemata`), and the node's systems and
-  schema repositories for the node header.
+  The SECoP systems (RFC-104) and schema repositories of a node, and links to their schema
+  definitions (`SecantService.Schemata`) and views.
   """
   use Phoenix.Component
 
@@ -66,8 +65,8 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
     doc: "local system name → number of nodes, for a path to a distributed system"
 
   @doc """
-  The node's systems: the top level ones in a line, opening to the whole
-  structure with roles, subsystems and modules; then its schema repositories.
+  The top level systems in a line, opening to the whole structure with roles, subsystems and
+  modules; then the schema repositories.
   """
   def node_systems(assigns) do
     assigns =
@@ -81,8 +80,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
       id="node-systems"
       class="flex basis-full flex-col gap-1.5 border-t border-line pt-2.5 text-xs"
     >
-      <%!-- `open` is the viewer's: patches (schemata arriving, a check
-           result) must not close it --%>
+      <%!-- `open` is the viewer's: patches must not close it --%>
       <details
         :if={@tree != []}
         id="node-systems-tree"
@@ -96,9 +94,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
               class="size-3.5 transition-transform group-open:rotate-90"
             /> Systems
           </span>
-          <%!-- a click on the summary toggles, so no links here: the tree
-               below has the schema and view links, and
-               `system_views_button/1` opens the top level views --%>
+          <%!-- no links here, as a click on the summary toggles --%>
           <span
             :for={system <- @tree}
             id={"system-top-" <> system.local_name}
@@ -182,12 +178,10 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
       "the distributed systems the node contributes to, `[%{root:, nodes:, path:}]`, path nil without a view"
 
   @doc """
-  The way from the node to its system views, in parts. For the systems of its
-  own a button to the view of the one top level system that has one, or a
-  menu of the top level systems when several do; and a button for each
-  system the node shares with others, named after its root, to the whole of
-  it. Nothing when none has a view; the views of subsystems are linked in
-  the tree of `node_systems/1`.
+  The way from the node to its system views: a button to the view of the one top level system that
+  has one, or a menu when several do; and a button for each distributed system the node
+  contributes to. Nothing when none has a view. The views of subsystems are linked in
+  `node_systems/1`.
   """
   def system_views_button(assigns) do
     shared = Enum.map(assigns.distributed, & &1.root)
@@ -249,9 +243,8 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
         role="menu"
         class="menu dropdown-content menu-sm z-40 mt-2 max-h-[60vh] w-max max-w-[min(18rem,calc(100vw-4rem))] min-w-[min(16rem,calc(100vw-4rem))] flex-nowrap overflow-y-auto sc-panel p-2 shadow-xl"
       >
-        <%!-- the menu opens to the right of the button, and the button is at
-             least the width of the action row from the header's edge: capped
-             to that, so it stays on screen; a long entry wraps instead --%>
+        <%!-- the menu opens to the right of the button, which is at least the width of the action row from
+             the header's edge: capped to that, so it stays on screen --%>
         <li role="none" class="menu-title text-xs tracking-wider uppercase">
           Open system view
         </li>
@@ -294,8 +287,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
 
   defp system_node(assigns) do
     ~H"""
-    <%!-- each system is expanded once (`Systems.tree/1`), so the id of
-         an expanded one is unique; a repeat has none --%>
+    <%!-- each system is expanded once (`Systems.tree/1`): a repeat has no id --%>
     <li id={if(!@system.repeat?, do: "system-tree-" <> @system.local_name)}>
       <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5">
         <span :if={@role} class="font-mono text-muted">{@role}</span>
@@ -365,7 +357,7 @@ defmodule SecantServiceWeb.DashboardComponents.SystemLinks do
   defp unlinked_title(true, _definition, %{repositories: []}), do: nil
   defp unlinked_title(true, _definition, _schemata), do: "Not found in the node's schemata"
 
-  # the systems in the tree, each once (repeats are not counted)
+  # the systems in the tree, each once
   defp count(tree) do
     Enum.reduce(tree, 0, fn
       %{repeat?: true}, acc -> acc

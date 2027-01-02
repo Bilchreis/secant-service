@@ -1,49 +1,30 @@
 defmodule SecantServiceWeb.Systems do
   @moduledoc """
   Finds the system definitions (`SecantServiceWeb.SystemDefinition`) and
-  matches a node's modules to them.
+  matches a node's modules and systems to them.
 
   ## Finding them
 
-  System definitions come from two places, without registration:
+  Modules that declare `@behaviour SecantServiceWeb.SystemDefinition` are found
+  in the definitions directory (`SecantServiceWeb.Systems.Loader`) and, in the
+  application, under `SecantServiceWeb.Systems.`. Those of the directory are
+  tried first, so that a deployment can replace a built-in one, and each kind by
+  module name. Two settings, read at every call, override that:
 
-    * the definitions directory (`SECANT_SYSTEMS_DIR`), loaded and reloaded
-      by `SecantServiceWeb.Systems.Loader`: every module there that declares
-      `@behaviour SecantServiceWeb.SystemDefinition`;
-    * the application itself: modules under `SecantServiceWeb.Systems.` that
-      declare that behaviour (`discovered/0`).
+    * `config :secant_service, :systems, [Mod, …]` uses exactly that list, in
+      that order;
+    * `config :secant_service, :disabled_systems, [Mod, …]` leaves those out.
 
-  Directory definitions are tried first, then the built-in ones, each by
-  module name, so a deployment can replace a shipped definition. Two optional
-  settings override that:
-
-    * `config :secant_service, :systems, [Mod, …]` uses exactly that list,
-      in that order (tests register their test systems this way);
-    * `config :secant_service, :disabled_systems, [Mod, …]` leaves those out,
-      whichever source they come from.
-
-  The application's module list is read when it is loaded: a running dev
-  server finds a newly added built-in system module after a restart (edits to
-  an existing one reload as usual).
-
-  ## The registry
-
-  The loaded directory build lives in one `:persistent_term`
-  (`registry_key/0`): `%{generation:, definitions:, modules:, retired:}`.
-  `generation/0` counts successful loads; pages compare it to re-mount after
-  a load (see `SecantService.Topics.system_definitions/0`).
+  A running development server finds a new built-in definition only after a
+  restart.
 
   ## Matching
 
-  A module matches when one of its bindings (`SecantService.Systems`) has a
-  configured system's name and one of its versions, that version has a role
-  module (`SecantServiceWeb.SystemRole`) for the binding's role, and the
-  module has every parameter the role requires. Bindings are tried in their
-  order (by local system name), and system definitions in the order above;
-  the first full match wins.
-
-  The settings are read at call time, so tests can change them with
-  `Application.put_env/3`.
+  A module matches when one of its bindings (`SecantService.Systems`) names a
+  system and version of a definition that has a role module
+  (`SecantServiceWeb.SystemRole`) for the binding's role, and the module has
+  every parameter the role requires. The first match wins: bindings by local
+  system name, for each the definitions in the order above.
   """
 
   alias SecantService.Systems
@@ -55,10 +36,7 @@ defmodule SecantServiceWeb.Systems do
 
   @namespace "Elixir.SecantServiceWeb.Systems."
 
-  @doc """
-  The system definitions in use: listed, or the directory's followed by the
-  built-in ones, without the disabled ones.
-  """
+  @doc "The system definitions in use, in the order they are tried."
   def configured do
     disabled = Application.get_env(:secant_service, :disabled_systems, [])
 
@@ -77,20 +55,20 @@ defmodule SecantServiceWeb.Systems do
   def registry_key, do: {__MODULE__, :loaded}
 
   @doc """
-  The loaded directory build: `%{generation:, definitions:, modules:,
-  retired:}`, with `modules` as `%{module => {file, bytecode}}`. Generation 0
-  and nothing loaded before the first successful load.
+  The last successful load of the definitions directory: `%{generation:,
+  definitions:, modules:, retired:}`, with `modules` as `%{module => {file,
+  bytecode}}` and `retired` those of the load before that are gone. Empty, with
+  generation 0, before the first load.
   """
   def loaded, do: :persistent_term.get(registry_key(), @empty)
 
-  @doc "The number of successful directory loads so far (0 before the first)."
+  @doc """
+  The number of successful loads of the definitions directory. Pages re-mount
+  when it changes.
+  """
   def generation, do: loaded().generation
 
-  @doc """
-  The system definitions under `SecantServiceWeb.Systems.`, by module name:
-  the application's modules there that declare the
-  `SecantServiceWeb.SystemDefinition` behaviour.
-  """
+  @doc "The application's own system definitions, by module name."
   def discovered do
     key = {__MODULE__, :discovered}
 
@@ -111,7 +89,7 @@ defmodule SecantServiceWeb.Systems do
     end
   end
 
-  @doc "Whether `module` is a system definition: it declares the behaviour."
+  @doc "Whether `module` declares the behaviour of a system definition."
   def definition?(module) do
     Code.ensure_loaded?(module) and
       module.module_info(:attributes)
@@ -120,10 +98,7 @@ defmodule SecantServiceWeb.Systems do
       |> Enum.member?(SecantServiceWeb.SystemDefinition)
   end
 
-  @doc """
-  The matched modules of `node`, as `%{module_name => match}`. `bindings`
-  defaults to `SecantService.Systems.bindings(node)`.
-  """
+  @doc "The matched modules of `node`, as `%{module_name => match}`."
   def matches(node, bindings \\ nil) do
     bindings = bindings || Systems.bindings(node)
 
@@ -144,10 +119,7 @@ defmodule SecantServiceWeb.Systems do
     end
   end
 
-  @doc """
-  The `{module_name, parameter_name}` pairs that matched cards show, which
-  must reach the card's displays live.
-  """
+  @doc "The `{module_name, parameter_name}` pairs that matched cards show."
   def shown_parameters(matches) do
     for {module_name, match} <- matches,
         %{shown_parameters: names} <- [card(match)],
@@ -156,11 +128,9 @@ defmodule SecantServiceWeb.Systems do
         do: {module_name, name}
   end
 
-  @doc "The custom card of a match, or nil."
   def card(nil), do: nil
   def card(%{role: role}), do: role.card()
 
-  @doc "The custom module plot of a match, or nil."
   def plot(nil), do: nil
   def plot(%{role: role}), do: role.plot()
 
@@ -186,17 +156,14 @@ defmodule SecantServiceWeb.Systems do
         }
 
   @doc """
-  The `systems` entries of `node` (subsystems included) that match a view, as
+  The system entries of `node`, subsystems included, that match a view, as
   `%{local_name => view_match}`.
 
-  An entry matches the first definition in use (`configured/0` order) that
-  has its system name, handles its version, gives a view for it, and whose
-  required roles all resolve (`SecantService.Systems.resolve/3`) to modules
-  with every required parameter. A match never carries the view's bodies:
-  the live and the historical view fetch them with `view_pages/1` when they load, and re-mount on a
-  definitions load, so they always run the current code.
-
-  Never raises: a definition that raises while matching counts as no match.
+  An entry matches the first definition in use that gives a view for its system
+  and version and whose required roles all resolve
+  (`SecantService.Systems.resolve/3`) to modules with every required parameter.
+  The match has no bodies, which would outlive a load of the definitions: get
+  them with `view_pages/1`. A definition that raises counts as no match.
   """
   def views(node) do
     node
@@ -204,10 +171,7 @@ defmodule SecantServiceWeb.Systems do
     |> Map.new(&{&1.local_name, &1})
   end
 
-  @doc """
-  The view match of the entry `local_name` of `node`, as `views/1` gives
-  it, or nil; matches only that entry.
-  """
+  @doc "The view match of the one entry `local_name`, as in `views/1`, or nil."
   def view(node, local_name) do
     node
     |> view_matches(&(&1.local_name == local_name))
@@ -232,9 +196,8 @@ defmodule SecantServiceWeb.Systems do
   end
 
   @doc """
-  The pages of a view match's view (`SecantServiceWeb.SystemView.Pages`), one
-  for a view with a body, fetched from its definition now, or nil when the
-  definition no longer gives a view for the version.
+  The pages of a match's view (`SecantServiceWeb.SystemView.Pages.of/1`), from the
+  current code of its definition, or nil.
   """
   def view_pages(%{definition: definition, version: version}) do
     case safely(fn -> definition.view(version) end) do
@@ -243,11 +206,7 @@ defmodule SecantServiceWeb.Systems do
     end
   end
 
-  @doc """
-  The function component that draws a small picture of the systems of a
-  definition's version (`c:SecantServiceWeb.SystemDefinition.thumbnail/1`),
-  or nil when it gives none.
-  """
+  @doc "The drawing of `c:SecantServiceWeb.SystemDefinition.thumbnail/1`, or nil."
   def thumbnail({definition, version}) do
     with true <- Code.ensure_loaded?(definition) and function_exported?(definition, :thumbnail, 1),
          {:ok, draw} when is_function(draw, 1) <- safely(fn -> definition.thumbnail(version) end) do
@@ -270,8 +229,8 @@ defmodule SecantServiceWeb.Systems do
       {:ok, nil} ->
         nil
 
-      # not a view: the directory's checks refuse this, but a load can run
-      # the candidate code before they do
+      # the directory's checks refuse this, but the candidate code of a load can
+      # run before they do
       {:ok, other} ->
         Logger.warning(
           "System definition #{inspect(definition)} returned #{inspect(other, limit: 5)} " <>
@@ -290,10 +249,7 @@ defmodule SecantServiceWeb.Systems do
     end
   end
 
-  @doc """
-  Whether a definition in use gives a view for systems with the name and
-  version of `entry`, whatever modules they have.
-  """
+  @doc "Whether a definition gives a view for the name and version of `entry`."
   def view_for?(%{system: _, version: _} = entry),
     do: Enum.any?(configured(), &(declared_view(&1, entry) != nil))
 
@@ -306,8 +262,6 @@ defmodule SecantServiceWeb.Systems do
   defp view?(definition),
     do: Code.ensure_loaded?(definition) and function_exported?(definition, :view, 1)
 
-  # nil unless every required role resolves to a module with every required
-  # parameter
   defp resolve_view(view, definition, entry, node, modules, systems) do
     resolve = fn role_path ->
       case Systems.resolve(node, entry.local_name, role_path) do
@@ -377,7 +331,6 @@ defmodule SecantServiceWeb.Systems do
     end
   end
 
-  # the declared roles without a module, by their level
   defp absent(view, modules) do
     for declared <- [view.expected, view.optional, view.commands],
         {role_path, _names} <- declared,
@@ -387,11 +340,10 @@ defmodule SecantServiceWeb.Systems do
   end
 
   @doc """
-  What the entry `local_name` of `node` lacks for a view, when it matches
-  none: `[{role_path, parameters}]` for each required role, with the required
-  parameters its module does not have, or `:absent` when it leads to no
-  module. `nil` when it lacks nothing, or no definition gives a view for its
-  name and version.
+  What the entry `local_name` of `node` lacks for a view: `[{role_path, lacks}]`
+  of the required roles that fail, `lacks` being the parameters that the role's
+  module does not have, or `:absent` without a module. nil when nothing is
+  lacking, or no definition gives a view for its name and version.
   """
   def lacking(node, local_name) do
     with %{} = entry <- Enum.find(Systems.entries(node), &(&1.local_name == local_name)),
@@ -404,7 +356,6 @@ defmodule SecantServiceWeb.Systems do
             lacks != [],
             do: {role_path, lacks}
 
-      # nothing: the view fails for another reason
       if lacking != [], do: lacking
     else
       _ -> nil
@@ -427,9 +378,8 @@ defmodule SecantServiceWeb.Systems do
     end
   end
 
-  # The plot of the role definition that `role_path` reaches: the last role
-  # of the path, in the entry it belongs to, matched as the dashboard matches
-  # a module (`role_match/3`).
+  # The plot of the role definition that `role_path` reaches: of the last role
+  # of the path, in the entry it belongs to.
   defp role_plot(node, entry, role_path, module, systems) do
     {prefix, [role]} = role_path |> String.split(".") |> Enum.split(-1)
 
@@ -449,8 +399,8 @@ defmodule SecantServiceWeb.Systems do
       binding = %{system: system, version: version, role: role}
       params = MapSet.new(param_names(module))
 
-      # the first definition that matches the role decides, as on the
-      # dashboard, even when its role gives no plot
+      # the first definition that matches decides, as on the dashboard, even when
+      # its role gives no plot
       with %{role: role_module} <-
              Enum.find_value(systems, fn definition ->
                case safely(fn -> role_match(definition, binding, params) end) do

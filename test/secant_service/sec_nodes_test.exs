@@ -1,8 +1,4 @@
 defmodule SecantService.SecNodesTest do
-  @moduledoc """
-  The domain interface: browsing, favourites, trash and purge, and the
-  storage counts of the archive lifecycle.
-  """
   use SecantService.DataCase, async: false
 
   require Ash.Query
@@ -19,7 +15,6 @@ defmodule SecantService.SecNodesTest do
     insert_readings!(parameter, readings)
   end
 
-  # Walk the node through the real lifecycle actions.
   defp set_state(node, :processed), do: SecNodes.archive_sec_node!(node)
 
   defp set_state(node, :archived),
@@ -74,7 +69,6 @@ defmodule SecantService.SecNodesTest do
     assert %SecNode{node_id: {~c"localhost", 10_800}, modules: [%{parameters: [_]}]} =
              SecNodes.get_sec_node!(node.uuid)
 
-    # a node without description or modules can be read back
     bare = generate(sec_node(equipment_id: "no_description", host: "10.0.0.7", port: 10_767))
     assert %SecNode{description: nil, modules: []} = SecNodes.get_sec_node!(bare.uuid)
 
@@ -143,7 +137,7 @@ defmodule SecantService.SecNodesTest do
       :telemetry.detach({__MODULE__, ref})
     end
 
-    # a get? interface adds no limit of its own: the action must
+    # Ash get? adds no LIMIT itself; the action must
     assert_received {^ref, sql}
     assert sql =~ ~r/FROM "readings".*LIMIT/s
   end
@@ -170,7 +164,6 @@ defmodule SecantService.SecNodesTest do
       assert {:ok, %{datapoint_count: 3}} = Ash.get(Parameter, parameter.id)
     end
 
-    # logs the failed recount
     @tag :capture_log
     test "a failing size query keeps the old counts" do
       {node, parameter} = node_with_parameter()
@@ -182,8 +175,7 @@ defmodule SecantService.SecNodesTest do
 
       assert size > 0
 
-      # more values, then a temp view shadowing `readings` in this (sandboxed,
-      # rolled back) connection: pg_column_size(r) of its rows fails
+      # temp view shadows readings in this sandbox tx so pg_column_size raises
       insert_values(parameter, 2)
 
       SecantService.Repo.query!(

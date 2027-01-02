@@ -1,11 +1,5 @@
 defmodule SecantService.PlotDB.ActivityWindowTest do
-  @moduledoc """
-  The activity of a window, from stored status readings. Windows over 12 h
-  read the status aggregates, so these tests run outside the sandbox and
-  use times after every view's watermark (see
-  `SecantService.AggregateHelpers`): the raw-path tests read nothing from
-  the views, the aggregate-path tests refresh them first.
-  """
+  @moduledoc "Tests `Activity.window/4` outside the sandbox because >12 h windows read continuous aggregates."
   use ExUnit.Case, async: false
 
   import SecantService.AggregateHelpers
@@ -51,8 +45,7 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
     {node, param}
   end
 
-  # after every view's watermark: nothing of the test is materialized
-  # until it refreshes the views itself
+  # pick a start past every view's watermark so raw-path tests see nothing materialized
   defp start do
     AggregateViews.views()
     |> Enum.map(&Aggregates.materialized_until/1)
@@ -213,7 +206,7 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
         # a 4 s acquisition every 10 minutes for 3 days
         shots = for k <- 0..(3 * 144 - 1), do: k * 600
         status!(param, start, Enum.flat_map(shots, &[{&1, 300}, {&1 + 4, 100}]))
-        # materialized only up to 2 days: the last day is the raw tail
+        # refresh only first 2 of 3 days so day 3 exercises the raw tail
         refresh_states!(start, 48)
 
         for s <- shots do
@@ -235,7 +228,6 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
         assert length(entries) <= 1000
         runs = for [_, _, "run", extra] <- entries, do: extra
         assert runs != []
-        # every shot is counted once, in some run
         assert runs |> Enum.map(fn [n, _] -> n end) |> Enum.sum() == length(shots)
         assert runs |> Enum.map(fn [_, d] -> d end) |> Enum.sum() == length(shots) * 4000
 
@@ -263,7 +255,7 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
         assert length(entries) <= 1000
         assert Enum.any?(entries, &match?([_, _, "run", _], &1))
 
-        # its buckets are whole hours: read from the hourly view
+        # whole hours as buckets: read from the hourly view
         assert rem(History.bucket_width(30 * 86_400_000, 1000), 3_600_000) ==
                  0
       end)

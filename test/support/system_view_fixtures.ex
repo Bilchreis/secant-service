@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.SystemViewFixtures do
   @moduledoc """
-  Descriptions of nodes with SECoP systems for the system view tests: a power
-  supply `mag5t_x` in a vector magnet `mag5t`, an older power supply without
-  a view, a gas manifold and a queue.
+  Descriptions of nodes with SECoP systems for the system view tests. The default: a power supply `mag5t_x` in
+  a vector magnet `mag5t`, and an older power supply without a view.
   """
   import SecantService.NodeFixtures
 
@@ -25,7 +24,6 @@ defmodule SecantServiceWeb.SystemViewFixtures do
 
   def systems, do: @systems
 
-  @doc "A raw description of a node with systems (default: the power supply and magnet)."
   def description(node_id, systems \\ @systems, modules \\ @modules) do
     "eq-sv-#{elem(node_id, 1)}"
     |> raw_description(modules)
@@ -41,8 +39,7 @@ defmodule SecantServiceWeb.SystemViewFixtures do
   @bool %{type: "bool"}
 
   @doc """
-  A raw description of a node with the gas manifold `gas1`: module
-  `manifold1` with `valves` (bools, all optional), `value` (`pressure` and
+  The gas manifold `gas1`: module `manifold1` with `valves` (bools, all optional), `value` (`pressure` and
   non-optional `valves`, writable here), `setpoint` (0..100) and `status`.
   """
   def manifold_description(node_id) do
@@ -72,9 +69,8 @@ defmodule SecantServiceWeb.SystemViewFixtures do
   end
 
   @doc """
-  A raw description of a node with the queue `queue1`: module `queue_mod`
-  with `value` and the command `_move`, whose argument is a struct of `ids`
-  (strings) and `position` (0 or 1).
+  The queue `queue1`: module `queue_mod` with `value` and the command `_move`, whose argument is a struct of
+  `ids` (strings) and `position` (0 or 1).
   """
   def queue_description(node_id) do
     argument = %{
@@ -94,11 +90,7 @@ defmodule SecantServiceWeb.SystemViewFixtures do
     })
   end
 
-  @doc """
-  Connects the manifold node like `SecantService.NodeFixtures.connect_node/3`,
-  with struct values in its client table. Options go to the fake state
-  machine (`notify: pid`).
-  """
+  @doc "Connects the manifold node with struct values in its client table; `opts` go to `FakeNodeStatem`."
   def connect_manifold(node_id, opts \\ []) do
     raw = manifold_description(node_id)
     table = seed_node_table(node_id, raw)
@@ -117,10 +109,9 @@ defmodule SecantServiceWeb.SystemViewFixtures do
   end
 
   @doc """
-  A raw description of a node with the x–y test system `xy1` (`XYPlots:0`):
-  `xy_x` (V) and `xy_y` (A) numbers, `xy_series` an enum (`up`, `down`),
-  `xy_segment` an int, `xy_loop` a struct of `field` (T), `moment` and
-  `label` (a string), and `xy_setpoint` with a `value` and a `target`.
+  The x–y test system `xy1` (`XYPlots:0`): `xy_x` (V) and `xy_y` (A) numbers, `xy_series` an enum (`up`,
+  `down`), `xy_segment` an int, `xy_loop` a struct of `field` (T), `moment` and `label` (a string), and
+  `xy_setpoint` with a `value` and a `target`.
   """
   def xy_description(node_id) do
     loop = %{

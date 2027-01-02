@@ -1,5 +1,6 @@
 defmodule SecantService.Systems.DistributedTest do
   @moduledoc "Assembling systems from the parts several nodes declare (draft RFC-110)."
+
   use ExUnit.Case, async: true
 
   alias SecantService.Systems
@@ -228,7 +229,6 @@ defmodule SecantService.Systems.DistributedTest do
 
       assert Enum.any?(problems([node(1, "a", systems, [])]), &(&1 =~ "more than"))
 
-      # and leave the systems of other nodes alone
       assemblies =
         Distributed.assemble([node(9, "a", systems, []), potentiostat(), temperature()])
 

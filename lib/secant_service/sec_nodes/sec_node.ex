@@ -1,7 +1,7 @@
 defmodule SecantService.SecNodes.SecNode do
   @moduledoc """
-  A session with a SEC node: its description, its state (active, archived,
-  trashed) and the background jobs that run for it.
+  A session: a SEC node under one description, its state (active, archived, trashed) and the
+  background jobs that run for it.
   """
 
   use Ash.Resource,
@@ -48,7 +48,6 @@ defmodule SecantService.SecNodes.SecNode do
         scheduler_module_name SecantService.SecNodes.SecNode.AshOban.Scheduler.RecalculateStorageHourly
       end
 
-      # Retries transient remote schemata failures; stores final result on error.
       trigger :run_secop_check do
         action :run_secop_check
         on_error :finish_secop_check
@@ -56,7 +55,7 @@ defmodule SecantService.SecNodes.SecNode do
         read_action :read_for_secop_check
         max_attempts 5
         scheduler_cron "*/10 * * * *"
-        # each retry logs one line; the outcome is stored and shown
+        # the change logs each retry, and the outcome is stored and shown
         log_errors? false
         log_final_error? false
         worker_module_name SecantService.SecNodes.SecNode.AshOban.Worker.RunSecopCheck
@@ -101,9 +100,7 @@ defmodule SecantService.SecNodes.SecNode do
     initial_states [:active]
     default_initial_state :active
 
-    # Only SecantService.NodeManager moves a session out of :active (when
-    # its services stop) or back into it (when the node still reports that
-    # session's uuid, which it must keep recording).
+    # Only SecantService.NodeManager moves a session out of :active or back into it.
     transitions do
       transition :archive, from: :active, to: :processed
       transition :reactivate, from: [:processed, :archived, :trashed], to: :active
@@ -113,8 +110,7 @@ defmodule SecantService.SecNodes.SecNode do
     end
   end
 
-  # The domain (`SecantService.SecNodes`) is the public interface. This one
-  # exists only because AshPagify calls `SecNode.node_only(args, opts)`.
+  # only because AshPagify calls `SecNode.node_only(args, opts)`
   code_interface do
     define :node_only, action: :node_only, args: [:state_filter]
   end
@@ -122,8 +118,7 @@ defmodule SecantService.SecNodes.SecNode do
   actions do
     defaults [:read, :destroy]
 
-    # Listing for the data browser, filtered by tab. Without the
-    # describe message and what was derived from it, which can be very large.
+    # without the describe message and what was derived from it, which can be very large
     read :node_only do
       argument :state_filter, :atom do
         allow_nil? false
@@ -158,8 +153,6 @@ defmodule SecantService.SecNodes.SecNode do
                  required?: false
     end
 
-    # The sessions marked as recording, for the NodeManager to compare with
-    # the services that actually run
     read :active do
       filter expr(state == :active)
     end
@@ -169,14 +162,11 @@ defmodule SecantService.SecNodes.SecNode do
       filter expr(uuid in ^arg(:uuids))
     end
 
-    # The ended sessions among `uuids`, for the NodeManager to reactivate
-    # those that are still live
     read :ended_among do
       argument :uuids, {:array, :uuid}, allow_nil?: false
       filter expr(uuid in ^arg(:uuids) and state != :active)
     end
 
-    # Read action for cleanup trigger with keyset pagination
     read :read_for_cleanup do
       pagination keyset?: true, required?: false
 
@@ -187,22 +177,18 @@ defmodule SecantService.SecNodes.SecNode do
               )
     end
 
-    # Read action for storage recalculation trigger with keyset pagination
     read :read_for_storage_recalc do
       pagination keyset?: true, required?: false
     end
 
-    # Read action for the SECoP check trigger with keyset pagination
     read :read_for_secop_check do
       pagination keyset?: true, required?: false
     end
 
-    # Read action for the schemata trigger with keyset pagination
     read :read_for_schemata do
       pagination keyset?: true, required?: false
     end
 
-    # Read action for purge trigger with keyset pagination
     read :read_trashed do
       pagination keyset?: true, required?: false
 
@@ -235,7 +221,6 @@ defmodule SecantService.SecNodes.SecNode do
 
       argument :modules, {:array, :map}
 
-      # conflicts on the primary key, uuid
       upsert? true
 
       upsert_fields [
@@ -260,8 +245,7 @@ defmodule SecantService.SecNodes.SecNode do
       change run_oban_trigger(:resolve_schemata)
     end
 
-    # Fills in check_result, see the :run_secop_check trigger. The check
-    # downloads the description's schemata, so it runs outside a transaction.
+    # It downloads the description's schemata, so no transaction is held.
     update :run_secop_check do
       accept []
       require_atomic? false
@@ -270,21 +254,18 @@ defmodule SecantService.SecNodes.SecNode do
       change {SecantService.SecNodes.Changes.RunSecopCheck, final?: false}
     end
 
-    # After the last attempt of :run_secop_check: stores what the check finds,
-    # a failure to load a remote repository included
+    # after the last attempt: a repository that can't be loaded is part of the result
     update :finish_secop_check do
       accept []
       require_atomic? false
       transaction? false
 
-      # the error of the last attempt, passed by AshOban
       argument :error, :term
 
       change {SecantService.SecNodes.Changes.RunSecopCheck, final?: true}
     end
 
-    # Fills in schemata, see the :resolve_schemata trigger. Resolving
-    # downloads the repositories, so it runs outside a transaction.
+    # It downloads the repositories, so no transaction is held.
     update :resolve_schemata do
       accept []
       require_atomic? false
@@ -315,21 +296,19 @@ defmodule SecantService.SecNodes.SecNode do
       change transition_state(:active)
     end
 
-    # processed -> archived: the final storage count of a finished session
+    # processed -> archived, with the final storage count
     update :finish_archiving do
       accept []
       require_atomic? false
-      # recounting reads the value hypertables; no need to hold a transaction
+      # recounting reads all readings of the session
       transaction? false
 
       change SecantService.SecNodes.Changes.RecalculateSecNodeStorage
       change transition_state(:archived)
-      # The state is checked on the record as it was read, before the
-      # recount. Reactivated meanwhile, the session must stay active.
+      # Checked again in the UPDATE: a session reactivated during the recount must stay active.
       change filter(expr(state == :processed))
     end
 
-    # Hourly storage count of a session that is still recording
     update :refresh_storage do
       accept []
       require_atomic? false
@@ -377,7 +356,7 @@ defmodule SecantService.SecNodes.SecNode do
       public? true
     end
 
-    # version the node reported in its *IDN? reply, e.g. "v1.0"
+    # from the reply to *IDN?, e.g. "v1.0"
     attribute :secop_version, :string do
       public? true
     end
@@ -410,8 +389,7 @@ defmodule SecantService.SecNodes.SecNode do
       public? true
     end
 
-    # where the node's systems are defined, as resolved after it was stored
-    # (`SecantService.Schemata.dump/1`); nil until then
+    # where the node's systems are defined (`SecantService.Schemata.dump/1`), nil until resolved
     attribute :schemata, :map do
       public? true
     end
@@ -464,7 +442,6 @@ defmodule SecantService.SecNodes.SecNode do
               :boolean,
               SecantService.SecNodes.Calculations.ShouldPurge
 
-    # the readings and the acquisition data
     calculate :disk_size_bytes,
               :integer,
               expr((readings_disk_size_bytes || 0) + (acquisition_data_bytes || 0)) do

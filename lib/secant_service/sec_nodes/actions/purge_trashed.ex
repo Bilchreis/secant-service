@@ -1,10 +1,8 @@
 defmodule SecantService.SecNodes.Actions.PurgeTrashed do
   @moduledoc """
-  Deletes every trashed node now (the purge trigger only deletes those past
-  the retention). Values go with them through the foreign keys.
-
-  Node by node, so one failing node does not keep the others; the result is
-  counted from what is left in the trash afterwards.
+  Deletes every trashed session now, whatever its age. Returns how many are gone
+  (`success`) and how many are still there (`failure`): one that can't be deleted does not
+  keep the others.
   """
   use Ash.Resource.Actions.Implementation
 

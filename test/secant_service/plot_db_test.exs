@@ -1,14 +1,10 @@
 defmodule SecantService.PlotDBTest do
-  @moduledoc """
-  Plots are built from the database only. A session without readings plots
-  empty; nothing is read from the device at that address.
-  """
   use SecantService.DataCase, async: true
 
   alias SecantService.PlotDB
   alias SecantService.PlotDB.Bands
 
-  # No node is connected at this address, so any read from the device fails.
+  # unreachable TEST-NET address proves PlotDB never contacts a device
   defp create_module(interface_classes, params) do
     node = generate(sec_node(host: "192.0.2.1"))
     module = generate(sec_module(sec_node_id: node.uuid, interface_classes: interface_classes))
@@ -171,7 +167,7 @@ defmodule SecantService.PlotDBTest do
       plot = PlotDB.init(param, :historical)
 
       assert plot.option._envelope == %{on: true, series: [0]}
-      # no aggregates in the sandbox: no band rows
+      # aggregates are empty in the sandbox
       assert plot.option._envelopes == []
 
       assert %{seriesIndex: 0, bucket_ms: 60_000, from: 0, until: 600_000, rows: [[1, 2, 3, 4]]} =

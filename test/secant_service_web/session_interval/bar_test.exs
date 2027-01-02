@@ -1,5 +1,4 @@
 defmodule SecantServiceWeb.SessionInterval.BarTest do
-  @moduledoc "The session bar as the server renders it: its data for the hook and its parts."
   use ExUnit.Case, async: true
 
   import Phoenix.LiveViewTest

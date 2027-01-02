@@ -1,12 +1,34 @@
 defmodule SecantService.SecNodes.Reading.AggregateViews do
   @moduledoc """
-  The SQL of the continuous aggregates over `readings`, as custom statements
-  for `SecantService.SecNodes.Reading`, in the order they are created.
+  The SQL of the continuous aggregates over `readings`, which keep per-bucket summaries
+  for plots (`SecantService.PlotDB.Aggregates` reads them). Each view has a 1-minute tier
+  and a 1-hour tier rolled up from it:
 
-  See the `Reading` moduledoc for what the views hold.
+  - `reading_numbers_*`: `double`, `int` and `scaled` parameters and arrays of them, per
+    element (`idx` 1.., a scalar is `idx` 1), plus the length of every aggregated array as
+    `idx` 0. Min, max, first and last, each with its time (`lo` and `lo_us`, ...), and sum
+    and count for the mean.
+  - `reading_states_*`: `enum` and `bool` parameters and arrays of them, one row per state
+    that occurs, with its first and last time and its count.
+  - `reading_member_numbers_*` and `reading_member_states_*`: the same for the direct
+    members of structs (by name) and tuples (by position).
+
+  Not aggregated are strings, nested members, and values that did not fit their type. The
+  `_us` times are epoch microseconds, compared as float8, exact up to 2106-02-07.
+
+  Policies refresh the whole range, oldest first, so late readings and deletes reach every
+  bucket. A view's watermark is only a high-water mark: a bucket before it may be out of
+  date until the next refresh.
+
+  ## Changing a view
+
+  The query of a continuous aggregate can't be altered, and `CREATE OR REPLACE` on
+  `reading_member_values` does not build existing buckets again. Both need a hand-written
+  migration that drops and recreates the views; the policies then fill them. A manual
+  `refresh_continuous_aggregate` needs `%{buckets_per_batch: 360, refresh_newest_first:
+  false}`: with its defaults it took 30 s instead of 1 s.
   """
 
-  # Types whose readings are aggregated as numbers and as states.
   @number_types "('double','int','scaled')"
   @state_types "('enum','bool')"
   @element_types "('double','int','scaled','enum','bool')"
@@ -15,14 +37,14 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
   # the SQL of the views: another limit needs a migration that builds them anew.
   @max_elements 100
 
-  # Bounds preventing float8 underflow/overflow casts from JSON numbers.
+  # Outside of these a cast from a JSON number to float8 fails.
   @float8_min "2.4703282292062328e-324"
   @float8_max "179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368"
 
-  # Epoch microseconds in float8 (`extract` uses numeric at twice the cost).
+  # epoch microseconds in float8; `extract` uses numeric, at twice the cost
   @t ~S|round(date_part('epoch', r."timestamp") * 1e6)|
 
-  # Buckets per policy refresh batch: 6 hours for 1m views, 1 day for 1h views.
+  # buckets per batch of a refresh: 6 hours and 1 day
   @minute_batch 360
   @hour_batch 24
 
@@ -51,11 +73,9 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
   def row_keys(kind), do: @kinds |> Keyword.fetch!(kind) |> elem(2)
 
   @doc """
-  How rows of number buckets join into one of a wider bucket: the SQL of the
-  `[value, time]` keys that choose `lo` and `hi`, and of the `[time, value]`
-  keys of `first` and `last`. The time of `hi` is negated, so that the earliest
-  of equal ones wins. The buckets don't overlap, so two of them never have the
-  same time, and the keys order them as `number_aggregates/2` does.
+  How rows of number buckets join into one of a wider bucket: the SQL of the `[value, time]`
+  keys that choose `lo` and `hi`, and of the `[time, value]` keys of `first` and `last`. The
+  time of `hi` is negated, so that the earliest of equal ones wins.
   """
   def rollup_keys do
     %{
@@ -67,11 +87,9 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
   end
 
   @doc """
-  The custom statements, as `%{name:, up:, down:}` (with `code?: true` for
-  the views): the member function, then each 1-minute view, then each 1-hour
-  view. A view's statement runs several `execute/1` calls, because a
-  migration's `execute/1` runs one SQL command at a time. Its `down` drops
-  the view, which drops its index, columnstore and policies with it.
+  The custom statements, as `%{name:, up:, down:}` (with `code?: true` for the views), in
+  the order they are created. Dropping a view drops its index, columnstore and policies
+  with it.
   """
   def statements do
     # the 1-minute views first, so a migration's down drops the 1-hour views
@@ -92,10 +110,9 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     for tier <- [:minute, :hour], {kind, _} <- @kinds, do: Atom.to_string(view(kind, tier))
   end
 
-  # The chunk intervals are set on every view: by default a view's is ten
-  # times that of `readings`, and a view on a view inherits it. Uncompressed,
-  # the 1-minute views grow about as fast as the readings, so theirs are a day
-  # long and compressed soon after.
+  # Without its own chunk interval a view gets ten times that of `readings`, and a view on a
+  # view inherits it. Uncompressed, the 1-minute views grow about as fast as the readings, so
+  # theirs are a day long and compressed soon after.
   defp minute_view(kind) do
     name = view(kind, :minute)
     # the state is no key of the compressed rows' order
@@ -165,8 +182,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # 1-hour rollups: cast count back to bigint and group by the bucket
-  # expression.
+  # the sum of bigints is numeric, so the count is cast back
   defp hour_select(kind) when kind in [:numbers, :member_numbers] do
     keys = Enum.join(row_keys(kind), ", ")
     %{lo: lo, hi: hi, first: first, last: last} = rollup_keys()
@@ -200,10 +216,8 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # A view's statement: the view, created empty, its index on
-  # (parameter_id, bucket), then `more` (chunks, columnstore and policies). The group
-  # indexes TimescaleDB would add are off: the only one it would add besides
-  # that, on (idx, bucket), no query uses.
+  # The view, created empty, its index, then `more` (chunks, columnstore and policies). Of the
+  # group indexes TimescaleDB would add, no query uses the only other one, on (idx, bucket).
   defp create_view(name, select, more) do
     sql = [
       """
@@ -228,12 +242,11 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     }
   end
 
-  # migration code that runs one SQL command
   defp execute(sql), do: ~s|execute(~S"""\n#{String.trim(sql)}\n""")\n|
 
-  # Unpacks direct struct/tuple members (idx 1 for scalars, 0 for array length,
-  # 1.. for array elements). Single non-STRICT SELECT so Postgres can inline it;
-  # JSON type checks stay inside CASE since WHERE order is unspecified.
+  # The direct members of a struct or tuple (`idx` 1 for scalars, 0 for the length and 1..
+  # for the elements of an array). One SELECT and not STRICT, so that Postgres can inline
+  # it. The JSON type checks are in CASEs, as the order in a WHERE is not defined.
   defp member_values_function do
     array_ok = """
     CASE WHEN m.di ->> 'type' = 'array'
@@ -283,7 +296,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Whether JSON value `v` fits declared `type` (whole-number floats count as int).
+  # whether the JSON value `v` fits the declared `type`; 2.0 is an int
   defp fits(type, v) do
     """
     CASE
@@ -306,10 +319,9 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Whether the elements of an array with datainfo `di` are aggregated. The
-  # node wrote the datainfo, so `maxlen` may be anything or missing, and an
-  # error here would stop the refresh for every parameter. AND may evaluate
-  # its sides in any order, hence the CASE.
+  # Whether the elements of an array with datainfo `di` are aggregated. The node wrote
+  # `maxlen`, so it may be anything, and an error here would stop the refresh for every
+  # parameter. AND may evaluate its sides in any order, hence the CASE.
   defp elements?(di) do
     """
     CASE WHEN jsonb_typeof(#{di} -> 'maxlen') = 'number'
@@ -319,7 +331,6 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Scalar numbers (idx 1), array lengths (idx 0) and numeric elements (idx 1..).
   defp numbers_1m do
     """
     SELECT
@@ -352,10 +363,8 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # States of enum and bool parameters and arrays of them: one row per state
-  # that occurs. Enums come from the int columns and bools from the bool
-  # columns, unnested side by side; a bool becomes 0 or 1, and a NULL (a
-  # reading kept as JSON) stays NULL and is dropped.
+  # Enums come from the int columns and bools from the bool columns, unnested side by
+  # side; a bool becomes 0 or 1. NULL is a reading kept as JSON.
   defp states_1m do
     state = "coalesce(u.i, CASE WHEN u.b THEN 1 WHEN NOT u.b THEN 0 END)"
 
@@ -391,8 +400,6 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Number members of structs and tuples, and the length (idx 0) of their
-  # array members.
   defp member_numbers_1m do
     """
     SELECT
@@ -412,7 +419,6 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Enum and bool members of structs and tuples.
   defp member_states_1m do
     """
     SELECT
@@ -433,7 +439,7 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Guarded JSON-to-float8 cast (nested CASE enforces check order before casting).
+  # The CASEs are nested so that the checks come before the cast.
   defp member_number do
     """
     CASE WHEN jsonb_typeof(m.v) = 'number' THEN
@@ -448,8 +454,6 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # A member's state, or NULL: an enum must be a whole number within bigint,
-  # a bool a JSON boolean.
   defp member_state do
     """
     CASE
@@ -472,8 +476,8 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Extremes are chosen as [value, time, id] and first/last as
-  # [time, id, value], so ties go to the earliest timestamp, then the lowest id.
+  # Keys of [value, time, id] and [time, id, value]: ties go to the earliest time, then
+  # the lowest id.
   defp number_aggregates(v, id) do
     lo = "min(ARRAY[#{v}, #{@t}, #{id}::float8])"
     hi = "max(ARRAY[#{v}, -#{@t}, -#{id}::float8])"
@@ -487,10 +491,9 @@ defmodule SecantService.SecNodes.Reading.AggregateViews do
     """
   end
 
-  # Value and time (epoch microseconds) of the chosen keys as columns of their
-  # own: an array of them takes 48 bytes a key and compresses badly. The time
-  # of `hi` is negated in its key, and the value of `first` and `last` is their
-  # key's element `n`.
+  # Value and time of the chosen keys as columns of their own: an array of them takes 48
+  # bytes a key and compresses badly. The time in the key of `hi` is negated. The value of
+  # `first` and `last` is element `n`.
   defp plain_columns(lo, hi, first, last, n) do
     String.trim("""
     (#{lo})[1] AS lo,

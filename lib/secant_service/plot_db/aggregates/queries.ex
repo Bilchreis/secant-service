@@ -1,8 +1,7 @@
 defmodule SecantService.PlotDB.Aggregates.Queries do
   @moduledoc false
-  # The SQL that `SecantService.PlotDB.Aggregates` runs. `Aggregates` builds
-  # every variant from these functions when it compiles, so its queries are
-  # fixed strings, and the parameter, width and window are always parameters.
+  # The SQL of `SecantService.PlotDB.Aggregates`, built when that compiles, so
+  # that its queries are fixed strings.
 
   alias SecantService.SecNodes.Reading.AggregateViews
 
@@ -10,7 +9,7 @@ defmodule SecantService.PlotDB.Aggregates.Queries do
   def watermark, do: "SELECT " <> watermark_of("$1::text")
 
   @doc """
-  The rollup of `kind` at `tier` for the window, with the view's watermark.
+  The rollup of `kind` at `tier` for a window, with the view's watermark.
   Parameters: $1 the parameter id, $2 the bucket width (interval), $3 and $4
   the window's start and end (timestamps).
   """
@@ -19,8 +18,7 @@ defmodule SecantService.PlotDB.Aggregates.Queries do
     rollup = rollup(kind)
     keys_sql = kind |> AggregateViews.row_keys() |> Enum.join(", ")
 
-    # for the 1-hour tier the 1-minute view's watermark counts too, since the
-    # hourly view is built from it
+    # the 1-hour view is built from the 1-minute one, whose watermark counts too
     until =
       case tier do
         :hour ->
@@ -30,11 +28,10 @@ defmodule SecantService.PlotDB.Aggregates.Queries do
           watermark_of("'#{view}'")
       end
 
-    # The LEFT JOIN keeps the watermark row when there are no buckets. `w` is
-    # MATERIALIZED and read through a scalar subquery, so the watermark is
-    # computed once: as a join condition the planner pushed it into the scan
-    # and computed it for every row (175 s instead of 2.5 s for the bench's
-    # 1000-element array).
+    # The LEFT JOIN keeps the watermark when there are no buckets. `w` is
+    # MATERIALIZED and read through a scalar subquery: as a join condition the
+    # planner computes the watermark for every row (175 s instead of 2.5 s for
+    # an array of 1000 elements).
     """
     WITH w AS MATERIALIZED (SELECT #{until} AS until),
     b AS (

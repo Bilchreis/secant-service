@@ -1,11 +1,5 @@
 defmodule SecantService.PlotDB.CustomPlotTest do
-  @moduledoc """
-  Building a system role's custom module plot from stored readings: a lines
-  plot of traces into parameters, struct fields and array elements, and an
-  array plot with labelled indexes.
-  """
-  # inserts readings: hypertable chunk creation deadlocks with other tests
-  # inserting readings concurrently
+  # async: false because hypertable chunk creation deadlocks across concurrent tests
   use SecantService.DataCase, async: false
 
   alias SecantService.PlotDB
@@ -98,7 +92,7 @@ defmodule SecantService.PlotDB.CustomPlotTest do
 
   defp series(plot), do: Enum.map(plot.option.series, & &1.name)
 
-  # a historical plot pins its first reading to where it starts: compare values
+  # a historical plot pins its first reading to where it starts: compare values only
   defp values(series), do: Enum.map(series.data, &List.last/1)
 
   describe "lines plot" do
@@ -193,7 +187,6 @@ defmodule SecantService.PlotDB.CustomPlotTest do
 
       refute Map.has_key?(plot.option, :_envelope)
 
-      # laid out again for the chart's height
       tall = TimePlot.fit_height(plot, 600)
       assert [%{top: 44, height: h}, %{top: top}] = tall.option.grid
       assert top == 44 + h + 32
@@ -237,11 +230,10 @@ defmodule SecantService.PlotDB.CustomPlotTest do
 
       plot = PlotDB.init(module, :historical, spec)
 
-      assert [%{min: min, max: max}, %{min: min, max: max}] = plot.option.xAxis
       # from the first panel's first reading to the second's last
+      assert [%{min: min, max: max}, %{min: min, max: max}] = plot.option.xAxis
       assert min < ms(5) and max == ms(9)
 
-      # a live plot's axes keep their range
       live = PlotDB.init(module, :live, spec)
       assert [%{min: lmin}, %{min: lmin}] = live.option.xAxis
     end
@@ -312,7 +304,6 @@ defmodule SecantService.PlotDB.CustomPlotTest do
                :_panels
              ] == nil
 
-      # panels that aren't a list: one panel
       not_list =
         PlotDB.init(module, :live, %LinesPlot{panels: :nope, traces: [%{flow | panel: 2}]})
 
@@ -481,7 +472,7 @@ defmodule SecantService.PlotDB.CustomPlotTest do
       {_node, module} = module_with([{"value", @mfc}])
       plot = PlotDB.init(module, :live, @mfc_plot)
 
-      # live struct readings have atom keys; another gas list keeps the labels
+      # live readings arrive with atom keys; another gas list keeps the labels
       update =
         PlotDB.trace_updates(
           plot,

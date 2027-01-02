@@ -1,8 +1,5 @@
 defmodule SecantService.SecNodes.Parameter do
-  @moduledoc """
-  A parameter of a SECoP module, as its node described it. Its readings are in
-  `SecantService.SecNodes.Reading`.
-  """
+  @moduledoc "A parameter of a SECoP module, as its node described it."
 
   use Ash.Resource,
     domain: SecantService.SecNodes,
@@ -140,8 +137,7 @@ defmodule SecantService.SecNodes.Parameter do
   end
 
   calculations do
-    # when the node's session began, where its historical plots start; one
-    # joined query instead of loading the module and the node
+    # one joined query instead of loading the module and the node
     calculate :session_started_at, :utc_datetime_usec, expr(module.sec_node.inserted_at)
   end
 

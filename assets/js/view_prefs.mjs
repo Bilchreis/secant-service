@@ -1,32 +1,26 @@
-// What the user chose for system views, kept per browser: the scale of
-// drawings and the form of the rail of systems. Each is an attribute on
-// <html>, outside the LiveView DOM, that CSS and the buttons read.
+// What the user chose for how pages look, kept per browser. Each choice is an
+// attribute on <html>, outside the LiveView DOM, that CSS and the buttons read.
 //
-// What there is to choose, with the default for the window's width, comes from
-// the root layout, whose inline script sets the attributes before the first
-// paint: `{name: {key, attr, values: [from `from` px on, below], from}}`.
+// The choices come from the root layout, whose inline script sets the attributes
+// before the first paint: `{name: {key, attr, values: [from `from` px on, below], from}}`.
 
 export const VIEW_CHOICE_EVENT = "secant:view-choice";
 
-/**
- * The value in effect: the stored one if it is one, else the default.
- * `atLeast(px)` says whether the window is that wide.
- */
+/** The stored value if it is a valid one, else the default for the window's width. */
 export function effective(choice, stored, atLeast) {
   if (choice.values.includes(stored)) return stored;
   return choice.values[atLeast(choice.from) ? 0 : 1];
 }
 
-/** The value after `value` of a choice between two. */
+/** The other value of a choice between two. */
 export const other = (choice, value) => choice.values[value === choice.values[0] ? 1 : 0];
 
 /**
- * The choices of a page. `env` has the window's parts it needs: `root` (the
- * element with the attributes), `atLeast(px)`, `storage()` (which may throw) and
- * `changed(name)`.
+ * The choices of a page. `env` is the window: `root` (the element with the
+ * attributes), `atLeast(px)`, `storage()` (which may throw) and `changed(name)`.
  */
 export function createPrefs(choices, env) {
-  // what could not be stored, and holds until the page is loaded again
+  // what could not be stored holds until the page is loaded again
   const unstored = {};
 
   const stored = (name) => {
@@ -61,7 +55,7 @@ export function createPrefs(choices, env) {
     toggle(name) {
       this.set(name, other(choices[name], this.get(name)));
     },
-    /** Again after the window crossed a breakpoint, or another tab chose. */
+    /** To call after the window crossed a breakpoint, or another tab chose. */
     refresh: () => Object.keys(choices).forEach(apply),
   };
 }

@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.SystemView.PagesTest do
-  @moduledoc """
-  The pages of a view: which a system has, the one on screen, the faults on
-  their tabs, and what an update, a fault and a switch send.
-  """
   use ExUnit.Case, async: true
   use Phoenix.Component
 
@@ -58,7 +54,6 @@ defmodule SecantServiceWeb.SystemView.PagesTest do
       assert keys(Pages.visible(pages, sys(%{"dev.a" => status(:idle)}))) ==
                ~w(first plain dev two)
 
-      # nothing there at all
       assert keys(Pages.visible([page("a", ["none"]), page("b", ["dev"])], sys(%{}, absent))) == [
                "a"
              ]
@@ -181,7 +176,7 @@ defmodule SecantServiceWeb.SystemView.PagesTest do
           Diff.new_components()
         )
 
-      # as LiveView tracks them: the old value of a map, true for others
+      # match LiveView __changed__: old value for maps, true otherwise
       changed =
         for {key, value} <- old,
             new[key] != value,

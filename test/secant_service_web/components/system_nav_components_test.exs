@@ -1,5 +1,4 @@
 defmodule SecantServiceWeb.SystemNavComponentsTest do
-  @moduledoc "The rail of systems and the subsystem menu of the live system view, rendered from entries."
   use ExUnit.Case, async: true
 
   import Phoenix.LiveViewTest
@@ -226,7 +225,6 @@ defmodule SecantServiceWeb.SystemNavComponentsTest do
     tab = &"#system-tab-#{id("a:1/" <> &1)} .sv-thumb"
     assert doc |> LazyHTML.query(tab.("hotel2") <> " svg circle") |> Enum.count() == 1
     assert doc |> LazyHTML.query(tab.("hotel2") <> " .sv-rail-mark") |> LazyHTML.text() == "2"
-    # without one, letters
     assert doc |> LazyHTML.query(tab.("other") <> " svg") |> Enum.empty?()
     assert doc |> LazyHTML.query(tab.("other")) |> LazyHTML.text() =~ "oth"
   end

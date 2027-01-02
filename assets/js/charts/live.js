@@ -1,6 +1,5 @@
-// Live plots: the range buttons, older readings for a wider range, and the
-// buffers that the flush driver draws.
-// Methods of the EChartsChart hook (see ./echarts_chart.js).
+// Live plots: the range buttons and the buffers that the flush driver draws.
+// Methods of the EChartsChart hook.
 
 import {
   maxArrayPoints,
@@ -9,25 +8,20 @@ import {
 import { movedAPixel, sharedExtent } from "./layout.mjs";
 
 export const Live = {
-  // Server events of a live plot: new readings, and older ones for a
-  // wider range.
   _listenLive() {
-    // older readings for a live chart whose range got wider: those before
-    // `to`, where the buffers started when they were asked for, and before
-    // a series' first buffered reading (a setpoint keeps the one in force).
-    // Only the answer to the last range click: the range may have changed.
+    // Older readings for a range that got wider: those before `to`, where the
+    // buffers started when they were asked for, and before a series' first
+    // buffered reading (a setpoint keeps the one in force).
     this.handleEvent(`prepend-chart-data-${this.el.id}`, ({ req, seriesUpdates, arrayLen, from, to, aggregated, bucket_ms, gaps, activity }) => {
       this._addGaps({ gaps });
-      // the activity of the wider range is a fact, whatever the readings
       this._addActivity(activity);
       if (req !== this._rangeReq) return;
-      // the thinned readings this reply replaces (kept until it came)
+      // the thinned readings this reply replaces
       if (this._rangeTrim != null) this._trimBuffers(this._rangeTrim);
       this._rangeTrim = null;
-      // a thinned range: its gaps are judged at its bucket width (./gaps.mjs).
-      // Each series takes the reply's readings before its own first one:
-      // that part is new, and replaces the widths of ranges lying wholly
-      // inside it (the widest series' part counts)
+      // A thinned range: its gaps are judged at its bucket width. Each series takes
+      // the readings before its own first one; the widest such part counts, and
+      // replaces the widths of ranges that lie wholly inside it.
       if (this._liveRanges) {
         const lo = from == null ? -Infinity : from;
         const hi = Math.max(
@@ -50,14 +44,12 @@ export const Live = {
         if (this._arrayLen != null && seriesIndex === 0) this._trackHeatRange(older);
       });
       this._coveredFrom = Math.min(this._coveredFrom, from == null ? -Infinity : from);
-      // every reading, right up to the ones already raw
       if (!aggregated && this._rawFrom <= to) this._rawFrom = this._coveredFrom;
       this._growArrayLen(arrayLen);
       this._dataDirty = true;
     });
 
-    // the readings of a wider range could not be fetched: a click on its
-    // button asks again
+    // a click on the same button asks again
     this.handleEvent(`range-chart-error-${this.el.id}`, ({ req }) => {
       if (req === this._rangeReq) this._rangeFailed = true;
     });
@@ -70,15 +62,13 @@ export const Live = {
       (seriesUpdates || []).forEach(({ seriesIndex, data }) => {
         if (!this._seriesData[seriesIndex]) this._seriesData[seriesIndex] = [];
         this._seriesData[seriesIndex].push(...data);
-        // running min/max of the heatmap values
         if (this._arrayLen != null && seriesIndex === 0) this._trackHeatRange(data);
       });
       this._growArrayLen(arrayLen);
       this._dataDirty = true;
     });
 
-    // Live acquisition refresh: replaces server-thinned series data in place
-    // without resetting active range buttons or user zoom/slider state.
+    // in place, so that the active range button and the user's zoom stay
     this.handleEvent(`replace-chart-data-${this.el.id}`, ({ seriesUpdates, activity }) => {
       (seriesUpdates || []).forEach(({ seriesIndex, data }) => {
         this._seriesData[seriesIndex] = data || [];
@@ -105,8 +95,7 @@ export const Live = {
       el.title = btn.step === "all" ? "Every reading" : `The last ${btn.label}`;
       el.setAttribute("aria-pressed", String(index === this._activeButton));
       el.addEventListener("click", () => {
-        // the range shown already (a thinned one would be fetched again),
-        // unless fetching its readings failed: then this is the retry
+        // the range shown already, unless fetching it failed: then this is the retry
         if (index === this._activeButton && !this._rangeFailed) return;
         this._rangeFailed = false;
         this._activeButton = index;
@@ -120,18 +109,15 @@ export const Live = {
         // a reply to an earlier click is for another range
         this._rangeReq = (this._rangeReq || 0) + 1;
         this._rangeTrim = null;
-        // wider than the buffers hold every reading of: ask for the readings
-        // before it (all of them may come back thinned out: so be it)
+        // wider than the range of which the buffers hold every reading
         if (newXMin === null ? this._coveredFrom > -Infinity : newXMin < this._rawFrom) {
-          // thinned readings inside the new range are fetched again, and
-          // dropped when the reply comes (so a failed fetch leaves them)
+          // thinned readings inside the new range are fetched again, and dropped
+          // only when the reply comes, so that a failed fetch leaves them
           if (newXMin !== null && this._rawFrom > this._coveredFrom) this._rangeTrim = this._rawFrom;
           const start = this._rangeTrim ?? this._coveredFrom;
           const to = Number.isFinite(start) ? start : now;
           this.pushEventTo(this.el, "fetch-chart-range", { from: newXMin, to: Math.ceil(to), req: this._rangeReq });
         } else if (newXMin !== null) {
-          // narrower: drop the readings that left it; a fetch for a wider
-          // range still running is of no use
           this.pushEventTo(this.el, "cancel-chart-range", {});
           this._trimBuffers(newXMin);
         }
@@ -147,7 +133,7 @@ export const Live = {
     });
   },
 
-  // drop readings left of the window; a setpoint keeps the one still in force
+  // a setpoint keeps the reading before the window that is still in force
   _trimBefore(idx, xMin) {
     const d = this._seriesData[idx];
     if (d.length === 0 || this._pointTs(d[0]) >= xMin) return;
@@ -164,9 +150,8 @@ export const Live = {
     return { xMin: now - windowMs, xMax: now };
   },
 
-  // The patch of every time axis. Several of them showing every reading
-  // ("all") share the extent of all readings: ECharts would fit each to its
-  // own grid's (./layout.mjs).
+  // Several time axes showing "all" share the extent of all readings: ECharts would
+  // fit each to those of its own grid.
   _xAxisPatch(update) {
     if (this._xAxisCount <= 1) return update;
     let shared = update;
@@ -177,9 +162,7 @@ export const Live = {
     return Array.from({ length: this._xAxisCount }, () => shared);
   },
 
-  // Drops what left a live chart's window (`xMin`, or nil for "all": the
-  // oldest beyond the point cap). From then on the buffers hold every
-  // reading from `xMin` on.
+  // `xMin` is null for "all", which drops the oldest beyond the point cap.
   _trimBuffers(xMin) {
     if (xMin !== null) {
       Object.keys(this._seriesData).forEach((idx) => this._trimBefore(idx, xMin));
@@ -204,29 +187,24 @@ export const Live = {
     const btn = this._activeButton != null ? this._rangeButtons[this._activeButton] : null;
     const range = btn ? this._computeRange(btn, now) : { xMin: null, xMax: null };
 
-    // Trimming runs off screen too, so a hidden chart's buffers stay bounded;
-    // drawing waits until it is visible (the data stays dirty until then).
+    // off screen too, so that a hidden chart's buffers stay bounded
     if (this._dataDirty) this._trimBuffers(range.xMin);
     if (!this._isVisible || document.hidden) return;
 
-    // Slide the x-axis window with no new data, too — this is what makes a
-    // live chart visibly advance with wall-clock time while idle. A long range
-    // takes several ticks to move by a pixel: until then there is nothing to
-    // draw (with the slider open, a pixel can be a much shorter time).
+    // Without new data the time axis still moves on, but a long range takes several
+    // ticks to move by a pixel. With the slider open a pixel can be a much shorter
+    // time.
     if (!this._dataDirty && !this._sliderOpen && !movedAPixel(this._slid, range, this._chart.getWidth())) return;
     this._slid = range;
     const patch = {};
     if (range.xMin !== null) patch.xAxis = this._xAxisPatch({ min: range.xMin, max: range.xMax });
-    // "all" again, too, after a rebuild: the option has the range of the load
+    // also after a rebuild: the option has the range of the load
     else if (this._xAxisCount > 1 || (btn && this._dataDirty)) patch.xAxis = this._xAxisPatch({ min: null, max: null });
 
-    // The rest (rebuilding series + heatmap extras) is the expensive part —
-    // an ECharts re-diff over up to maxPoints per series — so only do it
-    // when data has actually changed since the last flush.
+    // an ECharts re-diff over up to maxPoints per series is the expensive part
     if (this._dataDirty) {
       this._dataDirty = false;
       if (this._isArrayPlot() && this._arrayMode === "lines" && this._linesCount !== this._arrayLen) {
-        // the array got longer or shorter: rebuild the line series
         this._rebuild();
         return;
       }
@@ -234,7 +212,7 @@ export const Live = {
       if (this._isArrayPlot() && this._arrayMode !== "lines") Object.assign(patch, this._heatPatch());
       this._renderEmpty();
     } else if (this._targetIdx && this._targetIdx.size > 0) {
-      // nothing new, but the held setpoint still has to reach "now"
+      // the held setpoint still has to reach "now"
       patch.series = this._targetSeriesPatch();
     }
 

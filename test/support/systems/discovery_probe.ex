@@ -1,7 +1,6 @@
 defmodule SecantServiceWeb.Systems.DiscoveryProbe do
   @moduledoc """
-  Test system under the namespace `SecantServiceWeb.Systems` searches, so the
-  tests see discovery find it. Its schema name matches no real node.
+  Test system under `SecantServiceWeb.Systems`, where discovery searches. Its schema name matches no real node.
   """
   @behaviour SecantServiceWeb.SystemDefinition
 

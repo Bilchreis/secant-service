@@ -1,19 +1,17 @@
-// Pure geometry and lookup helpers for the lightweight SVG Sparkline and
-// ArraySpark renderers.
+// The geometry of the small trends and array lines on the cards, without the DOM.
 import { countUntil } from "./follow.mjs";
 
 const SPARK_SPAN_OF_LIMITS = 0.02;
 const SPARK_SPAN_OF_VALUE = 0.01;
 
-// y range from the data; a flat line sits in the middle
+// a flat line sits in the middle
 export function sparkRange(lo, hi) {
   const pad = hi === lo ? Math.abs(lo) * 0.1 || 1 : 0;
   return { min: lo - pad, max: hi + pad };
 }
 
-// Smallest y span a card trend shows: 2 % of the datainfo range, or 1 % of
-// the reading's size when the range is unknown. Changes smaller than that
-// (usually noise) stay small instead of being zoomed to full height.
+// Never narrower than a share of the datainfo range, or of the reading's size when
+// that is unknown: noise stays small instead of being zoomed to full height.
 export function sparkFloorRange(lo, hi, limMin, limMax) {
   const hasLimits = limMin !== null && limMax !== null && limMax > limMin;
   const floor = hasLimits
@@ -21,8 +19,8 @@ export function sparkFloorRange(lo, hi, limMin, limMax) {
     : Math.max(Math.abs(lo), Math.abs(hi)) * SPARK_SPAN_OF_VALUE;
   if (!(floor > 0) || hi - lo >= floor) return sparkRange(lo, hi);
 
-  // widen around the data, but stay inside the limits so a reading resting
-  // at a bound (e.g. 0 flow) draws along the edge, not mid-card
+  // stay inside the limits, so that a reading resting at a bound (e.g. 0 flow)
+  // draws along the edge, not mid-card
   let min = (lo + hi - floor) / 2;
   let max = min + floor;
   if (limMin !== null && min < limMin && lo >= limMin) {
@@ -37,8 +35,7 @@ export function sparkFloorRange(lo, hi, limMin, limMax) {
 
 const fmt = (n) => Math.round(n * 10) / 10;
 
-// Builds a step-end SVG path ("M x0 y0 H x1 V y1 ...") inside [0..width] x [padY..height-padY],
-// holding the last point horizontally to `xMax`.
+// The SVG path of a line on which each point holds until the next, the last until `xMax`.
 export function stepPath(points, xMin, xMax, yMin, yMax, width = 1000, height = 100, padY = 6) {
   if (!points || points.length === 0) return "";
   const xSpan = xMax - xMin;
@@ -70,7 +67,7 @@ export function stepPath(points, xMin, xMax, yMin, yMax, width = 1000, height = 
   return parts.join("");
 }
 
-// Builds a straight-segment SVG path ("M x0 y0 L x1 y1 ...") for array waveforms.
+// The SVG path that joins the points directly.
 export function linePath(points, xMin, xMax, yMin, yMax, width = 1000, height = 100, padY = 6) {
   if (!points || points.length === 0) return "";
   const xSpan = xMax - xMin;
@@ -90,7 +87,7 @@ export function linePath(points, xMin, xMax, yMin, yMax, width = 1000, height = 
 
 const xOf = (p) => p[0];
 
-// The value in force at `t`: each reading holds until the next. null before the first.
+// The value in force at `t`, null before the first point.
 export const valueAt = (points, t) => points[countUntil(points, t, xOf) - 1]?.[1] ?? null;
 
 // The point whose x is closest to `x`, null without points.
@@ -101,7 +98,7 @@ export function nearestPoint(points, x) {
   return x - left[0] <= right[0] - x ? left : right;
 }
 
-// Accepts either [[index, value], ...] or compact [v0, v1, ...].
+// `raw`: [[index, value], ...], or [v0, v1, ...] without gaps
 export function parseArrayPoints(raw) {
   if (!raw) return [];
   let parsed;

@@ -1,24 +1,21 @@
 defmodule SecantServiceWeb.SystemView.History.Trends do
   @moduledoc """
-  The trends (`SecantServiceWeb.Components.Sparkline`) of a historical system
-  view, loaded together.
+  The trends (`SecantServiceWeb.Components.Sparkline`) of a historical system view,
+  loaded together.
 
-  A trend shows the ten minutes before the chosen time. The page loads a
-  longer stretch around that time, for all trends in one query, and the
-  browser moves along it. A trend whose stretch does not hold the chosen time
-  asks the page for another (`{:sv_trend, id, params}`), which collects what
-  the trends of one render ask for. One load runs at a time.
+  The page loads a longer stretch than the ten minutes a trend shows, and the
+  browser moves along it. A trend whose stretch does not hold the chosen time asks
+  for another with `{:sv_trend, id, params}`. One load runs at a time.
   """
 
   alias SecantService.PlotDB.Trends
   alias SecantServiceWeb.Components.Sparkline
 
-  # what is loaded on either side of the ten minutes shown
+  # loaded on either side of the ten minutes shown
   @margin_ms 5 * 60 * 1000
   @bucket_ms 5_000
 
-  # `wants`: `%{component id => params}` for the next load; `loading`: those of
-  # the one running, or nil
+  # `%{component id => params}`, for the next load and of the running one (or nil)
   defstruct wants: %{}, loading: nil
 
   @doc "Notes what a trend asks for. Sends the page `:load_trends` for the first."
@@ -27,7 +24,10 @@ defmodule SecantServiceWeb.SystemView.History.Trends do
     %{trends | wants: Map.put(wants, id, params)}
   end
 
-  @doc "The function that loads what was asked for around the time `at`, or nil."
+  @doc """
+  `{trends, load}`: the function that loads what was asked for around the time
+  `at`, or nil when nothing was or a load is running.
+  """
   def start(%__MODULE__{loading: loading, wants: wants} = trends, _at)
       when loading != nil or wants == %{},
       do: {trends, nil}
@@ -43,7 +43,7 @@ defmodule SecantServiceWeb.SystemView.History.Trends do
      fn -> %{from: from, to: to, points: Trends.load(ids, held, from, to, @bucket_ms)} end}
   end
 
-  @doc "Gives the trends of a finished load their stretch (nil: it failed)."
+  @doc "Gives the trends of a finished load their stretch; nil when it failed."
   def loaded(%__MODULE__{loading: wants} = trends, result) do
     for {id, _params} <- wants || %{},
         do: Phoenix.LiveView.send_update(Sparkline, id: id, stretch: result)

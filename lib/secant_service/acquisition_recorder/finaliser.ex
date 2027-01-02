@@ -1,37 +1,31 @@
 defmodule SecantService.AcquisitionRecorder.Finaliser do
   @moduledoc """
-  Joins the stored `AcquisitionChannelChunk` rows of a cycle that has ended
-  into `AcquisitionChannelData`, marks the `AcquisitionCycle` `:done`, and
-  deletes the chunks.
+  Joins the chunks of a finished cycle into its channel data, marks the cycle
+  `:done` and deletes the chunks.
 
-  An Oban worker, so slow joins of large acquisitions never block a recorder,
-  and what waits is in the database and outlasts a restart. A job with a
-  `cycle_id` finalises that cycle. One without arguments (the sweep, every five
-  minutes, and when a session is archived) creates a job for each cycle that
-  waits for one. So the sweep is also what tries again: a job has one attempt.
+  An Oban worker. A job with a `cycle_id` finalises that cycle. One without
+  arguments, the sweep, creates a job for each cycle that waits for one. Jobs
+  have a single attempt: the next sweep is what tries again.
 
   ## Whose turn it is
 
-  A cycle that its recorder works on, or may still take up, is not touched
-  (`turn?/2`). A job can be older than the recorder, so it checks this itself.
-  It is a cycle's turn, unless a recorder polls it (registered in
-  `Registry.AcquisitionPolling`), when
+  A cycle that its recorder works on, or may still take up, is not touched. It
+  is a cycle's turn when no recorder polls it and
 
-    * it is done and has chunks left;
+    * it is done and has chunks left; or
     * its session is over and has no running services. One that is `:active`
-      without services is about to be recorded, or archived;
+      without services is about to be recorded, or archived; or
     * it is `:pending`, and the controller's recorder has read its unfinished
-      cycles (`recorder_ready?/2`) without taking this one up.
+      cycles without taking this one up.
 
   It is nobody's turn before the web server runs: a service that is started a
   second time on the same port must end without changing anything.
 
   ## No sample is lost
 
-  A cycle is done only once every channel is stored. Only chunks whose samples
-  are in the channel data are deleted. Chunks that turn up after that, from a
-  recorder that was started again meanwhile, are found by the next sweep and
-  added to the channel data.
+  A cycle is done only once every channel is stored, and only chunks whose
+  samples are in the channel data are deleted. Chunks that turn up later, from
+  a recorder that was started again meanwhile, are added by the next sweep.
   """
   use Oban.Worker, queue: :acquisition_finaliser, max_attempts: 1
 
@@ -45,20 +39,17 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   alias SecantService.RecordingControl
   alias SecantService.SecNodes
 
-  # -- handing over --------------------------------------------------------------
-
   @doc """
-  Has `cycle_id` finalised in the background. Returns at once: a busy database
-  must not hold up the caller. If the job can't be stored, the next sweep finds
-  the cycle.
+  Has `cycle_id` finalised in the background. Returns at once, as a busy
+  database must not hold up the caller; if the job can't be stored, the next
+  sweep finds the cycle.
   """
   def enqueue(cycle_id) when is_binary(cycle_id),
     do: insert_later(cycle_job(cycle_id), "cycle #{cycle_id}")
 
-  @doc "Has the cycles of sessions that have ended looked for now. Returns at once."
+  @doc "Starts a sweep in the background."
   def sweep_soon, do: insert_later(new(%{}), "the cycles of ended sessions")
 
-  # one job at a time for each cycle
   defp cycle_job(cycle_id),
     do: new(%{"cycle_id" => cycle_id}, unique: [period: :infinity, states: :incomplete])
 
@@ -75,14 +66,12 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
   end
 
-  # -- whose turn it is ----------------------------------------------------------
-
-  @doc "Whether a live incremental recorder is currently polling `cycle_id`."
+  @doc "Whether an incremental recorder is polling `cycle_id`."
   def polled?(cycle_id), do: registered?(cycle_id)
 
   @doc """
-  Whether the recorder of a controller runs and has read the unfinished cycles
-  of the session. Until then it may still take any of them up.
+  Whether the recorder of a controller has read the unfinished cycles of the
+  session. Until then it may still take any of them up.
   """
   def recorder_ready?(uuid, controller), do: registered?({:ready, uuid, controller})
 
@@ -111,9 +100,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
       else: session_state != :active
   end
 
-  # -- the jobs ------------------------------------------------------------------
-
-  # before the lifeline (30 min) takes the job for lost
+  # before Oban's Lifeline (30 min) takes the job for lost
   @impl Oban.Worker
   def timeout(_job), do: :timer.minutes(20)
 
@@ -175,10 +162,7 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
   end
 
-  # -- joining -------------------------------------------------------------------
-
-  # Stores what the channel data lacks. `false` if the recorder has worked on
-  # the cycle meanwhile.
+  # `false` if the recorder has worked on the cycle meanwhile
   defp store_channels(cycle) do
     with {:ok, chunks} <- SecNodes.acquisition_chunks(cycle.id),
          {:ok, stored} <- SecNodes.stored_acquisition_channels(cycle.id),
@@ -194,7 +178,6 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
   end
 
-  # how many samples each channel has
   defp lengths(stored), do: Map.new(stored, fn {role, row} -> {role, List.last(row.len)} end)
 
   defp later_end(%{role: role, start: start, count: count}, ends),
@@ -215,9 +198,6 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
     end
   end
 
-  # One for all one-dimensional channels, so their thinned copies line up.
-  # Channels need not have the same number of samples: some get one only for
-  # some records.
   defp stride(parts, ends) do
     for(%{role: role, len: [_]} <- parts, uniq: true, do: role)
     |> Enum.map(&[ends[&1]])
@@ -276,9 +256,9 @@ defmodule SecantService.AcquisitionRecorder.Finaliser do
   # the row of a done cycle never changes
   defp finish(%{state: :done}, _summary), do: :ok
 
-  # Its recorder may have been started again during a long join. If it works on
-  # the cycle, or has written its row since, what was joined is not the last
-  # word: the row stays as it is, and a later sweep starts over.
+  # The recorder may have been started again during a long join. If it works on
+  # the cycle or has written its row since, the row stays as it is and a later
+  # sweep starts over.
   defp finish(cycle, summary) do
     unchanged = expr(state != :done and updated_at == ^cycle.updated_at)
 

@@ -239,7 +239,6 @@ defmodule SecantService.AcquisitionDataTest do
     test "finalisation handoff falls back to channel data when chunks are gone" do
       node = generate(sec_node())
 
-      # Cycle still marked :pending, but Finaliser already wrote channel_data and deleted chunks
       pending = cycle(%{"t" => [0.0, 0.5], "u" => [1.0, 2.0]}, node: node, state: :pending)
 
       assert [[@start_us, 1.0], [t1, 2.0]] = plotted_rows(pending, ["u"])
@@ -398,14 +397,12 @@ defmodule SecantService.AcquisitionDataTest do
       node = generate(sec_node())
       source = %{sec_node_id: node.uuid, controller: "queue", role: "u"}
 
-      # Cycle 1: 10:00:00 .. 10:00:02
       cycle(%{"t" => [0.0, 1.0, 2.0], "u" => [1.0, 2.0, 3.0]},
         node: node,
         started_at: @start,
         ended_at: DateTime.add(@start, 2)
       )
 
-      # Cycle 2: 10:15:00 .. 10:15:02
       c2_start = DateTime.add(@start, 900)
 
       cycle(%{"t" => [0.0, 1.0], "u" => [10.0, 20.0]},
@@ -418,7 +415,6 @@ defmodule SecantService.AcquisitionDataTest do
       assert win.aggregated == false
       assert win.bucket_ms == nil
 
-      # 3 points from cycle 1 + 1 nil break + 2 points from cycle 2
       assert win.values == [1.0, 2.0, 3.0, nil, 10.0, 20.0]
 
       assert win.timestamps == [
@@ -435,7 +431,7 @@ defmodule SecantService.AcquisitionDataTest do
       node = generate(sec_node())
       source = %{sec_node_id: node.uuid, controller: "queue", role: "u"}
 
-      # 30,000 samples over 30 seconds (1 kHz) -> thin_stride = 2
+      # 30 s at 1 kHz: more than is read raw
       n = 30_000
       t = Enum.map(0..(n - 1), &(&1 * 0.001))
       u = Enum.map(0..(n - 1), &(&1 * 1.0))
@@ -447,13 +443,12 @@ defmodule SecantService.AcquisitionDataTest do
         sample_count: n
       )
 
-      # Full overview is thinned within budget
       overview = AcquisitionData.time_window(source, nil, nil, budget: 1_000)
       assert overview.aggregated == true
       assert is_integer(overview.bucket_ms) and overview.bucket_ms > 0
       assert length(overview.values) <= 1_000
 
-      # Zoomed 1-second slice (1,000 samples) reads raw :data -> every sample unthinned
+      # 1 s is few enough samples to read them raw
       zoom =
         AcquisitionData.time_window(source, @start_ms + 5_000, @start_ms + 5_999, budget: 4_000)
 
@@ -521,7 +516,7 @@ defmodule SecantService.AcquisitionDataTest do
         ended_at: DateTime.add(@start, 1)
       )
 
-      # Full cycle slice (from_us exclusive, to_us inclusive)
+      # from_us is exclusive, to_us inclusive
       rows = AcquisitionData.xy_window(source, @start_us - 1, @start_us + 200_000)
 
       assert rows == [
@@ -530,7 +525,7 @@ defmodule SecantService.AcquisitionDataTest do
                [@start_us + 200_000, 3.0, 0.3]
              ]
 
-      # Log filtering: index 0 is y ("i"), index 1 is x ("u")
+      # `positive` are column indexes: 0 is y ("i"), 1 is x ("u")
       pos_rows =
         AcquisitionData.xy_window(source, @start_us - 1, @start_us + 1_000_000, positive: [0, 1])
 

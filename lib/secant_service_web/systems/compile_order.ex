@@ -3,34 +3,32 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   The order in which `SecantServiceWeb.Systems.Build` compiles the files of a
   definitions directory: a file after the files whose modules it refers to.
 
-  Within one compile the Elixir compiler waits for a module only while that
-  module is not loaded. On a reload every module still is, in its old version,
-  so a file compiled together with a module it imports could be compiled
-  against the old one: a function just added is "undefined", and a changed
-  macro or struct silently has its old form. Compiled in this order, a file
-  finds the new versions loaded. Unloading the old ones instead would leave
-  open pages without them during the load.
+  The Elixir compiler waits for a module only while that module is not loaded.
+  On a reload every module still is, in its old version, so a file could be
+  compiled against the old version of a module it imports: a function just added
+  is "undefined", and a changed macro or struct silently has its old form.
+  Unloading the old versions first would leave open pages without them.
 
-  The references are read from the sources: module names, with the file's
-  aliases expanded, and those in `~H` templates. Files that refer to each
+  The references are the module names in the sources, aliases expanded, also
+  those in `~H` templates; computed names are not seen. Files that refer to each
   other in a circle are ordered by the references that matter while compiling
   (outside function bodies, or in an `import`, `require`, `use`, struct or a hook
-  like `@before_compile`), then by the latter alone: a module in an attribute may be nothing but a name.
-  Where these form a circle too, the files are compiled together. References no
-  source shows, such as computed module names, are not seen.
+  like `@before_compile`), then by the latter alone, as a module in an attribute
+  may be nothing but a name. Where these form a circle too, the files are
+  compiled together.
   """
 
-  # what these name is not called to compile them
+  # the modules these name are not called to compile them
   @type_attributes [:spec, :type, :typep, :opaque, :callback, :macrocallback]
 
-  # the compiler calls what these name
+  # the compiler calls the modules these name
   @hook_attributes [:before_compile, :after_compile, :on_definition, :derive]
 
   @type source :: {file :: Path.t(), Macro.t(), [module()]}
 
   @doc """
-  Groups the files of `sources` (each with its syntax tree and the modules it
-  defines), to be compiled one group after the other.
+  The files of `sources` (each with its syntax tree and the modules it defines)
+  in groups, to be compiled one after the other.
   """
   @spec groups([source()]) :: [[Path.t()]]
   def groups(sources) do
@@ -51,10 +49,8 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
     order(Enum.map(sources, &elem(&1, 0)), references, [:all, :compile, :needed])
   end
 
-  ## Ordering
-
-  # each level holds the files that refer to files of earlier levels only;
-  # circles follow the other files of their level
+  # a level holds the files that refer to files of earlier levels only, its
+  # circles after its other files
   defp order(files, _references, []), do: [files]
 
   defp order(files, references, [kind | finer]) do
@@ -70,7 +66,7 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
 
     try do
       Enum.each(files, &:digraph.add_vertex(graph, &1))
-      # an edge to a file outside `files` is refused, which is right here
+      # refused, and rightly so, for a file outside `files`
       for file <- files, used <- references.(file), do: :digraph.add_edge(graph, used, file)
       components = :digraph_utils.strong_components(graph)
 
@@ -93,7 +89,6 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
     end
   end
 
-  # there are no circles between components, so some are always ready
   defp peel(waiting, levels) when waiting == %{}, do: Enum.reverse(levels)
 
   defp peel(waiting, levels) do
@@ -105,10 +100,8 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
     peel(Map.drop(waiting, ready), [ready | levels])
   end
 
-  ## References
-
-  # Names are compared as strings: a source may name modules that do not
-  # exist, and need not create atoms for them.
+  # Names are compared as strings: a source may name modules that do not exist,
+  # which should create no atoms.
   defp full(module) when is_atom(module), do: Atom.to_string(module)
   defp full(parts), do: "Elixir." <> Enum.join(parts, ".")
 
@@ -150,7 +143,7 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   end
 
   # Every full name `name` can stand for. Where in the file an alias holds is
-  # not considered: one reference too many only costs a little waiting.
+  # not considered: one reference too many costs only a little waiting.
   defp expand(atom, _aliases) when is_atom(atom), do: [full(atom)]
 
   # `Elixir.Org.A` is the full name, whatever `Org` is an alias of
@@ -169,8 +162,8 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   defp key(part) when is_atom(part) or is_binary(part), do: to_string(part)
   defp key(_part), do: nil
 
-  # `{short name, parts it stands for}`, from `alias` and `require … as:`, and
-  # from the file's own modules (nested ones have their short name there)
+  # `{short name, parts it stands for}`, from `alias`, `require … as:` and the
+  # file's own modules, as nested ones have their short name there
   defp aliases(ast, names) do
     {_ast, aliases} =
       Macro.prewalk(ast, [], fn
@@ -202,7 +195,6 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
     end
   end
 
-  # `alias __MODULE__, as: Root`
   defp targets({:__MODULE__, _, _} = module, [[_ | _] = options]) do
     case as(options[:as]) do
       nil -> []
@@ -219,8 +211,8 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
   defp as({:__aliases__, _, [as]}), do: key(as)
   defp as(_none), do: nil
 
-  # `ast` without what only matters when the code runs: `alias` lines, types
-  # and specs, and function bodies, except for the directives and structs in them
+  # `ast` without what only matters when the code runs: `alias` lines, types and
+  # specs, and function bodies but for what is `needed/1` in them
   defp compile_time(ast) do
     Macro.prewalk(ast, fn
       {:alias, _, [_ | _]} -> nil
@@ -230,7 +222,6 @@ defmodule SecantServiceWeb.Systems.CompileOrder do
     end)
   end
 
-  # the directives, compile hooks and structs in `body`, which name modules it cannot do without
   defp needed(body) do
     {_body, needed} =
       Macro.prewalk(body, [], fn

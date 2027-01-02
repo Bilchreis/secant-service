@@ -1,18 +1,18 @@
 defmodule SecantServiceWeb.Components.HistoryDB do
   @moduledoc """
-  The history of a module or parameter: a chart of its recorded readings, or a
-  table for values that are not plotted.
+  The history of a module or parameter: a chart of its recorded readings, or a table for
+  values that are not plotted.
 
-  The page that renders it forwards the node's live data from
-  `SecantService.PlotCache`: `value_update` for the plotted parameters,
-  `recording` when recording stops or resumes, and, for a channel's plot
-  given an `activity_source`, `activity_status` with its controller's status
-  reports. These step the acquisition activity strip
-  (`SecantService.PlotDB.Activity`), pushed as `activity-chart-<id>` with the
-  entry a report closed and the one now open, only when the state changes.
+  The page that renders a live one passes on by `send_update/2`:
 
-  `offline`, `{:live | :historical, tooltip}`, marks the plot of a node that
-  is disconnected or was not recorded at the time shown; it can change at any time and loads nothing.
+    * `value_update` with `parameter`: readings of a plotted parameter;
+    * `recording`: `{:stopped | :resumed, ms, reason}`;
+    * `activity_status`: status reports of the `activity_source`, a channel's controller, for
+      the acquisition activity strip;
+    * `acquisition_update`: an incremental acquisition cycle has new data.
+
+  `offline`, `{:live | :historical, tooltip}`, marks the plot of a node that is disconnected
+  or was not recorded at the time shown.
   """
 
   use Phoenix.LiveComponent
@@ -39,7 +39,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   defp get_tabledata(secop_obj, params \\ %{}) do
     parameter = get_parameter(secop_obj)
 
-    # Ensure default pagination parameters are set
     params_with_defaults = Map.merge(%{limit: 20, page: 1, order_by: ["-timestamp"]}, params)
 
     case SecNodes.browse_readings(parameter, params_with_defaults) do
@@ -69,7 +68,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
      |> assign(:acq_refreshing?, false)
      |> assign(:acq_refresh_pending?, false)
      |> assign(:live_range_from, nil)
-     # the ⇄ time range slider; the history view's session bar replaces it
+     # the history view hides it, as its session bar replaces it
      |> assign(:range_slider, true)}
   end
 
@@ -89,9 +88,8 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     end
   end
 
-  # Resolves a plot's parameter name (e.g. "target") back to its %Parameter{} struct.
-  # A bare %Parameter{} secop_obj only ever has itself, regardless of the name PlotDB
-  # reports (e.g. array-heatmap plots report "value" for a parameter that isn't named that).
+  # A plot names parameters (e.g. "target"). For a parameter's own plot the name is not always
+  # its own: array-heatmap plots report "value".
   defp resolve_param(%SecantService.SecNodes.Parameter{} = param, _name), do: param
 
   defp resolve_param(%SecantService.SecNodes.Module{} = module, name),
@@ -100,8 +98,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   defp async_result_value(%AsyncResult{ok?: true, result: result}), do: result
   defp async_result_value(_), do: nil
 
-  # Rebuild the plot as the latest-reading plot. The old chart stays up
-  # meanwhile (`:rebuilding_plot` holds back updates into it); a newer
+  # The old chart stays up meanwhile (`:rebuilding_plot` holds back updates into it); a newer
   # rebuild replaces a running one.
   defp rebuild_as_latest(socket, param, latest_fun) do
     secop_obj = socket.assigns.secop_obj
@@ -114,7 +111,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     # heatmap history still loading would only go into the replaced chart
     |> cancel_async(:fetch_chart_range)
     |> start_async(:load_plot, fn ->
-      # a rebuild is a reload: a labelled array reads its labels again
+      # a labelled array reads its labels again
       param |> ArrayLatest.plot(latest_fun.()) |> PlotDB.put_index_labels(secop_obj, spec)
     end)
   end
@@ -152,7 +149,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           |> assign(:calibration_plot, nil)
 
         plot_mode = assigns[:plot_mode] || :live
-        # a system role's custom module plot (see SecantServiceWeb.SystemRole)
+        # a system role's custom module plot (SecantServiceWeb.SystemRole)
         plot_spec = assigns[:plot_spec]
         acq_source = assigns[:acquisition_source]
         act_source = assigns[:activity_source]
@@ -216,7 +213,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     {:ok, socket}
   end
 
-  # An incremental acquisition cycle opened, stored chunks, or finalised.
   def update(%{acquisition_update: _cycle_id}, socket) do
     socket =
       cond do
@@ -228,8 +224,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           socket
 
         socket.assigns.data_source == :value ->
-          # Auto-switch from fallback Value to Acquisition once the first
-          # samples arrive, unless the user explicitly chose Value.
+          # the first samples have arrived: unless the user chose Value, switch to Acquisition
           if socket.assigns.user_chose_source == nil and
                match?(%AsyncResult{ok?: true}, socket.assigns.plot) and
                AcquisitionData.has_data?(socket.assigns.acquisition_source) do
@@ -252,8 +247,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     {:ok, socket}
   end
 
-  # The controller's status reports (`SecantService.PlotCache`), for the
-  # activity strip of a channel's plot.
   def update(%{activity_status: reports}, socket) do
     stopped_at = socket.assigns[:activity_stopped_at]
 
@@ -265,10 +258,8 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     {:ok, socket}
   end
 
-  # Recording of the node stopped or resumed (`SecantService.PlotCache`):
-  # a live plot that has gaps (number lines, numeric arrays) opens or
-  # closes a gap there. Events that arrive while the plot loads are pushed
-  # after it. An open carries why recording stopped, for the gap's readout.
+  # Only plots with gaps (number lines, numeric arrays) open or close one. Events that arrive
+  # while the plot loads are pushed after it.
   def update(%{recording: {kind, ms, reason}}, socket) do
     event = %{
       kind: if(kind == :stopped, do: "open", else: "close"),
@@ -279,7 +270,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
     event = if reason, do: Map.put(event, :reason, to_string(reason)), else: event
 
-    # the strip: a stop ends what is known, until the first status after it
+    # a stop ends what the strip knows, until the first status after it
     socket =
       if kind == :stopped,
         do: socket |> assign(:activity_stopped_at, ms) |> activity_event({:stopped, ms}),
@@ -304,7 +295,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   end
 
   def update(%{value_update: value_update_list, parameter: parameter} = _assigns, socket) do
-    # a historical plot draws what is stored; it takes no live readings
     socket =
       if socket.assigns.plottable and socket.assigns.plot_mode == :live and
            socket.assigns.plot.ok? and
@@ -344,15 +334,12 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     plot = socket.assigns.plot.result
 
     cond do
-      # the array got too long for the heatmap: rebuild as latest-reading
-      # plot. The old chart stays up meanwhile; a newer long reading
-      # restarts the rebuild (only the last start_async result is used).
+      # the array got too long for the heatmap
       latest = PlotDB.outgrown(plot, parameter, datapoints) ->
         param = resolve_param(socket.assigns.secop_obj, parameter)
         rebuild_as_latest(socket, param, fn -> latest end)
 
-      # while rebuilding, a newer reading of the rebuilt parameter
-      # restarts the rebuild from it; nothing goes into the old heatmap
+      # a newer reading restarts the rebuild from it; nothing goes into the old heatmap
       socket.assigns[:rebuilding_plot] ->
         case {socket.assigns[:rebuild_param], Enum.filter(datapoints, &is_list(elem(&1, 0)))} do
           {%{name: ^parameter} = param, [_ | _] = readings} ->
@@ -362,8 +349,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             socket
         end
 
-      # the chart is gone while the table shows; back at the graph a live plot
-      # is loaded again
+      # the chart is gone while the table shows; back at the graph a live plot is loaded again
       socket.assigns.display_mode != :graph ->
         socket
 
@@ -374,7 +360,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
   end
 
   @impl true
-  # Time slider of a long-array plot: load the reading at (or just before) `t`.
   def handle_event("fetch-array-reading", %{"t" => t}, socket) when is_integer(t) do
     with %AsyncResult{ok?: true, result: %{plot_type: :array_latest, _array_param: name}} <-
            socket.assigns.plot,
@@ -382,8 +367,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
       {:noreply,
        start_async(socket, :array_reading, fn ->
          case ArrayLatest.fetch_at(param, t) do
-           # none at that time (or none readable): an empty plot, not the one
-           # shown before
+           # none at that time (or none readable): an empty plot, not the one shown before
            nil -> %{requested: t, t: nil, n: 0, shown: 0, data: []}
            reading -> Map.put(ArrayLatest.snapshot(reading), :requested, t)
          end
@@ -483,8 +467,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   def handle_event("fetch-chart-overview", _params, socket), do: {:noreply, socket}
 
-  # The activity strip of a window whose readings needed no load: its
-  # activity was drawn from the aggregates and is wanted in detail.
+  # The readings of this window needed no load, but its activity was drawn from the aggregates.
   def handle_event(
         "fetch-activity-window",
         %{"from" => from_ms, "to" => to_ms} = params,
@@ -615,15 +598,13 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
     socket =
       case display_mode do
-        # already shown: nothing to do (a live plot would lose its buffers),
-        # unless it failed to load
+        # a live plot would lose its buffers
         :graph
         when socket.assigns.display_mode == :graph and
                socket.assigns.plot.failed in [nil, false] ->
           socket
 
-        # A live plot is loaded again: the readings it got while the table
-        # was shown went into a chart that is gone.
+        # the readings a live plot got while the table was shown went into a chart that is gone
         :graph when socket.assigns.plot == nil or socket.assigns.plot_mode == :live ->
           reload_plot(socket)
 
@@ -668,8 +649,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     handle_async(:load_plot, {:ok, plot}, socket)
   end
 
-  # nothing to plot after all (a custom plot whose traces all dropped, on a
-  # module whose value isn't plottable): its table, not an empty chart
+  # a custom plot whose traces all dropped, on a module whose value is not plottable
   def handle_async(:load_plot, {:ok, %{plottable: false} = plot}, socket) do
     secop_obj = socket.assigns.secop_obj
 
@@ -798,7 +778,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     {:noreply, push_event(socket, "prepend-chart-data-#{socket.assigns.id}", update_data)}
   end
 
-  # cancelled by rebuild_as_latest/3
   def handle_async(:fetch_chart_range, {:exit, {:shutdown, :cancel}}, socket),
     do: {:noreply, socket}
 
@@ -819,7 +798,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     {:noreply, push_event(socket, "window-chart-data-#{socket.assigns.id}", window)}
   end
 
-  # replaced by a newer window, or by rebuild_as_latest/3
   def handle_async(:fetch_chart_window, {:exit, {:shutdown, :cancel}}, socket),
     do: {:noreply, socket}
 
@@ -840,7 +818,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     {:noreply, push_event(socket, "overview-chart-data-#{socket.assigns.id}", overview)}
   end
 
-  # replaced by a newer reload, or by rebuild_as_latest/3
   def handle_async(:fetch_chart_overview, {:exit, {:shutdown, :cancel}}, socket),
     do: {:noreply, socket}
 
@@ -905,7 +882,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             {label}
           </button>
         </div>
-        <%!-- Acquisition / Value source switch for eligible acquisition channels --%>
         <div
           :if={@display_mode == :graph and @acquisition_eligible?}
           id={"data-source-#{@id}"}
@@ -924,7 +900,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             {label}
           </button>
         </div>
-        <%!-- Heatmap / Lines switch, filled by the chart hook for array plots --%>
+        <%!-- filled by the chart hook for array plots --%>
         <div
           :if={@display_mode == :graph}
           id={"array-mode-#{@id}"}
@@ -934,7 +910,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
           class="sc-seg sc-seg-sm empty:hidden"
         >
         </div>
-        <%!-- min/mean/max envelope on or off, filled by the chart hook for historical line plots --%>
+        <%!-- filled by the chart hook for historical line plots --%>
         <div
           :if={@display_mode == :graph}
           id={"envelope-toggle-#{@id}"}
@@ -945,7 +921,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
         <.offline_mark :if={@offline} offline={@offline} class="ml-2" />
         <%!-- on a line of their own, together, where there is no room beside the tabs --%>
         <div class="ml-auto flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-          <%!-- "min/max per 15 min" or "every reading", filled by the chart hook --%>
+          <%!-- filled by the chart hook --%>
           <span
             :if={@display_mode == :graph}
             id={"resolution-#{@id}"}
@@ -1015,7 +991,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
               >
                 <div id={@id} class="h-full" phx-hook="EChartsChart" phx-update="ignore"></div>
               </div>
-              <%!-- time slider of long-array plots, filled by the chart hook --%>
+              <%!-- for long arrays, filled by the chart hook --%>
               <div
                 id={"array-scrub-#{@id}"}
                 phx-update="ignore"
@@ -1089,7 +1065,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             </div>
           </.async_result>
         <% :empty -> %>
-          <%!-- nothing to show, e.g. communicator modules without a value --%>
+          <%!-- e.g. communicator modules without a value --%>
         <% _ -> %>
           <div class="rounded-box border border-dashed border-line p-4 text-muted">
             Unknown display mode
@@ -1199,8 +1175,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   defp push_gap_events(socket, _plot), do: assign(socket, :gap_events, [])
 
-  # -- the activity strip (SecantService.PlotDB.Activity) ------------------------
-
   defp with_activity(loaded, nil, _plot_mode), do: loaded
 
   defp with_activity({source, plot}, act_source, plot_mode),
@@ -1227,8 +1201,7 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   defp seed_activity(socket, _plot), do: assign(socket, :activity_state, Activity.unknown())
 
-  # Status reports and recording stops for the strip, in arrival order:
-  # applied once the plot has loaded, queued while it loads.
+  # Applied in arrival order once the plot has loaded, queued while it loads.
   defp activity_event(socket, event) do
     cond do
       socket.assigns[:plot_mode] != :live or not socket.assigns[:plottable] ->
@@ -1276,15 +1249,13 @@ defmodule SecantServiceWeb.Components.HistoryDB do
     end
   end
 
-  # After a reconnect the node sends its values again, with the times they
-  # last changed: a status from before recording stopped holds from when it
-  # came, not from before the gap.
+  # After a reconnect the node sends its values again, with the times they last changed: a
+  # status from before recording stopped holds from when it came, not from before the gap.
   defp after_stop({ms, code, text}, stopped_at) when is_integer(stopped_at) and ms < stopped_at,
     do: {System.os_time(:millisecond), code, text}
 
   defp after_stop(reading, _stopped_at), do: reading
 
-  # a status report `[[code, text | _], qualifiers]` as `{ms, code, text}`
   defp status_reading([[code, text | _], qualifiers]),
     do: {DateTime.to_unix(AcqCommon.at(qualifiers), :millisecond), code, text}
 

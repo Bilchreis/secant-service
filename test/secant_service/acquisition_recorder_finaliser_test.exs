@@ -128,7 +128,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     )
   end
 
-  # only the cycles of sessions that are over are orphaned
+  # sweep only treats cycles of archived sessions as orphaned
   defp archived(node), do: SecNodes.archive_sec_node!(node)
 
   test "sweep finalises orphaned open cycles from archived sessions" do
@@ -295,13 +295,13 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     open = chunked_cycle(node, state: :open)
     pending = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 5))
 
-    # services of the session run
+    # as the services of the running session do
     {:ok, _} = Registry.register(Registry.NodeServices, {:finaliser_test, node.uuid}, node.uuid)
 
     # its recorder has not read its unfinished cycles yet, e.g. on a slow database
     assert FinaliserJobs.sweep() == []
 
-    # that of another controller has
+    # the recorder of another controller has
     Common.register_ready(node.uuid, ["other"])
     assert FinaliserJobs.sweep() == []
 
@@ -327,8 +327,6 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     refute end_of_cycle.id in FinaliserJobs.sweep()
     assert %{state: :pending} = cycle_by_id(end_of_cycle.id)
   end
-
-  # -- no sample is lost --------------------------------------------------------
 
   defp store_part(cycle, role, start, values) do
     SecNodes.store_acquisition_chunk!(%{
@@ -405,7 +403,8 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     FinaliserJobs.run()
     assert chunks(cycle.id) == []
 
-    # a recorder that was started again fetched "u" from the start, and the end of "t"
+    # a recorder that was started again fetched "u" from the start, and the end of "t";
+    # its 7s must not overwrite the stored samples
     store_part(cycle, "u", 0, [7, 7, 7, 30, 40])
     store_part(cycle, "t", 2, [7, 1.5])
     assert FinaliserJobs.sweep() == [cycle.id]
@@ -473,8 +472,6 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     assert chunks(cycle.id) == []
   end
 
-  # -- whose turn it is ---------------------------------------------------------
-
   test "a job from before leaves a cycle that its recorder has taken up again" do
     node = node_with_incremental_controller() |> archived()
     open = chunked_cycle(node, state: :open)
@@ -513,7 +510,7 @@ defmodule SecantService.AcquisitionRecorderFinaliserTest do
     ended_at = dt(@t0 + 5)
     cycle = chunked_cycle(node, state: :pending, ended_at: dt(@t0 + 9), complete: false)
 
-    # it fetched the rest, and has handed the cycle over again
+    # the recorder fetched the rest meanwhile, and has handed the cycle over again
     put_store(fn row ->
       if row.role == "u" do
         store_part(cycle, "u", 3, [30])

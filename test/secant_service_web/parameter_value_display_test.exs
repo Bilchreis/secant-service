@@ -351,7 +351,6 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
       assert hero_html =~ "sc-adv"
       assert hero_html =~ "± 0.05 K"
 
-      # Writable :target past threshold -> never stale, no inline age line, hover details present
       target_html =
         render_component(
           &ParameterValueDisplay.render/1,
@@ -366,7 +365,7 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
       assert target_html =~ "current target"
       assert target_html =~ "14.11.2023 22:13:20 UTC"
 
-      # Secondary config param on a custom card (location: module_dash) omits inline age
+      # a secondary parameter on a custom card (location: module_dash) omits the inline age
       gastype_card_html =
         render_component(
           &ParameterValueDisplay.render/1,
@@ -380,7 +379,7 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
       refute gastype_card_html =~ "data-freshness-age"
       assert gastype_card_html =~ ~s(data-ts-ms="1700000000000")
 
-      # Main parameter (`target`) rendered as :row on a custom card keeps freshness metadata
+      # the main parameter (`target`) as a row on a custom card keeps the freshness metadata
       target_card_row_html =
         render_component(
           &ParameterValueDisplay.render/1,
@@ -393,7 +392,6 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
 
       assert target_card_row_html =~ "data-freshness-age"
 
-      # Secondary param in the inspector (location: parameter_value) keeps inline age
       gastype_insp_html =
         render_component(
           &ParameterValueDisplay.render/1,
@@ -405,8 +403,7 @@ defmodule SecantServiceWeb.ParameterValueDisplayTest do
         )
 
       assert gastype_insp_html =~ "data-freshness-age"
-      # Read-only status parameter in the inspector never greys out or shows inline age,
-      # while still exposing hover/focus timestamp and dev details
+      # a status never greys out or shows an inline age, but keeps the timestamp on hover
       status_insp_html =
         render_component(
           &ParameterValueDisplay.render/1,

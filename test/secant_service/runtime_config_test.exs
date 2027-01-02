@@ -1,6 +1,5 @@
 defmodule SecantService.RuntimeConfigTest do
-  @moduledoc "The production configuration of the web server, for the settings of an installation."
-  # the settings are environment variables of the whole VM
+  # mutates VM-wide env vars
   use ExUnit.Case, async: false
 
   import SecantService.Certificates
@@ -108,7 +107,6 @@ defmodule SecantService.RuntimeConfigTest do
   end
 
   describe "a server with these settings" do
-    # the listener of the endpoint on a free port of the loopback interface
     defp start_server(options, scheme, shutdown_timeout) do
       thousand_island =
         Keyword.put(options[:thousand_island_options], :shutdown_timeout, shutdown_timeout)
@@ -169,14 +167,14 @@ defmodule SecantService.RuntimeConfigTest do
         port = start_server(options, scheme, 1_000)
 
         sockets = for _ <- 1..5, do: connect(scheme, port)
-        # accepted in order: when this one is answered, the others are connected
+        # TCP accept order guarantees the 5 idle sockets are accepted before this request replies
         assert Req.get!("#{scheme}://localhost:#{port}/",
                  connect_options: [transport_opts: [verify: :verify_none]]
                ).body == "content"
 
         for socket <- sockets, do: assert(waiting?(scheme, socket))
         {time, :ok} = :timer.tc(fn -> stop_supervised(:server) end, :millisecond)
-        # one after the other they would take 5 s
+        # sequential 1 s timeouts across 5 sockets would take 5 s
         assert time < 3_000
       end
     end

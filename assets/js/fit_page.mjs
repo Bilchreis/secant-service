@@ -1,27 +1,26 @@
-// How a page of a system view is laid out to fill the window, and not more.
+// Lays out a page of a system view to fill the window, and not more.
 
 // smaller cannot be read: such a page scrolls
 export const LEAST = 0.5;
 const COARSE = 5;
-// a drawing fitted by CSS is a rounded pixel off
+// px: a drawing fitted by CSS is a rounded pixel off
 const TOLERANCE = 2;
-// larger, in fewer columns or with higher plots than so far only with room for
-// a line to spare: values must not move the page back and forth
+// px, a line of text: a larger layout than so far needs this much to spare, or
+// values that change would move the page back and forth
 const SPARE = 24;
 
 /**
  * The largest scale, of 1 at most, at which a page fits into `room` pixels.
- * `heightAt(scale)` is its height as shown at a scale; it need not grow evenly,
- * as a page is laid out wider at a smaller scale. `was` is the scale so far.
+ * `heightAt(scale)` is its height as shown, which need not grow evenly: a page is
+ * laid out wider at a smaller scale. `was` is the scale so far.
  *
- * Each scale tried is a layout of the page, of 10 ms and more: so steps of 5 %,
- * which may pass over a larger one that fits, and every percent only before a
- * page scrolls. `failed` is its height at the least scale when that last found
- * none, or null: it is not tried again, at each value, before the page is lower
- * than that by a line.
+ * Each scale tried lays out the page (10 ms and more), hence steps of 5 %, which
+ * may miss a larger one that fits, and every percent only before a page scrolls.
+ * `failed` is the height at the least scale when even that found none, or null:
+ * it is not tried again before the page is lower than that by `SPARE`.
  *
- * Returns `{scale, tall, fits, failed}`: whether the page is too high at scale
- * 1, and whether it fits at `scale`. Without `shrink` the scale is 1.
+ * Returns `{scale, tall, fits, failed}`: `tall`, whether the page is too high at
+ * scale 1, and `fits`, whether it fits at `scale`.
  */
 export function bestScale(heightAt, room, shrink = true, was = 1, failed = null) {
   const fitsAt = (scale, spare = -TOLERANCE) => heightAt(scale) <= room - spare;
@@ -30,7 +29,7 @@ export function bestScale(heightAt, room, shrink = true, was = 1, failed = null)
   if (fitsAt(1, spare)) return { scale: 1, tall: false, fits: true, failed };
   if (!shrink) return { scale: 1, tall: true, fits: false, failed };
 
-  // whole percents, as sums are not exact
+  // whole percents, as sums of fractions are not exact
   const fits = (percent) => fitsAt(percent / 100, spare);
   const least = LEAST * 100;
   // from the top, as one that fits may have some below it that do not
@@ -51,8 +50,8 @@ export function bestScale(heightAt, room, shrink = true, was = 1, failed = null)
   return { scale: percent / 100, tall: true, fits: percent > least, failed };
 }
 
-// columns of the panels, fewer first, and how high plots are: up to three
-// times what they ask for, and a little less where that saves a column
+// plots get up to GROW times the height they ask for, and down to LOWEST of it
+// where that saves a column
 const COLUMNS = [2, 3, 4, 5, 6];
 const LOWEST = 0.85;
 const GROW = 3;
@@ -60,13 +59,11 @@ const GROW_STEP = 0.05;
 
 /**
  * The layout of a page in `room` pixels: `{columns, scale, grow, tall, fits, failed}`.
- * `heightAt({columns, scale, grow})` is its height as shown. `columns` is the
- * most that panels are put side by side, null for as many as there is width
- * for.
+ * `heightAt({columns, scale, grow})` is its height as shown; `columns` is the most
+ * that panels are put side by side, null for as many as there is width for.
  *
- * At its natural size it has as few columns as fit, so that the panels fill
- * the height; one that is too high for that has as many as there is width for
- * and is shown smaller (`bestScale`). What height is left goes to the plots.
+ * At its natural size a page gets as few columns as fit, one too high for that as
+ * many as there is width for and `bestScale`. Plots take the height that is left.
  * `was` is the layout so far; its `failed` holds for one size of the window.
  */
 export function bestLayout(heightAt, room, shrink = true, was = null) {

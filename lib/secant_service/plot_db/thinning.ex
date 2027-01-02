@@ -1,14 +1,9 @@
 defmodule SecantService.PlotDB.Thinning do
-  @moduledoc """
-  Min/max chunk thinning for 1-D series (`[{x, y}]`), preserving narrow peaks
-  and dips while keeping output points in ascending `x` order.
-  """
+  @moduledoc "Thins a series of points so that narrow peaks and dips survive."
 
   @doc """
-  Reduces `points` (`[{x, y}]`, already ordered by `x`) to at most
-  `2 * buckets` points by keeping the min and max `y` of each equal-count
-  chunk, ordered by `x`. Lists with at most `2 * buckets` points pass through
-  unchanged.
+  Reduces `points` (`[{x, y}]`, ordered by `x`) to at most `2 * buckets`, the
+  lowest and highest `y` of each of `buckets` equal chunks.
   """
   def minmax(points, buckets) when is_list(points) and is_integer(buckets) and buckets > 0 do
     if length(points) <= 2 * buckets do

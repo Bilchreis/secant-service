@@ -1,12 +1,11 @@
 import Config
 config :ash, policies: [show_policy_breakdowns?: true]
 
-# Configure your database
 config :secant_service, SecantService.Repo,
   username: "postgres",
   password: "postgres",
   hostname: "localhost",
-  # The TimescaleDB container from compose.dev.yml; PGPORT overrides it
+  # the TimescaleDB container from compose.dev.yml
   port: String.to_integer(System.get_env("PGPORT", "5435")),
   database: "secant_service_dev",
   stacktrace: true,
@@ -58,10 +57,8 @@ config :phoenix_live_view,
 
 config :swoosh, :api_client, false
 
-# Load the SECoP system definitions of a secant-systems checkout next to this
-# one (https://github.com/Bilchreis/secant-systems), reloaded within seconds of
-# a change there. SECANT_SYSTEMS_DIR points elsewhere, or turns it off when
-# set empty (config/runtime.exs).
+# The system definitions of a checkout of https://github.com/Bilchreis/secant-systems next
+# to this one. SECANT_SYSTEMS_DIR overrides it.
 secant_systems_lib = Path.expand("../../secant-systems/lib", __DIR__)
 
 if File.dir?(secant_systems_lib) do

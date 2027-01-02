@@ -1,8 +1,5 @@
 defmodule SecantServiceWeb.TestSystems.MissingMass do
-  @moduledoc """
-  Test system: a lines plot whose only trace picks the `spectrum` element of
-  mass 29, which a module may not have: the plot then falls back.
-  """
+  @moduledoc "Test system whose trace matches mass 29 to exercise plot fallback when absent."
   @behaviour SecantServiceWeb.SystemDefinition
   @behaviour SecantServiceWeb.SystemRole
 

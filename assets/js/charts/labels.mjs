@@ -1,5 +1,5 @@
-// Display labels for custom system plots. Untrusted node strings: HTML
-// tooltips must escape via escHtml; canvas text takes strings directly.
+// Display labels for system plots come from the node: escape them (`escHtml`) in HTML
+// tooltips; canvas text takes them as they are.
 
 export function escHtml(v) {
   return String(v).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);

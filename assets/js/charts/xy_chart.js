@@ -3,7 +3,7 @@ import { ThemeWatch, formatAxisNumber, isDarkTheme } from "./common";
 import { cutAt, followCursor } from "./follow.mjs";
 import { xyColors } from "./palette.mjs";
 
-// ECharts hook for sv_xy_plot (one quantity vs another, throttled to rAF).
+// The chart of SecantServiceWeb.Components.XYPlot.
 const cssVar = (name, fallback) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -18,17 +18,17 @@ export const XYChart = {
     this.series = new Map();
     this.chart = null;
     this._frame = null;
-    // the next draw starts the view afresh (zoom, legend selection)
+    // the next draw resets zoom and legend selection
     this._fresh = true;
 
     const id = this.el.id;
     this.emptyText = this.empty.textContent;
-    // `keep`: a reload of the same live plot, whose view stays as it is
-    // a historical plot: the points of more times than the one shown, each
-    // point [x, y, ms since the origin]
+    // a historical plot's points, of more times than the one shown, each
+    // [x, y, ms since the origin]
     this.recorded = null;
     // from the start: the time may move before the first points are here
     this._unfollow = followCursor(this, (at) => this._moveTo(at));
+    // `keep`: a reload of the same live plot, whose zoom and legend stay
     this.handleEvent(`xy-data-${id}`, ({ series, keep, failed, recorded }) => {
       this.series = new Map();
       this._add(series || []);
@@ -78,7 +78,6 @@ export const XYChart = {
   reconnected() {
     // the page may start over at another time than the one last followed
     this._wanted = undefined;
-    // the server side starts over after a reconnect and waits for this
     this.pushEventTo(this.el, "xy-ready", {});
   },
 
@@ -93,8 +92,8 @@ export const XYChart = {
     return !!this.recorded && at >= this.recorded.from && at <= this.recorded.to;
   },
 
-  // Shows the points up to `at`. A time that these do not hold leaves the plot
-  // as it is until the server has sent others, which it does by itself.
+  // A time that the points do not hold leaves the plot as it is until the server
+  // sends others, which it does by itself.
   _moveTo(at) {
     this._wanted = at;
     if (this._holds(at)) this._showUntil(at);
@@ -151,8 +150,7 @@ export const XYChart = {
       this._zoom = [];
       this.chart.on("datazoom", () => (this._zoom = null));
     }
-    // live points replace only the series: the zoom and the legend's
-    // selection stay as the user left them
+    // live points replace only the series, so that zoom and legend stay
     const fresh = this._fresh;
     this._fresh = false;
     if (fresh) this._zoom = [];
@@ -160,10 +158,9 @@ export const XYChart = {
     this.chart.setOption(option, { ...(fresh ? { notMerge: true } : { replaceMerge: ["series"] }), lazyUpdate: true });
   },
 
-  // the value window of each zoomed axis: the inside zoom settles a window
-  // in percent, which the next option (by value) would otherwise drop, and
-  // which would drift as the data grows. Read once after each zoom: the chart
-  // copies its whole option for it, every point included.
+  // The value window of each zoomed axis. ECharts settles an inside zoom in percent,
+  // which the next option (by value) would drop and which would drift as the data
+  // grows. Read once after each zoom, as getOption copies every point.
   _zoomed() {
     if (this._zoom) return this._zoom;
     const zooms = this.chart.getOption().dataZoom || [];
@@ -182,7 +179,6 @@ export const XYChart = {
     };
   },
 
-  // `zoom`: per dataZoom, the value window to keep (none on a fresh view)
   _option(zoom) {
     const muted = cssVar("--sc-muted", "#888");
     const line = cssVar("--sc-line", "#ddd");
@@ -221,7 +217,7 @@ export const XYChart = {
         : { show: false },
       xAxis: axis(x, { nameLocation: "middle", nameGap: 28 }),
       yAxis: axis(y, { nameLocation: "middle", nameGap: 48 }),
-      // zoomed by value, so a zoomed view stays put while live points come
+      // by value, so that a zoomed view stays put while live points come
       dataZoom: [
         { type: "inside", xAxisIndex: 0, filterMode: "none", rangeMode: ["value", "value"] },
         {
@@ -232,8 +228,8 @@ export const XYChart = {
           rangeMode: ["value", "value"],
         },
       ].map((z, i) => ({ ...z, ...((zoom && zoom[i]) || {}) })),
-      // a crosshair whose axis labels read x and y under the cursor: the
-      // lines draw no symbols, so there is no point to show a tooltip for
+      // the crosshair's axis labels read x and y: the lines draw no symbols, so
+      // there is no point to show a tooltip for
       tooltip: { trigger: "none", axisPointer: { type: "cross" } },
       axisPointer: {
         label: {

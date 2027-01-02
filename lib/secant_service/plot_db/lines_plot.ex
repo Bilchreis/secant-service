@@ -1,19 +1,16 @@
 defmodule SecantService.PlotDB.LinesPlot do
   @moduledoc """
-  A custom module plot of number traces (`SecantService.PlotDB.Trace`).
+  A custom module plot of number traces (`SecantService.PlotDB.Trace`), at most
+  16 of them.
 
-  On one panel (no `panels`, every trace in panel 0) it has up to two
-  y-axes: `axes` names them, and an axis without a name or unit takes the
-  unit of its first trace.
+  Without `panels` it has one panel with up to two y-axes, which `axes` name
+  (`name`, `unit`). An axis without a unit takes that of its first trace.
 
-  With `panels` it is drawn as panels stacked vertically, one y-axis each,
-  sharing the time axis (zoomed and moved together); each trace goes on
-  the panel its `panel` index names, and `axes` and a trace's `axis` are
-  ignored. A panel names its axis like `axes` (`name`, `unit`) and may fix
-  its range (`min`, `max`, e.g. 0 to 100 for percentages stacked as areas).
-  A panel without a trace to draw is left out, and a trace whose `panel`
-  is not one of `panels` is not drawn. Every panel's time axis spans the
-  readings of all of them.
+  With `panels` it is drawn as panels above each other, one y-axis each, which
+  share the time axis. A trace goes on the panel its `panel` index names; `axes`
+  and a trace's `axis` are ignored. A panel names its axis as `axes` do, and may
+  fix its range (`min`, `max`). A panel without a trace to draw is left out, and
+  so is a trace whose `panel` does not exist.
 
       %LinesPlot{
         panels: [%{name: "composition", unit: "%", min: 0, max: 100}, %{name: "total flow"}],

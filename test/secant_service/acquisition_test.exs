@@ -293,7 +293,6 @@ defmodule SecantService.AcquisitionTest do
                  mode: :incremental
                }
 
-      # end-of-cycle controller with a 2D channel
       ctrl_eoc =
         mod("ctrl2", ["AcquisitionController"], %{
           "acquisition_channels" => %{"t" => "eoc_t", "u" => "eoc_u", "img" => "eoc_img"}
@@ -313,14 +312,13 @@ defmodule SecantService.AcquisitionTest do
                unit: "V"
              }
 
-      # 2D matrix channel is rejected
       assert Acquisition.channel_source(eoc_img, all_modules) == nil
 
       # cross-controller pair is rejected
       by_mod = Acquisition.sources_by_module(all_modules)
       assert Acquisition.xy_source_from_channels(by_mod["inc_u"], by_mod["eoc_u"]) == nil
 
-      # missing "t" channel on controller rejects all its channels
+      # without a "t" channel, none of the controller's channels is a source
       ctrl_no_t =
         mod("ctrl3", ["AcquisitionController"], %{"acquisition_channels" => %{"u" => "u_only"}})
         |> Map.put(:sec_node_id, "node-1")

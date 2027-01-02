@@ -1,11 +1,7 @@
 defmodule SecantService.DataCase do
   @moduledoc """
-  This module defines the setup for tests requiring
-  access to the application's data layer.
-
-  It uses shared sandbox mode so that spawned processes
-  (e.g. from Ash managed relationships or Oban) can
-  access the same database connection.
+  Case for database tests. Uses shared sandbox mode when `async: false` so
+  spawned processes share the connection.
   """
 
   use ExUnit.CaseTemplate

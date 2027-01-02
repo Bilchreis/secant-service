@@ -43,8 +43,6 @@ defmodule SecantService.RecordingTrackerTest do
     %{clock: clock, node: node, node_id: node_id, node_db: %{node_id: node_id, uuid: node.uuid}}
   end
 
-  # -- helpers ---------------------------------------------------------------------
-
   # time passes: both clocks, or only the wall clock (a suspend)
   defp pass(clock, ms), do: Agent.update(clock, fn {os, mono} -> {os + ms, mono + ms} end)
   defp suspend(clock, ms), do: Agent.update(clock, fn {os, mono} -> {os + ms, mono} end)
@@ -58,8 +56,7 @@ defmodule SecantService.RecordingTrackerTest do
     start_supervised!({FakeNodeStatem, {ctx.node_id, node_state(ctx, overrides), []}})
   end
 
-  # `id`: a tracker started after one was killed takes another id, since
-  # the test supervisor may not have removed the dead one yet
+  # distinct id avoids collision while ExUnit removes a killed tracker
   defp start_tracker(ctx, id \\ :tracker) do
     pid =
       start_supervised!(
@@ -111,17 +108,13 @@ defmodule SecantService.RecordingTrackerTest do
 
     RecordingSpan
     |> Ash.Query.filter(sec_node_id == ^ctx.node.uuid)
-    # The fake clock can open a span at the instant the previous one closed:
-    # ties go by ended_at, the open span last, or the order would be up to
-    # Postgres
+    # break same-instant ties with ended_at (open span last) so Postgres order doesn't flake
     |> Ash.Query.sort(started_at: :asc, ended_at: :asc_nils_last)
     |> Ash.read!()
   end
 
   defp ms(%DateTime{} = dt), do: DateTime.to_unix(dt, :millisecond)
   defp ms(nil), do: nil
-
-  # -- opening ---------------------------------------------------------------------
 
   test "opens at once when the node is active at start, with no later value update", ctx do
     start_statem(ctx)
@@ -222,8 +215,7 @@ defmodule SecantService.RecordingTrackerTest do
     conn_state(ctx, pid, true)
     assert spans(ctx, pid) == []
 
-    # a fast node: all its values come before the answer to `activate`, and
-    # none after it
+    # a fast node: all its values come before the answer to `activate`, and none after it
     report(ctx, pid, state: :connected, active: false)
     report(ctx, pid, state: :initialized, active: false)
     value(ctx, pid)
@@ -232,8 +224,6 @@ defmodule SecantService.RecordingTrackerTest do
     assert [%{ended_at: nil} = span] = spans(ctx, pid)
     assert ms(span.started_at) == @t0
   end
-
-  # -- closing ---------------------------------------------------------------------
 
   test "the state machine dying closes as disconnected, also after a restart", ctx do
     start_statem(ctx)
@@ -282,8 +272,6 @@ defmodule SecantService.RecordingTrackerTest do
     assert ms(span.ended_at) == @t0 + 5_000
   end
 
-  # -- restarts --------------------------------------------------------------------
-
   test "a crashed tracker's span is carried on by the next one, under the same id", ctx do
     start_statem(ctx)
     pid = start_tracker(ctx)
@@ -320,7 +308,6 @@ defmodule SecantService.RecordingTrackerTest do
     beat(pid)
     [%{id: id}] = spans(ctx, pid)
 
-    # the service is killed and is back 10 s later
     Process.exit(pid, :kill)
     RecordingTracker.new_run()
     pass(ctx.clock, 10_000)
@@ -331,8 +318,7 @@ defmodule SecantService.RecordingTrackerTest do
     assert ms(new.started_at) == @t0 + 10_000
   end
 
-  # a span of the session written to the database directly, as by another
-  # copy of the service
+  # a span written to the database directly, as by another copy of the service
   defp write_span(ctx, alive_until) do
     id = Ecto.UUID.generate()
 
@@ -457,8 +443,6 @@ defmodule SecantService.RecordingTrackerTest do
   # the refused open waits for the next heartbeat
   defp held(pid), do: eventually(fn -> :sys.get_state(pid).queue.paused? end)
 
-  # -- suspend ---------------------------------------------------------------------
-
   test "a suspend ends the span at its last heartbeat", ctx do
     start_statem(ctx)
     pid = start_tracker(ctx)
@@ -474,7 +458,6 @@ defmodule SecantService.RecordingTrackerTest do
     assert_receive {:recording, _session, {:stopped, stopped, :interrupted}}
     assert stopped == @t0 + 10_000
 
-    # the next value update opens a new span
     pass(ctx.clock, 1_000)
     value(ctx, pid)
     assert [_, %{ended_at: nil} = new] = spans(ctx, pid)
@@ -507,8 +490,6 @@ defmodule SecantService.RecordingTrackerTest do
     assert ms(span.ended_at) == @t0 + 10_000
   end
 
-  # -- the database ----------------------------------------------------------------
-
   test "writes that can't reach the database wait, and nothing is lost", ctx do
     calls = start_supervised!({Agent, fn -> 0 end})
 
@@ -539,7 +520,6 @@ defmodule SecantService.RecordingTrackerTest do
 
   @down {:error, %DBConnection.ConnectionError{message: "down"}}
 
-  # the session's spans as they are stored, in order
   defp stored(ctx) do
     RecordingSpan
     |> Ash.Query.filter(sec_node_id == ^ctx.node.uuid)

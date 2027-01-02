@@ -1,20 +1,9 @@
 defmodule SecantServiceWeb do
   @moduledoc """
-  The entrypoint for defining your web interface, such
-  as controllers, components, channels, and so on.
+  `use SecantServiceWeb, :controller` (or `:html`, `:live_view`, ...) brings the
+  imports, uses and aliases of that kind of module.
 
-  This can be used in your application as:
-
-      use SecantServiceWeb, :controller
-      use SecantServiceWeb, :html
-
-  The definitions below will be executed for every controller,
-  component, etc, so keep them short and clean, focused
-  on imports, uses and aliases.
-
-  Do NOT define functions inside the quoted expressions
-  below. Instead, define additional modules and import
-  those modules here.
+  The quoted expressions run in every such module, so they define no functions.
   """
 
   def static_paths, do: ~w(assets fonts images robots.txt)
@@ -23,7 +12,6 @@ defmodule SecantServiceWeb do
     quote do
       use Phoenix.Router, helpers: false
 
-      # Import common connection and controller functions to use in pipelines
       import Plug.Conn
       import Phoenix.Controller
       import Phoenix.LiveView.Router
@@ -69,11 +57,9 @@ defmodule SecantServiceWeb do
     quote do
       use Phoenix.Component
 
-      # Import convenience functions from controllers
       import Phoenix.Controller,
         only: [get_csrf_token: 0, view_module: 1, view_template: 1]
 
-      # Include general helpers for rendering HTML
       unquote(html_helpers())
     end
   end
@@ -82,17 +68,13 @@ defmodule SecantServiceWeb do
     quote do
       use Gettext, backend: SecantServiceWeb.Gettext
 
-      # HTML escaping functionality
       import Phoenix.HTML
-      # Core UI components and translation
       import SecantServiceWeb.CoreComponents
       import SecantServiceWeb.Components.LocalTime
 
-      # Common modules used in templates
       alias Phoenix.LiveView.JS
       alias SecantServiceWeb.Layouts
 
-      # Routes generation with the ~p sigil
       unquote(verified_routes())
     end
   end
@@ -106,9 +88,6 @@ defmodule SecantServiceWeb do
     end
   end
 
-  @doc """
-  When used, dispatch to the appropriate controller/live_view/etc.
-  """
   defmacro __using__(which) when is_atom(which) do
     apply(__MODULE__, which, [])
   end

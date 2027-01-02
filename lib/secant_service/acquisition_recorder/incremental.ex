@@ -2,61 +2,38 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   @stop_budget 5_000
   # how often channels with `_get_data_since` are fetched while a cycle runs
   @poll_interval 2_000
-  # polls of an ended cycle before it is handed to Finaliser without missing data
+  # polls of an ended cycle before it is handed over without its last samples
   @poll_tries 3
   # late replies ignored per `_get_data_since` request
   @late_replies 3
 
   @moduledoc """
-  ID-driven incremental recorder for a single `AcquisitionController` whose
-  channels all support nodebook's `_get_data_since(start)`.
+  Records the acquisitions of one controller whose channels all support
+  nodebook's `_get_data_since(start)`, while they run.
 
-  One process per incremental controller, supervised by
-  `SecantService.AcquisitionRecorder`.
+  The node's `acquisition` id (its start time, positive) defines a cycle, not
+  the controller's status:
 
-  ## State machine
+    * **Idle** (`active: nil`): polls while the status is BUSY, Prepared or
+      unknown. An id that is not recorded yet opens a cycle, and its chunks are
+      stored as they arrive.
+    * **Recording** (`active: %{...}`): polls that one cycle, `:open` while it
+      runs, `:pending` for up to #{@poll_tries} polls after it ended. The cycle
+      is registered in `Registry.AcquisitionPolling`, so the finaliser leaves
+      it alone.
 
-  Instead of opening empty cycles on `BUSY` and reconciling status with
-  acquisition IDs later, the node's positive `acquisition` ID defines every
-  cycle:
+  A status change only prompts a poll, and gives a cycle its end time and status.
 
-    * **Idle (`active: nil`)**: polls on status changes and while the
-      controller's status is `BUSY`, `PREPARED`, or unknown (`nil`). When a
-      reply brings a positive `acquisition` ID not yet recorded in this
-      session (checked against `last_acq` in the current connection epoch, and
-      against Postgres on a fresh epoch), the poll task creates the `:open`
-      cycle row (`started_at = from_seconds(id)`), notifies this process, and
-      stores chunks as they arrive.
-    * **Recording (`active: %{...}`)**: tracks one active `acquisition` ID
-      (either `:open` while running or `:pending` during up to #{@poll_tries}
-      tail polls after the acquisition ends). While actively polling a cycle,
-      its `cycle_id` is registered in `Registry.AcquisitionPolling`.
+  After a reconnect `last_acq` is cleared and the active cycle unconfirmed: the
+  node may have restarted with its clock set back, so a lower id can be a new
+  acquisition instead of a late reply. An acquisition may also have run while
+  the node was not recorded, so in a session recorded before, or after a crash
+  of this process (`restarted?`), the node is asked whatever its status.
 
-  Controller `status` updates are hints and end-metadata only: entering
-  `BUSY`/`PREPARING` or leaving `BUSY` triggers an immediate poll, and
-  leaving `BUSY`/`PREPARED` attaches `(ended_at, end_status_code,
-  end_status_text)`. When recording becomes possible again after a reconnect,
-  `last_acq` is cleared and any active cycle becomes unconfirmed
-  (`confirmed?: false`) so a node restarted with its clock set back is
-  recognised cleanly. The status is cleared when the connection is lost; one
-  received since the new connection was initialised is kept.
-
-  An acquisition may have run while the node was not recorded, or began just
-  before. So when recording becomes possible in a session that was recorded
-  before (`SecantService.RecordingTracker.recorded_before?/1`), the node is
-  asked whatever its status, up to #{@poll_tries} times until it answers. So it is
-  when this process went down and was started again (`restarted?`).
-
-  ## Finalisation handoff
-
-  Once an acquisition finishes (all channels `complete`, another acquisition
-  ID or ID `0` arrives, a new `BUSY` supersedes a `:pending` cycle, or
-  #{@poll_tries} tail polls fail), this process writes the `:pending` row with
-  `complete: whole?`, unregisters `cycle_id`, hands it to
-  `SecantService.AcquisitionRecorder.Finaliser`, and immediately returns to
-  idle (or starts polling the new acquisition) without waiting for Postgres
-  chunk joining. A cycle that waited for that when the service stopped is handed
-  over at the start, and stays complete if it was.
+  A cycle ends when all channels are complete, the node has another id or none,
+  BUSY starts again, or the polls are used up. Its row is then written as
+  `:pending`, with `complete` saying whether every sample is stored, and
+  `SecantService.AcquisitionRecorder.Finaliser` joins the chunks.
   """
   use GenServer
   require Logger
@@ -90,8 +67,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       shutdown: @stop_budget + 3_000
     }
   end
-
-  # -- init ----------------------------------------------------------------------
 
   @impl true
   def init({node_db, controller, channels, restarted?})
@@ -130,18 +105,17 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       status: nil,
       status_text: nil,
       status_at: nil,
-      # highest confirmed acquisition id in the current connection epoch
+      # highest acquisition id seen on the current connection
       last_acq: nil,
-      # nil when :idle, or %{id, acquisition, ...} when recording
       active: nil,
-      # retries when BUSY -> IDLE happened while :idle and the first poll
-      # failed, or when an acquisition may have run while not recording
+      # polls left that are made whatever the status: a short run may have
+      # ended, or one have run while not recording
       idle_tries: 0,
       node: nil,
       monitor: nil,
       started?: false,
       statuses_missed?: false,
-      # whether the session was recorded before recording is possible (again)
+      # whether the session was recorded before
       recorded?: restarted?,
       settle_retry: nil,
       poll: nil,
@@ -158,8 +132,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
     {:noreply, state |> Common.snapshot(&put_node/2) |> settle() |> run()}
   end
-
-  # -- messages ------------------------------------------------------------------
 
   @impl true
   def handle_info(
@@ -199,8 +171,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   def handle_info(:settle, state), do: {:noreply, state |> settle() |> run()}
 
-  # One-way notification from an idle poll task right after it inserts the new
-  # :open row in Postgres, so a disconnect mid-poll still preserves `active`.
+  # Sent by an idle poll as soon as the cycle's row is stored, so a disconnect
+  # during the poll does not lose the cycle.
   def handle_info(
         {:cycle_opened, pid, cycle_id, acq_id},
         %{poll: %{pid: pid}, active: nil} = state
@@ -260,8 +232,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     Common.log_lost(state)
   end
 
-  # -- the node ------------------------------------------------------------------
-
   defp put_node(state, node) do
     was = state
     was? = Common.possible?(was)
@@ -305,8 +275,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   defp read_missed_status(state), do: %{state | statuses_missed?: false}
 
-  # An acquisition may have run since the session was last recorded. One that is
-  # stored already is recognised by its id.
+  # one that is stored already is recognised by its id
   defp ask_for_missed(%{started?: true, recorded?: true, active: nil} = state) do
     if Common.possible?(state),
       do: %{state | poll_due?: true, idle_tries: @poll_tries},
@@ -321,8 +290,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     Task.shutdown(task, :brutal_kill)
     %{state | poll: nil}
   end
-
-  # -- settling at start ---------------------------------------------------------
 
   defp settle(state) do
     with {:ok, records} <- read_unfinished(state.uuid, state.controller),
@@ -374,7 +341,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     :exit, reason -> {:error, {:exit, reason}}
   end
 
-  # The one to go on with. Its chunks know the acquisition if the row doesn't.
+  # the one to go on with; its chunks know the acquisition if the row doesn't
   defp latest_unfinished([]), do: {:ok, nil}
 
   defp latest_unfinished(records) do
@@ -409,8 +376,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
     state = if latest, do: adopt_latest(state, latest), else: poll_if_busy(state)
 
-    # Those it goes on with are registered by now. The finaliser leaves the
-    # others alone until it is said that this process has read them.
+    # only now: the one it goes on with is registered, and the finaliser may
+    # take the others
     Common.register_ready(state.uuid, [controller])
 
     for %{id: id} <- records,
@@ -424,14 +391,14 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   defp poll_if_busy(state),
     do: if(StatusCode.busy?(state.status), do: %{state | poll_due?: true}, else: state)
 
-  # it is handed over once its row is written
+  # handed over once its row is written
   defp waiting?(state, id), do: Enum.any?(RowQueue.rows(state.writes), &(&1.id == id))
 
   # it has every sample and only waits to be joined
   defp adopt_latest(state, %{state: :pending, complete: true}), do: poll_if_busy(state)
 
-  # Left behind without an acquisition ID or chunks: it ends here, empty. There
-  # is nothing to finalise, but no cycle may open before this one is done.
+  # Left behind without an acquisition or chunks: there is nothing to finalise,
+  # but no cycle may open before this one is done.
   defp adopt_latest(state, %{acquisition: nil} = record) do
     left = %{ended_at: record.ended_at || record.started_at, handoff: true}
 
@@ -490,8 +457,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     do: code != nil and not StatusCode.busy?(code) and not StatusCode.prepared?(code)
 
   defp plain_busy?(code), do: StatusCode.busy?(code) and not StatusCode.preparing?(code)
-
-  # -- status updates ------------------------------------------------------------
 
   defp status(%{started?: false} = state, _code, _text, _at), do: state
 
@@ -574,8 +539,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     end
   end
 
-  # -- polling -------------------------------------------------------------------
-
   defp run(state), do: state |> maybe_poll() |> flush()
 
   defp schedule_poll do
@@ -599,9 +562,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       not Common.possible?(state) ->
         %{state | poll_due?: false}
 
-      # Wait for any handoff :pending write to commit before opening a new :open
-      # cycle (preserves the one_open_per_controller unique index and guarantees
-      # Finaliser reads the committed :pending metadata).
+      # A cycle handed over must be written first: only one may be `:open` per
+      # controller, and the finaliser reads its row.
       handoff_in_flight?(state) ->
         state
 
@@ -643,8 +605,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
     %{state | poll: task}
   end
-
-  # -- poll task (runs inside Task.async) ----------------------------------------
 
   @doc false
   def poll_active(ctx, target) do
@@ -934,7 +894,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
 
   defp should_store_chunk?(n, r), do: n > 0 or (r.complete and r.total == 0)
 
-  # cut at `_max_chunk`: more is waiting
+  # the reply was cut at the node's `_max_chunk`: more is waiting
   defp continue_after_chunk(ctx, cycle_id, channel, r, n, next) when next < r.total and n > 0 do
     case poll_channel(ctx, cycle_id, channel, next, {r.acquisition, true}, @late_replies) do
       {:error, acquisition, pos} -> {:partial, acquisition, pos}
@@ -1018,8 +978,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     end)
   end
 
-  # -- handling poll outcomes ----------------------------------------------------
-
   defp polled(state, :crashed) do
     active = state.active && %{state.active | pos: nil}
     %{state | poll: nil, active: active}
@@ -1068,7 +1026,6 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     roles = Enum.map(state.channels, & &1.role)
     pos = res.pos || active.pos
 
-    # the most samples any channel has: channels need not have the same number
     sample_count =
       if pos != nil and roles != [] and Enum.all?(roles, &Map.has_key?(pos, &1)),
         do: roles |> Enum.map(&pos[&1]) |> Enum.max(),
@@ -1088,7 +1045,7 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
         last_acq: max_acq(state.last_acq, res.seen)
     }
 
-    # any channel's progress counts: the sample count (the most any has) can
+    # any channel's progress counts: the sample count is the largest, so it can
     # stay while a lagging channel catches up
     decide(state, updated, res.new_acquisition, updated.pos != active.pos)
   end
@@ -1123,8 +1080,8 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
       all_done?(state, active) and not running?(state) ->
         end_at_status_and_handoff(state, active, true)
 
-      # the node sets `complete` on every channel at once: one channel done
-      # means the acquisition ended, so bound the missing channels to @poll_tries
+      # the node sets `complete` on all channels at once, so one means that the
+      # acquisition ended: the others get @poll_tries more polls
       MapSet.size(active.done) > 0 and not running?(state) ->
         ended = Common.not_before(state.status_at || DateTime.utc_now(), active.started_at)
 
@@ -1214,13 +1171,11 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
   end
 
   # It stays registered until the row is written: a sweep would finish it from
-  # the row as it was
+  # the row as it was.
   defp handoff(state, active, whole?) do
     %{state | active: nil}
     |> enqueue(row(state, active, :pending, %{complete: whole?, handoff: true}))
   end
-
-  # -- cycle helpers -------------------------------------------------------------
 
   defp new_active(cycle_id, acq_id) do
     %{
@@ -1284,14 +1239,12 @@ defmodule SecantService.AcquisitionRecorder.Incremental do
     )
   end
 
-  # -- writing cycle rows --------------------------------------------------------
-
   defp enqueue(state, row), do: %{state | writes: RowQueue.put(state.writes, row)}
 
   defp flush(state),
     do: %{state | writes: RowQueue.flush(state.writes, &Common.write_cycle/1)}
 
-  # The row of a cycle that is handed over (`handoff`) is always its last
+  # the row of a cycle that is handed over is always its last
   defp left_queue(%{id: id, handoff: true}, outcome) do
     unregister_polling(id)
     if outcome == :written, do: Finaliser.enqueue(id)

@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
   @moduledoc """
-  The x–y plot's points without the component: what a load gives the
-  chart, and live batches: exact pairs across batches, as-of pairs against
-  the latest `x`, a segment change, series names and keys, log axes.
+  The x–y plot's points without the component: what a load and the live batches give the
+  chart.
   """
   use ExUnit.Case, async: true
 
@@ -182,7 +181,7 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
       {state, events} = Points.apply_batch(state, %{y: [r(4, 4.0)]}, config)
       assert added(events) == [{"current", [[1.0, 4.0]]}]
 
-      # and one read past the tolerance of every earlier x pairs with none
+      # one read past the tolerance of every earlier x pairs with none
       {_state, events} = Points.apply_batch(state, %{y: [r(7, 7.0)]}, config)
       assert events == []
     end
@@ -344,7 +343,6 @@ defmodule SecantServiceWeb.Components.XYPlot.PointsTest do
 
       refute Map.has_key?(state.ordinals, 0)
 
-      # a new segment starts afresh
       {_state, series} =
         Points.loaded(config, rows, %{until: us(3), segment: {us(1), 7}}, previous)
 

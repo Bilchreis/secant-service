@@ -1,15 +1,8 @@
 defmodule SecantServiceWeb.SystemViewComponents.Pages do
   @moduledoc """
-  The pages of a system view and their tabs, for the live and the historical
-  view (`SecantServiceWeb.SystemView.Pages` says which there are).
-
-  All of them are rendered and one is shown, so that what was typed or edited
-  in a page is still there after a look at another. What an update sends is
-  what changed: the pages are iterated over what the view declares, and the
-  page on screen, the faults and the missing parts are derived apart from it.
-
-  A page never needs more than the window: `FitPage` (`assets/js/fit_page.mjs`)
-  shows one that is higher at a smaller scale.
+  The pages of a system view (`SecantServiceWeb.SystemView.Pages`) and their tabs. All pages are
+  rendered and one is shown, so that what was typed in a page is still there after a look at
+  another.
   """
   use Phoenix.Component
 
@@ -19,7 +12,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
   alias SecantServiceWeb.SystemView
   alias SecantServiceWeb.SystemView.Pages
 
-  attr :pages, :list, required: true, doc: "every page of the view"
+  attr :pages, :list, required: true
   attr :sys, :map, required: true
   attr :wanted, :string, default: nil, doc: "the page the address asks for"
   attr :base, :string, required: true, doc: "the address of the view, without a query"
@@ -93,14 +86,11 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
     end
   end
 
-  attr :pages, :list, required: true, doc: "every page of the view"
+  attr :pages, :list, required: true
   attr :sys, :map, required: true
   attr :wanted, :string, default: nil, doc: "the page the address asks for"
 
-  @doc """
-  The pages of the view, each in a section of its own, one of them on screen;
-  the body of a view without pages in a section as well.
-  """
+  @doc "The pages of the view, each in a section of its own, one of them on screen."
   def view_pages(assigns) do
     assigns =
       derive(assigns, [:pages, :wanted], fn a ->
@@ -109,8 +99,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
         %{
           visible: visible,
           current: Pages.current(visible, a.wanted),
-          # the first page shows its drawing without them, and the header
-          # names what is missing
+          # the first page shows its drawing without them, and the header names what is missing
           missing: for(page <- tl(visible), Pages.missing?(page, a.sys), do: page.key)
         }
       end)
@@ -141,8 +130,6 @@ defmodule SecantServiceWeb.SystemViewComponents.Pages do
   attr :body, :any, required: true
   attr :sys, :map, required: true
 
-  # a body, fetched from its definition when the page loads (a definitions
-  # load re-mounts the page), with the context
   defp page_body(assigns) do
     ~H"""
     {@body.(SystemView.body_assigns(assigns))}

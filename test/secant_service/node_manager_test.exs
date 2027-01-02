@@ -1,8 +1,7 @@
 defmodule SecantService.NodeManagerTest do
   @moduledoc """
-  Node lifecycle as seen by the service: whatever secant_client reports about
-  a node, the running node services must serve the description of the node's
-  current uuid, and the DB must hold exactly one active record for it.
+  Whatever secant_client reports about a node, the running services must serve the description of its current
+  uuid, and the database must hold exactly one active record for it.
   """
   use SecantService.NodeCase, async: false
   use Oban.Testing, repo: SecantService.Repo
@@ -64,7 +63,6 @@ defmodule SecantService.NodeManagerTest do
       send_value_update(node_id, "temp", "value", [1.0, %{t: 1_700_000_001.0}])
       send_value_update(node_id, "temp", "value", [2.0, %{t: 1_700_000_002.0}])
       send_value_update(node_id, "press", "value", [3.0, %{t: 1_700_000_003.0}])
-      # not in the description: dropped
       send_value_update(node_id, "nope", "value", [4.0, %{t: 1_700_000_004.0}])
       :ok = PlotCache.flush(node_id)
 
@@ -87,9 +85,8 @@ defmodule SecantService.NodeManagerTest do
   end
 
   describe "reconnect with a changed description" do
-    # Regression: the description change used to be ignored for nodes that
-    # were first seen through :new_node, leaving the services (and the UI) on
-    # the old description until the app was restarted.
+    # Regression: the change was ignored for nodes first seen through :new_node, so the
+    # services and the UI stayed on the old description until the app was restarted.
     test "restarts services, archives the replaced record, and updates plot caches",
          %{node_id: node_id} do
       old = connect(node_id, @desc_a)
@@ -138,7 +135,7 @@ defmodule SecantService.NodeManagerTest do
       stale = change_description(node_id, raw_description("eq-b", @desc_b))
       assert_receive {:node_services_ready, ^node_id, _}, 5_000
 
-      # The node moved on to description C before the message for B is handled
+      # the node moved on to description C before the message for B is handled
       current = node_state(node_id, raw_description("eq-c", @desc_a))
       FakeNodeStatem.put_state(node_id, current)
       broadcast("descriptive_data_change", {:description_change, topic(node_id), stale})
@@ -157,7 +154,7 @@ defmodule SecantService.NodeManagerTest do
         |> Map.fetch!(:parameters)
         |> Enum.find(&(&1.name == "value"))
 
-      # Batched by the DB writer, not flushed yet
+      # batched by the DB writer, not flushed yet
       send_value_update(node_id, "temp", "value", [42.5, %{t: 1_700_000_200.0}])
       :sys.get_state({:via, Registry, {Registry.NodeDBWriter, old_record.uuid}})
 
@@ -178,7 +175,6 @@ defmodule SecantService.NodeManagerTest do
       state = connect(node_id, @desc_a)
       pid = NodeSupervisor.get_services_pid(node_id)
 
-      # Plain reconnect: only the connection state changes, the uuid stays
       FakeNodeStatem.put_state(node_id, %{state | state: :initialized})
       broadcast("descriptive_data_change", {:description_change, topic(node_id), state})
       assert :ok = NodeManager.sync_nodes!()
@@ -190,8 +186,8 @@ defmodule SecantService.NodeManagerTest do
     test "restarts services when the state machine restarted (new uuid)", %{node_id: node_id} do
       old = connect(node_id, @desc_a)
 
-      # A fresh uuid for the same description, e.g. after secant_client
-      # restarted and lost its node table
+      # a new uuid for the same description, e.g. after secant_client restarted and
+      # lost its node table
       restarted = node_state(node_id, raw_description("eq-#{elem(node_id, 1)}", @desc_a))
       FakeNodeStatem.put_state(node_id, restarted)
       assert :ok = NodeManager.sync_nodes!()
@@ -263,7 +259,6 @@ defmodule SecantService.NodeManagerTest do
       assert close([node_id]) == %{closed: [node_id], kept: []}
     end
 
-    # logs the expected timeout
     @tag :capture_log
     test "keeps nodes that are online, paused, connecting or do not answer",
          %{node_id: online} do
@@ -302,7 +297,6 @@ defmodule SecantService.NodeManagerTest do
       assert close([node_id]) == %{closed: [node_id], kept: []}
     end
 
-    # logs the services going down
     @tag :capture_log
     test "archives the session when the services were down just then", %{node_id: node_id} do
       state = connect(node_id, @desc_a)
@@ -338,9 +332,9 @@ defmodule SecantService.NodeManagerTest do
       [{client, _}] = Registry.lookup(SecantClient.Registry.NodeStatem, node_id)
       ref = Process.monitor(client)
 
-      # the task is still asking for the state when the NodeManager stops
-      # listening, so the node is back before it hears that it was stopped
-      # (others may be asking too, so the timeout is far above the delay)
+      # The close task still asks for the state when the NodeManager is suspended, so the
+      # node is back before it hears of the stop. Others may be asking too, so the timeout
+      # is far above the delay.
       set_state_timeout(3_000)
       FakeNodeStatem.set_delay(node_id, 100)
       :ok = NodeManager.close_nodes([node_id])
@@ -415,7 +409,7 @@ defmodule SecantService.NodeManagerTest do
       services = NodeSupervisor.get_services_pid(node_id)
       children = Supervisor.which_children(services)
 
-      # more than are closed at a time
+      # 12 exceeds the close batch concurrency
       stale =
         for _ <- 1..12 do
           id = unique_node_id()
@@ -428,7 +422,6 @@ defmodule SecantService.NodeManagerTest do
       assert Supervisor.which_children(services) == children
     end
 
-    # logs the expected timeout
     @tag :capture_log
     test "a node that does not answer delays neither the others nor a new node",
          %{node_id: silent} do
@@ -453,11 +446,8 @@ defmodule SecantService.NodeManagerTest do
   end
 
   describe "sessions" do
-    # Sessions end only when their services stop. The hourly job that used to
-    # end "sessions without services" asked each node's NodeValues; when one
-    # was busy or restarting it archived a session that kept recording, and
-    # cleanup later deleted it.
-
+    # Sessions end only when their services stop. Regression: an hourly job archived
+    # sessions whose NodeValues was merely busy, and cleanup later deleted them.
     test "an active session whose node the client does not have is archived" do
       {:ok, stale} =
         SecNodes.upsert_sec_node(%{
@@ -541,7 +531,6 @@ defmodule SecantService.NodeManagerTest do
       writer_idle(state.uuid)
     end
 
-    # logs the expected timeouts
     @tag :capture_log
     test "a new description is not lost when the node does not answer for long",
          %{node_id: node_id} do
@@ -561,7 +550,6 @@ defmodule SecantService.NodeManagerTest do
       writer_idle(uuid)
     end
 
-    # logs the expected timeout
     @tag :capture_log
     test "the session of a node that does not answer is left alone", %{node_id: node_id} do
       state = connect(node_id, @desc_a)
@@ -576,11 +564,10 @@ defmodule SecantService.NodeManagerTest do
     @tag :capture_log
     test "the session of a node that the client has not brought back yet is left alone" do
       {node_id, session} = connect_known()
-      # it is not started again during this test
+      # prevents automatic retry during the test
       retry_interval(60_000)
       lose_node(node_id)
 
-      # with its services, and without
       NodeManager.sync_nodes!()
       assert NodeSupervisor.running_uuid(node_id) == session.uuid
       NodeSupervisor.stop_node_services(node_id)
@@ -652,7 +639,7 @@ defmodule SecantService.NodeManagerTest do
       assert record_state(session.uuid) != :active
       refute NodeSupervisor.services_running?(node_id)
 
-      # longer than the first pause
+      # 400 ms exceeds the first retry pause
       Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
       address = SecantService.Topics.node_address(node_id)
       refute_receive {:state_change, ^address, _}, 400
@@ -660,7 +647,7 @@ defmodule SecantService.NodeManagerTest do
     end
   end
 
-  # A node of an active session, started as after a restart of the service
+  # a node of an active session, started as after a restart of the service
   defp connect_known do
     session = known_session()
     node_id = {~c"127.0.0.1", session.port}
@@ -671,7 +658,7 @@ defmodule SecantService.NodeManagerTest do
     {node_id, session}
   end
 
-  # Gone without being stopped, as after too many crashes of its processes
+  # gone without being stopped, as after too many crashes of its processes
   defp lose_node(node_id) do
     [{pid, _}] = Registry.lookup(SecantClient.Registry.NodeServices, node_id)
     :ok = DynamicSupervisor.terminate_child(SecantClient.NodeSupervisor, pid)
@@ -722,12 +709,10 @@ defmodule SecantService.NodeManagerTest do
     end
   end
 
-  # The new writer stores the initial values first; let it finish before the
-  # test (and its sandbox) ends.
+  # wait for initial writes before test sandbox teardown
   defp writer_idle(uuid), do: :sys.get_state({:via, Registry, {Registry.NodeDBWriter, uuid}})
 
   describe "robustness" do
-    # logs the expected timeout / start failure
     @tag :capture_log
     test "an unresponsive state machine neither blocks others nor loses its services",
          %{node_id: node_id} do
@@ -735,7 +720,7 @@ defmodule SecantService.NodeManagerTest do
       other_id = unique_node_id()
       other = connect(other_id, @desc_b)
 
-      # Stuck in a handshake: get_state does not answer within the timeout
+      # stuck in a handshake: get_state does not answer within the timeout
       FakeNodeStatem.set_delay(node_id, 1_000)
       assert :ok = NodeManager.sync_nodes!()
 
@@ -744,8 +729,8 @@ defmodule SecantService.NodeManagerTest do
       refute_received {:node_services_stopped, _}
     end
 
-    # A node the client knows from before: it is asked in the first sync, and
-    # reports neither a new node nor a new description later.
+    # A node the client knows from before is asked in the first sync, and reports
+    # neither a new node nor a new description later.
     @tag :capture_log
     test "a node that answers only after the first sync is recorded without another one",
          %{node_id: node_id} do
@@ -775,7 +760,6 @@ defmodule SecantService.NodeManagerTest do
       assert args == %{}
     end
 
-    # logs the failed sync
     @tag :capture_log
     test "a process that is not there fails a sync, not the NodeManager", %{node_id: node_id} do
       manager = Process.whereis(NodeManager)
@@ -792,7 +776,6 @@ defmodule SecantService.NodeManagerTest do
       writer_idle(uuid)
     end
 
-    # logs the failed change
     @tag :capture_log
     test "a description change that is broken off is followed by a sync of all nodes",
          %{node_id: node_id} do
@@ -803,7 +786,7 @@ defmodule SecantService.NodeManagerTest do
       flush_node_manager()
 
       # It may have stopped the old services already: trying the change again
-      # then doesn't find their session, which has to be archived
+      # then doesn't find their session, which has to be archived.
       assert %{retry_delay: delay} = :sys.get_state(NodeManager)
       assert is_integer(delay)
 
@@ -814,13 +797,12 @@ defmodule SecantService.NodeManagerTest do
       writer_idle(uuid)
     end
 
-    # logs the expected timeout / start failure
     @tag :capture_log
     test "a failed restart is retried until the new services run", %{node_id: node_id} do
       connect(node_id, @desc_a)
 
-      # Something still holds the name of the DB writer of the new session,
-      # so starting the new services fails...
+      # Something still holds the name of the new session's DB writer, so the
+      # new services can't start until it is gone.
       test_pid = self()
       new_uuid = Ecto.UUID.generate()
 
@@ -839,14 +821,13 @@ defmodule SecantService.NodeManagerTest do
       flush_node_manager()
       refute_received {:node_services_ready, ^node_id, _}
 
-      # ...until it is gone: a retry completes the change
       Process.exit(blocker, :kill)
       assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
       assert uuid == new.uuid
       assert served_modules(node_id) == sorted(@desc_b)
     end
 
-    # What the services' supervisor does after too many crashes of a child:
+    # As the services' supervisor does after too many crashes of a child:
     # it exits with :shutdown, and is not restarted.
     defp give_up(node_id) do
       Supervisor.stop(NodeSupervisor.get_services_pid(node_id), :shutdown)

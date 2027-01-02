@@ -1,11 +1,10 @@
-// Shared by the chart hooks: theme, number formatting and the
-// timers and observers that keep many charts on a page cheap.
+// Shared by the chart hooks: theme, number formatting, and the timers and observers
+// that keep many charts on a page cheap.
 
 export const maxPoints = 20000;
 // array plots buffer one point per element per reading
 export const maxArrayPoints = 400000;
 
-// Heatmap / Lines for 1-D array plots, remembered per browser.
 export const ARRAY_MODE_KEY = "secant:array-mode";
 export const readArrayMode = () => {
   try {
@@ -15,8 +14,6 @@ export const readArrayMode = () => {
   }
 };
 
-// min/mean/max band on historical number lines, on by default and
-// remembered per browser.
 const BAND_KEY = "secant:envelope";
 export const readBandPref = () => {
   try {
@@ -31,8 +28,8 @@ export const writeBandPref = (on) => {
   } catch (_e) {}
 };
 
-// Line colours for array elements: index 0 → violet … last → rose, so the
-// order reads at a glance; all stops stay visible on light and dark.
+// Index 0 is violet, the last one rose, so the order reads at a glance; all stops
+// stay visible on light and dark.
 export const ARRAY_LINE_STOPS = [
   [139, 92, 246],
   [56, 189, 248],
@@ -40,11 +37,9 @@ export const ARRAY_LINE_STOPS = [
   [245, 158, 11],
   [244, 63, 94],
 ];
-// Text from the node's description (units, names) going into tooltip HTML.
 export { escHtml } from "./labels.mjs";
 
-// Axis and scale labels that stay readable for tiny or huge values
-// (e.g. partial pressures of 1e-13 mbar): exponent form outside 1e-3 … 1e6.
+// Exponent form outside 1e-3 … 1e6, e.g. for partial pressures of 1e-13 mbar.
 export function formatAxisNumber(v) {
   if (typeof v !== "number" || !isFinite(v)) return String(v);
   if (v === 0) return "0";
@@ -66,8 +61,8 @@ export function arrayLineColor(i, n) {
   return `rgb(${a.map((v, j) => Math.round(v + (b[j] - v) * f)).join(", ")})`;
 }
 
-// Shared interval driver: runs `onTick(hook)` for all registered hooks using
-// a single timer, stopping it automatically when the last hook unregisters.
+// Runs `onTick(hook)` for all registered hooks on one timer, which stops with the
+// last of them.
 export function createTickDriver(intervalMs, onTick) {
   return {
     _instances: new Set(),
@@ -95,7 +90,6 @@ export function createTickDriver(intervalMs, onTick) {
   };
 }
 
-// Shared IntersectionObserver wrapper keyed by DOM element.
 export function createVisibilityObserver(onChange, options) {
   const callbacks = new WeakMap();
   const observer =
@@ -127,10 +121,6 @@ export const ChartVisibilityObserver = createVisibilityObserver((hook, visible) 
   if (visible && hook._catchUpCursor) hook._catchUpCursor();
 });
 
-// ---------------------------------------------------------------------------
-// Theme helpers: charts follow the light/dark theme of the page
-// ---------------------------------------------------------------------------
-
 export const prefersDark =
   typeof window !== "undefined" && window.matchMedia
     ? window.matchMedia("(prefers-color-scheme: dark)")
@@ -144,7 +134,7 @@ export function isDarkTheme() {
   return prefersDark.matches;
 }
 
-// Notify mounted charts when the theme changes (theme toggle or OS setting).
+// Tells the mounted charts when the theme changes (theme toggle or OS setting).
 export const ThemeWatch = {
   _listeners: new Set(),
   add(fn) { this._listeners.add(fn); },
@@ -160,7 +150,7 @@ if (typeof MutationObserver !== "undefined" && typeof document !== "undefined") 
 }
 prefersDark.addEventListener("change", () => ThemeWatch._fire());
 
-// Width of a time bucket for the resolution label: 900000 → "15 min"
+// 900000 → "15 min"
 export const formatBucket = (ms) => {
   const units = [[86_400_000, "d"], [3_600_000, "h"], [60_000, "min"], [1_000, "s"]];
   for (const [size, unit] of units) {

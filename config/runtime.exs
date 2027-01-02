@@ -4,8 +4,8 @@ if System.get_env("PHX_SERVER") do
   config :secant_service, SecantServiceWeb.Endpoint, server: true
 end
 
-# Directory of SECoP system definitions compiled and reloaded at runtime.
-# In dev, an empty value turns off the default from config/dev.exs.
+# A directory of SECoP system definitions, compiled and reloaded at runtime. Empty turns off
+# the one that config/dev.exs sets.
 if config_env() != :test do
   case System.get_env("SECANT_SYSTEMS_DIR") do
     nil -> nil
@@ -14,8 +14,6 @@ if config_env() != :test do
   end
 end
 
-# LOG_LEVEL=debug shows per-request and per-component detail when
-# troubleshooting; the default is :info (config/dev.exs, config/prod.exs).
 if config_env() != :test do
   case System.get_env("LOG_LEVEL") do
     level when level in ~w(debug info notice warning error) ->
@@ -45,9 +43,9 @@ if config_env() == :prod do
   config :secant_service, SecantService.Repo,
     url: database_url,
     pool_size: String.to_integer(System.get_env("POOL_SIZE") || "10"),
-    # How long (ms) a query may wait for a connection before queries are refused.
-    # With the default of 50, slow plot queries make writes of readings fail. Much
-    # longer, and pages hang when the database is down.
+    # How long (ms) a query may wait for a connection. With the default of 50, slow plot
+    # queries make writes of readings fail; much longer, and pages hang when the database
+    # is down.
     queue_target: 1_000,
     socket_options: maybe_ipv6
 
@@ -73,16 +71,15 @@ if config_env() == :prod do
   listener = [
     ip: {0, 0, 0, 0, 0, 0, 0, 0},
     port: port,
-    # A stop waits 15 s for the connections that have sent nothing, which browsers
-    # open in advance: for all together with one acceptor, for one after the
-    # other with several. It has to leave time to store the readings.
+    # A stop waits 15 s for connections that have sent nothing (browsers open them in
+    # advance): with one acceptor for all together, with several one after the other. It
+    # has to leave time to store the readings.
     thousand_island_options: [num_acceptors: 1]
   ]
 
   case setting.("HTTPS") || "on" do
     "on" ->
-      # Neither is needed here: bin/migrate and bin/check_systems work without a
-      # certificate, and the web server does not start with files it can't use.
+      # None is no error here: bin/migrate and bin/check_systems need no certificate.
       certificate =
         for {option, name} <- [certfile: "SSL_CERT_PATH", keyfile: "SSL_KEY_PATH"],
             path = setting.(name) do
@@ -98,8 +95,8 @@ if config_env() == :prod do
                 "With neither, bin/server makes a self-signed certificate."
       end
 
-      # Browsers break off the handshake to show their warning, and plain HTTP
-      # fails in it. Erlang would log each as a notice.
+      # Erlang logs a notice for each handshake that fails, as when a browser shows its
+      # warning or speaks plain HTTP.
       quiet = [transport_options: [log_level: :warning]]
 
       https =

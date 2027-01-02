@@ -1,14 +1,12 @@
 defmodule SecantServiceWeb.NodeBrowserLive.Index do
   @moduledoc """
-  Historical view of one recorded SEC node: the same header and module rail
-  as the live dashboard, with the selected module's history as the main
-  panel (no live values, no controls).
+  One recorded session of a node: header and module rail as on the live dashboard, and the history
+  of the selected module.
 
-  A session with recording spans gets a session bar
-  (`SecantServiceWeb.SessionInterval.Bar`): its interval is what the plot
-  shows, kept in the address (`from`, `to`) across modules and on the links
-  to the session's system views. The bar and the plot follow each other in
-  the browser; the page hears of the interval when a gesture ends.
+  A session with recording spans gets a session bar (`SecantServiceWeb.SessionInterval.Bar`): its
+  interval is what the plot shows, kept in the address (`from`, `to`) across modules and on the
+  links to the session's system views. The bar and the plot follow each other in the browser; the
+  page hears of the interval when a gesture ends.
   """
   use SecantServiceWeb, :live_view
 
@@ -81,8 +79,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   defp interval_of(_params, :none), do: nil
   defp interval_of(params, range), do: SessionInterval.parse(params, range)
 
-  # an interval the page did not hear from the bar (browser back or forward,
-  # an acquisition picked) is sent to it, and from it to the plot
+  # the bar has not heard of an interval from the address (browser back or forward, a cycle
+  # picked)
   defp follow_interval(%{assigns: %{interval: interval}} = socket, interval), do: socket
 
   defp follow_interval(socket, interval) do
@@ -101,7 +99,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     {:noreply, push_patch(socket, to: page_path(socket, module))}
   end
 
-  # the bar's interval once a gesture ended, or the plot's after a zoom
+  # from the bar, or from the plot after a zoom
   def handle_event("interval_end", %{"from" => from, "to" => to}, socket)
       when is_integer(from) and is_integer(to) do
     case socket.assigns.session_range do
@@ -122,9 +120,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     {:noreply, assign(socket, :plot_param, plot_param)}
   end
 
-  # a cycle's time as the interval: from its start to its end, or to the
-  # session's end while it runs
-  # (the session as it is now: a cycle can have started after the page opened)
+  # Up to the session's end while the cycle runs. The session as it is now: a cycle can have
+  # started after the page opened.
   def handle_event("cycle_interval", params, socket) do
     socket = refresh_session_range(socket)
 
@@ -149,7 +146,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   def handle_event("more_cycles", _params, socket), do: {:noreply, socket}
 
-  # A cycle of this session started, ended or got its data
   @impl true
   def handle_info({:acquisition_cycle, uuid, id}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
     case SecNodes.get_acquisition_cycle(id, load: [:channel_roles]) do
@@ -163,16 +159,13 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   def handle_info({:acquisition_cycle, _uuid, _id}, socket), do: {:noreply, socket}
 
-  # This session's services stopped or started: when that changed its state,
-  # its cycles are shown again from the first page.
   def handle_info(
         {:node_services_stopped, node_id},
         %{assigns: %{node: %{node_id: node_id}}} = socket
       ),
       do: {:noreply, refresh_session_state(socket)}
 
-  # (a node reconnecting with a new uuid archives this session: it is ready
-  # under the new one)
+  # under another uuid too: a node that reconnects with a new one archives this session
   def handle_info(
         {:node_services_ready, node_id, _uuid},
         %{assigns: %{node: %{node_id: node_id}}} = socket
@@ -184,14 +177,12 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   def handle_info({:node_services_stopped, _node_id}, socket), do: {:noreply, socket}
   def handle_info({:node_services_ready, _node_id, _uuid}, socket), do: {:noreply, socket}
 
-  # The SECoP check of a node stored moments ago is done
   def handle_info({:secop_check, uuid, check_result}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
     {:noreply, assign(socket, :node, %{socket.assigns.node | check_result: check_result})}
   end
 
   def handle_info({:secop_check, _uuid, _check_result}, socket), do: {:noreply, socket}
 
-  # Where the node's systems are defined, resolved in the background
   def handle_info({:schemata, uuid, schemata}, %{assigns: %{node: %{uuid: uuid}}} = socket) do
     node = %{socket.assigns.node | schemata: schemata}
 
@@ -201,8 +192,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   def handle_info({:schemata, _uuid, _schemata}, socket), do: {:noreply, socket}
 
-  # The system definitions directory was loaded again: a node with systems
-  # re-mounts in place, keeping the module, to show the new definitions.
+  # new system definitions: a node with systems re-mounts in place to show them
   def handle_info({:system_definitions, generation}, socket) do
     %{systems_generation: seen, systems: systems, node: node} = socket.assigns
 
@@ -213,8 +203,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     end
   end
 
-  # A node stored moments ago may still be waiting for its SECoP check.
-  # Subscribe, then read again, so a result in between is not missed.
+  # Nil while the check of a node stored moments ago runs. Subscribe, then read again, so a result
+  # in between is not missed.
   defp follow_secop_check(socket, %{check_result: nil} = node) do
     if connected?(socket) do
       Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.secop_checks())
@@ -240,11 +230,11 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
 
   def selected_module(%{modules: modules}, name), do: Enum.find(modules, &(&1.name == name))
 
-  # the systems spread over several nodes that this session was part of
+  # the distributed systems that this session was part of
   defp distributed(nil), do: []
   defp distributed(node), do: SecantService.DistributedSystems.roots_of_session(node.uuid)
 
-  # their history at the end of what is shown, nil without a recorded time
+  # their history at the end of what is shown; none without a recorded time
   defp distributed_paths(_roots, :none, _interval), do: []
 
   defp distributed_paths(roots, range, interval) do
@@ -254,8 +244,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
         do: {root, nodes, SystemNav.history_path(root, at: History.iso(to))}
   end
 
-  # the recorded node's SECoP system bindings and matched role modules, for
-  # the module panel's membership and custom module plot
   defp systems_for(nil), do: %{bindings: %{}, matches: %{}, tree: [], view_paths: %{}}
 
   defp systems_for(node) do
@@ -274,10 +262,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     }
   end
 
-  # Where the node's systems are defined, as the background job stored it
-  # (see the dashboard); nil until it is done. A node recorded before there
-  # was this job is queued now, rather than at the scheduler's next run
-  # (the job is unique per node, so this adds none while one is queued).
+  # nil until the background job has stored where the systems are defined. A node recorded before
+  # there was this job is queued now (unique per node), rather than at the scheduler's next run.
   defp follow_schemata(socket, nil), do: assign(socket, :schemata, nil)
 
   defp follow_schemata(socket, %{schemata: nil} = node) do
@@ -297,9 +283,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   defp follow_schemata(socket, node),
     do: assign(socket, :schemata, SecantService.Schemata.load(node.schemata))
 
-  # The session's acquisition cycles, a page at a time (no samples are read).
-  # Subscribe before the first page, so a cycle changing in between is not
-  # missed; a live session's first cycle shows the section.
+  # Subscribe before the first page, so a cycle changing in between is not missed.
   defp follow_cycles(socket, nil) do
     socket
     |> assign(has_cycles?: false, cycles_after: nil, cycles_oldest: nil, expected_roles: %{})
@@ -313,8 +297,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
         SecantService.Topics.acquisition_cycles(node.uuid)
       )
 
-      # the session going inactive (or active again) changes how its
-      # unfinished cycles read
+      # an unfinished cycle reads differently once the session is inactive
       Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.node_services())
     end
 
@@ -334,8 +317,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     |> load_cycles(node, [])
   end
 
-  # The first page is read before anything is replaced: when it can't be
-  # read, the page keeps what it shows, and the next broadcast tries again.
+  # Read before anything is replaced: when it fails, the page keeps what it shows, and the next
+  # broadcast tries again.
   defp refresh_session_state(%{assigns: %{node: node}} = socket) do
     with {:ok, %{state: state}} when state != node.state <-
            SecNodes.get_sec_node_state(node.uuid, not_found_error?: false),
@@ -383,8 +366,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     |> stream(:cycles, results, reset: reset?)
   end
 
-  # A changed cycle is shown, or updated in place, unless it comes after the
-  # pages loaded so far (in their order: started_at, then id, descending):
+  # Not shown when it comes after the pages loaded so far (by started_at, then id, descending):
   # its own page shows it once loaded.
   defp insert_cycle(%{assigns: %{cycles_after: after_key, cycles_oldest: oldest}} = socket, cycle)
        when is_binary(after_key) and oldest != nil do
@@ -404,7 +386,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     end
   end
 
-  # this page's address: the module (the selected one unless given) and the interval
   defp page_path(socket, module \\ nil) do
     %{node: node, selected_module: selected, interval: interval} = socket.assigns
     module = module || selected
@@ -412,8 +393,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     ~p"/browse/node/#{node.uuid}?#{query}"
   end
 
-  # The session's timeline from its recording spans (one query), as a system
-  # view has it: `:none` without spans, or when they cannot be read.
   defp parse_ms(value) when is_binary(value) do
     case Integer.parse(value) do
       {ms, ""} -> ms
@@ -445,7 +424,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
   def interval_host(_range, nil), do: ""
   def interval_host(_range, {from, to}), do: "#{from},#{to}"
 
-  @doc "The paths of the session's system views, with the interval in each."
   def view_paths(paths, interval) do
     case SessionInterval.query(interval) do
       [] ->
@@ -460,8 +438,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.Index do
     "hplot:#{node.uuid}:#{module_name}:#{plot_param || "module"}"
   end
 
-  # The first module in display order, preferring one with a value to plot, so
-  # the page does not open on an empty chart.
+  # the first in display order with a value to plot, so the page does not open on an empty chart
   defp default_module(modules) do
     ordered =
       modules |> DashboardComponents.group_modules() |> Enum.flat_map(fn {_, ms} -> ms end)

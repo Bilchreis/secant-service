@@ -1,10 +1,7 @@
 defmodule SecantServiceWeb.ConnCase do
   @moduledoc """
-  Case for tests that need a connection (controllers, LiveViews).
-
-  With `node: true` in the module tags (`use SecantServiceWeb.ConnCase,
-  node: true`) the node lifecycle setup of `SecantService.NodeCase` is used
-  instead of a plain sandbox.
+  Case for controller and LiveView tests. Pass `node: true` to use
+  `SecantService.NodeCase` setup instead of a plain sandbox.
   """
   use ExUnit.CaseTemplate
 

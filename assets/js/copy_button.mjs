@@ -1,6 +1,6 @@
-// A button that copies its `data-copy` and says in its tooltip (`data-tip`)
-// for two seconds whether that worked. It changes itself through `this.js()`,
-// so that an update of the page meanwhile leaves the feedback in place.
+// A button that copies its `data-copy` and says in its tooltip (`data-tip`) whether
+// that worked. It changes itself through `this.js()`, as an update of the page would
+// undo any other change.
 
 const SHOWN_MS = 2000;
 const OUTCOME = {
@@ -29,7 +29,7 @@ export const CopyToClipboard = {
       console.error("Failed to copy:", err);
       outcome = OUTCOME.failed;
     }
-    // not when the button was pressed again meanwhile, or is gone
+    // not when it was pressed again meanwhile, or is gone
     if (press === this.press) this.say(outcome);
   },
 

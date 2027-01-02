@@ -1,4 +1,3 @@
-// node --test assets/js/session_interval.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -38,7 +37,6 @@ test("an interval wider than the session is the session", () => {
 
 test("clicking outside the brush centres it there", () => {
   assert.deepEqual(centreAt(at(15, 50), 20 * M, S, E), { from: at(15, 40), to: at(16) });
-  // near the start: clamped to it
   assert.deepEqual(centreAt(at(15, 30), 20 * M, S, E), { from: S, to: at(15, 45) });
 });
 
@@ -49,7 +47,6 @@ test("resizing moves one edge, keeps a minimum width, and stays inside", () => {
   });
   assert.deepEqual(resizeBrush(at(15, 40), at(16), "to", at(16, 30), S, E), { from: at(15, 40), to: E });
   assert.deepEqual(resizeBrush(at(15, 40), at(16), "from", at(15), S, E), { from: S, to: at(16) });
-  // dragged past the other edge: a minimum width is left
   assert.deepEqual(resizeBrush(at(15, 40), at(16), "from", at(16, 5), S, E, 1000), {
     from: at(16) - 1000,
     to: at(16),
@@ -71,7 +68,6 @@ test("a start after the end keeps the width, clamped into the session", () => {
   assert.deepEqual(pickStart(at(15, 50), at(15, 30), at(15, 40), S, E), { from: at(15, 50), to: at(16) });
   // 16:05 + 20 min is past the end: the width is kept, from the end back
   assert.deepEqual(pickStart(at(16, 5), at(15, 40), at(16), S, E), { from: at(15, 52), to: E });
-  // the start itself is clamped into the session
   assert.deepEqual(pickStart(at(14), at(15, 40), at(16), S, E), { from: S, to: at(16) });
 });
 
@@ -134,9 +130,7 @@ test("datetime-local values in the browser's time zone, both ways", () => {
   assert.equal(fromLocalInput("2026-12-13T15:40:05"), ms);
   // without seconds, as some browsers send it
   assert.equal(fromLocalInput("2026-12-13T15:40"), ms - 5000);
-  // a fraction of a second is read
   assert.equal(fromLocalInput("2026-12-13T15:40:05.250"), ms + 250);
-  // the round trip drops milliseconds
   assert.equal(toLocalInput(ms + 999), "2026-12-13T15:40:05");
 });
 

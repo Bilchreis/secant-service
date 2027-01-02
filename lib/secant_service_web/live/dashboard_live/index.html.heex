@@ -1,7 +1,6 @@
 <Layouts.app flash={@flash} active={:dashboard}>
   <:notices><.errors errors={@errors} /></:notices>
   <%= if @active_nodes != %{} do %>
-    <%!-- the equipment beside what is chosen of it from xl, above it before --%>
     <div class="flex flex-col gap-4 xl:flex-row xl:items-start">
       <div class="sc-equipment flex flex-col gap-3 xl:sticky xl:top-4 xl:max-h-[calc(100dvh-2rem)] xl:w-72 xl:shrink-0">
         <div class="flex items-center gap-2">
@@ -28,8 +27,7 @@
             <.icon name="hero-plus-micro" class="size-4" /> Connect
           </button>
         </div>
-        <%!-- the lists scroll below the heading. They keep the width of the column,
-             and the scrollbar stands in the gap beside them, not on them --%>
+        <%!-- the scrollbar stands in the gap beside the lists, which keep the width of the column --%>
         <div
           id="equipment-lists"
           class="xl:-mr-3 xl:min-h-0 xl:overflow-y-auto xl:[scrollbar-width:thin]"
@@ -57,16 +55,13 @@
         </div>
       </div>
 
-      <%!-- the selected node has no data (yet) --%>
       <div :if={@current_node == nil} class="min-w-0 flex-1">
         <.node_unavailable node={@active_nodes[@selected_node_id]}>
           <:action><.close_button node={@active_nodes[@selected_node_id]} /></:action>
         </.node_unavailable>
       </div>
 
-      <%!-- the module panel sits on the right from lg; before, it follows the
-           cards. Between lg and xl the rail is hidden: the cards show the same
-           names and statuses. --%>
+      <%!-- between lg and xl the rail is hidden: the cards show the same names and statuses --%>
       <div
         :if={@current_node}
         class="flex min-w-0 flex-1 flex-col gap-3 lg:flex-row lg:items-start lg:gap-4"

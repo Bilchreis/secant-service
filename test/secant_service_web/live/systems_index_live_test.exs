@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.SystemsIndexLiveTest do
-  @moduledoc """
-  The Systems page: the systems of every node with running services, their
-  subsystems, which have a view, and how the page follows nodes and
-  definition loads.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   import SecantServiceWeb.SystemViewFixtures
@@ -42,7 +37,6 @@ defmodule SecantServiceWeb.SystemsIndexLiveTest do
     for name <- ~w(mag5t mag5t_x old_ps), do: assert(has_element?(view, row(topic(a), name)))
     assert has_element?(view, row(topic(b), "gas1"))
 
-    # mag5t_x is part of mag5t, and has the PowerSupply view
     assert has_element?(view, row(topic(a), "mag5t_x") <> " [data-parent=mag5t]")
     assert has_element?(view, row(topic(a), "mag5t_x") <> " [data-view-link]")
 
@@ -66,14 +60,12 @@ defmodule SecantServiceWeb.SystemsIndexLiveTest do
     assert has_element?(view, magnet <> ":not([hidden])")
     assert has_element?(view, axis <> "[hidden]")
     assert has_element?(view, magnet <> " [data-toggle][aria-expanded=false]")
-    # nothing to expand on a system without subsystems
     refute has_element?(view, row(topic(a), "old_ps") <> " [data-toggle]")
 
     view |> element(magnet <> " [data-toggle]") |> render_click()
     assert has_element?(view, axis <> ":not([hidden])")
     assert has_element?(view, magnet <> " [data-toggle][aria-expanded=true]")
 
-    # still expanded after the node's services restart
     send(view.pid, {:node_services_ready, a, nil})
     assert has_element?(view, axis <> ":not([hidden])")
 
@@ -126,7 +118,6 @@ defmodule SecantServiceWeb.SystemsIndexLiveTest do
       assert has_element?(view, row(topic(online), "mag5t"))
       refute has_element?(view, row(topic(old), "mag5t"))
 
-      # another one comes online, then the shown one goes
       new = unique_node_id()
       start_lab(new)
       assert has_element?(view, section(online))
@@ -161,7 +152,6 @@ defmodule SecantServiceWeb.SystemsIndexLiveTest do
       start_lab(online)
       {:ok, view, _html} = live(conn, ~p"/systems")
 
-      # what is expanded stays expanded on the other node
       view |> element(row(topic(online), "mag5t") <> " [data-toggle]") |> render_click()
       choose(view, old)
       assert has_element?(view, section(old))

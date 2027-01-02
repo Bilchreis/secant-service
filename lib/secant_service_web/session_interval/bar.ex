@@ -1,28 +1,24 @@
 defmodule SecantServiceWeb.SessionInterval.Bar do
   @moduledoc """
-  The session bar: the whole recorded session with its gaps hatched, a brush
-  over the session interval (`SecantServiceWeb.SessionInterval`), a
-  date+time picker for each end and width presets.
+  The session bar: the whole recorded range with its gaps hatched, a brush over
+  the interval (`SecantServiceWeb.SessionInterval`), a field for each end and
+  width presets.
 
-  The server renders the structure once and the session, the interval and,
-  in a system view, the chosen time as `data-*` attributes (Unix ms; gaps as
-  JSON pairs). The colocated hook draws the brush and keeps the pickers in
-  step; LiveView still patches the `data-*` attributes of the element it
-  otherwise leaves alone. While a gesture runs (dragging, a held key) the
-  hook draws its own interval and ignores the server's.
+  The server gives the state as `data-*` attributes (Unix ms), which LiveView
+  patches also under `phx-update="ignore"`. While a gesture runs (dragging, a held
+  key) the hook ignores them.
 
   - `mode="system"`: pushes `"interval"` at most every 100 ms while a gesture
     runs, then one `"interval_end"`; presets centre on the chosen time.
-  - `mode="history"`: tells the page's plot at once, through the window
-    event `session-interval` (`{from, to}`, or `null` for the whole session),
-    and pushes one `"interval_end"` when a gesture ends. It follows the
-    plot's own zooms (window event `session-interval:plot`) and pushes them,
-    250 ms after the last, or at once on the next pointer press anywhere.
+  - `mode="history"`: moves the page's plot at once, with the window event
+    `session-interval` (`{from, to}`, or `null` for the whole range), and pushes
+    one `"interval_end"` when a gesture ends. It follows the plot's own zooms
+    (window event `session-interval:plot`) and pushes them 250 ms after the last,
+    or at once on the next pointer press anywhere.
 
-  Both push `%{"from" => ms, "to" => ms}`; the whole session is sent as its
-  own start and end. A `"session-interval"` push from the server moves the
-  brush and, in history mode, the plot. Its pure parts are in
-  `assets/js/session_interval.mjs`.
+  Both push `%{"from" => ms, "to" => ms}`, for the whole range its start and end.
+  A `"session-interval"` push from the server moves the brush and, in history
+  mode, the plot.
   """
   use Phoenix.Component
 
@@ -62,7 +58,6 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
       import { timeAtPointer } from "@/js/system_timeline.mjs";
       import { localeDateTime } from "@/js/time.mjs";
 
-      // the brush's edges stay grabbable however narrow it is
       const EDGE_PX = 8;
 
       export default {
@@ -96,15 +91,13 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           this.track.addEventListener("blur", () => this.gesture?.key && this.endGesture());
 
           // a typed time counts once the field is left or Enter pressed: the
-          // browser reports every edited part of it (the hour before the
-          // minutes), and each would move the interval
+          // browser reports each edited part of it (the hour before the minutes)
           for (const input of [this.fromInput, this.toInput]) {
             input.addEventListener("keydown", (e) => {
               if (e.key !== "Enter") return;
               e.preventDefault();
               this.pick(input);
             });
-            // the field shows the interval again, as clamped or moved
             input.addEventListener("blur", () => {
               this.pick(input);
               this.draw();
@@ -117,7 +110,6 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
             });
           }
 
-          // the server moved the interval (an acquisition picked, browser back)
           this.handleEvent("session-interval", ({ from, to }) => {
             if (this.gesture) return;
             this.local = from == null ? { from: this.start, to: this.end } : { from, to };
@@ -135,7 +127,7 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
               this.debounce = setTimeout(() => this.flush(), 250);
             };
             window.addEventListener("session-interval:plot", this.onPlot);
-            // a plot zoom still waiting goes out before whatever the next press does
+            // a zoom still waiting goes out before whatever the next press does
             this.onPress = () => this.flush();
             document.addEventListener("pointerdown", this.onPress, true);
           }
@@ -199,7 +191,6 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
             this.cursor.hidden = !show;
             if (show) this.cursor.style.left = brushLayout(this.at, this.at, this.start, this.end).left + "%";
           }
-          // a field being typed in keeps what is typed
           if (document.activeElement !== this.fromInput) this.fromInput.value = toLocalInput(from);
           if (document.activeElement !== this.toInput) this.toInput.value = toLocalInput(to);
           const whole = isWhole(from, to, this.start, this.end);
@@ -211,8 +202,6 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           this.track.setAttribute("aria-valuetext", localeDateTime(from) + " to " + localeDateTime(to));
         },
 
-        // --- gestures --------------------------------------------------------
-
         timeAt(clientX) {
           const box = this.track.getBoundingClientRect();
           return timeAtPointer(clientX, box.left, box.width, this.start, this.end);
@@ -223,8 +212,8 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           const b = this.brush.getBoundingClientRect();
           const t = this.timeAt(e.clientX);
           const near = (x) => Math.abs(e.clientX - x) <= EDGE_PX;
-          // on an edge (the nearer one when the brush is narrow), on the
-          // brush, or elsewhere: centred there, then moved
+          // on an edge (the nearer one when the brush is narrow), on the brush,
+          // or elsewhere: centred there, then moved
           let kind;
           if (near(b.left) || near(b.right)) {
             kind = Math.abs(e.clientX - b.left) <= Math.abs(e.clientX - b.right) ? "from" : "to";
@@ -271,8 +260,7 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           this.step(next);
         },
 
-        // a step of a running gesture: drawn, the plot told, and in a system
-        // view pushed at most every 100 ms (the last one always)
+        // a step of a running gesture; the last one is always pushed
         step(next) {
           this.local = next;
           this.draw();
@@ -297,8 +285,7 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           this.pushEvent("interval_end", this.local);
         },
 
-        // the time typed in a picker, unless it is the one shown (to the
-        // second: Chrome gives 16:03:00 as 16:03)
+        // compared to the second: Chrome gives 16:03:00 as 16:03
         pick(input) {
           const shown = input === this.fromInput ? this.local.from : this.local.to;
           const t = fromLocalInput(input.value);
@@ -309,7 +296,6 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
           this.commit(next);
         },
 
-        // a single change (a typed time, a preset)
         commit(next) {
           this.local = next;
           this.draw();

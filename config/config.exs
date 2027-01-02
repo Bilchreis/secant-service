@@ -1,10 +1,3 @@
-# This file is responsible for configuring your application
-# and its dependencies with the aid of the Config module.
-#
-# This configuration file is loaded before any dependency and
-# is restricted to this project.
-
-# General application configuration
 import Config
 
 config :ash_oban, pro?: false
@@ -15,15 +8,14 @@ config :secant_service, Oban,
   plugins: [
     # the triggers of the resources are added to these
     {Oban.Plugins.Cron, crontab: [{"*/5 * * * *", SecantService.AcquisitionRecorder.Finaliser}]},
-    # a job left "executing" by a hard kill would otherwise block every later
-    # job of its trigger for that record
+    # a job left "executing" by a hard kill blocks every later one of its trigger for
+    # that record
     {Oban.Plugins.Lifeline, rescue_after: :timer.minutes(30)},
-    # jobs that have ended
     {Oban.Plugins.Pruner, max_age: 7 * 24 * 60 * 60}
   ],
   queues: [
     default: 10,
-    # joins of large acquisitions hold their samples in memory
+    # a large acquisition is held in memory
     acquisition_finaliser: 2,
     sec_node_cleanup_old_nodes: 10,
     # checks share one Python interpreter (and its GIL)
@@ -95,7 +87,6 @@ config :secant_service,
     SecantService.Accounts
   ]
 
-# Configures the endpoint
 config :secant_service, SecantServiceWeb.Endpoint,
   url: [host: "localhost"],
   adapter: Bandit.PhoenixAdapter,
@@ -106,17 +97,9 @@ config :secant_service, SecantServiceWeb.Endpoint,
   pubsub_server: SecantService.PubSub,
   live_view: [signing_salt: "JEmZCdo/"]
 
-# Configures the mailer
-#
-# By default it uses the "Local" adapter which stores the emails
-# locally. You can see the emails in your browser, at "/dev/mailbox".
-#
-# For production it's recommended to configure a different adapter
-# at the `config/runtime.exs`.
 config :secant_service, SecantService.Mailer, adapter: Swoosh.Adapters.Local
 
-# Time-range buttons offered on live/historical plots, and which one is
-# selected by default for :live plots (index into range_buttons).
+# The time-range buttons of the plots. The index is that of the one selected on live plots.
 config :secant_service, :plot_db,
   range_buttons: [
     %{label: "1m", step: "minute", count: 1},
@@ -128,17 +111,12 @@ config :secant_service, :plot_db,
   ],
   default_active_range_index: 1
 
-# SECoP system definitions (`SecantServiceWeb.SystemDefinition` modules under
-# `SecantServiceWeb.Systems.`) are found without registration: modules bound
-# to one of their roles get the role's custom dashboard card and module plot.
-# To switch one off:
+# The system definitions (`SecantServiceWeb.Systems`) are found without registration. To
+# switch one off, also one loaded from SECANT_SYSTEMS_DIR:
 #
 #     config :secant_service, :disabled_systems, [SecantServiceWeb.Systems.PowerSupply]
 #
-# Definitions loaded from the directory named by SECANT_SYSTEMS_DIR (see
-# config/runtime.exs) can be switched off the same way.
 # `config :secant_service, :systems, [...]` uses exactly that list instead.
-# See `SecantServiceWeb.Systems`.
 
 # Configure esbuild (the version is required)
 config :esbuild,
@@ -150,7 +128,6 @@ config :esbuild,
     env: %{"NODE_PATH" => [Path.expand("../deps", __DIR__), Mix.Project.build_path()]}
   ]
 
-# Configure tailwind (the version is required)
 config :tailwind,
   version: "4.1.7",
   secant_service: [
@@ -161,12 +138,10 @@ config :tailwind,
     cd: Path.expand("..", __DIR__)
   ]
 
-# Configures Elixir's Logger
 config :logger, :console,
   format: "$time $metadata[$level] $message\n",
   metadata: [:request_id]
 
-# Use Jason for JSON parsing in Phoenix
 config :phoenix, :json_library, Jason
 
 config :elixir, :time_zone_database, Tzdata.TimeZoneDatabase
@@ -184,6 +159,5 @@ config :pythonx, :uv_init,
   ]
   """
 
-# Import environment specific config. This must remain at the bottom
-# of this file so it overrides the configuration defined above.
+# last, so that it overrides the configuration above
 import_config "#{config_env()}.exs"

@@ -1,10 +1,4 @@
 defmodule SecantServiceWeb.DistributedSystemsTest do
-  @moduledoc """
-  The process that assembles systems from the running nodes: which nodes it
-  knows, what it remembers of those that left, when it finds a conflict, and
-  that neither a slow node, the database nor a restart of the node runtime
-  stops it.
-  """
   use SecantService.NodeCase, async: false
 
   import SecantServiceWeb.SystemViewFixtures, only: [description: 3]
@@ -493,7 +487,6 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
 
       assert DistributedSystems.lock("distributed", nil, "magnet.X") == conflict
       for id <- [ctx.a, ctx.b, ctx.c], do: assert(node_lock(id, "magnet") == conflict)
-      # a subsystem only the part has is locked with it, others are not
       assert node_lock(ctx.b, "axis") == conflict
       assert node_lock(ctx.b, "own") == nil
       assert DistributedSystems.lock("distributed", nil, "other") == nil
@@ -510,7 +503,6 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
       start(ctx.c, @voltage)
       eventually(fn -> magnet().conflict end)
 
-      # its services go on
       heard(ctx.c, @voltage, :disconnected)
       eventually(fn -> magnet().conflict == nil end)
       assert contributed_by([ctx.a, ctx.b]).problems == []
@@ -553,7 +545,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
       assert [reason] = magnet.conflict.reasons
       assert reason =~ name(ctx.b) and reason =~ name(ctx.c)
 
-      # it was replaced
+      # node B was replaced by C
       assert DistributedSystems.forget_node("magnet", name(ctx.b)) == :ok
       assert %{conflict: nil, missing: []} = contributed_by([ctx.a, ctx.c])
     end
@@ -565,7 +557,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
       start(ctx.c, @voltage)
       eventually(fn -> magnet().conflict end)
 
-      # such a node cannot be stored, so it is only made blank here
+      # blank equipment_id is rejected by Ash, so inject it into server state
       c = ctx.c
 
       :sys.replace_state(DistributedSystems, fn %{nodes: %{^c => {node, connected?}}} = state ->
@@ -592,7 +584,6 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
       assert DistributedSystems.forget_node("magnet", name(ctx.b)) == :ok
       assert contributed_by([ctx.a, ctx.c]).conflict == nil
 
-      # nor does it matter that a node outside is disconnected
       heard(ctx.b, @voltage, :disconnected)
 
       # the old one is back: now it is the one that does not belong

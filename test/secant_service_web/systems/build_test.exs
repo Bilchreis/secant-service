@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.Systems.BuildTest do
-  @moduledoc """
-  Building a definitions directory: what is read, the checks before and after
-  compiling, the contract check, and rolling back a load that did not
-  succeed.
-  """
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureIO
@@ -30,7 +25,6 @@ defmodule SecantServiceWeb.Systems.BuildTest do
     result
   end
 
-  # drops the reports of an earlier load
   defp flush_reported do
     receive do
       {:reported, _} -> flush_reported()
@@ -222,7 +216,6 @@ defmodule SecantServiceWeb.Systems.BuildTest do
       assert [%{file: "a.ex", position: {2, _}}, %{file: "sub/b.ex", position: {_, _}}] =
                Enum.sort_by(diagnostics, & &1.file)
 
-      # nothing was compiled
       refute loaded?(ok)
       refute_received {:reported, _}
     end
@@ -365,7 +358,7 @@ defmodule SecantServiceWeb.Systems.BuildTest do
     test "a module of the service replaced under a computed name is restored", %{tmp_dir: dir} do
       service = SecantServiceWeb.Systems.DiscoveryProbe
       Code.ensure_loaded!(service)
-      # later tests need the real module even if this one fails midway
+      # restore real service module even if this test fails mid-way
       on_exit(fn -> Build.rollback(Build.empty(), [service]) end)
 
       write(dir, "computed.ex", """
@@ -516,7 +509,6 @@ defmodule SecantServiceWeb.Systems.BuildTest do
         refute loaded?(definition)
       end
 
-      # once corrected, the directory loads cleanly
       File.rm_rf!(dir)
       File.mkdir_p!(dir)
       definition = unique_module("Def")

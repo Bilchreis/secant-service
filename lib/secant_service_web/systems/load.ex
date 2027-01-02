@@ -1,24 +1,15 @@
 defmodule SecantServiceWeb.Systems.Load do
   @moduledoc """
-  One load of the definitions directory, from start to commit or rollback.
-  `SecantServiceWeb.Systems.Loader` runs `run/2` in a task; the load does not
-  depend on the loader staying alive.
+  One load of the definitions directory, from start to commit or rollback. It
+  does not depend on the process that asked for it staying alive.
 
-    1. Registers under this module's name; while another load holds it, waits
-       for that load to end. Two loads never run at once.
-    2. Runs `SecantServiceWeb.Systems.Build.load/2` in a child process,
-       collecting the module names it reports.
-    3. On `{:ok, build}` commits: deletes the modules the previous commit
-       retired (unless defined again), stores the new build in the registry
-       with the next generation, and broadcasts
-       `{:system_definitions, generation}`.
-    4. On an error, a crash of the child or the time limit
-       (`:systems_load_timeout_ms`, 60 s): kills the child and every process
-       descended from it, then rolls back to the active build.
+  Two loads never run at once: each registers under this module's name, and
+  waits while another one has it. A successful build is stored in the registry
+  (`SecantServiceWeb.Systems.loaded/0`) and broadcast as
+  `{:system_definitions, generation}`. A failed one, or one that takes too long,
+  is rolled back to the active build.
 
-  The compiler options the build sets (`Build.compiler_options/0`) are put back however the load
-  ends. Every load is logged once: `info` on success, `warning` on success
-  with compiler warnings, `error` on failure.
+  The modules that a build no longer has are deleted only by the load after it.
   """
 
   require Logger
@@ -34,8 +25,8 @@ defmodule SecantServiceWeb.Systems.Load do
           | {:error, [Build.diagnostic()]}
 
   @doc """
-  Loads `dir`. Options: `:timeout` (ms, default from
-  `:systems_load_timeout_ms`).
+  Loads `dir`, and logs the outcome. Gives up after `:timeout` ms (default:
+  `:systems_load_timeout_ms`, 60 s).
   """
   @spec run(Path.t(), keyword()) :: result()
   def run(dir, opts \\ []) do
@@ -89,13 +80,11 @@ defmodule SecantServiceWeb.Systems.Load do
   defp try_register do
     Process.register(self(), __MODULE__)
   rescue
-    # taken between the lookup and the registration; anything else (the
-    # caller already has a name) is a programming error
+    # Taken between the lookup and the registration. Anything else (the caller
+    # already has a name) is a programming error.
     error in ArgumentError ->
       if Process.whereis(__MODULE__), do: register(), else: reraise(error, __STACKTRACE__)
   end
-
-  ## Building in a child
 
   defp build(dir, timeout) do
     parent = self()
@@ -120,7 +109,6 @@ defmodule SecantServiceWeb.Systems.Load do
         await(load, names, result)
 
       {:DOWN, ^ref, :process, ^child, reason} ->
-        # workers the child may have left behind
         kill_tree(child)
 
         {result || {:error, [error("the load crashed: " <> Exception.format_exit(reason))]},
@@ -134,7 +122,6 @@ defmodule SecantServiceWeb.Systems.Load do
     end
   end
 
-  # names reported between the child's end and the kill
   defp collect_names(key, names) do
     receive do
       {^key, :names, more} -> collect_names(key, more ++ names)
@@ -146,8 +133,8 @@ defmodule SecantServiceWeb.Systems.Load do
 
   defp error(message), do: %{severity: :error, message: message, file: nil, position: nil}
 
-  # Kills `root` and every process descended from it, repeated until none is
-  # left, so a worker spawned meanwhile cannot load a module afterwards.
+  # Kills `root` and every process descended from it, again until none is left,
+  # so that a worker spawned meanwhile cannot load a module afterwards.
   defp kill_tree(root) do
     case Enum.filter([root | descendants(root)], &Process.alive?/1) do
       [] ->
@@ -192,8 +179,6 @@ defmodule SecantServiceWeb.Systems.Load do
     descend(kids ++ rest, children, kids ++ acc)
   end
 
-  ## Ending the load
-
   defp commit(active, build) do
     for module <- active.retired, not Map.has_key?(build.modules, module) do
       Build.remove(module)
@@ -216,8 +201,6 @@ defmodule SecantServiceWeb.Systems.Load do
 
     %{generation: generation, definitions: build.definitions, warnings: build.warnings}
   end
-
-  ## Log
 
   defp log(dir, {:ok, %{generation: generation, definitions: definitions, warnings: warnings}}) do
     level = if warnings == [], do: :info, else: :warning
@@ -247,7 +230,6 @@ defmodule SecantServiceWeb.Systems.Load do
     Enum.join(lines) <> if(more > 0, do: "\n  … and #{more} more", else: "")
   end
 
-  @doc "One diagnostic as `file:line:column: severity: message`."
   def format_diagnostic(%{severity: severity, message: message, file: file, position: position}) do
     location =
       case {file, position} do

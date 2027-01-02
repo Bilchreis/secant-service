@@ -1,45 +1,35 @@
 defmodule SecantService.Systems.Distributed do
   @moduledoc """
-  Assembles SECoP systems spread over several nodes (draft RFC-110,
-  "Distributed Systems").
+  Assembles distributed systems (draft RFC-110).
 
-  Each node declares the part of a system it provides, with the chain of
-  systems up to a shared *root*: an entry of its `systems` property that no
-  other entry of the node contains. Roots with the same local name on several
-  nodes are one system. They are merged from the root down by role name, so
-  the names of the subsystems stay local to each node, and a subsystem is
-  identified by its path: `HZB_sotex_hotel1.slot1` is role `slot1` of the
-  root `HZB_sotex_hotel1`.
+  Each node declares the part of a system it provides, up to a shared *root*: an entry of its
+  `systems` property that no other entry of the node contains. Roots with the same local name are
+  one system. They are merged from the root down by role name, so a subsystem is identified by its
+  path: `HZB_sotex_hotel1.slot1` is role `slot1` of the root `HZB_sotex_hotel1`.
 
   ## The virtual node
 
-  An assembly carries a virtual `node`, shaped like a description: its
-  `systems` property lists the merged systems by path, and its modules are
-  the contributing nodes' modules, named `host:port/module`. Everything that
-  reads one node (`SecantService.Systems`, the view matching) reads it
-  unchanged; `modules` leads from its module names back to the nodes, and
-  `roles` from the path of every module role to the node providing it.
+  The `node` of an assembly is shaped like a described one, so everything that reads a node can
+  read it: its `systems` property lists the merged systems by path, and its modules are those of
+  the contributing nodes, named `host:port/module`. `modules` leads from these names back to the
+  nodes, `roles` from the path of every module role to the node that provides it.
 
   ## Problems
 
-  `similar` are the other roots whose name differs only in case.
+  An assembly with `problems` has no usable virtual node: the nodes disagree on a system's schema,
+  two provide the same module role, a role is a module on one and a subsystem on another, a
+  reference leads nowhere or in a circle, a name is no SECoP name, or names differ only in case
+  (`similar` are the roots for which that is so). The nodes control all this, so nothing raises.
 
-  An assembly with `problems` is invalid and has no usable virtual node. The
-  nodes disagree on a system's schema, two nodes provide the same module
-  role, a role is a module on one node and a subsystem on another, a
-  reference leads nowhere or in a circle, or names differ only in case.
-
-  Whether every required role is there is not checked: that takes the schema
-  definitions, which the service does not read (secop-checker does).
-
-  The nodes control what is merged here, so nothing raises, and an assembly
-  is given up past 5000 systems (subsystems shared at many levels multiply).
+  Missing required roles are no problem here: they are only known from the schema definitions,
+  which the service does not read.
   """
 
   alias SecantService.NodeGroups
   alias SecantService.Systems
   alias SecantService.Topics
 
+  # subsystems shared at many levels multiply
   @max_systems 5_000
 
   @type contributor :: %{
@@ -65,11 +55,12 @@ defmodule SecantService.Systems.Distributed do
         }
 
   @doc """
-  The assemblies of `nodes` (`[{node_id, description}]`), one per root name,
-  ordered by it, including those with a single contributor. Of several nodes
-  with one equipment id only one takes part: the first by address that is not
-  in `disconnected`, or the first if all are. A node whose address changed
-  keeps its services at the old one, where it is never connected again.
+  The assemblies of `nodes` (`[{node_id, description}]`), one per root name, ordered by it,
+  including those with a single contributor.
+
+  Of several nodes with one equipment id only one takes part: the first by address, if possible
+  not in `disconnected`. A node whose address changed keeps its services at the old one, where it
+  is never connected again.
   """
   @spec assemble([{Topics.node_id(), map()}], [Topics.node_id()]) :: [t()]
   def assemble(nodes, disconnected \\ []) do
@@ -103,22 +94,16 @@ defmodule SecantService.Systems.Distributed do
   defp unnamed({node_id, %{equipment_id: ""} = node}), do: {node_id, %{node | equipment_id: nil}}
   defp unnamed(node), do: node
 
-  # whether two roots, declared by `parts` and `other_parts`, are on
-  # different nodes: one node may well have two names of its own
+  # one node may well have two names of its own that are alike
   defp on_other_node?(other_parts, parts),
     do: (other_parts ++ parts) |> Enum.uniq_by(& &1.node_id) |> length() > 1
 
-  @doc """
-  The problems that are more than another spelling of the name: those of a
-  system that is remembered under it.
-  """
+  @doc "The problems other than the spelling of the root."
   def clashes(assembly),
     do: assembly.problems -- Enum.map(assembly.similar, &spelling_problem(assembly.root, &1))
 
-  @doc "The problem of `root` with an other root in `similar`."
   def spelling_problem(root, other), do: "“#{root}” and “#{other}” differ only in letter case"
 
-  @doc "The name of a module in an assembly's virtual node."
   def module_name(node_id, module), do: Topics.node_address(node_id) <> "/" <> module
 
   @doc "The names of the systems of `node` that no other system of it contains."
@@ -205,9 +190,8 @@ defmodule SecantService.Systems.Distributed do
     }
   end
 
-  # Merges the entries that `sources` (`[{part, local_name, visited}]`) have
-  # for the system at `path`, and its subsystems below it. `visited` are the
-  # node's entries on the way there.
+  # Merges the entries that `sources` have for the system at `path`, and its subsystems.
+  # `sources` are `[{part, local_name, visited}]`, with the node's entries on the way there.
   defp merge(acc, _path, _sources) when map_size(acc.systems) >= @max_systems,
     do: problem(acc, "more than #{@max_systems} systems")
 
@@ -219,7 +203,6 @@ defmodule SecantService.Systems.Distributed do
     acc = %{acc | systems: Map.put(acc.systems, path, %{})}
     acc = check_schema(acc, path, entries)
 
-    # role => [{part, target, visited}], in the order of the nodes
     roles =
       for {part, name, visited} <- sources, {role, target} <- part.entries[name].roles do
         {role, {part, target, visited}}
@@ -230,8 +213,8 @@ defmodule SecantService.Systems.Distributed do
 
     {targets, acc} =
       roles
-      # below a name with a `.` two systems could share a path, and the limit
-      # on their number would count them once
+      # below a name with a `.` two systems could share a path, and the limit on their number
+      # would count them once
       |> Enum.filter(fn {role, _} -> usable_name?(role) end)
       |> Enum.sort_by(fn {role, _} -> Systems.natural_key(role) end)
       |> Enum.flat_map_reduce(acc, fn {role, targets}, acc ->

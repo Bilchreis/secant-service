@@ -51,7 +51,7 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
       )
 
     pid = start_supervised!({Cache, full_opts})
-    # Ensure handle_continue(:warm) has run
+    # wait for handle_continue(:warm)
     _ = :sys.get_state(pid)
     assert_receive :system_nav_reset, 1_000
     %{pid: pid, name: name, table: table, pubsub: pubsub}
@@ -124,7 +124,7 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     assert cached == %{}
     assert Enum.sort(missing) == Enum.sort([a, b])
 
-    # a stopped without a stop event: never returned from snapshot
+    # a stopped without a stop event
     assert Cache.snapshot(table: table, list_running: fn -> [] end) == {%{}, []}
   end
 
@@ -160,7 +160,6 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     assert {:ok, {"uuid-a", ^entries_a}} = Task.await(t2)
     assert :counters.get(counter, 1) == 1
 
-    # Subsequent fetch hits ETS without invoking the reader again
     assert {:ok, {"uuid-a", ^entries_a}} = Cache.fetch_node(a, name)
     assert :counters.get(counter, 1) == 1
 
@@ -192,16 +191,14 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     t1 = Task.async(fn -> Cache.fetch_node(a, name) end)
     assert_receive {:reader_started, pid1}, 1_000
 
-    # Session replaced before pid1 completes
+    # the session is replaced before the read ends, whose result is then discarded
     Agent.update(uuid_agent, fn _ -> "uuid-2" end)
 
-    # A stale result from uuid-1 is discarded, never written to ETS or broadcast
     send(pid1, {:reply, {:ok, {"uuid-1", entries_v1}}})
     assert :error = Task.await(t1, 1_000)
     assert :ets.lookup(table, a) == []
     refute_received {:system_nav_updated, ^a, _, _}
 
-    # A new fetch reads uuid-2 and caches it
     t2 = Task.async(fn -> Cache.fetch_node(a, name) end)
     assert_receive {:reader_started, pid2}, 1_000
     send(pid2, {:reply, {:ok, {"uuid-2", entries_v2}}})
@@ -234,7 +231,7 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     assert_receive {:reader_started, pid1}, 1_000
     ref1 = Process.monitor(pid1)
 
-    # Node restarted with uuid-2 before a second fetch arrives
+    # the node restarts with uuid-2 before a second fetch arrives
     Agent.update(uuid_agent, fn _ -> "uuid-2" end)
     t2 = Task.async(fn -> Cache.fetch_node(a, name) end)
 
@@ -275,7 +272,7 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
         reader: reader
       )
 
-    # Call deadline shorter than task timeout returns :error without a duplicate direct read
+    # a call deadline shorter than the task's timeout: no second, direct read
     assert :error = Cache.fetch_node(slow, name, 25)
     assert {:ok, {"uuid-fast", ^entries_fast}} = Cache.fetch_node(fast, name)
     assert :counters.get(slow_calls, 1) == 1
@@ -305,7 +302,7 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     %{pid: pid, table: table} =
       start_cache(running_uuid: fn ^a -> "uuid-a" end, reader: reader)
 
-    # Trigger node_services_ready, then deliver a disconnect while the read is in flight
+    # a disconnect arrives while the read is in flight
     send(pid, {:node_services_ready, a, "uuid-a"})
     assert_receive {:reading, reader_pid}, 1_000
 
@@ -315,20 +312,17 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     send(reader_pid, :go)
     assert_receive {:system_nav_updated, ^a, _, {"uuid-a", ^entries_off}}, 1_000
 
-    # Reconnect updates ETS in place and broadcasts once
     send(pid, {:state_change, topic_a, %{state: :initialized, uuid: "uuid-a"}})
     assert_receive {:system_nav_updated, ^a, _, {"uuid-a", ^entries_live}}, 1_000
 
-    # Duplicate state_change with same connected? emits no broadcast
     send(pid, {:state_change, topic_a, %{state: :initialized, uuid: "uuid-a"}})
     _ = :sys.get_state(pid)
     refute_received {:system_nav_updated, ^a, _, _}
 
-    # All a client process that was started again says before its handshake ends
+    # all a client process that was started again says before its handshake ends
     send(pid, {:new_node, topic_a, %{state: :connected, uuid: "uuid-a"}})
     assert_receive {:system_nav_updated, ^a, _, {"uuid-a", [%{online?: false}]}}, 1_000
 
-    # node_services_stopped deletes from ETS and broadcasts removal
     send(pid, {:node_services_stopped, a})
     assert_receive {:system_nav_removed, ^a}, 1_000
     assert Cache.snapshot(table: table, list_running: fn -> [{a, "uuid-a"}] end) == {%{}, [a]}
@@ -379,7 +373,7 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     assert_receive {:system_nav_updated, ^a, _, {"ua", ^entries_a1}}, 1_000
     assert_receive {:system_nav_updated, ^b, _, {"ub", ^entries_b}}, 1_000
 
-    # b stopped without a stop event, and a now produces v2 entries
+    # b stopped without a stop event, and a now has other entries
     Agent.update(agent, fn _ -> %{running: [{a, "ua"}], a: entries_a2} end)
     send(pid, {:system_definitions, 1})
 
@@ -415,7 +409,6 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
 
     assert_receive {:system_nav_updated, ^a, _, {"ua", ^entries_live}}, 1_000
 
-    # Crash client_pubsub abnormally; the cache must stay alive
     registry_pid = Process.whereis(client_pubsub)
     adapter_pid = Process.whereis(Module.concat(client_pubsub, Adapter_supervisor))
 
@@ -432,14 +425,11 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
       assert_receive {:DOWN, ^ref, :process, _pid, _reason}, 1_000
     end
 
-    # Restart client_pubsub under the same name
     start_supervised!({Phoenix.PubSub, name: client_pubsub}, id: :client_pubsub_restarted)
 
-    # Wait for the cache to re-subscribe and refresh
     assert_receive {:system_nav_updated, ^a, _, {"ua", ^entries_live}}, 1_000
     assert Process.alive?(cache_pid)
 
-    # New state_change broadcasts on the restarted client_pubsub are received
     Phoenix.PubSub.broadcast(
       client_pubsub,
       "state_change",

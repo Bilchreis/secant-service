@@ -1,4 +1,3 @@
-// node --test assets/js/charts/gaps.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -99,11 +98,10 @@ test("a gap with no later recording ends the setpoint", () => {
 });
 
 test("gaps from every source are joined, never clipped at a seam", () => {
-  // overview knows a long gap; a detail reply knows only the part it covers
+  // the overview knows a long gap, a detail reply only the part it covers
   assert.deepEqual(mergeGaps([[[s(100), s(500)]], [[s(100), s(500)]], [[s(450), s(700)]]]), [
     [s(100), s(700)],
   ]);
-  // a short gap known only from the detail is kept
   assert.deepEqual(mergeGaps([[], [[s(10), s(15)]]]), [[s(10), s(15)]]);
 });
 
@@ -136,7 +134,7 @@ test("a late live stop (a suspend noticed after new readings) still breaks in th
 test("the fallback: a spacing of more than 5 poll intervals and a minute is a gap", () => {
   const data = [...every(0, 100), ...every(700, 800)];
   assert.deepEqual(spacingGaps(data, 2000), [[s(100), s(700)]]);
-  // exactly a minute apart counts; 59 s doesn't
+  // exactly a minute apart counts
   assert.deepEqual(spacingGaps([[0, 1], [s(60), 1]], 1000), [[0, s(60)]]);
   assert.deepEqual(spacingGaps([[0, 1], [s(59), 1]], 1000), []);
   // a slow poll interval: no gap
@@ -155,7 +153,6 @@ test("fallback gaps next to each other break each of their pairs", () => {
   assert.deepEqual(gaps, [[0, s(60)], [s(60), s(120)]]);
   assert.equal(nulls(breakLine(data, gaps).data).length, 2);
 
-  // as the hook draws it: through _broken, with the session's (no) gaps
   const hook = {
     ...Gaps,
     _seriesData: { 0: data },
@@ -172,14 +169,12 @@ test("fallback gaps next to each other break each of their pairs", () => {
 
 test("a reading a break left on its own is marked", () => {
   const data = [...every(0, 10), [s(15), 5], [s(15), null], [s(700), 7]];
-  // the reading after the break, with nothing after it yet
+  // nothing after the last reading yet
   assert.deepEqual([...isolatedPoints(data)], [13]);
   assert.equal(isolatedPoints(every(0, 10)).size, 0);
 });
 
-// -- heatmap rows (array plots) ----------------------------------------------
-
-// row ends as the heatmap holds them: until the next reading, the last for `lastHold`
+// until the next reading, the last for `lastHold`
 const holds = (times, lastHold) => times.map((t, k) => (k + 1 < times.length ? times[k + 1] : t + lastHold));
 
 test("a heatmap row ends at the gap start, and the rows resume after it", () => {
@@ -207,7 +202,7 @@ test("a short gap before a long one: the row ends at the long one", () => {
 
 test("short or coarse gaps, and readings that go on through one, clip nothing", () => {
   const times = [0, s(1000)];
-  // 30 s gap at a 15-minute bucket width
+  // a 30 s gap at a 15-minute bucket width
   assert.deepEqual(clipRowEnds(times, holds(times, s(10)), [[s(100), s(130)]], { widthAt: () => s(900) }), [
     s(1000),
     s(1010),
@@ -217,21 +212,18 @@ test("short or coarse gaps, and readings that go on through one, clip nothing", 
   for (let t = 0; t <= 60; t++) every1.push(s(t));
   const h = holds(every1, s(1));
   assert.deepEqual(clipRowEnds(every1, h, [[s(20), s(40)]]), h);
-  // no gaps
   assert.equal(clipRowEnds(times, h, []), h);
 });
 
 test("a live last row ends at an open gap at once; a historical one is never lengthened", () => {
   const now = s(1000);
-  // open gap started 1 s ago
   assert.deepEqual(clipRowEnds([s(990)], [now], [[s(999), null]]), [s(999)]);
-  // a reading stamped after the open gap's start (node clock ahead): its own time
+  // stamped after the open gap's start (node clock ahead): it keeps its own time
   assert.deepEqual(clipRowEnds([s(990)], [now], [[s(980), null]]), [s(990)]);
-  // the session ended long after the historical row's end: unchanged
+  // the session ended long after the historical row's end
   assert.deepEqual(clipRowEnds([s(100)], [s(110)], [[s(5000), null]]), [s(110)]);
 });
 
-// a fake array hook with the gap state of a plot that has gaps
 const arrayHook = (gaps, extra = {}) => ({
   ...Gaps,
   _isArrayPlot: () => true,
@@ -301,8 +293,6 @@ test("a span-less number line with fallback breaks keeps its gap patch", () => {
   assert.equal(patch.showSymbol, true);
 });
 
-// -- reasons and regions -------------------------------------------------------
-
 test("gaps keep their reason through joins, same starts and live events", () => {
   // joined: the earliest reason known
   assert.deepEqual(mergeGaps([[[s(100), s(500), "interrupted"]], [[s(450), s(700), "disconnected"]]]), [
@@ -311,20 +301,18 @@ test("gaps keep their reason through joins, same starts and live events", () => 
   assert.deepEqual(mergeGaps([[[s(100), s(500)]], [[s(450), s(700), "disconnected"]]]), [
     [s(100), s(700), "disconnected"],
   ]);
-  // a gap that joins nothing keeps its own
   assert.deepEqual(mergeGaps([[[s(10), s(20), "stopped"], [s(30), s(40), "deactivated"]]]), [
     [s(10), s(20), "stopped"],
     [s(30), s(40), "deactivated"],
   ]);
-  // an open gap with a reason, then a finite one without: the reason moves over
+  // the open gap's reason moves over to the finite one
   assert.deepEqual(mergeGaps([[[s(100), null, "disconnected"]], [[s(100), s(250)]]]), [
     [s(100), s(250), "disconnected"],
   ]);
-  // ... and a finite gap's own reason wins
+  // ... unless that has its own
   assert.deepEqual(mergeGaps([[[s(100), null, "disconnected"]], [[s(100), s(250), "stopped"]]]), [
     [s(100), s(250), "stopped"],
   ]);
-  // live: the open event's reason, kept by the close
   assert.deepEqual(
     mergeGaps([], [
       { kind: "open", ms: s(100), at: 1, reason: "disconnected" },
@@ -332,7 +320,6 @@ test("gaps keep their reason through joins, same starts and live events", () => 
     ]),
     [[s(100), s(160), "disconnected"]],
   );
-  // no reason: two elements, as before
   assert.deepEqual(mergeGaps([[[s(1), s(2)]]]), [[s(1), s(2)]]);
 });
 
@@ -391,9 +378,7 @@ test("gapText says what, why and when", () => {
   for (const [reason, label] of Object.entries(reasons)) {
     assert.equal(gapText([s(20), s(28), reason], 0, fmt), `Not recorded\n${label}\nt20 → t28 · 8 s`);
   }
-  // unknown: no reason line
   assert.equal(gapText([s(20), s(28)], 0, fmt), "Not recorded\nt20 → t28 · 8 s");
-  // ongoing: the duration so far
   assert.equal(
     gapText([s(20), null, "disconnected"], s(200), fmt),
     "Not recorded\nNode disconnected\nsince t20 · 180 s, ongoing",
@@ -409,7 +394,7 @@ test("regionMarks: an area per region, an open one to the edge, lines at the end
   assert.deepEqual(lines, [{ xAxis: s(10) }, { xAxis: s(20) }, { xAxis: s(50) }]);
 });
 
-// a fake number-plot hook: buffers by series index, which are setpoints
+// a number plot: buffers by series index
 const plotHook = (gaps, seriesData, extra = {}) => ({
   ...Gaps,
   _isArrayPlot: () => false,
@@ -441,8 +426,8 @@ test("the regions are the gaps a line or setpoint breaks at, not a too-short one
   const shown = [s(100), s(400), "disconnected"];
   const short = [s(600), s(601)];
   const held = [s(700), s(800)];
-  // value: readings 1 s apart through the short and the held gap: no break;
-  // the setpoint breaks at both qualifying gaps (it holds through them)
+  // value: readings 1 s apart through the short and the held gap, so no break;
+  // the setpoint holds through both qualifying gaps and breaks there
   const hook = plotHook([shown, short, held], { 0: value, 1: target }, { _targetIdx: new Set(["1"]) });
   const regions = mark(hook);
   assert.deepEqual(regions, [shown, held]);
@@ -455,7 +440,6 @@ test("gaps at the ends of the readings are marked: no reading after, or none bef
   const before = [s(10), s(50)];
   const hook = plotHook([before, closedAfter, open], { 0: value });
   assert.deepEqual(mark(hook), [before, closedAfter, open]);
-  // no readings at all: every gap
   assert.deepEqual(mark(plotHook([before], { 0: [] })), [before]);
 });
 
@@ -474,8 +458,8 @@ test("a held setpoint's point at now doesn't unmark an open gap", () => {
 });
 
 test("a module plot whose setpoint keeps its pre-window reading marks a gap past the left edge", () => {
-  // live 10-minute window from s(600); the value's pre-outage readings trimmed,
-  // the setpoint's reading in force kept from s(0)
+  // live 10-minute window from s(600): the value's readings before it are trimmed,
+  // the setpoint's reading in force is kept from s(0)
   const gap = [s(60), s(700), "disconnected"];
   const hook = plotHook([gap], { 0: every(700, 1200), 1: [[0, 5]] }, { _targetIdx: new Set(["1"]) });
   assert.deepEqual(mark(hook), [gap]);
@@ -529,7 +513,6 @@ test("regionSeries: the gap regions on every grid, each on its own grid's value 
     regionPatches(3, regions).map((p) => [p.id, p.markLine.data.length]),
     [["gap-regions-0", 2], ["gap-regions-1", 2], ["gap-regions-2", 2]],
   );
-  // a plot on one grid: one region series, as before
   assert.deepEqual(regionSeries({ xAxis: { type: "time" }, yAxis: {} }, regions, { area: {}, line: {} }).map((r) => r.id), [
     "gap-regions-0",
   ]);
@@ -546,7 +529,6 @@ test("stacked areas keep their markers and are never sampled; band helpers draw 
   assert.deepEqual(seriesSymbols(series), ["circle", "circle", null, null]);
   assert.deepEqual([...stackedSeries(series)], [1]);
 
-  // a hook with gaps on and no breaks in these lines
   const hook = {
     ...Gaps,
     _gapsOn: true,

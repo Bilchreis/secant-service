@@ -1,8 +1,7 @@
 defmodule SampleSystems.GasManifold do
   @moduledoc """
-  Sample system definition: a gas manifold drawn as a valve diagram. Its
-  module `manifold` has a struct parameter `valves` of bools, one member per
-  valve; clicking a valve toggles its member.
+  Sample system definition: a valve diagram. Its module `manifold` has a struct parameter `valves` with one
+  bool per valve.
   """
   @behaviour SecantServiceWeb.SystemDefinition
   use Phoenix.Component

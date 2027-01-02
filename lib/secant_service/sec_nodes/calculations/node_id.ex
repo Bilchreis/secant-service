@@ -1,9 +1,5 @@
 defmodule SecantService.SecNodes.Calculations.NodeId do
-  @moduledoc """
-  The node's address as `secant_client` keys it: `{host_charlist, port}`.
-  Loads `host` and `port` itself, so it also works on a query that selects
-  other fields.
-  """
+  @moduledoc "The node's address as `secant_client` keys it: `{host_charlist, port}`."
 
   use Ash.Resource.Calculation
 

@@ -42,8 +42,6 @@ defmodule SecantService.AcquisitionRecorderTest do
     %{node: node, node_id: node_id, node_db: node_db}
   end
 
-  # -- helpers ---------------------------------------------------------------------
-
   defp modules(opts) do
     result = %{
       "type" => "array",
@@ -98,8 +96,7 @@ defmodule SecantService.AcquisitionRecorderTest do
     end)
   end
 
-  # what the client hands over: keys that already exist as atoms become atoms
-  # (`decode_report` in `SecantClient.Parser`)
+  # matches client JSON decoding: existing atom keys become atoms
   defp wire(value),
     do: value |> Jason.encode!() |> Jason.decode!(keys: &existing_atom_or_string/1)
 
@@ -139,7 +136,6 @@ defmodule SecantService.AcquisitionRecorderTest do
     :sys.get_state(pid)
   end
 
-  # the client reports a state of the node
   defp report(ctx, pid, overrides) do
     state =
       Map.merge(%{state: :initialized, active: true, uuid: ctx.node.uuid}, Map.new(overrides))
@@ -180,15 +176,11 @@ defmodule SecantService.AcquisitionRecorderTest do
 
   defp dt(t), do: DateTime.from_unix!(round(t * 1_000_000), :microsecond)
 
-  # -- detection -------------------------------------------------------------------
-
   test "is not started for a node without recordable channels", ctx do
     node_db = %{ctx.node_db | modules: [hd(ctx.node_db.modules)]}
     assert :ignore = AcquisitionRecorder.init(node_db)
     assert :ignore = EndOfCycle.init(node_db)
   end
-
-  # -- cycles ------------------------------------------------------------------------
 
   describe "cycles" do
     setup ctx do
@@ -263,8 +255,6 @@ defmodule SecantService.AcquisitionRecorderTest do
     end
   end
 
-  # -- fetching ----------------------------------------------------------------------
-
   describe "fetching" do
     test "one get_data per channel at the end, none while BUSY", ctx do
       start_statem(ctx)
@@ -293,7 +283,7 @@ defmodule SecantService.AcquisitionRecorderTest do
       assert Decode.to_numbers("<f8", Decode.decode(t.encoding, "<f8", t.data)) ==
                @data["queue_t"]
 
-      # every sample is in data already
+      # every sample is in `data` already
       assert t.thin == nil
       assert Enum.all?(rows, &(&1.byte_size == byte_size(&1.data)))
       assert cycle.data_bytes == Enum.sum(Enum.map(rows, & &1.byte_size))
@@ -310,7 +300,6 @@ defmodule SecantService.AcquisitionRecorderTest do
       status(ctx, pid, 100, @t0 + 2)
 
       assert [%{state: :done, complete: false, channel_roles: ["t", "u"]}] = cycles(ctx, pid)
-      # three attempts at queue_i
       assert Enum.count(gets(ctx), &(&1 == {"queue_i", "_get_data"})) == 3
     end
 
@@ -376,7 +365,6 @@ defmodule SecantService.AcquisitionRecorderTest do
       status(ctx, pid, 100, @t0 + 2)
       eventually(fn -> gets(ctx) != [] end)
 
-      # go: a new cycle starts while the old one is being fetched
       status(ctx, pid, 300, @t0 + 3)
       FakeNodeStatem.release(ctx.node_id, :do)
 
@@ -414,8 +402,6 @@ defmodule SecantService.AcquisitionRecorderTest do
       assert [%{truncated: true, complete: true}] = cycles(ctx, pid)
     end
   end
-
-  # -- catch-up ----------------------------------------------------------------------
 
   describe "restart and reconnect" do
     defp left(ctx, attrs) do
@@ -500,7 +486,7 @@ defmodule SecantService.AcquisitionRecorderTest do
 
       # another client started an acquisition while this one was away
       report(ctx, pid, state: :disconnected)
-      # the client keeps `active` across a disconnect
+      # client keeps `active: true` across a disconnect
       report(ctx, pid, state: :initialized)
       assert %{fetch: nil} = :sys.get_state(pid)
       status(ctx, pid, 300, @t0 + 5)
@@ -509,7 +495,7 @@ defmodule SecantService.AcquisitionRecorderTest do
       assert [%{state: :done, sample_count: nil}, %{state: :open}] = cycles(ctx, pid)
     end
 
-    # the service starts, then the node connects: it sends its values, and is
+    # The service starts, then the node connects: it sends its values, and is
     # active after that. An idle controller sends its status only once.
     defp connects(ctx, pid, code, t) do
       report(ctx, pid, state: :connected, active: false)
@@ -599,8 +585,6 @@ defmodule SecantService.AcquisitionRecorderTest do
     end
   end
 
-  # -- robustness --------------------------------------------------------------------
-
   describe "robustness" do
     @tag :capture_log
     test "a new cycle stops a fetch waiting to retry: no get_data during it", ctx do
@@ -669,7 +653,7 @@ defmodule SecantService.AcquisitionRecorderTest do
       pid = start_recorder(ctx)
 
       status(ctx, pid, 100, 1.0e30)
-      # not even convertible to µs
+      # overflows float-to-µs conversion
       status(ctx, pid, 300, 1.0e308)
 
       assert [%{state: :open, started_at: started}] = cycles(ctx, pid)

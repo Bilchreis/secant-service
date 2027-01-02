@@ -1,7 +1,6 @@
 defmodule SecantServiceWeb.SystemViewLayoutTest do
   @moduledoc """
-  The markup of the layout components of system views. What the service makes of
-  it on a page is up to the CSS and `assets/js/fit_page.mjs`.
+  The markup only; what the service makes of it on a page is up to the CSS and `assets/js/fit_page.mjs`.
   """
   use ExUnit.Case, async: true
 

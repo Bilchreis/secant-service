@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.SystemHistoryLiveTest do
-  @moduledoc """
-  The historical view of a SECoP system: the state at a chosen time, the
-  timeline with its gaps, scrubbing with slow and failing reads, playback,
-  and the time in the address.
-  """
   use SecantServiceWeb.ConnCase, async: false
 
   import Ecto.Query, only: [from: 2]
@@ -25,7 +20,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
   setup do
     put_env(:systems, [PowerSupply])
-    # ticks only when a test sends one
+    # manual ticks only
     put_env(:system_view_tick_ms, 3_600_000)
     :ok
   end
@@ -33,9 +28,9 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
   defp at(iso), do: iso |> DateTime.from_iso8601() |> elem(1)
   defp ms(iso), do: DateTime.to_unix(at(iso), :millisecond)
 
-  # A recorded session of the power supply `mag5t_x`, recorded 08:00–12:00
-  # and 13:00–17:00, with `current.value` readings every hour from 08:00 and
-  # `current.target` 2.0 at 10:00 and 3.0 at 10:05.
+  # The power supply `mag5t_x`, recorded 08:00–12:00 and 13:00–17:00, with
+  # `current.value` readings every hour from 08:00 and `current.target` 2.0 at
+  # 10:00 and 3.0 at 10:05.
   defp session(opts \\ []) do
     systems = %{
       "mag5t_x" => %{
@@ -263,11 +258,9 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
                ~s(#open-live[href="/systems/#{URI.encode_www_form(address)}/mag5t_x"])
              )
 
-      # it opens on the page of the view that is on screen
       render_patch(view, history_path(node, page: "x"))
       assert has_element?(view, ~s(#open-live[href$="/mag5t_x?page=x"]))
 
-      # another node's state changes nothing
       send(view.pid, {:state_change, "elsewhere:1", %{state: :disconnected}})
       assert has_element?(view, "#open-live")
 
@@ -565,7 +558,6 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       refute_receive {:read_started, _, _}
 
-      # the next scrub reads again
       render_hook(view, "scrub", %{"at" => ms("2026-03-02T10:00:00Z")})
       assert_receive {:read_started, r4, _}, 2_000
       send(r4, :release)
@@ -684,7 +676,6 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       send(view.pid, {:tick, old})
       assert wanted.() == start
 
-      # the current play's tick moves on
       tick(view)
       assert wanted.() > start
     end
@@ -805,7 +796,7 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       view = open(session(), from: "2026-03-02T10:00:00Z", to: "2026-03-02T10:20:00Z")
       start = String.to_integer(data(view, "#history-timeline", "start"))
       stop = String.to_integer(data(view, "#history-timeline", "end"))
-      # keyboard steps are 1/200 of the track (assets/js/system_timeline.mjs): 6 s
+      # keyboard steps are 1/200 of the track: 6 s
       assert div(stop - start, 200) == 6_000
     end
 
@@ -819,7 +810,6 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       wait_shown(view, "2026-03-02T10:20:00.000Z")
 
-      # scrubbing stays inside it too
       render_hook(view, "scrub_end", %{"at" => ms("2026-03-02T09:00:00Z")})
       wait_shown(view, "2026-03-02T10:00:00.000Z")
     end
@@ -968,7 +958,6 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
       wait_shown(view, "2026-03-02T16:55:00.000Z")
       assert assigned(view, :interval) == {ms("2026-03-02T16:50:00Z"), ms("2026-03-02T17:00:00Z")}
 
-      # and playback stops at the end, the interval in the address
       advance_clock(agent, 3_600_000)
       tick(view)
       wait_shown(view, "2026-03-02T17:00:00.000Z")

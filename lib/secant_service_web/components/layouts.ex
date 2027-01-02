@@ -1,14 +1,10 @@
 defmodule SecantServiceWeb.Layouts do
-  @moduledoc """
-  This module holds layouts and related functionality
-  used by your application.
-  """
+  @moduledoc "The layout around every page, and the parts of it."
   use SecantServiceWeb, :html
 
   embed_templates "layouts/*"
 
-  # The dev server gets an orange favicon, so its tabs stand apart from
-  # deployed instances (blue).
+  # the dev server's tabs stand apart (orange) from deployed instances (blue)
   @favicon if Application.compile_env(:secant_service, :dev_routes),
              do: "favicon-dev.svg",
              else: "favicon.svg"
@@ -16,11 +12,8 @@ defmodule SecantServiceWeb.Layouts do
   defp favicon, do: @favicon
 
   @doc """
-  Renders the secant mark: a disc cut by a secant line.
-
-  Its colours are those of `priv/static/images/logo.svg`, whatever the theme's
-  are. It is inline SVG rather than an `<img>` so that they follow the app's
-  theme toggle and what the mark stands on; the file can only follow the OS.
+  The secant mark, in the colours of `priv/static/images/logo.svg`. Inline SVG, so that they
+  follow the app's theme toggle and what the mark stands on; the file can only follow the OS.
   """
   attr :class, :any, default: nil
   attr :rest, :global
@@ -37,29 +30,14 @@ defmodule SecantServiceWeb.Layouts do
     """
   end
 
-  @doc """
-  Renders your app layout.
+  @doc "The page: the navigation, the title row, the content and the flash messages."
+  attr :flash, :map, required: true
 
-  This function is typically invoked from every template,
-  and it often contains your application menu, sidebar,
-  or similar.
-
-  ## Examples
-
-      <Layouts.app flash={@flash}>
-        <h1>Content</h1>
-      </Layouts.app>
-
-  """
-  attr :flash, :map, required: true, doc: "the map of flash messages"
-
-  attr :current_scope, :map,
-    default: nil,
-    doc: "the current [scope](https://hexdocs.pm/phoenix/scopes.html)"
+  attr :current_scope, :map, default: nil
 
   attr :active, :atom,
     default: nil,
-    doc: "highlights a nav entry (:dashboard, :browse or :systems)"
+    doc: "the current nav entry (:dashboard, :browse or :systems)"
 
   attr :title, :string,
     default: nil,
@@ -72,14 +50,13 @@ defmodule SecantServiceWeb.Layouts do
 
   def app(assigns) do
     ~H"""
-    <%!-- its height while it is a bar above the page (on phones), as --app-bar-h
-          on the document, places what a page keeps in view below it --%>
+    <%!-- --app-bar-h places what a page keeps in view below the bar (on phones) --%>
     <script :type={Phoenix.LiveView.ColocatedHook} name=".AppBarHeight">
       export default {
         mounted() {
           const root = document.documentElement;
           const beside = window.matchMedia("(min-width: 48rem)");
-          // not once the page is left: it is out of the document before destroyed()
+          // LiveView takes it out of the document before destroyed()
           this.measure = () => {
             if (this.el.isConnected)
               root.style.setProperty("--app-bar-h", (beside.matches ? 0 : this.el.offsetHeight) + "px");
@@ -177,9 +154,8 @@ defmodule SecantServiceWeb.Layouts do
   end
 
   @doc """
-  The switch for what only developers and sample environment staff need. It is
-  kept per browser and works in CSS alone: `sc-adv` marks what it shows,
-  `sc-plain` what is there instead without it.
+  The switch for what only developers and sample environment staff need: `sc-adv` marks what
+  it shows, `sc-plain` what is there instead without it. Kept per browser.
   """
   def advanced_switch(assigns) do
     ~H"""
@@ -202,15 +178,9 @@ defmodule SecantServiceWeb.Layouts do
     """
   end
 
-  @doc """
-  Shows the flash group with standard titles and content.
-
-  ## Examples
-
-      <.flash_group flash={@flash} />
-  """
-  attr :flash, :map, required: true, doc: "the map of flash messages"
-  attr :id, :string, default: "flash-group", doc: "the optional id of flash container"
+  @doc "The flash messages, and those that say that the connection to the service is lost."
+  attr :flash, :map, required: true
+  attr :id, :string, default: "flash-group"
   slot :inner_block, doc: "other messages, above those of the flash"
 
   def flash_group(assigns) do
@@ -251,13 +221,7 @@ defmodule SecantServiceWeb.Layouts do
     """
   end
 
-  @doc """
-  Provides dark vs light theme toggle based on themes defined in app.css.
-
-  It stands on the spine, which is dark in both.
-
-  See <head> in root.html.heex which applies the theme before page load.
-  """
+  @doc "Light or dark. An inline script in root.html.heex applies the choice before page load."
   def theme_toggle(assigns) do
     ~H"""
     <div class="flex items-center" role="group" aria-label="Colour theme">

@@ -29,7 +29,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     node = generate(sec_node())
     store_modules(node)
     node_id = unique_node_id()
-    # the services of its session run
+    # as the services of the running session do
     {:ok, _} = Registry.register(Registry.NodeServices, node_id, node.uuid)
 
     node_db = %{
@@ -59,8 +59,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     start_statem(ctx)
     ctx
   end
-
-  # -- helpers ---------------------------------------------------------------------
 
   defp modules do
     controller = %{
@@ -153,8 +151,8 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
         {s, %{s | late: max(s.late - 1, 0), older: max(s.older - 1, 0)}}
       end)
 
-    # `older_at`: the numbers of the requests answered with the previous
-    # acquisition; `fail_from`: requests from this index on time out
+    # older_at: numbers of the requests answered with the previous acquisition;
+    # fail_from: requests from this index on time out
     s = if s.count in s.older_at, do: %{s | older: 1}, else: s
 
     if module in s.fail or (s.fail_from != nil and asked >= s.fail_from),
@@ -164,12 +162,10 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
   defp reply(_fake, _module, _command, _value), do: {:error, :not_found}
 
-  # `late`: the next reply is a late one, from index 0; `older`: the next
-  # reply is a late one of the previous acquisition
+  # late: reply from index 0; older: reply with previous acquisition id
   defp since_reply(%{acquisition: id, n: n, complete: complete, late: late} = s, module, asked) do
     id = if s.older > 0, do: id - 1, else: id
 
-    # a late reply to an earlier request: from index 0
     start = if late > 0, do: 0, else: min(asked, n)
     count = min(n - start, @max_chunk)
     offset = (id - @t0) * 1000
@@ -192,8 +188,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
      ]}
   end
 
-  # what the client hands over: keys that already exist as atoms become atoms
-  # (`decode_report` in `SecantClient.Parser`)
+  # matches client JSON decoding: existing atom keys become atoms
   defp wire(value),
     do: value |> Jason.encode!() |> Jason.decode!(keys: &existing_atom_or_string/1)
 
@@ -235,7 +230,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     :sys.get_state(pid)
   end
 
-  # the node's state changes in the client, which reports it
   defp report(ctx, overrides) do
     state =
       Map.merge(%{state: :initialized, active: true, uuid: ctx.node.uuid}, Map.new(overrides))
@@ -249,8 +243,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     )
   end
 
-  # the service starts again, and the node connects after that: it sends its
-  # values, and is active only then
+  # The service starts before the node connects; the node sends its values first and is active only then.
   defp restart_service(ctx, id) do
     report(ctx, state: :disconnected, active: false)
     pid = start_recorder(ctx, id)
@@ -322,8 +315,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     do: for({:do, _m, "_get_data", _} <- FakeNodeStatem.requests(ctx.node_id), do: :get)
 
   defp dt(t), do: DateTime.from_unix!(round(t * 1_000_000), :microsecond)
-
-  # -- tests -------------------------------------------------------------------------
 
   test "a channel with _get_data_since is detected" do
     [controller | _] = modules = modules()
@@ -426,7 +417,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     node(ctx, n: 5)
     poll(pid)
 
-    # the poll at PREPARING fails; go starts B, which ends before the next poll
+    # the poll at PREPARING fails; then B starts, and ends before the next poll
     node(ctx, complete: true, fail: Map.values(@roles))
     status(ctx, pid, 340, @t0 + 2, "preparing")
     status(ctx, pid, 150, @t0 + 3, "prepared")
@@ -520,7 +511,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     assert [%{state: :done, complete: true} = cycle] = cycles(ctx, pid)
     assert values(cycle.id, "t") == Enum.map(0..17, &(&1 / 2))
-    # the late reply (start 0) was not taken: index 15 was asked again
+    # duplicate 15: late start-0 reply was discarded
     assert starts(ctx, "queue_t") == [0, 0, 10, 15, 15]
   end
 
@@ -543,13 +534,12 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     pid = start_recorder(ctx)
     status(ctx, pid, 100, @t0)
 
-    # first run starts and ends while requests are blocked; no reply ever arrives for it
+    # this run starts and ends while requests are blocked; no reply ever arrives for it
     FakeNodeStatem.hold(ctx.node_id, :do)
     send_value_update(ctx.node_id, "queue", "status", [[300, "busy"], %{t: @t0 + 1}])
     eventually(fn -> FakeNodeStatem.requests(ctx.node_id) != [] end)
     send_value_update(ctx.node_id, "queue", "status", [[100, "done"], %{t: @t0 + 2}])
 
-    # meanwhile another client starts the next acquisition
     send_value_update(ctx.node_id, "queue", "status", [[300, "busy"], %{t: @t0 + 3}])
     :sys.get_state(pid)
     node(ctx, acquisition: @t0 + 3, n: 2)
@@ -934,7 +924,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     status(ctx, pid, 340, @t0 + 2, "preparing")
     status(ctx, pid, 150, @t0 + 3, "prepared")
-    # go: once the node answers again, B opens cleanly with no empty placeholder row for A
+    # the node answers again: B must open without an empty placeholder row for A
     node(ctx, acquisition: @t0 + 4, n: 2, fail: [])
     status(ctx, pid, 300, @t0 + 4)
     poll(pid)
@@ -1235,7 +1225,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     stop_supervised!(:recorder)
     recorded_before(ctx)
 
-    # the services start before the node is connected
     pid = restart_service(ctx, :again)
     assert [%{id: ^id, state: :open, sample_count: 25}] = cycles(ctx, pid)
     status(ctx, pid, 300, @t0 + 1)
@@ -1244,7 +1233,8 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     poll(pid)
 
     assert [%{id: ^id, state: :open, sample_count: 27}] = cycles(ctx, pid)
-    # initial poll on BUSY (n=0), then 0, 10, 20, and after restart continues from 25
+
+    # the poll on BUSY finds nothing; the next one asks 0, 10, 20; after the restart it goes on at 25
     assert starts(ctx, "queue_u") == [0, 0, 10, 20, 25]
   end
 
@@ -1258,7 +1248,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     status(ctx, pid, 100, @t0 + 5)
     assert starts(ctx, "queue_u") == []
 
-    # the first request fails
     conn_state(ctx, pid, true)
     assert cycles(ctx, pid) == []
     assert starts(ctx, "queue_u") == [0]
@@ -1388,7 +1377,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     poll(pid)
 
     assert [%{state: :done, complete: false, sample_count: 4} = cycle] = cycles(ctx, pid)
-    # the samples fetched while it ran are kept
     assert cycle.channel_roles == ["i", "t", "u"]
     assert SecNodes.acquisition_chunks!(cycle.id) == []
   end
@@ -1430,10 +1418,9 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
     eventually(fn -> FinaliserJobs.waiting() != [] end)
     job = Task.async(&FinaliserJobs.run/0)
 
-    # Finaliser is now blocked storing the first channel of cycle A
+    # the finaliser is blocked while it stores the first of A's 3 channels
     assert_receive {:storing, cycle_a_id, finaliser_task}, 5_000
 
-    # Meanwhile, acquisition B starts on the same controller and is polled immediately!
     node(ctx, acquisition: @t0 + 10, n: 4, complete: false)
     send_value_update(ctx.node_id, "queue", "status", [[300, "busy"], %{t: @t0 + 10}])
 
@@ -1444,7 +1431,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
         state.poll == nil and RowQueue.rows(state.writes) == []
     end)
 
-    # Cycle A is still :pending while B is already :open with 4 samples stored
     in_db =
       AcquisitionCycle
       |> Ash.Query.filter(sec_node_id == ^ctx.node.uuid)
@@ -1453,7 +1439,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     assert [%{id: ^cycle_a_id, state: :pending}, %{state: :open, sample_count: 4}] = in_db
 
-    # Unblock Finaliser for all 3 channels of cycle A
     send(finaliser_task, :go_on)
 
     for _ <- 1..2 do
@@ -1479,7 +1464,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     assert [%{state: :done, complete: true, acquisition: @t0}] = cycles(ctx, pid)
 
-    # Reconnect while node still serves the finished acquisition @t0
+    # the node still serves the finished acquisition
     conn_state(ctx, pid, false)
     conn_state(ctx, pid, true)
     poll(pid)
@@ -1489,7 +1474,6 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
 
     assert [%{state: :done, complete: true, acquisition: @t0}] = cycles(ctx, pid)
 
-    # Restart recorder in the same session while node still serves @t0
     stop_supervised!(:recorder)
     pid = start_recorder(ctx, :again)
     poll(pid)
@@ -1500,7 +1484,7 @@ defmodule SecantService.AcquisitionRecorderIncrementalTest do
   test "an acquisition id ahead of the node's status clock does not split the cycle", ctx do
     pid = start_recorder(ctx)
     status(ctx, pid, 100, @t0 + 50)
-    # Node's clock stepped back while its id stayed ahead (MIN_ID_STEP)
+    # the node's clock stepped back while its id stayed ahead (MIN_ID_STEP)
     node(ctx, acquisition: @t0 + 51, n: 4, complete: false)
     status(ctx, pid, 300, @t0 + 10)
     node(ctx, n: 6, complete: true)

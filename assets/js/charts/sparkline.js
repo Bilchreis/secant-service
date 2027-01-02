@@ -39,9 +39,9 @@ const SparkVisibility = createVisibilityObserver((hook, visible) => {
   if (visible) hook._drawSoon();
 }, SPARK_IO_OPTS);
 
-// Live trends (`at == nil`) announce readiness in one batched event per tick
-// instead of one `pushEventTo` per card, and receive one `live-trends-init` /
-// `live-trends-add` event dispatched here by element id.
+// The live trends of a page share their events (SecantServiceWeb.LiveTrends): one
+// `live-trends-ready` from all that mount together, and `live-trends-init` and
+// `live-trends-add`, whose parts go to the trends by element id.
 const liveSparkHooks = new Map();
 const readyBatch = new Map();
 let readyScheduled = false;
@@ -88,8 +88,7 @@ if (typeof window !== "undefined") {
   });
 }
 
-// One shared floating tooltip on <body>, created lazily on first hover so
-// unhovered cards cost zero extra DOM nodes or style computations.
+// one for all trends, made on the first hover, on <body> so that no card clips it
 let tooltipEl = null;
 let tooltipOwner = null;
 
@@ -173,11 +172,11 @@ function createSparkSvg(withTarget) {
 export const Sparkline = {
   mounted() {
     this.series = { value: [], target: [] };
-    this.skew = 0; // node clock minus browser clock, from the newest readings
+    this.skew = 0; // ms, node clock minus browser clock
     this._visible = !HAS_IO;
     this.windowMs = Number(this.el.dataset.windowMs);
     this.unit = this.el.dataset.unit || "";
-    this.label = this.el.dataset.label || "value"; // the parameter's name
+    this.label = this.el.dataset.label || "value";
     const lim = (k) =>
       this.el.dataset[k] === undefined || this.el.dataset[k] === "" ? null : Number(this.el.dataset[k]);
     this.limMin = lim("min");
@@ -188,8 +187,8 @@ export const Sparkline = {
     this._dom = null;
     this._xRange = null;
 
-    // of a historical trend: the time it ends at (null: a live one, which ends
-    // now), and the longer stretch it moves along
+    // historical trends: the time it ends at (null: live, ending now), and the
+    // longer stretch it moves along
     this.end = null;
     this.stretch = null;
     // from the start: the time may move before the first stretch is here
@@ -237,7 +236,7 @@ export const Sparkline = {
     ["value", "target"].forEach((s) => {
       const hist = history[s] || [];
       const lastT = hist.length ? hist[hist.length - 1][0] : -Infinity;
-      // keep live readings that arrived while the history was loading
+      // live readings that arrived while the history was loading
       this.series[s] = hist.concat(this.series[s].filter((p) => p[0] > lastT));
     });
     if (this._visible) this._drawSoon();
@@ -246,13 +245,11 @@ export const Sparkline = {
   reconnected() {
     // the page may start over at another time than the one last followed
     this._wanted = undefined;
-    // the server side starts over after a reconnect and waits for this
     this._announceReady();
   },
 
-  // Once per frame, whatever arrived in it (mostly value and target of a batch),
-  // and not in a hidden tab, where the browser holds the frame back until the
-  // tab is shown.
+  // Once per frame, as value and target of a batch arrive apart. In a hidden tab
+  // the browser holds the frame back until the tab is shown.
   _drawSoon() {
     if (this._frame) return;
     this._frame = requestAnimationFrame(() => {
@@ -268,8 +265,8 @@ export const Sparkline = {
     return at - this.windowMs >= from && at <= to;
   },
 
-  // Shows the minutes before `at`. Outside the stretch the last ones stay until
-  // the server has sent another, which it does by itself.
+  // Outside the stretch the last one stays until the server sends another, which
+  // it does by itself.
   _moveTo(at) {
     this._wanted = at;
     if (this._holds(at)) this._showUntil(at);
@@ -333,8 +330,7 @@ export const Sparkline = {
     hideTooltip(this);
   },
 
-  // drop readings that left the window, but keep the last one before it so
-  // the line still starts at the left edge
+  // keeps the last reading before the window, so that the line starts at its edge
   _trim(points, cutoff) {
     let i = 0;
     while (i < points.length - 1 && points[i + 1][0] < cutoff) i++;

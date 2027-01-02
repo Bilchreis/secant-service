@@ -1,7 +1,5 @@
 defmodule SecantService.Accounts.User.Senders.SendPasswordResetEmail do
-  @moduledoc """
-  Sends a password reset email
-  """
+  @moduledoc "Sends the email with which a user resets their password."
 
   use AshAuthentication.Sender
   use SecantServiceWeb, :verified_routes
@@ -13,7 +11,7 @@ defmodule SecantService.Accounts.User.Senders.SendPasswordResetEmail do
   @impl true
   def send(user, token, _) do
     new()
-    # a placeholder address until a mailer is configured (see config/runtime.exs)
+    # a placeholder until a mailer is configured
     |> from({"noreply", "noreply@example.com"})
     |> to(to_string(user.email))
     |> subject("Reset your password")
@@ -22,8 +20,7 @@ defmodule SecantService.Accounts.User.Senders.SendPasswordResetEmail do
   end
 
   defp body(params) do
-    # The AshAuthentication password-reset page isn't mounted in the router yet,
-    # so this can't be a verified ~p route.
+    # this page isn't in the router yet, so it can't be a verified route
     url = SecantServiceWeb.Endpoint.url() <> "/password-reset/#{params[:token]}"
 
     """

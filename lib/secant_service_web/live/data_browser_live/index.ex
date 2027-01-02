@@ -113,8 +113,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
 
   @impl true
   def handle_event("trigger_cleanup", _params, socket) do
-    # The trigger's jobs run in the background (queues are not drained outside
-    # tests), so there is no result to report yet.
+    # the jobs run in the background, so there is no result to report yet
     SecNodes.schedule_cleanup()
 
     {:noreply,
@@ -176,7 +175,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
     ~p"/browse?state_filter=#{state}"
   end
 
-  @doc "Datapoint counts with thousands separators, e.g. 47 500."
+  @doc "With thousands separators, e.g. 47 500."
   def format_count(nil), do: "—"
 
   def format_count(n) when is_integer(n) do
@@ -196,7 +195,7 @@ defmodule SecantServiceWeb.DataBrowserLive.Index do
 
   defp state_label(state), do: SecantServiceWeb.DashboardComponents.recording_state_label(state)
 
-  # description is optional in SECoP
+  # the description is optional in SECoP
   defp description_text(%{description: description}) when description in [nil, ""],
     do: "No description available."
 

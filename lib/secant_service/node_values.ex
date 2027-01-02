@@ -2,20 +2,10 @@ defmodule SecantService.NodeValues do
   @moduledoc """
   The current value of every parameter of one node, processed for display.
 
-  Changed values are not broadcast one by one. They are collected, the
-  current value per parameter (its latest reading and, if one came after it,
-  the latest error), and published together once per `:values_publish_interval`
-  (250 ms by default) as
-  `{:value_updates, {node_id, uuid}, %{{module, parameter} => processed}}` on
-  `SecantService.Topics.processed_values/1`. Every dashboard viewer of the
-  node then handles a few messages per second instead of one per update.
-
-  The values known at the start are published too: a page that stayed open while
-  the services of its node were down has missed what came in between.
-
-  The values are kept in one place, an ETS table of this process with the key
-  `{module, parameter}`. It is the value of the process's entry in
-  `Registry.NodeValues`, so `get_value/3` reads it without asking the process.
+  Changes are published together, every `:values_publish_interval` (250 ms by default), on
+  `SecantService.Topics.processed_values/1`; a mere change of the time less often. The values
+  known at the start are published too: a page that stayed open while the services of its
+  node were down has missed what came in between.
   """
   use GenServer
   alias SecantService.ClientEvents
@@ -44,8 +34,8 @@ defmodule SecantService.NodeValues do
   def get_node_db(node_id), do: call(node_id, :get_node_db)
 
   @doc """
-  Returns `{:ok, {node_db, values}}` read atomically from the same process, so the
-  description and the values always belong to the same node services generation.
+  `{:ok, {node_db, values}}`, which belong together also while the services of the node are
+  being restarted.
   """
   def get_snapshot(node_id), do: call(node_id, :get_snapshot)
 
@@ -65,9 +55,8 @@ defmodule SecantService.NodeValues do
     ArgumentError -> {:error, :not_found}
   end
 
-  # The services of a node are stopped and restarted whenever its description
-  # changes, so the process may vanish between the lookup and the call. Treat
-  # that like "not running" instead of crashing the caller.
+  # A changed description restarts the services, so the process may vanish between the
+  # lookup and the call: that is "not running", and must not crash the caller.
   defp call(node_id, message) do
     case Registry.lookup(Registry.NodeValues, node_id) do
       [] ->
@@ -124,8 +113,7 @@ defmodule SecantService.NodeValues do
   defp reported(values),
     do: Map.filter(values, fn {_key, v} -> v[:data_report] || v[:error_report] end)
 
-  # A node that could not be reached since the start of the service has no values
-  # at all, which is no fault of the node: its session is kept until it is back.
+  # A node that could not be reached since the service started is not to blame for that.
   defp log_missing(node_db, _values, reported) when map_size(reported) == 0 do
     Logger.info("No values yet from #{node_db.host}:#{node_db.port}")
   end
@@ -152,14 +140,12 @@ defmodule SecantService.NodeValues do
     {:noreply, apply_update(state, module, accessible, {:error_report, error_report})}
   end
 
-  # The SECoP check runs in the background, after the node is stored
   def handle_info({:secop_check, uuid, check_result}, %{node_db: %{uuid: uuid}} = state) do
     {:noreply, put_in(state.node_db.check_result, check_result)}
   end
 
   def handle_info({:secop_check, _uuid, _check_result}, state), do: {:noreply, state}
 
-  # Where the node's systems are defined is resolved in the background too
   def handle_info({:schemata, uuid, schemata}, %{node_db: %{uuid: uuid}} = state) do
     {:noreply, put_in(state.node_db.schemata, schemata)}
   end
@@ -178,9 +164,7 @@ defmodule SecantService.NodeValues do
     {:noreply, %{state | pending: %{}}}
   end
 
-  # The topics carry more than this process acts on, and anything can be sent
-  # to a registered process: an unknown message must not restart the node's
-  # services.
+  # an unknown message must not restart the node's services
   def handle_info(message, state) do
     Logger.debug("NodeValues: ignoring #{inspect(message, limit: 5)}")
     {:noreply, state}
@@ -299,10 +283,8 @@ defmodule SecantService.NodeValues do
           process_data_report(accessible, report, old_param_val.datainfo)
           |> maybe_put_received_at(report, System.system_time(:millisecond))
 
-        # Merge the old parameter value with the new one
         merged_param_val = Map.merge(old_param_val, new_param_val)
 
-        # if incoming update is a data_report, remove any existing error_report
         merged_param_val =
           if Map.has_key?(new_param_val, :data_report) do
             Map.drop(merged_param_val, [:error_report])
@@ -310,7 +292,6 @@ defmodule SecantService.NodeValues do
             merged_param_val
           end
 
-        # Compare without timestamps or server receive time
         old_without_timestamp = remove_timestamp(old_param_val)
         merged_without_timestamp = remove_timestamp(merged_param_val)
         old_t = report_t(old_param_val)
@@ -331,7 +312,6 @@ defmodule SecantService.NodeValues do
     end
   end
 
-  # Compare substantive value/error/non-t qualifiers by ignoring t and received_at.
   defp remove_timestamp(param_val) do
     param_val
     |> Map.delete(:received_at)
@@ -339,7 +319,7 @@ defmodule SecantService.NodeValues do
     |> Map.replace_lazy(:error_report, &without_t/1)
   end
 
-  # [value, qualifiers] and [class, text, qualifiers]
+  # a data report and an error report
   defp without_t([value, %{} = qualifiers]), do: [value, drop_t(qualifiers)]
   defp without_t([cls, text, %{} = qualifiers]), do: [cls, text, drop_t(qualifiers)]
   defp without_t(report), do: report
@@ -356,13 +336,11 @@ defmodule SecantService.NodeValues do
 
   defp report_t(_), do: nil
 
-  # Error reports come first: they can arrive for any accessible, including
-  # "status", whose clause below expects a [value, qualifiers] data report.
+  # First, as an error report can come for any accessible, also "status".
   def process_data_report(_accessible, {:error_report, [_cls, _msg | _] = report}, datainfo) do
     %{error_report: report, datainfo: datainfo}
   end
 
-  # no status received yet
   def process_data_report("status", nil, datainfo) do
     %{data_report: nil, datainfo: datainfo}
   end
@@ -378,10 +356,8 @@ defmodule SecantService.NodeValues do
     }
   end
 
-  # Not a [code, text] status (null, a bare number, a tuple that is too
-  # short...). The report is kept as the node sent it and the status reads as
-  # unknown: a node that sends this must not take its services down, and the
-  # status before it no longer holds.
+  # Not a [code, text] status. It reads as unknown: it must not take the node's services
+  # down, and the status before it no longer holds.
   def process_data_report("status", data_report, datainfo) do
     %{
       data_report: data_report,
@@ -400,8 +376,7 @@ defmodule SecantService.NodeValues do
     %{data_report: data_report, datainfo: datainfo}
   end
 
-  # The name of `stat_code` in the enum of the status datainfo, `:unknown`
-  # when the datainfo is not the tuple with an enum that it should be.
+  # `:unknown` also when the datainfo is not the tuple with an enum that it should be
   def stat_code_lookup(stat_code, %{"members" => members}) when is_list(members) do
     with %{"members" => %{} = codes} <- Enum.find(members, &match?(%{"type" => "enum"}, &1)),
          {name, _value} <- Enum.find(codes, fn {_name, value} -> value == stat_code end) do
@@ -414,9 +389,8 @@ defmodule SecantService.NodeValues do
   def stat_code_lookup(_stat_code, _status_datainfo), do: :unknown
 
   @doc """
-  The name to show for `stat_code`: its name in the status enum, or, for a
-  code the enum does not list (e.g. a sub-state like 301), the name of its
-  SECoP range with the number, like "BUSY 301"; outside the ranges the number.
+  The name to show for `stat_code`: from the status enum, else that of its SECoP range with
+  the number, like "BUSY 301", else the number.
   """
   def stat_code_name(stat_code, datainfo) do
     with :unknown <- stat_code_lookup(stat_code, datainfo) do

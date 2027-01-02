@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.SystemRecordingsLiveTest do
-  @moduledoc """
-  The recordings by system: the switch between the two lists, the rows and what
-  they open, systems without a view, and how the page follows changes.
-  """
   use SecantServiceWeb.ConnCase, async: false
 
   import SecantService.NodeFixtures, only: [eventually: 1]
@@ -17,7 +13,7 @@ defmodule SecantServiceWeb.SystemRecordingsLiveTest do
 
   setup do
     put_env(:systems, [PowerSupply, VectorMagnet])
-    # read again only when a test asks for it
+    # manual refresh only
     put_env(:recorded_systems_read_ms, 3_600_000)
   end
 
@@ -26,8 +22,8 @@ defmodule SecantServiceWeb.SystemRecordingsLiveTest do
 
   @supply ~w(value target status)
 
-  # a session of the node `name` declaring `systems`, recorded from and until
-  # some minutes ago (nil: still), with a module `cur` that has `parameters`
+  # A session of the node `name` declaring `systems`, recorded from and until some
+  # minutes ago (nil: still), with a module `cur` that has `parameters`.
   defp session(name, systems, spans, parameters \\ @supply, opts \\ []) do
     opts = [equipment_id: name, host: "h", custom_properties: %{"systems" => systems}] ++ opts
     node = generate(sec_node(opts))

@@ -1,7 +1,7 @@
 defmodule SecantService.ServerScriptTest do
   @moduledoc """
-  Runs `bin/server` as in a release, with a `secant_service` that only prints
-  the settings it gets, and a `hostname` with the answers of the test.
+  Runs `bin/server` as in a release, with a `secant_service` that only prints the settings it gets, and a
+  `hostname` with the answers of the test.
   """
   use ExUnit.Case, async: true
 
@@ -66,14 +66,11 @@ defmodule SecantService.ServerScriptTest do
     assert text =~ "TLS Web Server Authentication"
     assert text =~ "prime256v1"
 
-    # valid in nine years
     openssl(~w(x509 -noout -checkend #{9 * 365 * 86_400} -in #{made}/cert.pem))
 
-    # only for the user the service runs as
     for {file, mode} <- [{made, 0o700}, {"#{made}/key.pem", 0o600}],
         do: assert(Bitwise.band(File.stat!(file).mode, 0o777) == mode)
 
-    # they belong together
     assert openssl(~w(x509 -noout -pubkey -in #{made}/cert.pem)) ==
              openssl(~w(pkey -pubout -in #{made}/key.pem))
   end

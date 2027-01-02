@@ -1,8 +1,4 @@
 defmodule SecantService.ReadingStorageTest do
-  @moduledoc """
-  Every SECoP type is stored in its column and comes back as the node sent
-  it; a value that does not fit its declared type is kept, not dropped.
-  """
   use SecantService.DataCase, async: true
 
   alias SecantService.SecNodes
@@ -132,7 +128,6 @@ defmodule SecantService.ReadingStorageTest do
           # names the client knows as atoms
           {%{e: 0.1, _state: %{ok: [%{ok: 1}]}},
            %{"e" => 0.1, "_state" => %{"ok" => [%{"ok" => 1}]}}},
-          # NUL characters
           {%{"_a\u0000" => 1, "e" => 0.1}, %{"_a\u0000" => 1, "e" => 0.1}},
           {%{"_a" => %{"b" => ["\u0000"]}}, %{"_a" => %{"b" => ["\u0000"]}}},
           {%{"a\u0000": 1}, %{"a\u0000" => 1}},
@@ -144,7 +139,7 @@ defmodule SecantService.ReadingStorageTest do
           {%{"_a" => %{"$json" => "abc"}}, %{"_a" => %{"$json" => "abc"}}},
           {%{"__struct__" => "Elixir.Date"}, %{"__struct__" => "Elixir.Date"}},
           {%{nil => 1, _a: %{nil => 1}}, %{"nil" => 1, "_a" => %{"nil" => 1}}},
-          # with nil or a boolean, Elixir takes the map for a struct
+          # Elixir treats maps with __struct__: nil/bool as structs
           {%{__struct__: nil, e: 0.1}, %{"__struct__" => nil, "e" => 0.1}},
           {%{__struct__: true, _b: "a\u0000"}, %{"__struct__" => true, "_b" => "a\u0000"}},
           {%{__struct__: "x", _b: %{__struct__: 1}},

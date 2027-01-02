@@ -3,16 +3,15 @@ defmodule SecantServiceWeb.ClientSubscription do
   The subscription of a long-running process to the SECoP client's PubSub,
   which restarts with the node runtime and forgets its subscribers.
 
-  `subscribe/2` tells whether it succeeded. If not, the process is sent
-  `:subscribe_client_pubsub` a little later, on which it calls `subscribe/2`
-  again.
+  The process must
 
-  A subscription links the process to the part of the PubSub that holds it.
-  That part can also die alone, while the PubSub stays. So the process must
-  trap exits, and on an `:EXIT` ask `lost?/1`, whoever it came from. If the
-  subscription is lost, it calls `retry/1`, for the same message. Once
-  subscribed again it has missed whatever was sent in between: it should read
-  again what it follows.
+    * call `subscribe/2` again on `:subscribe_client_pubsub`, which it is sent a
+      little later when that fails;
+    * trap exits, ask `lost?/1` on every `:EXIT`, and call `retry/1` if so: a
+      subscription links it to the part of the PubSub that holds it, which can
+      also die alone;
+    * once subscribed again, read again what it follows, as it missed what was
+      sent in between.
   """
 
   alias SecantService.ClientEvents
@@ -31,15 +30,11 @@ defmodule SecantServiceWeb.ClientSubscription do
     subscribed?
   end
 
-  @doc """
-  Whether the calling process has no subscription to `pubsub` (any PubSub)
-  left. All of them are lost together.
-  """
+  @doc "Whether the calling process has no subscription to `pubsub` (any PubSub) left."
   @spec lost?(atom()) :: boolean()
   def lost?(pubsub \\ ClientEvents.pubsub()) do
     Registry.keys(pubsub, self()) == []
   rescue
-    # it is not there
     ArgumentError -> true
   end
 

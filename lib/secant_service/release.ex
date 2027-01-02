@@ -1,8 +1,7 @@
 defmodule SecantService.Release do
   @moduledoc """
-  Used for executing release tasks when run in production without Mix
-  installed: database migrations, and checking a directory of system
-  definitions.
+  Tasks for a release, where there is no Mix: database migrations, and checking a directory of
+  system definitions.
   """
   alias SecantServiceWeb.Systems.Build
   alias SecantServiceWeb.Systems.Load
@@ -23,9 +22,8 @@ defmodule SecantService.Release do
   end
 
   @doc """
-  Checks a directory of system definitions the way the running service loads
-  it, prints the definitions or the diagnostics and halts with status 0 if it
-  loads, 1 if not. Starts nothing. Used by `bin/check_systems`.
+  Checks a directory of system definitions the way the running service loads it, prints the
+  definitions or the errors, and halts with status 0 if it loads, 1 if not. Starts nothing.
   """
   @spec check_systems(Path.t()) :: no_return()
   def check_systems(dir) do
@@ -43,12 +41,11 @@ defmodule SecantService.Release do
   end
 
   @doc """
-  The result of `check_systems/1` without halting: `{:ok, text}` listing the
-  definitions and any warnings, or `{:error, text}` with the diagnostics.
-  Gives up after `:systems_load_timeout_ms` (60 s) like the service, so a
-  file that never finishes compiling fails the check instead of hanging it.
-  Meant for a VM that stops afterwards (`bin/check_systems`): nothing is
-  rolled back, and at the time limit only the compiling process is killed.
+  `check_systems/1` without halting: `{:ok, text}` or `{:error, text}`. Gives up after
+  `:systems_load_timeout_ms` (60 s), for a file that never finishes compiling.
+
+  For a VM that stops afterwards: what was loaded stays loaded, and at the time limit only the
+  compiling process is killed.
   """
   def systems_check(dir) do
     timeout = Application.get_env(@app, :systems_load_timeout_ms, 60_000)

@@ -1,32 +1,11 @@
 defmodule SecantServiceWeb.Systems.Build do
   @moduledoc """
-  Compiles a directory of system definition sources into the running VM, and
-  undoes a load that did not succeed. Stateless: whoever runs a load (see
-  `SecantServiceWeb.Systems.Load`) keeps the active build and decides what
-  happens with the result.
-
-  `load/2` runs, in order:
-
-    1. scan `**/*.ex` below the directory;
-    2. parse every file and read its `defmodule` names, refusing syntax
-       errors, names the service or a dependency owns (*foreign* names, see
-       `foreign?/1`) and names defined in two files, before anything is
-       compiled;
-    3. compile with `Kernel.ParallelCompiler`, a file after those it refers to
-       (see `SecantServiceWeb.Systems.CompileOrder`), keeping each module's bytecode
-       (with the compiler options `:ignore_module_conflict` and `:debug_info`
-       set for the compile);
-    4. refuse foreign names again, now those the compiler produced, and
-       calls to directory modules the directory no longer defines;
-    5. check the contract of every system definition and its role modules.
+  Compiles a directory of system definition sources into the running VM, checks
+  them, and undoes a load that did not succeed.
 
   The compiler puts each module into effect as soon as it has compiled, also
-  when a later file fails, so a load that does not return `{:ok, build}` must
-  be followed by `rollback/2`.
-
-  Diagnostics have one shape whatever their source:
-  `%{severity: :error | :warning, message: String.t(), file: String.t() | nil,
-  position: term()}`, the file relative to the directory.
+  when a later file fails. So a load that does not return `{:ok, build}` must be
+  followed by `rollback/3`.
   """
 
   alias Phoenix.HTML.Safe
@@ -35,6 +14,7 @@ defmodule SecantServiceWeb.Systems.Build do
   alias SecantServiceWeb.Systems
   alias SecantServiceWeb.Systems.CompileOrder
 
+  @typedoc "`file` is relative to the directory."
   @type diagnostic :: %{
           severity: :error | :warning,
           message: String.t(),
@@ -48,17 +28,13 @@ defmodule SecantServiceWeb.Systems.Build do
           warnings: [diagnostic()]
         }
 
-  @doc "A build with nothing in it: the active build before the first load."
   @spec empty() :: t()
   def empty, do: %{modules: %{}, definitions: [], warnings: []}
 
   @doc """
   Loads every `.ex` file below `dir`, replacing modules of the same name.
-  `report` is called with lists of module names of this attempt as they
-  become known: first those read from the sources, then each compiled
-  module.
-
-  Returns `{:ok, build}` or `{:error, diagnostics}` and undoes nothing.
+  `report` is called with lists of module names as they become known: first
+  those read from the sources, then each compiled module.
   """
   @spec load(Path.t(), ([module()] -> any())) :: {:ok, t()} | {:error, [diagnostic()]}
   def load(dir, report \\ fn _names -> :ok end) do
@@ -75,8 +51,6 @@ defmodule SecantServiceWeb.Systems.Build do
     end
   end
 
-  ## 1. Scan
-
   defp scan(dir) do
     if File.dir?(dir) do
       {:ok, dir |> Path.join("**/*.ex") |> Path.wildcard() |> Enum.sort()}
@@ -84,8 +58,6 @@ defmodule SecantServiceWeb.Systems.Build do
       {:error, [error("directory #{dir} does not exist", nil)]}
     end
   end
-
-  ## 2. Parse and name check
 
   defp parse(dir, files) do
     parsed = Enum.map(files, &parse_file(dir, &1))
@@ -96,8 +68,8 @@ defmodule SecantServiceWeb.Systems.Build do
     end
   end
 
-  # The paths are the files below the definitions directory, which comes
-  # from the environment only (trust model: see SecantServiceWeb.Systems.Loader).
+  # The files are those of the definitions directory, which only the environment
+  # names.
   # sobelow_skip ["Traversal.FileModule"]
   defp parse_file(dir, file) do
     relative = Path.relative_to(file, dir)
@@ -136,9 +108,7 @@ defmodule SecantServiceWeb.Systems.Build do
 
   defp module_name(atom, _parent) when is_atom(atom) and not is_nil(atom), do: atom
 
-  # Module names from the directory's sources: compiling them creates these
-  # atoms anyway, and the directory is the operator's (see the Loader's
-  # trust model).
+  # Compiling the directory's sources creates these atoms anyway.
   # sobelow_skip ["DOS.ModuleConcat"]
   defp module_name({:__aliases__, _, [{:__MODULE__, _, _} | rest]}, parent)
        when not is_nil(parent),
@@ -161,7 +131,6 @@ defmodule SecantServiceWeb.Systems.Build do
         error("#{inspect(name)} is a module of the service or a dependency", file)
       end
 
-    # a module defined twice, in two files or in one
     duplicate =
       files
       |> Enum.flat_map(fn {file, names} -> Enum.map(names, &{&1, file}) end)
@@ -178,9 +147,8 @@ defmodule SecantServiceWeb.Systems.Build do
   end
 
   @doc """
-  Whether `module` belongs to the service, a dependency or the VM: it has an
-  object file on the code path, or is preloaded. True of every module of the
-  release and of none compiled from the directory, whether loaded or not.
+  Whether `module` belongs to the service, a dependency or the VM, and not to the
+  directory.
   """
   @spec foreign?(module()) :: boolean()
   def foreign?(module) do
@@ -188,19 +156,14 @@ defmodule SecantServiceWeb.Systems.Build do
       module in :erlang.pre_loaded()
   end
 
-  ## 3. Compile
-
-  # VM-wide, so set only for the compile: replacing the directory's own
-  # modules is the point, and the stale-call check reads the abstract code
-  # (`mix test`, for one, turns debug info off)
+  # These hold for the whole VM, so they are set only for the compile. The check
+  # for stale calls reads the abstract code, and `mix test` turns debug info off.
   @compile_options [ignore_module_conflict: true, debug_info: true]
 
-  @doc "The current values of the compiler options a load sets, to put back later."
   @spec compiler_options() :: keyword()
   def compiler_options,
     do: for({key, _} <- @compile_options, do: {key, Code.get_compiler_option(key)})
 
-  @doc "Puts back compiler options saved with `compiler_options/0`."
   @spec put_compiler_options(keyword()) :: :ok
   def put_compiler_options(options),
     do: Enum.each(options, fn {key, value} -> Code.put_compiler_option(key, value) end)
@@ -248,7 +211,6 @@ defmodule SecantServiceWeb.Systems.Build do
     end
   end
 
-  # stops at the first group with an error
   defp compile_groups(groups, each_module) do
     Enum.reduce_while(groups, {:ok, []}, fn files, {:ok, warnings} ->
       case Kernel.ParallelCompiler.compile(files,
@@ -282,8 +244,6 @@ defmodule SecantServiceWeb.Systems.Build do
     }
   end
 
-  ## 4. Foreign check on the compiled names
-
   defp check_foreign_compiled(modules) do
     case for {module, {file, _}} <- modules, foreign?(module), do: {module, file} do
       [] ->
@@ -297,10 +257,9 @@ defmodule SecantServiceWeb.Systems.Build do
     end
   end
 
-  # A module the build calls or captures but does not define, still loaded from an
-  # earlier build: the compiler sees it loaded and does not warn, and it is
-  # removed a generation later, when the call would start to fail. Modules
-  # that are not loaded at all get the compiler's own warning.
+  # A module left over from an earlier build is still loaded, so the compiler
+  # does not warn of a call to it, which starts to fail when the module is
+  # removed one load later.
   defp check_stale_calls(modules) do
     callers =
       for {module, {file, bytecode}} <- modules,
@@ -331,11 +290,10 @@ defmodule SecantServiceWeb.Systems.Build do
     end
   end
 
-  # The modules `bytecode` calls or captures. Two sources, as each misses
+  # The modules `bytecode` calls or captures, from two sources as each misses
   # something: the import table lacks captures (`&M.f/1`, literals since
-  # OTP 23), the abstract code lacks `apply/3` with a literal module (turned
-  # into a call after it is taken). The abstract code is there because the
-  # compile sets `debug_info`.
+  # OTP 23), the abstract code `apply/3` with a literal module (turned into a
+  # call later).
   defp called_modules(bytecode) do
     imports =
       case :beam_lib.chunks(bytecode, [:imports]) do
@@ -355,7 +313,6 @@ defmodule SecantServiceWeb.Systems.Build do
     Enum.uniq(imports ++ walked)
   end
 
-  # a remote call `M.f(…)`, and an external fun `&M.f/1`
   defp remote_modules({:remote, _, {:atom, _, module}, function}, acc),
     do: remote_modules(function, MapSet.put(acc, module))
 
@@ -369,8 +326,6 @@ defmodule SecantServiceWeb.Systems.Build do
     do: Enum.reduce(forms, acc, &remote_modules/2)
 
   defp remote_modules(_leaf, acc), do: acc
-
-  ## 5. Contract check
 
   defp definitions(modules) do
     modules
@@ -422,8 +377,6 @@ defmodule SecantServiceWeb.Systems.Build do
     end
   end
 
-  # `view/1` is optional; when a definition gives it, it is checked per
-  # version like the other callbacks
   defp check_view(definition, version, breach) do
     if function_exported?(definition, :view, 1) do
       case call(definition, :view, [version]) do
@@ -448,7 +401,7 @@ defmodule SecantServiceWeb.Systems.Build do
     end
   end
 
-  # drawn once here, as it has no assigns: it is on every page of the systems
+  # Drawn once here, as an error in it would break every page with systems.
   defp check_thumbnail(definition, version, breach) do
     with true <- function_exported?(definition, :thumbnail, 1),
          {:ok, draw} when draw != nil <- call(definition, :thumbnail, [version]) do
@@ -514,9 +467,8 @@ defmodule SecantServiceWeb.Systems.Build do
 
   @role_callbacks [required_parameters: 0, card: 0, plot: 0]
 
-  # A role module must be compiled in this build or belong to the service: a
-  # module of an earlier build is still loaded for a generation after its
-  # file is gone, and would be removed then.
+  # A role module of an earlier build may still be loaded although its file is
+  # gone, so being loaded is not enough.
   defp check_role(name, role, modules, breach) do
     prefix = "role #{inspect(name)} (#{inspect(role)}): "
 
@@ -573,35 +525,25 @@ defmodule SecantServiceWeb.Systems.Build do
       {:error, "#{function}(#{args}) failed: " <> Exception.format_banner(kind, reason)}
   end
 
-  ## Rollback
-
   @doc """
-  Makes the loaded code match `active` again after a load that did not
-  succeed. `names` are the module names that load reported. With
-  `in_memory_before` (`loaded_in_memory/0` taken before the load), every
-  module loaded from memory since counts as named too: the compiler may load
-  a module without reporting it when a load is cut short, and names it
-  produces from code (computed names, `defimpl`, macros) are not in the
-  sources.
+  Makes the loaded code match `active` again after a load that did not succeed:
+  its modules are loaded again from the kept bytecode, foreign ones from their
+  object files, and all others that the load brought are removed.
 
-    * Modules of `active` whose loaded code differs from the kept bytecode are
-      loaded again from it.
-    * Foreign names whose loaded code is not their object file's are loaded
-      again from that file; they are never deleted.
-    * Every other name is removed.
-
-  Any module loaded from memory during the load counts, also one defined
-  meanwhile in a remote console; it is removed with the load's.
+  `names` are the module names that the load reported. The compiler may also
+  load modules without a report when it is cut short, and ones with names that
+  are not in the sources (computed names, `defimpl`, macros). With
+  `in_memory_before`, `loaded_in_memory/0` from before the load, every module
+  loaded from memory since counts as well, also one defined meanwhile in a
+  remote console.
   """
   @spec rollback(t(), [module()], MapSet.t(module()) | nil) :: :ok
   def rollback(active, names, in_memory_before \\ nil) do
-    # A compiler worker hands its module to the code server, which loads it
-    # in its own process. One call to the code server first lets any load a
-    # since-killed worker had already sent finish before the comparisons
-    # below, so it cannot land after the rollback. This relies on the code
-    # server handling its messages in arrival order, and on loading a module
-    # inside its handle_call; a module with an `@on_load` function finishes
-    # loading in a process of its own and is not covered.
+    # The code server loads modules for the compiler's workers. A call to it, as
+    # it handles its messages in order, lets what a worker sent before it was
+    # killed finish first, so that it cannot land after the rollback. A module
+    # with an `@on_load` function loads in a process of its own and is not
+    # covered.
     _ = :code.root_dir()
 
     names =
@@ -622,16 +564,11 @@ defmodule SecantServiceWeb.Systems.Build do
     :ok
   end
 
-  @doc """
-  The modules whose loaded code came from memory rather than an object file:
-  those compiled from the directory, and a module of the service a load has
-  replaced.
-  """
+  @doc "The modules whose loaded code came from memory rather than an object file."
   @spec loaded_in_memory() :: MapSet.t(module())
   def loaded_in_memory,
     do: for({module, []} <- :code.all_loaded(), into: MapSet.new(), do: module)
 
-  @doc "Unloads `module` (current and old code)."
   @spec remove(module()) :: :ok
   def remove(module) do
     :code.purge(module)
@@ -640,9 +577,8 @@ defmodule SecantServiceWeb.Systems.Build do
     :ok
   end
 
-  # Leaves the module as it is when it is loaded from its file already, is
-  # not loaded, or has no object file (a preloaded module, which the VM does
-  # not let a compile replace).
+  # Does nothing for a module that is not loaded, or has no object file: a preloaded
+  # one, which the VM does not let a compile replace.
   defp restore_from_file(module) do
     with {^module, bytecode, file} <- :code.get_object_code(module),
          md5 when not is_nil(md5) <- loaded_md5(module),

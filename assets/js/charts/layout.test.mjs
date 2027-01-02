@@ -1,11 +1,10 @@
-// node --test assets/js/charts/layout.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
 import { keepRanges, movedAPixel, sharedExtent, sliderGrids, stretchGrids } from "./layout.mjs";
 
 test("sliderGrids: panels in pixels move up together, keeping their shares", () => {
-  // two panels of a 340 px chart: 44..142 and 174..272 (bottom margin 68)
+  // in a 340 px chart: 44..142 and 174..272 (bottom margin 68)
   const grids = [
     { top: 44, height: 98, left: 60 },
     { top: 174, height: 98, left: 60 },
@@ -45,7 +44,6 @@ test("stretchGrids: panels fill a higher chart, down to the time axis", () => {
   assert.ok(Math.abs(out[1].top + out[1].height - 560) <= 1);
   // the names between the panels keep their space
   assert.ok(Math.abs(out[1].top - (out[0].top + out[0].height) - 32) <= 1);
-  // in a lower one the time axis stays in sight as well
   const low = stretchGrids(grids, 279);
   assert.ok(Math.abs(low[1].top + low[1].height - 239) <= 1);
   assert.equal(low[0].height, low[1].height);
@@ -87,7 +85,6 @@ test("movedAPixel: a long window waits until it has moved by a pixel", () => {
   // 800 px for an hour: 4.5 s each
   assert.equal(movedAPixel(at(hour), at(hour + 1000), 800), false);
   assert.equal(movedAPixel(at(hour), at(hour + 5000), 800), true);
-  // ten minutes: every second
   const short = (now) => ({ xMin: now - hour / 6, xMax: now });
   assert.equal(movedAPixel(short(hour), short(hour + 1000), 800), true);
   // another range, the first time, and all readings

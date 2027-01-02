@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.SystemViewLiveTest do
-  @moduledoc """
-  The live view of a SECoP system: opening it, its live values, following
-  the node and definition loads, its plots, a failing body, and its writes
-  and commands.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   import SecantServiceWeb.SystemViewFixtures
@@ -58,7 +53,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert has_element?(view, "#sv-body #sv-system", "mag5t_x")
       assert has_element?(view, "#sv-current", "1.0")
       assert has_element?(view, "#sv-voltage", "1.0")
-      # optional role `power` is not mapped: missing, and its part left out
+      # optional role `power` is not mapped: absent, and its part left out
       assert has_element?(view, ~s(#sv-power [data-part="absent"]))
       assert has_element?(view, "#sv-voltage-part")
       refute has_element?(view, "#sv-power-part")
@@ -180,7 +175,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       |> render_click()
       |> follow_redirect(ctx.conn)
 
-    # the dashboard's history loads must not outlive the test's sandbox
+    # wait for dashboard async loads before sandbox teardown
     render_async(dashboard, 2_000)
     assert has_element?(dashboard, "#open-history[href*='#{uuid(ctx.node_id)}']")
   end
@@ -189,7 +184,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     view = open(ctx)
     plot_id = Widgets.plot_id(uuid(ctx.node_id), "current")
     assert has_element?(view, "##{plot_id}")
-    # a live plot has no time cursor
     refute has_element?(view, "[data-sv-cursor]")
 
     render_async(view, 2_000)
@@ -272,7 +266,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
 
     assert_raise RuntimeError, "broken body", fn -> live(ctx.conn, ctx.path) end
 
-    # the dashboard of the same node still renders
     {:ok, dashboard, _html} = live(ctx.conn, ~p"/dashboard?node=#{topic(ctx.node_id)}")
     assert has_element?(dashboard, "#card-magcur_x")
     _ = view
@@ -424,7 +417,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
         {:reply, m, p, [fresh, %{t: 2.0}]}
       end)
 
-      # the select shows the current member
       assert has_element?(view, "select[name='members[valves.v1]'] option[selected]", "false")
       change(view, "valves.v1", "true")
 
@@ -455,7 +447,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       change(view, "valves.v1", "false")
       refute Map.has_key?(drafts(view), field("valves.v1"))
 
-      # typing in pressure drafts only pressure; untouched select does not overwrite newer v1
+      # typing in pressure drafts only pressure; the untouched select does not overwrite the newer v1
       view
       |> form(@form)
       |> render_change(%{
@@ -474,7 +466,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert sent_value(c1) == Map.put(fresh, "pressure", 7.5)
       eventually(fn -> not Map.has_key?(drafts(view), field("pressure")) end)
 
-      # empty pressure field keeps fresh pressure while changing v1
+      # the empty pressure field keeps the current pressure while v1 changes
       change(view, "valves.v1", "true")
 
       view
@@ -525,7 +517,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       assert html =~ "Some fields are not valid"
       assert changes(ctx.node_id) == []
 
-      # fixed: the form's error goes
       refute view
              |> form(@form)
              |> render_change(%{
@@ -533,7 +524,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
                "members" => %{"pressure" => "5"}
              }) =~ "Some fields are not valid"
 
-      # empty form submit reports "Nothing to set"
       render_click(view, "sv_write", %{"role" => "manifold", "param" => "value", "path" => ""})
 
       assert %{error: "Nothing to set"} =
@@ -889,7 +879,7 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       old_t = System.system_time(:second) - 120.0
       fresh_t = System.system_time(:second) - 1.0
 
-      # PowerSupply does not declare pollinterval in reads, yet pollinterval updates the threshold
+      # PowerSupply does not declare pollinterval in its reads, yet it sets the threshold (10 x)
       send_value_update(ctx.node_id, "magcur_x", "pollinterval", [2.0, %{t: fresh_t}])
       send_value_update(ctx.node_id, "magcur_x", "value", [42.5, %{t: old_t, e: 0.02}])
 
@@ -912,7 +902,6 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
         )
       end)
 
-      # Live pollinterval change updates the threshold without declaring pollinterval in reads
       send_value_update(ctx.node_id, "magcur_x", "pollinterval", [5.0, %{t: fresh_t}])
 
       eventually(fn ->

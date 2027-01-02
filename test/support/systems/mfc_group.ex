@@ -1,7 +1,7 @@
 defmodule SecantServiceWeb.TestSystems.MfcGroup do
   @moduledoc """
-  Test system: a mass flow controller group whose `value` is a struct of
-  `composition` (%), `gas_list` and `total_flow`.
+  Test system: a mass flow controller group whose `value` is a struct of `composition` (%), `gas_list` and
+  `total_flow`.
   """
   @behaviour SecantServiceWeb.SystemDefinition
   @behaviour SecantServiceWeb.SystemRole

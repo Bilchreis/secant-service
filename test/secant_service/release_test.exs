@@ -1,5 +1,4 @@
 defmodule SecantService.ReleaseTest do
-  @moduledoc "Checking a definitions directory the way `bin/check_systems` does."
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureIO

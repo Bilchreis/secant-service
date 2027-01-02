@@ -1,37 +1,19 @@
 defmodule SecantServiceWeb.SystemsLive.Index do
   @moduledoc """
-  The Systems page: the SECoP systems (RFC-104) declared by the nodes with
-  running services, their subsystems marked, and whether a view matches. A
-  system with a view links to its live view.
+  The Systems page: the SECoP systems (RFC-104) declared by the nodes with running services, with
+  links to the live views of those that have one.
 
-  ## Sections
+  Distributed systems (`SecantServiceWeb.DistributedSystems`) come first, with the nodes they are
+  on, and the parts of an assembled one are not listed again with their nodes. One whose parts do
+  not fit together shows why, and its parts stay with the nodes. Remembered ones that no running
+  node declares are only in the recordings (`SecantServiceWeb.SystemRecordingsLive.Index`).
 
-  Nodes with the same equipment id share a section, which lists the systems of
-  one of them (`SecantService.NodeGroups`): the first online one, or with none
-  online the last to disconnect. A dropdown chooses another one. The choice is
-  kept per page for as long as the node is listed, whatever connects
-  meanwhile. A node without an equipment id has a section of its own, and one
-  that declares no systems is left out.
+  Nodes with the same equipment id share a section (`SecantService.NodeGroups`), which lists the
+  systems of the one the user chose, or else of the primary one. That choice is kept while the
+  node is listed. Nodes that declare no systems are left out.
 
-  The page holds one description per node, read from the node's services when
-  they start, and matches them again when the system definitions load. The
-  connection states come from the client's `state_change` and `new_node`
-  messages. It never subscribes to values.
-
-  ## Distributed systems
-
-  Systems spread over several nodes (`SecantServiceWeb.DistributedSystems`)
-  come first, assembled, with the nodes they are on; the parts of an
-  assembled one are not listed again with their nodes. One whose parts do not
-  fit together shows why, and its parts stay with the nodes. Remembered ones
-  that no running node declares are only listed with the recordings
-  (`SecantServiceWeb.SystemRecordingsLive.Index`).
-
-  ## Subsystems
-
-  Subsystems are collapsed under the systems containing them until those are
-  expanded; which ones are expanded is kept per page, by section and local
-  name, so it survives nodes coming and going and choosing another node.
+  Subsystems are collapsed under the systems containing them. Which ones are expanded is kept when
+  nodes come and go and when another node is chosen.
   """
   use SecantServiceWeb, :live_view
 
@@ -123,7 +105,6 @@ defmodule SecantServiceWeb.SystemsLive.Index do
     {:noreply, socket |> assign(:states, states) |> assign_groups()}
   end
 
-  # new definitions: match the descriptions held again
   def handle_info({:system_definitions, _generation}, socket),
     do: {:noreply, assign_rows(socket)}
 
@@ -156,7 +137,6 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
   def handle_event(_event, _params, socket), do: {:noreply, socket}
 
-  # the distributed systems, and the nodes that declare others, with their rows
   defp assign_rows(socket) do
     distributed = DistributedSystems.list()
     hidden = DistributedSystems.hidden(distributed)
@@ -190,8 +170,6 @@ defmodule SecantServiceWeb.SystemsLive.Index do
     end)
   end
 
-  # one section per equipment id, in that order, each showing the chosen node
-  # or else its primary one
   defp assign_groups(socket) do
     %{members: members, states: states, chosen: chosen} = socket.assigns
 
@@ -208,13 +186,12 @@ defmodule SecantServiceWeb.SystemsLive.Index do
     assign(socket, :groups, groups)
   end
 
-  # names a system of the section with the key `section`, whichever node it shows
+  # names a system of the section, whichever node that shows
   defp expand_key(section, local_name), do: NodeGroups.dom_id({section, local_name})
 
   defp expanded?(section, local_name, expanded),
     do: MapSet.member?(expanded, expand_key(section, local_name))
 
-  # shown when every system containing it is expanded
   defp shown?(row, section, expanded),
     do: Enum.all?(row.ancestors, &expanded?(section, &1, expanded))
 

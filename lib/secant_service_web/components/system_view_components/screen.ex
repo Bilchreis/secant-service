@@ -1,20 +1,16 @@
 defmodule SecantServiceWeb.SystemViewComponents.Screen do
   @moduledoc """
-  How a system view uses the screen: the buttons for its scale
-  and for fullscreen, for the headers of the live and the historical view.
-
-  What was chosen is kept by the browser, on `<html>`
-  (`assets/js/system_page.js`), and CSS does the rest (`.sv-page` in
-  `app.css`): the server does not know the window.
+  How a system view uses the screen: the buttons for its scale and for fullscreen. The choice is
+  kept by the browser and applied in CSS (`assets/js/system_page.js`), as the server does not know
+  the window.
   """
   use Phoenix.Component
 
   import SecantServiceWeb.CoreComponents
 
   @doc """
-  Fit / 100 % and fullscreen. CSS shows the first only when the page has a
-  drawing that is fitted (`sv-fit`) or is too high, and the second only where the
-  browser allows it.
+  Fit / 100 % and fullscreen. CSS shows the first only when the page has a fitted drawing
+  (`sv-fit`) or is too high, and the second only where the browser allows it.
   """
   def screen_buttons(assigns) do
     ~H"""
@@ -57,10 +53,7 @@ defmodule SecantServiceWeb.SystemViewComponents.Screen do
 
   attr :text, :string, default: nil
 
-  @doc """
-  The system's description in the header's row, which it takes what is left of:
-  cut off where that ends, whole in the tooltip. Without one, the space.
-  """
+  @doc "The system's description in what is left of the header's row, whole in the tooltip."
   def header_description(assigns) do
     ~H"""
     <span

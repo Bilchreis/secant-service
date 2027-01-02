@@ -17,8 +17,6 @@ defmodule SecantService.AcquisitionRecorder.Common do
   @settle_retry 1_000
   @settle_retry_max 30_000
 
-  # -- time helpers --------------------------------------------------------------
-
   # the `t` qualifier (unix seconds), or now
   def at(%{t: t}) when is_number(t), do: from_seconds(t)
   def at(%{"t" => t}) when is_number(t), do: from_seconds(t)
@@ -26,15 +24,13 @@ defmodule SecantService.AcquisitionRecorder.Common do
 
   def from_seconds(t) when is_node_time(t), do: from_node_time(t)
 
-  # a node's clock or unit gone wrong is now
+  # the clock or unit of the node is wrong
   def from_seconds(_t), do: DateTime.utc_now()
 
   def not_before(at, nil), do: at
   def not_before(at, start), do: Enum.max([at, start], DateTime)
 
   def remaining(deadline), do: max(deadline - System.monotonic_time(:millisecond), 0)
-
-  # -- node connection state -----------------------------------------------------
 
   def snapshot(%{node: nil} = state, put_node_fun) do
     case ClientNode.snapshot(state.node_id) do
@@ -60,28 +56,27 @@ defmodule SecantService.AcquisitionRecorder.Common do
   def other_session?(%{node: node, uuid: uuid}), do: ClientNode.other_session?(node, uuid)
 
   # Whether the statuses known in `was` say nothing about the node as of `now`.
-  # They count from when the connection was initialised: activating a node
-  # sends all its values before it is reported active. Those from before a
-  # disconnect, or from before it was deactivated, are forgotten.
+  # Activating a node sends all its values before it is reported active, so
+  # they count from when the connection was initialised; those from before a
+  # disconnect or a deactivation are forgotten.
   def forget_statuses?(was, now) do
     not initialised?(was) or not initialised?(now) or (possible?(was) and not possible?(now))
   end
 
-  # At start on a node that is being activated, its statuses may have come
-  # already: they are read from its values once it is active.
+  # Whether the statuses may have come before this process listened: then they
+  # are read from the node's values once it is active.
   def statuses_missed?(state), do: initialised?(state) and not possible?(state)
 
   defp initialised?(%{node: %{state: :initialized}}), do: true
   defp initialised?(_state), do: false
 
-  # The current status of each controller, while the node is recorded
   def known_statuses(state, controller_names) do
     if possible?(state), do: current_statuses(state, controller_names), else: %{}
   end
 
-  # The client is asked after they were read: they can be of the session that
-  # follows this one. Without an answer the node is in a handshake or gone, and
-  # sends them again after it.
+  # The client is asked after the values were read: they can be of the session
+  # that follows this one. Without an answer the node is in a handshake or gone,
+  # and sends them again after it.
   def current_statuses(%{node_id: node_id, uuid: uuid}, controller_names) do
     statuses = read_statuses(node_id, controller_names)
 
@@ -104,10 +99,8 @@ defmodule SecantService.AcquisitionRecorder.Common do
     end
   end
 
-  # -- settling helpers ----------------------------------------------------------
-
-  # The recorder of these controllers has read their unfinished cycles, and
-  # registered those it polls: see `Finaliser.recorder_ready?/2`
+  # tells the finaliser that the unfinished cycles of these controllers are
+  # read, and those this process polls registered
   def register_ready(uuid, controller_names) do
     if Process.whereis(Registry.AcquisitionPolling) do
       for name <- controller_names,
@@ -122,7 +115,7 @@ defmodule SecantService.AcquisitionRecorder.Common do
       Enum.max_by(records, & &1.inserted_at, DateTime)
   end
 
-  # the node's id of the acquisition that `chunks` belong to
+  # the id of the acquisition that `chunks` belong to
   def first_acquisition(chunks),
     do: chunks |> Enum.map(& &1.acquisition) |> Enum.min(fn -> nil end)
 
@@ -147,9 +140,7 @@ defmodule SecantService.AcquisitionRecorder.Common do
     :exit, reason -> {:error, {:exit, reason}}
   end
 
-  # -- telemetry & logging -------------------------------------------------------
-
-  # runs a request, emitting the fetch telemetry; `fun` returns {result, bytes, outcome}
+  # `fun` returns `{result, bytes, outcome}`, the last two for the telemetry
   def measure(equipment_id, channel, fun) do
     started = System.monotonic_time()
     {result, bytes, outcome} = fun.()
@@ -167,10 +158,8 @@ defmodule SecantService.AcquisitionRecorder.Common do
   def describe({:unusable, reason}), do: "unusable result: #{reason}"
   def describe(other), do: inspect(other, limit: 5)
 
-  # -- channel storage, thinning & summaries -------------------------------------
-
-  # `whole?`: every stored channel holds all of its samples. Channels need not
-  # have the same number of samples: `sample_count` is the most any has.
+  # `whole?`: every stored channel holds all of its samples. The channels can
+  # differ in their number of samples; `sample_count` is the largest.
   def summary(channels, stored, whole?) do
     sample_count =
       stored |> Enum.map(fn {_channel, row} -> List.last(row.len) end) |> Enum.max(fn -> nil end)
@@ -183,8 +172,8 @@ defmodule SecantService.AcquisitionRecorder.Common do
     }
   end
 
-  # one stride for every one-dimensional channel of a cycle, so the thinned
-  # copies keep the same indices even when the lengths differ
+  # one stride for all one-dimensional channels of a cycle, so that their
+  # thinned copies line up by index even when the lengths differ
   def common_stride(lens) do
     case for [n] <- lens, do: n do
       [] -> nil
@@ -233,8 +222,7 @@ defmodule SecantService.AcquisitionRecorder.Common do
     )
   end
 
-  # runs `fun` (returning {:ok, _} or {:error, _}) again while the database
-  # can't be reached, until `deadline`
+  # repeats `fun` until `deadline` while the database can't be reached
   def retrying(fun, deadline, what, backoff \\ 1_000) do
     case safely(fun) do
       {:ok, _} = ok ->
@@ -251,14 +239,11 @@ defmodule SecantService.AcquisitionRecorder.Common do
     end
   end
 
-  # -- writing cycle rows --------------------------------------------------------
-
-  # The rows wait in `state.writes`, a RowQueue. `handoff` in a row is a mark of
-  # the Incremental recorder, see there.
+  # `handoff` is a mark of the Incremental recorder, not a column
   def write_cycle(row), do: row |> Map.delete(:handoff) |> SecNodes.record_acquisition_cycle()
 
-  # What a message says about the row being written. Once it is written or
-  # refused, `left` is called with the row and which of the two it was.
+  # Takes what a message says about the row being written. `left` is called with
+  # a row that leaves the queue, `:written` or `:refused`.
   def written(state, message, left \\ fn _row, _outcome -> :ok end) do
     case RowQueue.result(state.writes, message) do
       :ignore ->
@@ -280,7 +265,7 @@ defmodule SecantService.AcquisitionRecorder.Common do
     end
   end
 
-  # before a stop: the rows that were written by then, the others stay
+  # returns the rows that were written by `deadline`; the others stay
   def drain(state, deadline) do
     {done, queue} = RowQueue.drain(state.writes, &write_cycle/1, deadline)
     for {row, error} <- done.refused, do: log_refused(row, error)

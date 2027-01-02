@@ -1,9 +1,5 @@
 defmodule SecantService.PlotDB.TrendsTest do
-  @moduledoc """
-  The thinned readings of several parameters over one stretch: the extremes
-  of each bucket, the reading in force at its start, and what is left out.
-  """
-  # not async: creates chunks of the readings hypertable
+  # async: false because hypertable chunk creation deadlocks across concurrent tests
   use SecantService.DataCase, async: false
 
   alias SecantService.PlotDB.Trends

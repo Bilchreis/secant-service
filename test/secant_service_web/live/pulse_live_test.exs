@@ -1,5 +1,4 @@
 defmodule SecantServiceWeb.PulseLiveTest do
-  @moduledoc "What the pulse on every page says about the equipment."
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   alias SecantServiceWeb.PulseLive
@@ -86,7 +85,7 @@ defmodule SecantServiceWeb.PulseLiveTest do
     {:ok, view, _html} = live_isolated(conn, PulseLive)
     eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "1 recording") end, 5_000)
 
-    # its client goes on without them, and they are not started again soon
+    # prevent NodeManager from auto-restarting services during the test
     interval = Application.fetch_env!(:secant_service, :node_retry_interval)
     Application.put_env(:secant_service, :node_retry_interval, 30_000)
     on_exit(fn -> Application.put_env(:secant_service, :node_retry_interval, interval) end)

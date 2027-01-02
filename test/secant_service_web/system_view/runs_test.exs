@@ -1,5 +1,4 @@
 defmodule SecantServiceWeb.SystemView.RunsTest do
-  @moduledoc "Runs of a system spread over several nodes, and its sessions at a time."
   use ExUnit.Case, async: true
 
   alias SecantServiceWeb.SystemView.History
@@ -247,7 +246,6 @@ defmodule SecantServiceWeb.SystemView.RunsTest do
       ]
 
       [run] = divide(spans, "18:01:25")
-      # and nothing was unrecorded in between
       assert Runs.range(run).gaps == []
 
       for t <- ["18:01:10", "18:01:15", "18:01:25"] do

@@ -1,11 +1,8 @@
 defmodule SecantService.OphydClass do
   @moduledoc """
-  The ophyd-async device class of a node, as Python source, generated from its
-  describe message by the `secop-ophyd` Python package.
-
-  Generated when somebody asks for it: it takes a while, and waits for other
-  work in the shared Python interpreter (a NeXus export, a SECoP check).
-  Sessions stored by earlier versions have it in `ophyd_class`.
+  The ophyd-async device class of a node, as Python source, generated from its describe
+  message by the `secop-ophyd` Python package. That takes a while, and waits for other
+  work in the shared Python interpreter.
   """
 
   alias SecantService.SecNodes.SecNode
@@ -27,6 +24,7 @@ defmodule SecantService.OphydClass do
   GenCode.generate_code()
   """
 
+  # only sessions stored by earlier versions have it in `ophyd_class`
   @spec node_class(SecNode.t()) :: {:ok, String.t()} | {:error, :no_description | :failed}
   def node_class(%SecNode{ophyd_class: class}) when is_binary(class), do: {:ok, class}
 

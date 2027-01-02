@@ -4,7 +4,6 @@ defmodule SecantServiceWeb.RecordingsComponents do
 
   attr :by, :atom, required: true, values: [:nodes, :systems]
 
-  @doc "The heading of the page, and the switch between its lists."
   def recordings_header(assigns) do
     ~H"""
     <div class="flex flex-wrap items-end justify-between gap-x-6 gap-y-3">

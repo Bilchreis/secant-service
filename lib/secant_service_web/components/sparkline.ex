@@ -1,29 +1,20 @@
 defmodule SecantServiceWeb.Components.Sparkline do
   @moduledoc """
-  Trend of a module's `value` (and `target`, when the module has a numeric
-  one) over the last 10 minutes, shown on the dashboard cards and by the
-  `sv_sparkline` widget of system views, which can also show any other
-  numeric parameter in place of the value.
+  Trend of a module's `value` (and numeric `target`), or of any other numeric parameter, over
+  10 minutes, drawn by the `Sparkline` JS hook.
 
-  The browser draws the lines (the `Sparkline` JS hook). The server only
-  sends the history once, thinned out (the page loads it for all its trends
-  together, see `SecantServiceWeb.LiveTrends`), and afterwards the few new
-  readings of each 3 s plot-data batch, so it keeps no per-card buffer and
-  re-sends no SVG.
+  The page that renders it loads the history of all its trends together
+  (`SecantServiceWeb.LiveTrends`, `SecantServiceWeb.SystemView.History.Trends`) and passes on
+  the readings of each plot-data batch. The server keeps no readings once they are sent.
 
   ## Assigns
 
-    * `value_param`, `target_param`: the module's parameters (the target
-      may be nil or not numeric, and is then left out). `value_param` may be
-      any numeric parameter; one other than `value` is taken as recorded
-      only when it changes, so its trend starts with the reading in force;
-    * `height`: the height of the trend in pixels, 32 unless given;
-    * `at`: nil for the live trend. A time (Unix ms) shows the 10 minutes
-      before it instead, as recorded, and takes no live readings: the trend
-      of a historical system view. The browser gets a longer stretch and
-      follows the time in it by itself. The page loads that stretch, for all
-      its trends together, when a trend asks for one that holds the time
-      (`SecantServiceWeb.SystemView.History.Trends`).
+    * `value_param`, `target_param`: the parameters; a target that is nil or not numeric is
+      left out. A `value_param` other than `value` is taken as recorded only when it changes,
+      so its trend starts with the reading in force;
+    * `height`: in pixels, 32 unless given;
+    * `at`: nil for the live trend. A time (Unix ms) shows the recorded 10 minutes before it.
+      The browser gets a longer stretch and follows the time in it by itself.
   """
   use Phoenix.LiveComponent
 
@@ -34,12 +25,10 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
   @window_ms 10 * 60 * 1000
 
-  @doc "The length of time that a trend shows, in ms."
   def window_ms, do: @window_ms
 
   @impl true
-  # what the page loaded for a trend of a recorded time (nil: it failed; the
-  # next time asks again)
+  # what the page loaded for a recorded time (nil: it failed; the next time asks again)
   def update(%{stretch: stretch}, socket) do
     socket = assign(socket, asked: false, stretch: nil)
 
@@ -47,13 +36,12 @@ defmodule SecantServiceWeb.Components.Sparkline do
       socket.assigns.at == nil -> {:ok, socket}
       stretch == nil -> {:ok, clear(socket)}
       holds?({stretch.from, stretch.to}, socket.assigns.at) -> {:ok, take(socket, stretch)}
-      # the time has moved out of it meanwhile
       true -> {:ok, follow(socket)}
     end
   end
 
-  # what the page loaded for a live trend (nil: it failed), unless the card has
-  # asked again or shows another time by now
+  # what the page loaded for a live trend (nil: it failed), unless the card has asked again or
+  # shows another time by now
   def update(%{loaded: {ref, points}}, socket) do
     %{at: at, loading: loading, params: params} = socket.assigns
 
@@ -114,7 +102,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
 
   defp target_series(_none), do: []
 
-  # loads the last minutes of a live trend; `loading` is the request waited for
+  # `loading` is the request waited for
   defp load(socket) do
     if connected?(socket) do
       ref = LiveTrends.request(socket.assigns.id, wanted(socket.assigns.params))
@@ -124,8 +112,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
     end
   end
 
-  # asks the page for a stretch when the one the browser has does not hold the
-  # window that ends at the chosen time
+  # asks the page for another stretch when the window that ends at `at` is not in this one
   defp follow(%{assigns: %{at: at, stretch: stretch, asked: asked}} = socket) do
     if holds?(stretch, at) or asked or not connected?(socket) do
       socket
@@ -146,8 +133,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
         do: %{series: series, id: param.id, held: held?(series, param)}
       )
 
-  # a setpoint or setting is only recorded when it changes: its line starts
-  # with the one in force
+  # only recorded when it changes: its line starts with the reading in force
   defp held?(series, param), do: series == "target" or param.name != "value"
 
   # the browser draws `end` until it hears of a newer time
@@ -164,8 +150,8 @@ defmodule SecantServiceWeb.Components.Sparkline do
     |> maybe_push_history()
   end
 
-  # a failed load: no trend rather than the one of an earlier time. A browser
-  # that is not ready yet asks again once it is.
+  # After a failed load no trend, rather than the one of an earlier time. A browser that is not
+  # ready yet asks again once it is.
   defp clear(%{assigns: %{client_ready: true, at: at, params: params}} = socket) do
     lines = Map.new(params, fn {series, _param} -> {series, []} end)
 
@@ -177,10 +163,8 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp clear(socket), do: assign(socket, :history, nil)
 
   @doc """
-  The value's datainfo `min`/`max` as `{min, max}` (either may be nil), in the
-  same units as the plotted readings. The hook uses them to keep noise from
-  filling the whole card. Placeholder bounds like ±2^31 or ±1e308 say nothing
-  about the expected range and are dropped.
+  The datainfo's `{min, max}` (either may be nil), by which the hook keeps noise from filling
+  the whole card. Placeholder bounds like ±2^31 or ±1e308 are dropped.
   """
   def limits(datainfo) do
     {bound(datainfo["min"]), bound(datainfo["max"])}
@@ -189,8 +173,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp bound(v) when is_number(v) and abs(v) < 1.0e9, do: v
   defp bound(_), do: nil
 
-  @doc false
-  # [[value, %{t: seconds}], ...] -> [[ms, value], ...]
+  @doc "`[[value, %{t: seconds}], ...]` as `[[ms, value], ...]`, without what is no number."
   def to_points(reports) do
     Enum.flat_map(reports, fn
       [value, %{t: t}] when is_node_time(t) ->
@@ -207,7 +190,6 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp number(v) when is_number(v), do: v
   defp number(_), do: nil
 
-  # the lines of a trend, from the points the page loaded
   defp lines(params, points) do
     Map.new(params, fn {series, param} -> {series, points[param.id] || []} end)
   end
@@ -215,7 +197,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp loaded(socket, history),
     do: socket |> assign(history: history, loading: nil) |> maybe_push_history()
 
-  # the hook announces itself; history goes out once both sides are ready
+  # the hook announces itself; the history goes out once both sides are ready
   @impl true
   def handle_event("spark-ready", _params, socket) do
     socket = assign(socket, :client_ready, true)

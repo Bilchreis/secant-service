@@ -317,8 +317,8 @@ and follows it. A plot whose `x` or `y` does not resolve to a number shows
 
 `sv_svg_state` and `sv_svg_text` place values in an SVG drawing. A state
 group carries its value's state in `data-state`: `on`/`off` for a bool, the
-member name for an enum, the status colour for a status, and
-`none`/`missing`/`error` otherwise. A bool or two-member enum also gets
+member name for an enum, the status colour for a status, `value` for any
+other value, and `none`/`missing`/`error` without one. A bool or two-member enum also gets
 `data-on`. Shapes with the class `sv-shape` are filled by the state, so a
 body from the definitions directory, which Tailwind does not scan, needs no
 classes of its own. Clicking a group toggles a writable bool or two-member

@@ -1,8 +1,5 @@
 defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
-  @moduledoc """
-  Asks before nodes are closed (`SecantService.NodeManager.close_nodes/1`):
-  the button for the node on screen and the confirmation dialog.
-  """
+  @moduledoc "Asks before nodes are closed (`SecantService.NodeManager.close_nodes/1`)."
   use Phoenix.Component
 
   alias Phoenix.LiveView.JS
@@ -14,9 +11,8 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
   import SecantServiceWeb.NodeGroupComponents, only: [member_label: 1, member_status: 1]
 
   @doc """
-  What the dialog asks about, for those of `members` that can be closed; nil
-  if there are none. The nodes are fixed here: one that disconnects while the
-  dialog is open is not added.
+  What the dialog asks about, for those of `members` that can be closed; nil if there are none.
+  The nodes are fixed here: one that disconnects while the dialog is open is not added.
   """
   def close_request(members, hidden_groups) do
     case Enum.filter(members, &NodeManager.closable?/1) do
@@ -32,9 +28,8 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
   end
 
   @doc """
-  The request without the nodes `node_ids`, which were closed or are to be
-  kept; nil if none is left to ask about. The groups keep their order, so no
-  row moves while the user closes one node after the other.
+  The request without the nodes `node_ids`; nil if none is left to ask about. The groups keep
+  their order, so that no row moves while the user closes one node after the other.
   """
   def drop_from_request(nil, _node_ids), do: nil
 
@@ -60,7 +55,7 @@ defmodule SecantServiceWeb.DashboardComponents.CloseNodes do
     }
   end
 
-  # the nodes per equipment id, most first, those without one together and last
+  # most nodes first, those without an equipment id together and last
   defp groups(members) do
     members
     |> Enum.group_by(fn member ->

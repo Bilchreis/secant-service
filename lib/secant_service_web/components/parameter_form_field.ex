@@ -1,7 +1,7 @@
 defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   @moduledoc """
-  Form inputs for a SECoP value (parameter change or command argument), one per
-  SECoP data type, nested for structs and tuples.
+  Form inputs for a SECoP value (parameter change or command argument), one per SECoP data
+  type, nested for structs and tuples. `name` is what a screen reader calls the input.
   """
 
   use Phoenix.Component
@@ -14,7 +14,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
+  attr :name, :string, default: "Value"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -113,7 +113,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
+  attr :name, :string, default: "Value"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -156,7 +156,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
+  attr :name, :string, default: "Value"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -193,7 +193,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
+  attr :name, :string, default: "Value"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
   attr :prompt, :string, default: "choose…"
@@ -230,7 +230,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
+  attr :name, :string, default: "Value"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
   attr :show_tooltip, :boolean, default: true
@@ -287,7 +287,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
+  attr :name, :string, default: "Value"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -364,7 +364,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
+  attr :name, :string, default: "Value"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 
@@ -431,7 +431,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldComponents do
   attr :depth, :integer, default: 0
   attr :max_depth, :integer, default: 1
   attr :path, :list, default: ["value"]
-  attr :name, :string, default: "Value", doc: "what it is called for who cannot see its label"
+  attr :name, :string, default: "Value"
   attr :parameter_id, :string, required: true
   attr :location, :string, required: true
 

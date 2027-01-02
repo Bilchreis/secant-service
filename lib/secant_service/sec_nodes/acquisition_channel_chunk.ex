@@ -1,15 +1,12 @@
 defmodule SecantService.SecNodes.AcquisitionChannelChunk do
   @moduledoc """
-  A part of one channel's data in a running `SecantService.SecNodes.AcquisitionCycle`,
-  as one `_get_data_since` reply returned it: the samples from index `start`
-  on, `count` of them, of the node's acquisition `acquisition`, in `elementtype` with `len` per dimension (the sample
-  count last, see `SecantService.AcquisitionData.Decode`).
+  A part of one channel's data in a running `SecantService.SecNodes.AcquisitionCycle`, as one
+  `_get_data_since` reply returned it: `count` samples from index `start` on, in `elementtype`
+  with `len` per dimension (`SecantService.AcquisitionData.Decode`).
 
-  The recorder appends a chunk per channel and poll while the acquisition
-  runs, so the data is kept in the database as it arrives. When the cycle
-  ends, the chunks of each channel are joined into its
-  `SecantService.SecNodes.AcquisitionChannelData` and deleted. Chunks may
-  overlap (a poll cut short repeats a range); joining takes each index once.
+  After the cycle the chunks of a channel are joined into its
+  `SecantService.SecNodes.AcquisitionChannelData` and deleted. Chunks may overlap: a poll that was
+  cut short repeats a range.
 
   `data` is not selected unless asked for.
   """

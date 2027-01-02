@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.SystemViewPagesLiveTest do
-  @moduledoc """
-  The live view of a system whose view has pages: tabs, switching, the page in
-  the address, faults, and parts that come and go.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   import SecantServiceWeb.SystemViewFixtures
@@ -67,7 +63,6 @@ defmodule SecantServiceWeb.SystemViewPagesLiveTest do
            )
 
     assert has_element?(view, "#view-page-current[hidden] #page-current")
-    # an address without a page is the first one's
     assert has_element?(view, ~s(#view-tab-overview[href="#{ctx.path}"]))
     assert has_element?(view, ~s(#view-tab-voltage[href="#{ctx.path}?page=voltage"]))
   end
@@ -77,7 +72,6 @@ defmodule SecantServiceWeb.SystemViewPagesLiveTest do
     start(ctx.node_id)
     view = open(ctx, "?page=current")
     assert has_element?(view, "#view-page-only:not([hidden]):not(.sv-view-page) #sv-body")
-    # it is fitted to the window as a page is
     assert has_element?(view, "#view-page-only[phx-hook=FitPage] > .sv-page-content #sv-body")
     refute has_element?(view, "#view-tabs")
   end

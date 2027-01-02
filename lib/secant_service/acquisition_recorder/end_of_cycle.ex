@@ -1,6 +1,6 @@
 defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   @retry_delays [5_000, 30_000]
-  # how long a fetch task waits for leave to store
+  # how long a fetch task waits for the permission to store
   @may_store_timeout 60_000
   # how long storing may wait for the database to come back
   @store_budget 600_000
@@ -9,42 +9,20 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   @resend_window 10_000
 
   @moduledoc """
-  Records acquisition data at the end of each cycle for controllers whose
-  channels do not all support `_get_data_since` (`get_data` / `_get_data`
-  fetching).
+  Records the acquisitions of a session's controllers whose channels do not all support
+  `_get_data_since`, by fetching the data once a cycle has ended.
 
-  One process per session (only started when the node has at least one
-  non-incremental recordable controller), supervised by
-  `SecantService.AcquisitionRecorder`.
+  A cycle opens at a BUSY status outside Preparing and ends at the first status that is
+  neither BUSY nor Prepared (the codes are in `SecantService.StatusCode`). `hold` leaves a
+  controller Prepared, so a held cycle stays open.
 
-  ## Cycles
+  It is then `:pending` until it is fetched: one cycle at a time, while the node is active
+  under this session's uuid, the controller's status is known on this connection and not
+  BUSY, and no cycle row waits to be written. A failed channel is tried again after
+  #{div(hd(@retry_delays), 1000)} s and #{div(List.last(@retry_delays), 1000)} s.
 
-  A controller's `status` value updates drive its cycles (the codes are in
-  `SecantService.StatusCode`):
-
-    * a cycle opens when the status enters BUSY from outside it, unless
-      the new code is Preparing: `prepare` is not a cycle;
-    * an open cycle ends at the first status outside BUSY that isn't Prepared.
-      `hold` leaves the controller Prepared, so a held cycle stays open and a
-      later `go` continues it.
-
-  ## Fetching
-
-  An ended cycle is `:pending` until its data is fetched. A fetch runs in a
-  linked task, one at a time, while the node is connected and active under
-  this session's uuid, the controller's status is known and not BUSY, and the
-  cycle's rows are written. The task calls `get_data` (or `_get_data`) on
-  each channel in turn, retrying a failed channel twice (after
-  #{div(hd(@retry_delays), 1000)} s and #{div(List.last(@retry_delays), 1000)} s).
-
-  A controller's status is known once the node sent it on the current
-  connection. Activating a node sends the statuses before the node is reported
-  active, so after a pause they are known by then.
-
-  Once every channel is fetched, the task asks this process whether it may
-  store it (`{:may_store, ...}`). If the controller entered BUSY meanwhile,
-  the task is stopped and its cycle is marked done without data. A task
-  allowed to store finishes even if the node disconnects.
+  If the controller is BUSY again before the data is stored, the cycle is done without data.
+  Once storing has begun it finishes, even if the node disconnects.
   """
   use GenServer
   require Logger
@@ -67,8 +45,6 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
       shutdown: @stop_budget + 3_000
     }
   end
-
-  # -- init ------------------------------------------------------------------------
 
   @impl true
   def init({node_db, controllers, incremental_names}) do
@@ -114,7 +90,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
              open: nil
            }}
         end),
-      # controllers owned by Incremental processes on this node (left alone on settle)
+      # controllers of the Incremental recorders, whose cycles are left alone
       incremental_names: incremental_names,
       pending: [],
       node: nil,
@@ -138,8 +114,6 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   def handle_continue(:start, state) do
     {:noreply, state |> Common.snapshot(&put_node/2) |> settle() |> run()}
   end
-
-  # -- messages ----------------------------------------------------------------------
 
   @impl true
   def handle_info(
@@ -203,7 +177,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
     {:noreply, state |> fetched(:crashed) |> run()}
   end
 
-  # the node's state machine died: no connection
+  # the client's state machine of the node died: no connection
   def handle_info({:DOWN, ref, :process, _pid, _reason}, %{monitor: ref} = state) do
     node = state.node && %{state.node | state: :disconnected}
     {:noreply, %{state | monitor: nil} |> put_node(node) |> run()}
@@ -212,7 +186,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   def handle_info(:retry_write, state),
     do: {:noreply, run(%{state | writes: RowQueue.resume(state.writes)})}
 
-  # exits of finished tasks (linked; we trap exits)
+  # finished tasks are linked
   def handle_info({:EXIT, _pid, _reason}, state), do: {:noreply, state}
 
   def handle_info(message, state), do: {:noreply, state |> Common.written(message) |> run()}
@@ -238,8 +212,6 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   end
 
   defp stop_fetch(state, _deadline), do: state
-
-  # -- the node ---------------------------------------------------------------------
 
   defp put_node(state, node) do
     was = state
@@ -295,12 +267,9 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   defp catch_up_open(%{open: %{} = open} = c), do: %{c | open: %{open | catch_up: true}}
   defp catch_up_open(c), do: c
 
-  # -- settling at start ------------------------------------------------------------
-
   defp settle(state) do
     case Common.read_unfinished(state.uuid) do
       {:ok, records} ->
-        # leave incremental controllers' cycles to their own processes
         records =
           Enum.reject(records, &MapSet.member?(state.incremental_names, &1.controller))
 
@@ -412,8 +381,6 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
       catch_up: record.catch_up
     }
   end
-
-  # -- cycles -----------------------------------------------------------------------
 
   defp status(%{started?: false} = state, _module, _code, _text, _at), do: state
 
@@ -536,8 +503,6 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
       extra
     )
   end
-
-  # -- fetching ---------------------------------------------------------------------
 
   defp run(state), do: state |> maybe_fetch() |> flush()
 
@@ -675,8 +640,6 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
 
   defp retry_delays,
     do: Application.get_env(:secant_service, :acquisition_retry_delays, @retry_delays)
-
-  # -- writing cycle rows -----------------------------------------------------------
 
   defp enqueue(state, row), do: %{state | writes: RowQueue.put(state.writes, row)}
 

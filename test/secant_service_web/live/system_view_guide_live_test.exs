@@ -1,10 +1,8 @@
 defmodule SecantServiceWeb.SystemViewGuideLiveTest do
   @moduledoc """
-  The complete examples of `guides/system-views.md` for setups that vary,
-  compiled from the guide's text and shown on the pages: a hotel whose slot
-  needs a potentiostat, expects a temperature control and may have a pressure
-  sensor, spread over the nodes that provide them. The first example is
-  rendered by itself.
+  The complete examples of `guides/system-views.md`, compiled from the guide's text and shown on the pages: a
+  hotel whose slot needs a potentiostat, expects a temperature control and may have a pressure sensor, spread
+  over the nodes that provide them.
   """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
@@ -95,8 +93,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
   end
 
-  # the plots of the open page that still load would be cancelled in the middle
-  # of a query, which takes the connection all share in a test
+  # wait for async plot queries so stopping a node doesn't cancel them on the shared sandbox
   defp stop(ctx, kind, view) do
     render_async(view, 2_000)
     node_id = ctx[kind]
@@ -196,7 +193,6 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
 
     assert has_element?(view, "#system-unavailable [data-missing]", name)
 
-    # one that opens now says the same
     {:ok, other, _html} = live(ctx.conn, @slot)
     assert has_element?(other, "#system-unavailable [data-role=potentiostat]", name)
 
@@ -224,8 +220,7 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
     view |> element("#slot-stop") |> render_click()
     assert_receive {:fake_request, ^node_id, {:do, "channel1", "stop", _}}, 2_000
 
-    # meant for another session: refused. One that names none is a stop, and
-    # goes out
+    # meant for another session: refused. One that names none is a stop, and goes out
     stop = %{"role" => "potentiostat", "command" => "stop"}
     render_click(view, "sv_command", Map.put(stop, "session", Ecto.UUID.generate()))
     refute_receive {:fake_request, _, {:do, _, _, _}}, 200
@@ -241,7 +236,6 @@ defmodule SecantServiceWeb.SystemViewGuideLiveTest do
 
     broadcast("state_change", {:state_change, topic(node_id), %{state | state: :disconnected}})
     eventually(fn -> has_element?(view, "#slot-stop[disabled][title='Last value only']") end)
-    # the other node goes on
     assert has_element?(view, "#system-connection", "Partly connected")
     assert has_element?(view, "#slot-body form input[name=value]:not([disabled])")
   end

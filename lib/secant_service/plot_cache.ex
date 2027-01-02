@@ -1,30 +1,11 @@
 defmodule SecantService.PlotCache do
   @moduledoc """
-  Collects the live values of one node for the dashboard plots and publishes
-  them in one batch every 3 s, so a chart is updated a few times per
-  minute instead of on every reading.
+  Collects the live values of one node while a page shows its plots, and publishes them in
+  one batch every 3 s, so that a chart is not redrawn for every reading. The messages are
+  described in `SecantService.Topics.plot_data/1`.
 
-  Recording does not depend on it: when it crashes, it is started again by
-  itself (see `SecantService.NodeServices`), and open plots miss what it had
-  collected until they are loaded again.
-
-  One process per node: it subscribes to the node's value topic itself and
-  keeps the readings of all parameters of the description in one buffer.
-  The batch is broadcast as
-  `{:plot_data, {node_id, uuid}, [{module, parameter, reports}]}` on
-  `SecantService.Topics.plot_data/1`, reports oldest first.
-
-  When recording of the node stops or resumes (`SecantService.RecordingTracker`
-  calls `recording/4`), the buffered batch is published first and then
-  `{:recording, {node_id, uuid}, {:stopped | :resumed, ms, reason}}` on the same
-  topic, so a plot gets the readings from before a stop before the stop itself.
-  `reason` is why recording stopped (a span's `end_reason`), nil on a resume.
-
-  `SecantServiceWeb.DashboardLive.Index` and `SecantServiceWeb.SystemsLive.Show`
-  consume it: they pass the reports of plotted parameters to their
-  `SecantServiceWeb.Components.HistoryDB` plots (and the sparklines and x–y
-  plots), the status reports of an acquisition controller to the plots of
-  its channels (their activity strip), and recording events to every plot.
+  What was collected is published before a start or end of recording, so a plot has the
+  readings from before a stop when it is told of it.
   """
   use GenServer
 
@@ -40,17 +21,16 @@ defmodule SecantService.PlotCache do
     )
   end
 
-  @doc "The `{module, parameter}` pairs this cache collects. For tests and debugging."
+  @doc "The `{module, parameter}` pairs this cache collects."
   def parameters(node_id), do: call(node_id, :parameters)
 
-  @doc "Publish the buffered readings now instead of at the next interval."
+  @doc "Publishes the buffered readings now."
   def flush(node_id), do: call(node_id, :flush)
 
   @doc """
-  Recording of the session stopped or resumed at `ms` (Unix milliseconds), for
-  `reason` (why it stopped; nil on a resume). Published after the readings
-  buffered so far. Without a running cache (it
-  is the process that crashed), published at once: its buffer is gone anyway.
+  Publishes that recording of the session stopped (for `reason`) or resumed at `ms` (Unix
+  milliseconds), after the readings collected so far. Without a running cache it is
+  published at once.
   """
   @spec recording(Topics.session(), :stopped | :resumed, integer(), atom()) ::
           :ok | {:error, term()}
@@ -101,7 +81,6 @@ defmodule SecantService.PlotCache do
     {:noreply, publish(state)}
   end
 
-  # Only value updates are expected on the topic; ignore anything else.
   def handle_info(_msg, state), do: {:noreply, state}
 
   @impl true

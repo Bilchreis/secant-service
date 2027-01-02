@@ -242,7 +242,7 @@ defmodule SecantServiceWeb.NodeBrowserAcquisitionsTest do
     for minutes <- 1..49,
         do: done(node, started_at: DateTime.add(@t0, minutes, :minute), ended_at: nil)
 
-    # same start; page order puts the higher id first, so `low` is on page 2
+    # ties break by id desc, placing low on page 2
     done(node, id: high, controller: "a", started_at: @t0, ended_at: nil)
     done(node, id: low, controller: "b", started_at: @t0, ended_at: nil)
 
@@ -389,8 +389,7 @@ defmodule SecantServiceWeb.NodeBrowserAcquisitionsTest do
       node = recorded_node()
       {:ok, view, _html} = live(build_conn(), "/browse/node/#{node.uuid}")
 
-      # the node recorded again after the page opened, 12:30-13:30, and a
-      # cycle ran then
+      # the node recorded again after the page opened, 12:30-13:30, and a cycle ran then
       record_span!(node, DateTime.add(@t0, 150, :minute), DateTime.add(@t0, 210, :minute))
       from = ms(DateTime.add(@t0, 160, :minute))
       to = ms(DateTime.add(@t0, 170, :minute))

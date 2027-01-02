@@ -1,24 +1,24 @@
 defmodule SecantService.PlotDB.Trace do
   @moduledoc """
-  One line of a custom lines plot (`SecantService.PlotDB.LinesPlot`): a
-  number in the readings of one of the module's parameters.
+  One line of a custom lines plot (`SecantService.PlotDB.LinesPlot`): a number
+  in the readings of one of the module's parameters, `param`.
 
     * `path` runs through struct fields (`["composition"]`).
     * `pick` chooses an element when the path ends at a numeric array of at
       most 100 elements: `{:index, k}`, `:each` (one trace per element), or
-      `{:match, %LabelSource{}, x}` (the element whose label value equals
-      `x`, e.g. the mass 28).
+      `{:match, %LabelSource{}, x}` (the element whose label value equals `x`,
+      e.g. the mass 28).
     * `label` is fixed text or a `SecantService.PlotDB.LabelSource`.
-    * `panel` is the index of the panel it is drawn on, when the plot has
-      `panels` (see `SecantService.PlotDB.LinesPlot`).
-    * `stack` names a stack: the traces of one panel with the same `stack`
-      are drawn as filled areas on top of each other, in trace order (a gas
-      mixture's fractions add up to its whole), on an axis that includes 0
-      (unless the panel sets a `min`). A setpoint is never stacked. ECharts stacks
-      points by their position, not their time, so the traces of a stack
-      must read the same parameter (e.g. the elements of one array): a
-      stack over several parameters, on one panel and axis, is drawn as
-      plain lines.
+    * `setpoint?` holds each reading until the next one: a setpoint is only
+      recorded when it changes.
+    * `hidden?` starts the trace hidden in the legend.
+    * `axis` is the y-axis, 0 (left) or 1 (right), on a plot without panels.
+    * `panel` is the index of its panel, on a plot with `panels`.
+    * `stack` names a stack: the traces of one panel and axis with the same
+      `stack` are drawn as filled areas on top of each other, in trace order,
+      on an axis that includes 0 unless the panel sets a `min`. They must read
+      the same parameter, since ECharts stacks points by position, not by time;
+      a stack over several is drawn as plain lines. A setpoint is never stacked.
   """
 
   alias SecantService.PlotDB.LabelSource
@@ -51,10 +51,9 @@ defmodule SecantService.PlotDB.Trace do
         }
 
   @doc """
-  The number at `path` (struct fields) in a reading `value`, and at `index`
-  of the array there when `index` is not nil. nil for anything that is not a
-  number. Never raises: readings come from the node, live with atom keys for
-  described struct members, stored with string keys.
+  The number at `path` in a reading `value`, or at `index` of the array there.
+  nil for anything that is not a number. Never raises, and takes members with
+  atom keys (live) as well as string keys (stored).
   """
   def extract(value, path, index \\ nil)
 
@@ -75,8 +74,7 @@ defmodule SecantService.PlotDB.Trace do
   def extract(_value, _path, _index), do: nil
 
   @doc """
-  The value at `path` (struct fields) in a reading, whatever its type, or
-  nil. Never raises.
+  The value at `path` in a reading, whatever its type, or nil. Never raises.
   """
   def at_path(value, []), do: value
 

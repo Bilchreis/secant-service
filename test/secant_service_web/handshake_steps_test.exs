@@ -48,7 +48,6 @@ defmodule SecantServiceWeb.HandshakeStepsTest do
     long = %{node | handshake_error: %{class: "E", text: String.duplicate("x", 10_000)}}
     assert String.length(describe.(long).detail) < 500
 
-    # no answer, and one that came at last
     assert describe.(%{node | handshake_error: nil}).detail =~ "did not answer the describe"
     assert %{status: :done} = describe.(%{node | state: :initialized})
   end

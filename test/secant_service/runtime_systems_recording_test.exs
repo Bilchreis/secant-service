@@ -1,8 +1,6 @@
 defmodule SecantService.RuntimeSystemsRecordingTest do
-  @moduledoc """
-  Reloading the system definitions directory, successfully or not, leaves a
-  recording node alone: same service processes, no reading lost.
-  """
+  @moduledoc "Reloading the system definitions, successfully or not, leaves a recording node alone."
+
   use SecantService.NodeCase, async: false
 
   import ExUnit.CaptureIO

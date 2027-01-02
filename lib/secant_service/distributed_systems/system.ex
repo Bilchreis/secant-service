@@ -1,8 +1,7 @@
 defmodule SecantService.DistributedSystems.System do
   @moduledoc """
-  A system spread over several nodes, as the service remembers it: its root
-  name, by which its nodes' parts belong together, and what they last said
-  about it.
+  A distributed system, as the service remembers it: its root name, by which its nodes'
+  parts belong together, and what they last said about it.
   """
   use Ash.Resource,
     otp_app: :secant_service,

@@ -1,8 +1,5 @@
 defmodule SecantService.WatchedRecords do
-  @moduledoc """
-  `SecantService.DistributedSystems` for tests: tells the test about every
-  call, as `{:records, function, args}`, and fails those the test names.
-  """
+  @moduledoc "Test double for `DistributedSystems`: notifies `{:records, fun, args}` and fails named calls."
   alias SecantService.DistributedSystems
 
   def watch(pid, failing \\ []),

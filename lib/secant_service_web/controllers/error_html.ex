@@ -1,9 +1,5 @@
 defmodule SecantServiceWeb.ErrorHTML do
-  @moduledoc """
-  This module is invoked by your endpoint in case of errors on HTML requests.
-
-  See config/config.exs.
-  """
+  @moduledoc "The pages for errors on HTML requests."
   use SecantServiceWeb, :html
 
   def render(template, _assigns) do

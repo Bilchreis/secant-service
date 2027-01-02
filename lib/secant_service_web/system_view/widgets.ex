@@ -1,50 +1,28 @@
 defmodule SecantServiceWeb.SystemView.Widgets do
   @moduledoc """
-  Widgets for the bodies of system views (`SecantServiceWeb.SystemView`).
+  Widgets for the bodies of system views (`SecantServiceWeb.SystemView`). The
+  [System views](system-views.md) guide has a table of them.
 
-  Every widget takes the body's `sys` assign (a
-  `SecantServiceWeb.SystemView.Context`) and addresses what it shows:
+  Every widget takes the body's `sys` (a `SecantServiceWeb.SystemView.Context`) and
+  a `role`, a role path. Value widgets also take a `param` that the view declares
+  for it and optionally a member `path` (`"valves.v3"`, `"composition.2"`), and
+  `sv_command` a `command` that it declares. Plots load their own readings, so
+  their roles must be declared, but not their parameters.
 
-    * value, status and writing widgets name a `role` (a role path), a
-      `param` the view declares for it and optionally a member `path`
-      (`"valves.v3"`, `"composition.2"`);
-    * `sv_command` names a `role` and a `command` the view declares;
-    * `sv_plot` names only a `role`; `sv_sparkline` a `role` and optionally
-      a `param` (the `value` unless given), which the view need not declare;
-    * `sv_xy_plot` names two quantities `x` and `y` (and optionally a
-      `series` and a `segment`), each a role, `{role, param}` or `{role,
-      param, path}`; the roles must be declared, their parameters need not.
+  What does not resolve never fails the view: a widget shows itself as missing, and
+  one of an absent role as that part (`part_state/2`), in `data-part`. Widgets of a
+  disconnected node, or of one not recorded at the time shown, keep the last values
+  and mark them, with `data-offline`.
 
-  They read from `sys.values`, so one body renders live and recorded state
-  alike. Anything that does not resolve (an absent role, a parameter the
-  view does not declare, a path that does not fit the value) never fails the
-  view. Text from the node is always
-  rendered as text.
+  Writing widgets are disabled in a historical view, while the node is
+  disconnected, for read-only parameters and, except for `stop`, while a
+  distributed system is in conflict.
 
-  Writing widgets send `sv_write` (and `sv_validate` while typing) and
-  `sv_command` to the page, which checks and sends them (see
-  `SecantServiceWeb.SystemsLive.Show`). They are disabled in a historical
-  view, while the node is disconnected, for read-only parameters and, but for
-  `stop`, while a system spread over several nodes is in conflict.
+  To show one target twice, give the second widget a `key`: DOM ids are built from
+  the role, the parameter and the path.
 
-  While the node of a role is disconnected (in a system spread over several
-  nodes, others may not be), its widgets keep the last values but mark them:
-  they are dimmed and hatched, with an icon and `data-offline`, and the
-  tooltip says so. A status loses its colour. The history of such a system
-  marks the roles of a node that was not recorded at the time shown.
-
-  The widgets of an absent role keep their place without a value. They carry
-  `data-part`: `absent`, drawn faintly, for an optional role, and `missing`,
-  with an icon and a dashed outline, for an expected one and for one whose
-  node has left (`part_state/2`). `sv_part` gives a whole piece of a layout or
-  drawing that look.
-
-  A DOM id is built from `sys.location`, the role, the parameter and the
-  path; show one target twice by giving the second a `key`.
-
-  A value update changes `sys`, and so re-renders every widget of the body;
-  each widget re-sends only what changed for it (see `derive/2`), so an
-  update of one value costs a few bytes on the wire however large the view.
+  An update of a value re-renders every widget, which re-sends only what changed
+  for it (`derive/3`).
   """
   use Phoenix.Component
 
@@ -69,13 +47,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   @unrecorded_title "Node not recorded at this time, last value before it"
   @locked_title "Locked: nodes of the system are in conflict"
 
-  @typedoc """
-  The state of a part of the system (`part_state/2`): there, there with the
-  last values of a disconnected node, missing, or not there.
-  """
   @type part_state :: :present | :offline | :missing | :absent
-
-  ## Reading
 
   @doc """
   What a widget shows for `role`, `param` and `path`:
@@ -110,25 +82,21 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   @doc """
-  Whether `role` resolved to a module. An optional role of a device that is
-  not there does not resolve; to leave its part out rather than have it drawn
-  faintly, use `:if={present?(@sys, "ftir.concentration")}`. A role path names
-  a module, so for a subsystem name one of its module roles, or ask
-  `part_state/2`.
+  Whether `role` resolves to a module, e.g. to leave its part out rather than have
+  it marked: `:if={present?(@sys, "ftir.concentration")}`. For a subsystem name one
+  of its module roles, or ask `part_state/2`.
   """
   def present?(sys, role), do: Map.has_key?(sys.modules, role)
 
   @doc """
-  The state of the part of the system in `role`, a role or the role path of
-  a subsystem, as the widgets and `sv_part` show it:
+  The state of the part of the system in `role`, a role or the role path of a
+  subsystem, from the roles that the view declares there:
 
-    * `:present`: a role the view declares there resolves;
-    * `:offline`: as `:present`, but no such role has a connected node, so all
-      its values are the last ones (in a historical view: no such role has a
-      node recorded at the time shown);
-    * `:missing`: none resolves, and one of them is expected or was provided
-      by a node that has left;
-    * `:absent`: none resolves, and nothing says that one should.
+    * `:present`: one resolves;
+    * `:offline`: as `:present`, but none has a connected node, or in a historical
+      view one recorded at the time shown, so all values are the last ones;
+    * `:missing`: none resolves, and one is expected or went with its node;
+    * `:absent`: none resolves, and none needs to.
   """
   @spec part_state(Context.t(), String.t()) :: part_state()
   def part_state(sys, role) do
@@ -141,7 +109,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     end
   end
 
-  @doc "The absent roles that are shown as missing, in natural order."
   def missing_roles(sys) do
     for({role, why} when why != :optional <- sys.absent, do: role)
     |> Enum.sort_by(&Systems.natural_key/1)
@@ -191,10 +158,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     do: Map.get(sys.node, :uuid) == SecantServiceWeb.DistributedSystems.address()
 
   @doc """
-  The address of the view of the subsystem in the role path `role`, or nil
-  when `role` leads to no subsystem or to one without a view: the live view in
-  a live view, and in a historical view that of the same recording, at the
-  time shown.
+  The address of the view of the subsystem in the role path `role`, or nil when it
+  leads to no subsystem or to one without a view. In a historical view that is the
+  view of the same recording, or distributed system, at the time shown.
 
       <.link :if={path = subsystem_path(@sys, "slot1")} navigate={path}>Slot 1</.link>
   """
@@ -206,7 +172,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       else: path
   end
 
-  @doc "The parameter `param` of the module in `role`, or nil."
   def parameter(sys, role, param) do
     case Map.get(sys.modules, role) do
       nil -> nil
@@ -214,7 +179,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     end
   end
 
-  @doc "The command `name` of the module in `role` when the view declares it, or nil."
   def command(sys, role, name) do
     with true <- name in Map.get(sys.commands, role, []),
          %{commands: commands} when is_list(commands) <- Map.get(sys.modules, role) do
@@ -225,10 +189,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   @doc """
-  Whether anything can be written to `role` now: the view is live, and the
-  role is there, its node connected and the system not locked by a conflict.
-  For a body's or component's own controls: `sys.writable?` says no more than
-  that some node of the system is connected. For a command use `runnable?/3`.
+  Whether anything can be written to `role` now: the view is live, the role there,
+  its node connected and the system not in conflict. Controls of a view's own ask
+  this, as `sys.writable?` only says that some node of the system is connected. For
+  a command use `runnable?/3`.
   """
   def writable?(sys, role), do: reachable?(sys, role) and not Context.locked?(sys)
 
@@ -239,7 +203,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp reachable?(sys, role),
     do: sys.mode == :live and present?(sys, role) and Context.online?(sys, role)
 
-  # why a control does nothing now, for its tooltip
   defp blocked(sys, role, command \\ nil) do
     cond do
       offline?(sys, role) -> offline_title(sys)
@@ -248,7 +211,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     end
   end
 
-  @doc "Whether a write of `role`/`param` can be sent from this page now."
   def writable?(sys, role, param) do
     writable?(sys, role) and
       match?(%{readonly: false}, parameter(sys, role, param)) and
@@ -256,9 +218,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   @doc """
-  Whether what is shown for `role` is only its last value: the node of its
-  module is not connected or, in the history of a system spread over several
-  nodes, was not recorded at the time shown.
+  Whether only the last value is shown for `role`: its node is not connected or, in
+  a historical view, was not recorded at the time shown.
   """
   def offline?(%{mode: :historical} = sys, role),
     do: present?(sys, role) and MapSet.member?(sys.offline, role)
@@ -266,11 +227,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   def offline?(sys, role), do: present?(sys, role) and not Context.online?(sys, role)
 
   @doc """
-  The session of the node of `role`, which every control of a view's own that
-  sends `sv_write` or `sv_command` gives as `phx-value-session`. An event for
-  another session than the one shown by then is refused, so that nothing meant
-  for a node goes to one that took its place. In a system spread over several
-  nodes an event without it is refused too, except a `stop`.
+  The session of the node of `role`. A control of a view's own that sends `sv_write`
+  or `sv_command` gives it as `phx-value-session`, so that nothing meant for a node
+  goes to one that took its place. In a distributed system an event without it is
+  refused, except a `stop`.
   """
   def session(sys, role), do: Context.session(sys, role)
 
@@ -281,10 +241,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   def command_target(role, command), do: {:cmd, role, command}
 
   @doc """
-  A DOM id for a widget, unique per location, target and `key`. In a system
-  spread over several nodes it also has the session of the role that is the
-  first text in `parts`: with another node in that role the widget starts anew, and
-  the browser keeps nothing typed for the one before.
+  A DOM id for a widget, unique per location, target and `key`. In a distributed
+  system it also has the session of the role that is the first text in `parts`: with
+  another node in that role the widget starts anew, and the browser keeps nothing
+  typed for the one before.
   """
   def dom_id(sys, parts, key \\ nil) do
     encoded = Enum.map_join(parts, "-", &Base.encode16(to_string(&1 || ""), case: :lower))
@@ -302,11 +262,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   @doc """
-  Assigns what `fun` computes from a widget's assigns (a map of assign
-  names to values). When only `sys` changed since the last render, `fun` is
-  also applied to the previous `sys`, which LiveView keeps in `__changed__`,
-  and the values that came out equal are not marked changed, so the widget
-  re-sends only what changed. A widget's template must then read `sys` only
+  Assigns what `fun` computes from a widget's assigns, a map. When only `sys` changed
+  since the last render, values that come out as for the previous `sys` are not
+  marked changed, and so not sent again. The template must then read `sys` only
   through these values.
   """
   def derive(assigns, fun) do
@@ -323,11 +281,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   @doc """
-  As `derive/2`, for a `fun` that reads only `sys` and the assigns `keys`:
-  other assigns changing (a label, a class, slot content) then no longer
-  mark the derived values changed, and when neither `sys` nor any of `keys`
-  changed nothing derived is re-sent. Name every assign `fun` reads besides
-  `sys`, or a change of it is missed.
+  As `derive/2`, for a `fun` that reads only `sys` and the assigns `keys`, so that a
+  change of another assign (a label, slot content) marks no derived value changed.
+  Name every assign that `fun` reads besides `sys`, or a change of it is missed.
 
       assigns =
         derive(assigns, [:at, :role], fn a ->
@@ -363,8 +319,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     end)
   end
 
-  ## Values
-
   attr :sys, :map, required: true
   attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
   attr :role, :string, required: true
@@ -374,7 +328,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :digits, :integer,
     default: nil,
-    doc: "decimals of a number, always this many; nil: those of use (`ValueFormat.reading/2`)"
+    doc: "decimals of a number, always this many; nil: as `ValueFormat.reading/2`"
 
   attr :unit, :boolean, default: true, doc: "show the unit after a number"
 
@@ -392,12 +346,10 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :class, :any, default: nil
 
   @doc """
-  A value with its unit, an error the node reported, or `—` before the
-  first value. With `digits`, a number shows that many decimals (exponent
-  notation outside 0.001…100000); with `width`, it keeps a least width, so
-  a live value does not shift the layout around it as it changes, and an
-  error shows only its class (the whole error is the tooltip). A `double`
-  the node sends as an integer larger than 2^53 is shown as sent, whole.
+  A value with its unit, an error the node reported, or `—` before the first value.
+  With `digits`, a number shows that many decimals (exponent notation outside
+  0.001…100000). With `width`, an error shows only its class; the tooltip has all
+  of it.
   """
   def sv_value(assigns) do
     assigns =
@@ -483,7 +435,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  # an absent role shows its mark, see `part_text/1`
   defp value_text(nil, shown, a), do: value_text(shown, a.digits, a.unit, a.blank, a.width)
   defp value_text(_absent, _shown, _assigns), do: nil
 
@@ -493,7 +444,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp value_text({:ok, "", _info}, _digits, _unit?, blank, _width) when is_binary(blank),
     do: blank
 
-  # in a fixed width only the error's class: the whole error is the tooltip
   defp value_text({:error, cls, _msg}, _digits, _unit?, _blank, width) when width != nil,
     do: cls
 
@@ -504,8 +454,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         not is_integer(digits) ->
           ValueFormat.reading(value, info)
 
-        # a double the node sent without a fraction still shows its decimals,
-        # where a float holds it exactly
+        # A double that the node sent without a fraction still shows its decimals,
+        # where a float holds it exactly (up to 2^53).
         type == "double" and abs(value) <= 9_007_199_254_740_992 ->
           format_number(value * 1.0, digits)
 
@@ -523,13 +473,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   defp clamp_digits(digits), do: digits |> max(0) |> min(15)
 
-  # the blank text of an empty string is muted, as no value is
   defp value_class({:ok, "", _info}, blank) when is_binary(blank), do: "text-muted"
   defp value_class(shown, _blank), do: state_class(shown)
 
   @doc """
-  A number with `digits` decimals (taken as 0 to 15), in exponent notation
-  outside 0.001…100000; an integer as it is.
+  A number with `digits` decimals (taken as 0 to 15), in exponent notation outside
+  0.001…100000; an integer as it is.
   """
   def format_number(value, digits) when is_float(value) and is_integer(digits) do
     digits = clamp_digits(digits)
@@ -542,7 +491,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   def format_number(value, _digits) when is_integer(value), do: Integer.to_string(value)
 
-  # digits that are not a count of decimals: the number as the node sent it
   def format_number(value, _digits) when is_number(value), do: ValueFormat.number(value)
 
   attr :sys, :map, required: true
@@ -557,11 +505,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :class, :any, default: nil
 
-  @doc """
-  A module's status: its state colour and text (`status` must be declared).
-  The whole text is also its tooltip; with `width` the status keeps that
-  width, so a text that changes length moves nothing around it.
-  """
+  @doc "A module's status, its state colour and text (`status` must be declared)."
   def sv_status(assigns) do
     assigns =
       derive(assigns, [:at, :role, :param, :key], fn a ->
@@ -643,8 +587,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :part, :string, required: true
 
-  # What a display shows in place of the value of an absent role. The word and
-  # its icon give way to a dash inside a part that is marked as a whole.
+  # In place of the value of an absent role. Inside a part that is marked as a
+  # whole, the CSS shows a dash instead of the word.
   defp part_text(assigns) do
     ~H"""
     <span :if={@part == "missing"} class="sv-part-mark"><.icon
@@ -656,8 +600,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   attr :part, :string, required: true
 
-  # The mark on the corner of a control or part that is missing: it takes no
-  # place, so nothing moves when the part turns up.
+  # The mark on the corner of a control or part that is missing. It takes no place,
+  # so nothing moves when the part turns up.
   defp part_corner(assigns) do
     ~H"""
     <span :if={@part == "missing"} class="sv-part-mark sv-part-corner">
@@ -669,8 +613,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :id, :string, required: true
   attr :part, :string, required: true
 
-  # The same for a drawing: the script puts it on the corner of its group,
-  # whose extent only the browser knows.
+  # The same for a drawing: placed by the script, as only the browser knows the
+  # extent of the group.
   defp svg_part_corner(assigns) do
     ~H"""
     <g :if={@part == "missing"} id={@id} class="sv-part-mark" phx-hook=".PartMark" phx-update="ignore">
@@ -709,9 +653,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   end
 
   @doc """
-  The state of the module in `role`, as `sv_status` colours it: `:idle`,
-  `:busy`, `:warning`, `:error` (also for a status that cannot be read) or
-  `:disabled`; nil without a status, or while the node is not connected.
+  The state of the module in `role`, as `sv_status` colours it: `:idle`, `:busy`,
+  `:warning`, `:error` (also for a status that cannot be read) or `:disabled`; nil
+  without a status, or while the node is not connected.
   """
   def status_state(sys, role) do
     {state, _text} = status_of(sys, role, "status")
@@ -744,8 +688,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         {nil, "—"}
     end
   end
-
-  ## Writing
 
   attr :sys, :map, required: true
   attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
@@ -839,7 +781,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :label, :string, default: nil
   attr :class, :any, default: nil
 
-  @doc "A switch for a bool or a two-member enum; clicking it writes the other state."
+  @doc "A switch for a bool or a two-member enum."
   def sv_toggle(assigns) do
     assigns =
       derive(assigns, [:at, :role, :param, :path, :key], fn a ->
@@ -864,9 +806,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         }
       end)
 
-    # A button, not a checkbox: LiveView sends an element's own value with a
-    # click, which for a checkbox is "on" or nothing; this one carries the
-    # state to write. It shows the node's state only, never one of its own.
+    # A button, not a checkbox: LiveView sends an element's own value with a click,
+    # which for a checkbox is "on" or nothing.
     ~H"""
     <span
       class={["inline-flex flex-col gap-1", @class]}
@@ -938,13 +879,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   @doc """
   A select of an enum's members; choosing one writes it.
 
-  `options` offers only some members, or names them otherwise: a list of
-  member names, or of `{name, label}` to show `label` for the member. Names
-  the enum lacks are left out. A current value that is not offered shows as
-  chosen, by its name, but cannot be chosen again.
+  Names in `options` that the enum lacks are left out. A current value that is not
+  offered shows as chosen, by its name, but cannot be chosen again.
 
-  With `confirm`, for example `confirm="Set the gas to %{option}?"`, the browser
-  asks first. Without a yes nothing is written, and the choice goes back.
+  With `confirm`, e.g. `confirm="Set the gas to %{option}?"`, the browser asks first;
+  without a yes the choice goes back.
   """
   def sv_choice(assigns) do
     assigns =
@@ -964,10 +903,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           part: part(a.sys, role),
           options: options,
           current: current,
-          # nothing for a code that the enum lacks
           colour: List.keymember?(members, current, 1) && ValueFormat.enum_class(current),
-          # shown as chosen when no option is: a member that is not offered
-          # by its name, else (no value yet, one the enum lacks) a dash
+          # shown as chosen when no option is: the name of a member that is not
+          # offered, else (no value yet, or one the enum lacks) a dash
           other:
             if members != [] and not Enum.any?(options, fn {_label, code} -> code == current end) do
               case List.keyfind(members, current, 1) do
@@ -983,7 +921,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       end)
 
     ~H"""
-    <%!-- its change is the write: never re-sent by LiveView's form recovery
+    <%!-- its change is the write, which LiveView's form recovery must not repeat
           after a reconnect --%>
     <form
       id={@id}
@@ -1041,12 +979,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :class, :any, default: nil
 
   @doc """
-  A button that runs a command the view declares, with a field for its
-  argument when it takes one. `stop` is red and `go` green, as on the
-  dashboard; every other command has the primary colour.
-
-  With `confirm`, for example `confirm="Reset the controller?"`, the browser
-  asks first, and without a yes nothing is run.
+  A button that runs a command the view declares, with a field for its argument when
+  it takes one. With `confirm`, e.g. `confirm="Reset the controller?"`, the browser
+  asks first; leave that off `stop`.
   """
   def sv_command(assigns) do
     assigns =
@@ -1133,16 +1068,17 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   slot :inner_block, required: true, doc: "the layout with the form's `sv_field`s"
 
   @doc """
-  A form that writes several members of one parameter in one change, with
-  one Set button: its `sv_field`s, anywhere in its content, are sent
-  together. A field left empty keeps the member's current value; the
-  members are validated each while typing and, unless they can be sent as
-  branches alone, together in the whole value before it is sent (see
-  `SecantService.NodeControl.members_payload/3`). For a struct whose
-  members are only valid together: a gas composition and its total flow.
-  Edits not yet sent do not survive a reconnect: the form shows the node's
-  values again. Put only `sv_field`s and layout in it, no other writing
-  widget: those are forms themselves, and HTML drops a form inside a form.
+  A form that writes several members of one parameter in one change: the `sv_field`s
+  anywhere in its content. It is for a struct whose members are only valid together,
+  e.g. a gas composition and its total flow.
+
+  A field left empty keeps the member's current value. Each is validated while
+  typing, and the whole value before it is sent, unless the members can be sent
+  alone (`SecantService.NodeControl.members_payload/3`). Edits that were not sent do
+  not survive a reconnect.
+
+  Put no other writing widget in it: those are forms themselves, and HTML drops a
+  form inside a form.
   """
   def sv_form(assigns) do
     assigns =
@@ -1165,7 +1101,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       end)
 
     ~H"""
-    <%!-- not replayed after a reconnect: a replayed select would look like an
+    <%!-- LiveView's form recovery after a reconnect would make a select look like an
           edit of the user's --%>
     <form
       id={@id}
@@ -1214,9 +1150,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :class, :any, default: nil
 
   @doc """
-  One member of an `sv_form`, inside it: a select for an enum or a bool, a
-  text field otherwise, showing the current value until something is chosen
-  or typed. `at`, `role` and `param` must be the form's, and `path` a member under
+  One member of an `sv_form`, inside it: a select for an enum or a bool, a text field
+  otherwise. `at`, `role` and `param` must be the form's, and `path` a member under
   the form's `path`.
   """
   def sv_field(assigns) do
@@ -1230,7 +1165,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         draft =
           Map.get(a.sys.drafts, field_target(role, a.param, a.path), %{text: nil, error: nil})
 
-        # the select's choice: the one made, else the member's current value
         chosen =
           if draft.text in [nil, ""],
             do: encoded(current_value(shown)),
@@ -1244,7 +1178,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           blocked: blocked(a.sys, role),
           part: part(a.sys, role),
           chosen: chosen,
-          # no option to show as chosen: a select must not fall back to its first
+          # else the select would show its first option as chosen
           unknown: options != nil and not Enum.any?(options, &(elem(&1, 1) == chosen)),
           resolves: declared_info(a.sys, role, a.param, a.path) != nil,
           enabled:
@@ -1312,8 +1246,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   @doc "The key of a form field's draft in `sys.drafts`."
   def field_target(role, param, path), do: {:field, role, param, path || ""}
 
-  # the choices of a form field: an enum's members or a bool's states, nil
-  # for a text field
+  # the choices of a select, nil for a text field
   defp field_options(sys, role, param, path, shown) do
     info =
       case shown do
@@ -1353,9 +1286,9 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :write, :any, required: true
 
   defp feedback(assigns) do
-    # The first two are always there, as a screen reader only announces what
-    # changes in an element it knows, and two, so that a write's outcome is heard
-    # while an invalid edit waits; the others are what is seen.
+    # A screen reader only announces what changes in an element it knows, so the
+    # first two are always there. They are two, so that a write's outcome is heard
+    # while an invalid edit waits. The others are what is seen.
     ~H"""
     <span id={@id <> "-draft-status"} role="status" class="sr-only">{@draft.error}</span>
     <span id={@id <> "-status"} role="status" class="sr-only">{outcome(@write)}</span>
@@ -1383,15 +1316,12 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  # There is no room for a text beside what is drawn: it goes into the name, as
-  # it is. After a write without an answer nobody knows whether it was applied.
+  # A drawing has no room for the text of a failed write, so it goes into the name.
   defp failure({:error, text}), do: ", #{text}"
   defp failure(_write), do: ""
 
   defp outcome({tag, text}) when tag in [:ok, :error], do: text
   defp outcome(_write), do: nil
-
-  ## Plots
 
   attr :sys, :map, required: true
   attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
@@ -1400,17 +1330,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :class, :string, default: ""
 
   @doc """
-  The module plot of the module in `role`: the role definition's plot when
-  it gives one, the generic one otherwise. Live in a live view, the
-  session's history in a historical view. One per role.
+  The module plot of the module in `role`: that of its role definition
+  (`c:SecantServiceWeb.SystemRole.plot/0`), else the generic one. One per role.
 
-  In a historical view the plot marks the chosen time and follows it: its
-  time window is centred on the cursor, 20 minutes wide until it is zoomed
-  to another width, which it then keeps. The page tells the plots each new
-  time with the `"sv-cursor"` event; `data-sv-cursor` holds the time a plot
-  starts from, and `data-sv-start`/`data-sv-end` the session, to which its
-  time axes are fixed, so the cursor stays in view where the plot's own
-  readings end earlier.
+  In a historical view it marks the chosen time and follows it, in a window that is
+  20 minutes wide until it is zoomed to another width.
   """
   def sv_plot(assigns) do
     assigns =
@@ -1441,6 +1365,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         }
       end)
 
+    # `data-sv-start` and `data-sv-end` fix the time axes, so that the cursor stays in
+    # view where the plot's own readings end earlier.
     ~H"""
     <div
       :if={@plottable}
@@ -1471,7 +1397,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :height, :integer, required: true
   attr :what, :string, required: true
 
-  # in place of a plot; that of an absent role takes the plot's height
   defp no_plot(assigns) do
     ~H"""
     <div
@@ -1496,7 +1421,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp source(sys, kind, role, module),
     do: sys |> Map.get(kind, %{}) |> Map.get(Context.module_key(sys, role, module.name))
 
-  # as HistoryDB decides: a module with a value, or one the role's plot can draw
   defp plottable?(nil, _spec), do: false
 
   defp plottable?(module, spec),
@@ -1511,16 +1435,11 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   attr :height, :integer, default: 32, doc: "in pixels; it is as wide as what it is in"
 
   @doc """
-  The trend of a parameter of the module in `role` over the last 10 minutes:
-  its `value` unless `param` names another. The `value` comes with the
-  `target` (dashed) when the module has a numeric one, as on the dashboard
-  cards; any other parameter is drawn alone, each reading held until the
-  next. No axes; hovering shows the readings. Live in a live view; in a
-  historical view the 10 minutes before the chosen time, which it follows.
-  It loads its own readings, so the view need not declare the parameter for
-  it. An absent role keeps the place of its trend, without a line; nothing is
-  shown for a parameter the module does not have or one that is not a number.
-  One per role and parameter.
+  The trend of a numeric parameter of the module in `role` over the last 10 minutes,
+  or in a historical view those before the chosen time. The `value` comes with the
+  `target` (dashed) when the module has a numeric one; any other parameter is drawn
+  alone, each reading held until the next. Nothing is shown for a parameter that the
+  module does not have or that is not a number. One per role and parameter.
   """
   def sv_sparkline(assigns) do
     assigns =
@@ -1566,7 +1485,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  @doc "The DOM and component id of the trend of `param` of `role` in the session `uuid`."
   def sparkline_id(uuid, role, param \\ "value") do
     "svspark-#{uuid}-#{Base.encode16(role, case: :lower)}-#{Base.encode16(param, case: :lower)}"
   end
@@ -1589,36 +1507,27 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   @doc """
   One quantity (`y`) against another (`x`), e.g. current against potential.
 
-  A quantity is a role (its `value`), `{role, param}` or `{role, param,
-  path}`, the path dotted as for the value widgets; `x` and `y` must lead
-  to numbers, and may be two members of one parameter. The plot loads its
-  own readings, so the view need not declare the parameters; it must
-  declare the roles, as only declared roles are in `sys.modules` (an
-  empty list will do: `optional: %{"cycle" => []}`).
-
-    * `pair`: `:exact` pairs readings with the same timestamp, as a node
-      stamps quantities it measured together (and as two members of one
-      value always are). `{:asof, ms}` pairs each `y` reading with the
-      latest `x` reading at or before it, at most `ms` older: for modules
-      polled separately (an ordinary node stamps each at its own poll),
-      and for a setpoint reported only when it changes.
-    * `series`: a quantity (number, enum, bool or string) whose value at
-      each point picks the point's line, e.g. a cycle number. The latest 12
-      lines have their own colours and legend entries; older ones are
-      muted.
-    * `segment`: a quantity whose latest change of value starts the plot,
-      e.g. a run number or a queue's current item; the plot starts afresh
-      when it changes, but not at an empty value (`""`). Without
-      one (or before its first reading) the plot shows `window` seconds.
-    * `x_scale`, `y_scale`: `"linear"` or `"log"`; on a log axis, points
-      at or below zero are left out.
-
-  Live in a live view; in a historical view what was recorded up to the
-  chosen time, which it follows. Shows "No plot" when `x` or `y` does not
-  resolve to a number. One per `x` and `y`.
-
       <.sv_xy_plot sys={@sys} x="potential" y="current" series="cycle" segment="sequence" />
       <.sv_xy_plot sys={@sys} x={{"heater", "target"}} y="resistance" pair={{:asof, 5_000}} />
+
+  A quantity is a role (its `value`), `{role, param}` or `{role, param, path}`. `x`
+  and `y` must lead to numbers; without that it shows "No plot".
+
+    * `pair`: `:exact` pairs readings with the same timestamp, as of two members of
+      one value, or of quantities that a node measured together. `{:asof, ms}`
+      pairs each `y` reading with the latest `x` reading at most `ms` before it: for
+      modules that are polled separately, and a setpoint reported only when it
+      changes.
+    * `series`: a quantity (number, enum, bool or string) whose value at each point
+      picks the point's line, e.g. a cycle number. The latest 12 lines have their
+      own colours; older ones are muted.
+    * `segment`: the plot starts at the latest change of this quantity, e.g. a run
+      number; an empty value (`""`) is no change. Without one, or before its first
+      reading, it shows `window` seconds.
+    * `x_scale`, `y_scale`: on a `"log"` axis, points at or below zero are left out.
+
+  In a historical view it shows what was recorded up to the chosen time. One per `x`
+  and `y`.
   """
   def sv_xy_plot(assigns) do
     assigns =
@@ -1682,15 +1591,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  @doc "The DOM and component id of the x–y plot of `x` and `y` (quantities) in `sys`."
   def xy_plot_id(sys, x, y) do
-    # an axis on another session is another plot: reports on their way to the
-    # one before must not reach it
+    # an axis on another session is another plot: reports on their way to the one
+    # before must not reach it
     sessions = Enum.map_join([x, y], &role_session(sys, xy_role(&1)))
     sessions <> dom_id(%{sys | nodes: %{}}, [:xy, xy_label(x), xy_label(y)])
   end
 
-  # the session whose recording each quantity is in
   defp xy_nodes(a) do
     for kind <- [:x, :y, :series, :segment],
         given = Map.fetch!(a, kind),
@@ -1700,8 +1607,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         do: {kind, Context.node(a.sys, role)[:uuid]}
   end
 
-  # of an absent axis: that one is missing counts more than that one is not
-  # there
+  # of an absent axis; a missing one counts more than one that is not there
   defp xy_part(sys, quantities) do
     parts =
       for given <- quantities, role = xy_role(given), role != nil, do: part(sys, role)
@@ -1717,15 +1623,13 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp xy_field(nil, _key), do: nil
   defp xy_field(resolved, key), do: Map.fetch!(resolved, key)
 
-  # a quantity as `role.param.path`
   defp xy_label({role, param, path}),
     do: Enum.join(Enum.reject([role, param, path], &is_nil/1), ".")
 
   defp xy_label({role, param}), do: xy_label({role, param, nil})
   defp xy_label(role), do: xy_label({role, "value", nil})
 
-  # the quantity a widget attribute names, with what the plot needs of it,
-  # or nil when it does not resolve to one of `kind`
+  # the quantity that an attribute names, or nil when it does not resolve to `kind`
   defp xy_quantity(_sys, nil, _kind), do: nil
 
   defp xy_quantity(sys, {role, param, path}, kind) when is_binary(role) and is_binary(param) do
@@ -1760,8 +1664,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     do: xy_quantity(sys, {role, "value", nil}, kind)
 
   defp xy_quantity(_sys, _other, _kind), do: nil
-
-  ## SVG
 
   attr :sys, :map, required: true
   attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
@@ -1854,16 +1756,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   slot :inner_block, required: true
 
   @doc """
-  An SVG group whose state follows a value: `data-state` is `on`/`off` for a
-  bool, the member name for an enum, the status colour for a status, and
-  `none`/`missing`/`error` otherwise. A bool or two-member enum also gets
-  `data-on` (`true` for `true` or the enum's higher member, e.g. `open` of
-  `closed: 0, open: 1`). Shapes with the class `sv-shape` are filled by the
-  state (`on`, `data-on="true"` and `idle` green, `busy`, `warning`, `error`
-  in their status colours, `missing`/`none` dashed); bodies built into the app
-  can also style by state with Tailwind, e.g. `group-data-[state=on]:...`.
-  When it names a writable bool or two-member enum in a live view, clicking
-  it toggles that value.
+  An SVG group whose state follows a value, in `data-state`: `on` or `off` for a
+  bool, the member name for an enum, the state (`idle`, `busy`, …) for a status,
+  `value` for any other value, and `none`, `missing` or `error` without one. A bool
+  or two-member enum also gets `data-on` (`true` for the enum's higher member, e.g.
+  `open` of `closed: 0, open: 1`), and a click toggles it when it can be written.
+
+  Shapes with the class `sv-shape` are filled by the state. Bodies built into the
+  application can also use Tailwind, e.g. `group-data-[state=on]:...`.
   """
   def sv_svg_state(assigns) do
     assigns =
@@ -1891,9 +1791,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
         }
       end)
 
-    # data-write shows a write's progress and outcome (styled in app.css);
-    # a rejected one also becomes the group's tooltip. Enter on a focused
-    # group toggles it, as a click does.
     ~H"""
     <g
       id={@id}
@@ -1929,8 +1826,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  ## Parts
-
   attr :sys, :map, required: true
   attr :at, :string, default: nil, doc: "the subsystem role path `role` is under"
 
@@ -1945,19 +1840,16 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   slot :inner_block, required: true
 
   @doc """
-  A piece of a layout, or with `svg` of a drawing, that belongs to `role`:
-  the symbol, pipe and readings of a heater, say. While the part is not there
-  (`part_state/2`) all of it is drawn faintly, or marked once as missing,
-  with a dashed outline and an icon on its corner. The widgets inside then
-  carry no marks of their own.
+  A piece of a layout, or with `svg` of a drawing, that belongs to `role`: the
+  symbol, pipe and readings of a heater, say. While the part is not there
+  (`part_state/2`) all of it is drawn faintly, or marked once as missing, and the
+  widgets inside carry no marks of their own. While its node is disconnected, they
+  do.
 
       <.sv_part sys={@sys} role="temperature_control" svg>
         <path d="M 40 60 h 80" stroke="currentColor" />
         <.sv_svg_text sys={@sys} role="temperature_control.heater" param="value" x="60" y="50" />
       </.sv_part>
-
-  A part that is there is drawn as it is, also while its node is
-  disconnected: then its widgets carry the marks.
   """
   def sv_part(assigns) do
     assigns =
@@ -1989,8 +1881,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     """
   end
 
-  # a writing widget's name for screen readers: the one the view gives, else
-  # its role path, parameter and member, which tell apart like fields
   defp name(label, _role_path, _path, _param) when is_binary(label) and label != "", do: label
 
   defp name(_label, role_path, path, param) when path in [nil, ""],
@@ -2001,20 +1891,14 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp write_state({tag, _}) when tag in [:pending, :ok, :error], do: Atom.to_string(tag)
   defp write_state(_write), do: nil
 
-  ## Helpers
-
-  @doc """
-  A value as short text for its datainfo, never raising: a value that does
-  not fit its datainfo (a node can send one, and a recording keeps it) is
-  shown as such.
-  """
+  @doc "A value as short text for its datainfo, also one that does not fit it."
   def format(value, info) do
     ValueFormat.short(value, info, :exact)
   rescue
     _ -> "invalid: " <> node_text(value)
   end
 
-  @doc "Text the node sent where a string belongs, as text whatever it is."
+  @doc "What the node sent where a string belongs, as text whatever it is."
   def node_text(text) when is_binary(text), do: text
   def node_text(other), do: inspect(other, limit: 10, printable_limit: 200)
 
@@ -2032,7 +1916,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp offline_title(%{mode: :historical}), do: @unrecorded_title
   defp offline_title(_sys), do: @offline_title
 
-  # in a control, where no icon fits
   defp part_word("absent"), do: "—"
   defp part_word(_part), do: "missing"
 
@@ -2047,7 +1930,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp title(:missing), do: "Not available on this node"
   defp title(_shown), do: nil
 
-  # of a value on screen as `text`: with all its digits, where that has fewer
+  # Of a value on screen as `text`: with all its digits, where that has fewer.
   defp value_title({:ok, value, info} = shown, text, offline, sys) do
     exact = exact_title(value, info, text)
 
@@ -2099,7 +1982,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp current_value({:ok, value, _info}), do: value
   defp current_value(_shown), do: nil
 
-  # the two states of a bool or a two-member enum, `{off, on}` as sent
+  # the states of a bool or a two-member enum, `{off, on}` as sent
   defp two_states({kind, _value, info}) when kind == :ok, do: states_of(info)
   defp two_states({:none, info}), do: states_of(info)
   defp two_states(_shown), do: nil
@@ -2119,8 +2002,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
   defp other_state(true, {off, _on}), do: Jason.encode!(off)
   defp other_state(_on, {_off, on}), do: Jason.encode!(on)
 
-  # the members to choose from: from the declared datainfo when the node
-  # reported an error, since choosing needs no current value
+  # from the declared datainfo when the node reported an error, as choosing needs no
+  # current value
   defp choice_options(sys, role, param, path) do
     case lookup(sys, role, param, path) do
       {:error, _cls, _msg} ->
@@ -2145,8 +2028,6 @@ defmodule SecantServiceWeb.SystemView.Widgets do
 
   defp enum_options(_shown), do: []
 
-  # the members `sv_choice` offers, as `{label, number}`: all of them, or
-  # those its `options` name, in that order
   defp offered(members, nil), do: members
 
   defp offered(members, options) do

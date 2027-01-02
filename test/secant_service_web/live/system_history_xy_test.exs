@@ -1,10 +1,4 @@
 defmodule SecantServiceWeb.SystemHistoryXYTest do
-  @moduledoc """
-  The x–y plot widget in the historical view of a recorded session: the
-  run of the segment in force at the chosen time, loaded as a whole for the
-  browser to move along (two quick moves end with the second), the window
-  ending at the chosen time without a segment, and no live reports.
-  """
   use SecantServiceWeb.ConnCase, async: false
 
   alias SecantService.SecNodes
@@ -14,7 +8,7 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
 
   setup do
     put_env(:systems, [XYPlots])
-    # no load counts as made in passing
+    # disable passing-scrub throttling
     put_env(:xy_plot_passing_ms, 0)
     :ok
   end
@@ -122,7 +116,6 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     view |> with_target("#" <> id) |> render_hook("xy-ready", %{})
     render_async(view, 2_000)
 
-    # run 1 up to 10:25
     assert_push_event(view, "xy-data-" <> ^id, data, 2_000)
     assert shown(data, "2026-03-02T10:25:00Z") == [[0.0, 0.0], [0.1, 10.0], [0.2, 20.0]]
 
@@ -193,7 +186,7 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
   end
 
   test "a run passed quickly gives few points, and all of them once the time stays" do
-    # every load after the first counts as made in passing
+    # force every load after the first to count as a passing scrub
     put_env(:xy_plot_passing_ms, 60_000)
     # run 2 has 1601 more pairs, one a second
     view = open(session(1_600), at: "2026-03-02T10:25:00Z")
@@ -210,7 +203,6 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     assert [[0.6, 60.0] | _] = shown(data, "2026-03-02T11:35:00Z")
     assert length(shown(data, "2026-03-02T11:59:00Z")) == 6 + 1_601
 
-    # once
     data_event = "xy-data-" <> id
     %{proxy: {ref, _topic, _}} = view
     refute_receive {^ref, {:push_event, ^data_event, _}}, 500
@@ -232,7 +224,6 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
       {hd(s.points), List.last(s.points), at - origin}
     end
 
-    # the value at 11:10 itself
     assert {[0.6, 60.0, _], [0.7, 70.0, t], t} = exact.("2026-03-02T11:10:00Z")
 
     # two quick moves within the run: only the second, whose last pair is
@@ -242,7 +233,6 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     assert {[0.6, 60.0, _], [1.0, 1.0, last], t} = exact.("2026-03-02T11:06:40Z")
     assert t - last == 500
 
-    # once for a time
     event = "xy-exact-" <> id
     %{proxy: {ref, _topic, _}} = view
     refute_receive {^ref, {:push_event, ^event, _}}, 500

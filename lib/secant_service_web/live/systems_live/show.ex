@@ -1,73 +1,19 @@
 defmodule SecantServiceWeb.SystemsLive.Show do
   @moduledoc """
-  The live view of one SECoP system: the matched view's body with the current
-  values of everything the view reads, updated as the node reports them, and
-  its writes and commands.
+  The live view of one SECoP system, of a node or, at `/distributed/<path>`, of a distributed
+  system, `path` being its root name and the roles down to a subsystem (`hotel.slot1`).
 
-  ## Values
+  Events of the browser (`sv_validate`, `sv_write`, `sv_command`) only name a target. What may be
+  written or run comes from the match: the view has to declare it, and its node has to be connected.
+  A write is sent from a task, which asks the page right before whether it still owns it.
 
-  The page keeps one value map (`SecantServiceWeb.SystemView.Context`) and
-  applies each `{:value_updates, …}` batch to it with `apply_batch/3`, which
-  touches only the parameters the view reads; a batch that changes nothing
-  the view shows causes no render.
+  Nodes coming and going change the tabs, never the system on screen. A distributed system is
+  matched again in place; writes and drafts of the nodes that did not change stay. The address of a
+  node's part of an assembled system leads to the assembled one, but a page that is already open
+  stays, for the sake of what the user is doing on it, and links there.
 
-  ## Writes
-
-  Widgets send `sv_validate`, `sv_write` and `sv_command`. The page decides
-  everything from its own state: the module comes from the match, never from
-  the event, and a write is refused unless the view declares the parameter
-  (or command), the path fits its datainfo, it is not read-only and the node
-  is connected. Validated writes are sent from a task, which checks the
-  session before and after a fresh read of the current value (whole-value
-  member writes, see `SecantService.NodeControl.member_payload/4`), asks the
-  page whether it still owns the write, and only then sends. Writes of one
-  parameter are serialised per page with `SecantServiceWeb.NodeOperations`.
-
-  ## Navigation
-
-  Tabs in a rail at the left lead to the top-level systems of the nodes with
-  running services, most modules first, and a menu in the header to the
-  subsystems of the system on screen (`SecantServiceWeb.SystemNav`). Nodes
-  with the same equipment id share a tab per system. It shows the node on
-  screen if that is one of them, and opens the node on screen while that is
-  connected, else a connected one, else the last to disconnect; a list
-  opens the system on any of them. Nodes coming and going change the tabs,
-  never the system and node on screen. The
-  page's own node is built from the description it loads, and the other nodes
-  are read synchronously from `SecantServiceWeb.SystemNav.Cache` (ETS), so
-  all cached tabs are in the first render and never pop in when navigating
-  between views. Any running node not yet in the cache is fetched after
-  connect in its own `start_async({:nav_node, node_id}, …)` with a short
-  timeout, so a slow node never delays the view or the other tabs.
-  Afterwards `SecantService.Topics.system_nav/0` keeps other nodes' tabs
-  current across starts, stops, connection changes and closed nodes. The own
-  node's tabs stay whatever its services do, also when it is closed. A
-  definitions load re-mounts the page, which rebuilds everything.
-
-  ## Distributed systems
-
-  At `/distributed/<path>` the page shows a system spread over
-  several nodes (`SecantServiceWeb.DistributedSystems`), `path` being its
-  root name and the roles down to a subsystem (`hotel.slot1`). It follows
-  every contributing node: their modules are told apart by
-  `t:SecantServiceWeb.SystemView.Context.module_key/0`, values and writes go
-  by the node of the role, and a role whose node is not connected cannot be
-  written to. When a node joins, leaves or changes its description the
-  system is matched again in place; writes and drafts of the other nodes'
-  roles stay.
-
-  A node's part of an assembled system has no view of its own: opening its
-  address leads to the assembled one. A page that was open before the system
-  was assembled stays, for the sake of what the user is doing on it, and links
-  there.
-
-  While the nodes of a distributed system are in conflict, its page and those
-  of its nodes' parts are locked (`SecantServiceWeb.DistributedSystems.lock/3`):
-  they say why, and send nothing but `stop`. That is asked when a write is
-  entered and again right before it is sent.
-
-  The reader of current values can be replaced for tests
-  (`:system_view_reader`).
+  While the nodes of a distributed system are in conflict
+  (`SecantServiceWeb.DistributedSystems.lock/3`), nothing but `stop` is sent.
   """
   use SecantServiceWeb, :live_view
 
@@ -110,7 +56,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:node, nil)
       |> assign(:match, nil)
       |> assign(:pages, nil)
-      # what the address asks for, here for a redirect to the assembled system
+      # already here for a redirect to the assembled system
       |> assign(:wanted_page, Pages.wanted(params))
       |> assign(:sys, nil)
       |> assign(:index, %{})
@@ -130,9 +76,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> assign(:listed, nil)
       |> assign(:conflict, nil)
       |> assign(:sessions, %{})
-      # the last context while the view cannot open, and the sessions whose
-      # values are still awaited, with the readings that came meanwhile
+      # the last context while the view cannot open
       |> assign(:kept, nil)
+      # the sessions whose values are still awaited, with the readings that came meanwhile
       |> assign(:slow, %{})
       |> assign(:lacking, nil)
       |> assign(:assembled, nil)
@@ -155,15 +101,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     socket =
       if node_id != nil or socket.assigns.distributed?, do: load(socket), else: socket
 
-    # a page that opens has nothing to lose, whatever it would show
     if path = socket.assigns.assembled,
       do: {:ok, to_assembled(socket, path)},
       else: {:ok, load_nav_others(socket)}
   end
 
-  # The page of the view that the address asks for. The browser's back and
-  # forward can also bring the address of another system, which is opened anew,
-  # as from a link: this page's controls belong to its own.
+  # back and forward in the browser can bring the address of another system
   @impl true
   def handle_params(params, _uri, socket) do
     page = Pages.wanted(params)
@@ -178,11 +121,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # the system that the route names, whatever a query adds
+  # the address and name of the system in the route
   defp named(:distributed, %{"path" => path}), do: {DistributedSystems.address(), path}
   defp named(_show, %{"node" => address, "local_name" => name}), do: {address, name}
 
-  # Subscribe before taking the snapshot so no update falls in between.
+  # before the snapshot, so no update falls in between
   defp subscribe(node_id) do
     if node_id do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
@@ -201,7 +144,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp load(socket), do: socket |> load_node() |> assign_conflict()
 
-  # what locks the page now, if anything
   defp assign_conflict(socket) do
     conflict = conflict(socket)
     sys = socket.assigns.sys
@@ -213,7 +155,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     DistributedSystems.lock(address, node, local_name)
   end
 
-  # The node's description and current values, matched to the view
   defp load_node(socket) do
     node_id = socket.assigns.node_id
 
@@ -273,7 +214,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # the live views of the subsystems of a system, by role path
   defp subsystem_paths(node, address, local_name, views) do
     for {role_path, name} <- SecantService.Systems.subsystem_paths(node, local_name),
         is_map_key(views, name),
@@ -281,8 +221,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         do: {role_path, SystemNav.view_path(address, name)}
   end
 
-  # where the system on screen is in an assembled one, if it is only there as
-  # a node's part of it
+  # the path in the assembled system that the system on screen is a node's part of
   defp assign_assembled_path(%{assigns: %{node: node}} = socket) when node != nil do
     %{distributed: distributed, address: address, local_name: local_name} = socket.assigns
     assembled = DistributedSystems.assembled(distributed, address, node)
@@ -297,19 +236,18 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp assembled_path(path, page),
     do: SystemNav.view_path(DistributedSystems.address(), path, Pages.query(page))
 
-  # a page without a view on it has nothing to lose either
+  # a page without a view has nothing to lose
   defp leave_part(%{assigns: %{sys: nil, assembled: path}} = socket) when path != nil,
     do: to_assembled(socket, path)
 
   defp leave_part(socket), do: socket
 
-  # As for one node, of every node that contributes to the system
   defp load_distributed(socket) do
     path = socket.assigns.local_name
 
     case DistributedSystems.fetch(DistributedSystems.root(path)) do
       {:ok, listed, assembly} ->
-        # followed before their values are read, so no update falls in between
+        # before their values are read, so no update falls in between
         socket = socket |> assign(:listed, listed) |> follow(listed.contributors)
 
         assign_assembled(
@@ -375,10 +313,9 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   @snapshot_timeout_ms Application.compile_env(:secant_service, :snapshot_timeout, 1_000)
 
-  # The values of the contributing sessions, `%{module_key => %{parameter =>
-  # value}}`, and the uuids of those that did not answer in time: they are
-  # asked again in the background, and until they answer no more here. Nothing
-  # of a node on another session by now, whose new assembly is on its way.
+  # The values of the contributing sessions, `%{module_key => %{parameter => value}}`, and the
+  # uuids of those that did not answer in time, which are asked again in the background. A node on
+  # another session by now gives nothing: its new assembly is on its way.
   defp contributions(socket, contributors) do
     sessions = Enum.map(contributors, &{&1.node_id, &1.uuid})
     known_slow = Enum.filter(sessions, &is_map_key(socket.assigns.slow, &1))
@@ -446,7 +383,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     }
   end
 
-  # Subscribes to the sessions that contribute now, and only to them
+  # subscribes to the contributing sessions, and only to them
   defp follow(socket, contributors) do
     before = socket.assigns.sessions
     now = Map.new(contributors, &{&1.node_id, &1.uuid})
@@ -471,7 +408,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp wants_only?(wants, uuids),
     do: Enum.all?(wants, fn {_kind, {{uuid, _module}, _param}} -> uuid in uuids end)
 
-  # their plots left the page with them, or register again
+  # a plot of theirs that is still on the page registers again
   defp forget_xy_plots_of(socket, []), do: socket
 
   defp forget_xy_plots_of(socket, uuids) do
@@ -506,11 +443,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp same_node?(sys, before, role),
     do: is_map_key(sys.nodes, role) and sys.nodes[role] == before.nodes[role]
 
-  # A view that cannot open now may open again: until then what is typed and
-  # being sent stays in the last context.
+  # for when the view can open again
   defp keep_context(socket), do: assign(socket, :kept, writing(socket))
 
-  # the context with the state of the writes
+  # the context with the writes and drafts
   defp writing(socket), do: socket.assigns.sys || socket.assigns.kept
 
   defp put_writing(socket, sys),
@@ -519,7 +455,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp target_role({role, _param, _path}) when is_binary(role), do: role
   defp target_role(target), do: elem(target, 1)
 
-  # which of the contributing nodes are connected
   defp assign_connections(%{assigns: %{sys: sys, listed: listed}} = socket)
        when sys != nil and listed != nil do
     connected = for %{connected?: true, uuid: uuid} <- listed.contributors, do: uuid
@@ -534,8 +469,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp assign_connections(socket), do: socket
 
-  # the distributed systems changed: the tabs, and on the page of one its
-  # nodes; it is matched again only when another set of sessions makes it up
+  # the system on screen is matched again only when another set of sessions makes it up
   defp update_distributed(socket) do
     list = DistributedSystems.list()
     socket = assign(socket, :distributed, list)
@@ -556,7 +490,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     socket |> assign_conflict() |> assign_nav()
   end
 
-  # and which of its subsystems have a view, for the links to them
   defp made_up_of(listed) do
     {
       listed.root,
@@ -567,7 +500,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     }
   end
 
-  # what the node's own systems and its parts share is counted under its own
+  # the rail counts what the node's own systems share with its parts under its own
   defp update_own_parts(%{assigns: %{node: node}} = socket) when node != nil do
     if own_parts(socket) == socket.assigns.nav_parts do
       socket
@@ -582,9 +515,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp own_parts(socket),
     do: DistributedSystems.parts(socket.assigns.distributed, socket.assigns.address)
 
-  # x–y plot ids contain the node's uuid: with another uuid the plots mount
-  # anew and register again, and the old registrations would only be sent
-  # to components that are gone
+  # x–y plot ids contain the uuid: with another one the plots mount anew and register again
   defp forget_xy_plots(%{assigns: %{node: %{uuid: uuid}}} = socket, uuid), do: socket
 
   defp forget_xy_plots(socket, _uuid),
@@ -614,8 +545,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  ## Navigation
-
   defp assign_own_nav(socket, node, views, connection) do
     address = Topics.node_address(socket.assigns.node_id)
     parts = own_parts(socket)
@@ -626,11 +555,10 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     |> assign_nav()
   end
 
-  # how many nodes the distributed system `root` has, nil when it is gone
+  # nil when the distributed system is gone
   defp nodes(distributed, root),
     do: Enum.find_value(distributed, &(&1.root == root && DistributedSystems.size(&1)))
 
-  # the tabs in order, and the one of the system on screen
   defp assign_nav(socket) do
     %{nav_own: own, nav_others: others, node_id: node_id} = socket.assigns
     %{distributed: distributed, local_name: local_name} = socket.assigns
@@ -638,8 +566,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     of_nodes = own ++ Enum.flat_map(others, fn {_id, {_uuid, e}} -> e end)
     current = SystemNav.current(of_nodes, address, local_name)
 
-    # a node's part of a distributed system has no tab, except on a page
-    # that was open before the system was assembled
+    # a node's part of a distributed system has no tab, except on a page that was open before the
+    # system was assembled
     hidden = DistributedSystems.hidden(distributed)
 
     of_nodes =
@@ -658,8 +586,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     |> assign_namesakes()
   end
 
-  # whether another node that is online has the same system under the same
-  # name: only the address tells them apart
+  # whether another node that is online has the same system under the same name
   defp assign_namesakes(%{assigns: %{nav: tabs, nav_current: current}} = socket) do
     tab =
       current && Enum.find(tabs, fn tab -> Enum.any?(tab.members, &(&1.key == current.key)) end)
@@ -667,8 +594,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     assign(socket, :namesakes?, tab != nil and tab.online_count > 1)
   end
 
-  # the tab of a distributed system is its root's, also for a subsystem that
-  # has no view now
+  # a subsystem of a distributed system has no tab of its own
   defp nav_current(%{assigns: %{distributed?: true, local_name: path}}, entries, address) do
     key = SystemNav.key(address, DistributedSystems.root(path))
     Enum.find(entries, &(&1.key == key))
@@ -677,8 +603,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp nav_current(socket, entries, address),
     do: SystemNav.current(entries, address, socket.assigns.local_name)
 
-  # a distributed system that has no view left without a node of it keeps its
-  # tab while its page is open
+  # a distributed system without a view keeps its tab while its page is open
   defp keep_current(%{assigns: %{distributed?: true, nav_current: %{} = shown}}, entries) do
     if Enum.any?(entries, &(&1.key == shown.key)),
       do: entries,
@@ -687,8 +612,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp keep_current(_socket, entries), do: entries
 
-  # read cached tabs synchronously from ETS; only uncached nodes fall back to
-  # per-node async fetches after connect
   defp load_nav_others(socket) do
     {cached, missing} = SystemNav.Cache.snapshot(exclude: socket.assigns.node_id)
 
@@ -713,7 +636,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end)
   end
 
-  # a node whose services stopped or restarted with a different session stays out
+  # without nodes whose services stopped or have another session by now
   defp put_nav_nodes(socket, found) do
     found =
       Map.filter(found, fn {node_id, {uuid, _entries}} ->
@@ -733,8 +656,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   @impl true
   def handle_async({:nav_node, node_id}, {:ok, found}, socket) do
-    # Re-read ETS so a late async reply never overwrites a newer PubSub update
-    # (e.g. a disconnect or session replacement).
+    # read again, as the reply may be older than an update that came meanwhile
     case SystemNav.Cache.get_node(node_id) do
       {:ok, nav} ->
         {:noreply, put_nav_nodes(socket, %{node_id => nav})}
@@ -750,8 +672,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # the readings that came while it was asked are newer than its answer; a view
-  # that cannot open now asks again when it does
+  # The readings that came while it was asked are newer than its answer. A view that cannot open
+  # now asks again once it can.
   def handle_async({:slow_node, {_, uuid} = session}, {:ok, {:values, values}}, socket) do
     case Map.pop(socket.assigns.slow, session) do
       {nil, _slow} ->
@@ -807,8 +729,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @doc """
-  `%{{module_key, parameter} => [role_path]}`: where a reading of the node
-  lands in the view's value map. A module can play several roles.
+  `%{{module_key, parameter} => [role_path]}` of what the view reads. A module can play several
+  roles.
   """
   def index(match) do
     Enum.reduce(match.reads, %{}, fn {role, params}, acc ->
@@ -821,9 +743,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @doc """
-  `%{module_key => [role_path]}`: every matched role played by a module, used
-  to keep `sys.poll_intervals` current when `pollinterval` changes without
-  requiring views to declare `pollinterval` in `reads`.
+  `%{module_key => [role_path]}` of every matched role, as views need not declare `pollinterval`
+  in `reads`.
   """
   def poll_index(match) do
     Enum.reduce(match.modules, %{}, fn {role, _module}, acc ->
@@ -832,10 +753,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @doc """
-  Applies a batch of processed readings (`%{{module, parameter} =>
-  processed}`) to the view's `values`: `{:changed, values}` when a parameter
-  the view reads got a new value or a fresher timestamp, `:unchanged`
-  otherwise.
+  Applies a batch of processed readings (`%{{module_key, parameter} => processed}`) to the view's
+  `values`: `{:changed, values}`, or `:unchanged` when it has no news for the view.
   """
   def apply_batch(values, index, batch) do
     {values, changed?} =
@@ -853,9 +772,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @doc """
-  Applies `{module, "pollinterval"}` entries from `batch` to `poll_intervals`
-  (`%{role_path => pollinterval_ms}`): `{:changed, poll_intervals}` or
-  `:unchanged`.
+  Applies the `"pollinterval"` entries of a batch to `%{role_path => pollinterval_ms}`:
+  `{:changed, poll_intervals}` or `:unchanged`.
   """
   def apply_poll_intervals(poll_intervals, poll_index, batch) do
     {updated, changed?} =
@@ -880,10 +798,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     if changed?, do: {:changed, updated}, else: :unchanged
   end
 
-  ## Messages
-
-  # A message of another session can still be queued when the page changes to
-  # the next one: it ends in the last clause.
+  # A message of a session that was on screen before can still be queued: it ends in the last
+  # clause.
   defguardp shown(socket, session)
             when :erlang.map_get(elem(session, 0), socket.assigns.sessions) == elem(session, 1)
 
@@ -917,7 +833,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     {:noreply, socket}
   end
 
-  # recording of the node stopped or resumed: the open plots break their lines
+  # recording stopped or resumed: the plots break their lines
   def handle_info({:recording, {_, uuid} = session, event}, %{assigns: %{sys: sys}} = socket)
       when sys != nil and shown(socket, session) do
     for role <- Map.keys(sys.modules), Context.node(sys, role).uuid == uuid do
@@ -930,9 +846,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     {:noreply, socket}
   end
 
-  # an x–y plot asks for the reports of its quantities' parameters; a plot
-  # registers again when they change, and a send_update to a plot that has
-  # left the page is dropped, so registrations are only ever replaced
+  # A plot registers again when its quantities change. None has to sign off: a send_update to a
+  # plot that has left the page is dropped.
   def handle_info({:sv_xy_plot, id, wants}, socket) when is_binary(id) and is_map(wants),
     do: handle_info({:sv_xy_plot, id, wants, nil}, socket)
 
@@ -943,7 +858,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
         do: Map.put(socket.assigns.xy_acq_plots, id, acq_session),
         else: Map.delete(socket.assigns.xy_acq_plots, id)
 
-    # one of a node that left meanwhile is as forgotten as those before
+    # not for a node that left meanwhile
     if not socket.assigns.distributed? or
          wants_only?(wants, Map.values(socket.assigns.sessions)),
        do:
@@ -1000,7 +915,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # drops only other nodes: the own node's tabs are not in `nav_others`
+  # the own node's tabs are not in `nav_others`
   def handle_info({:system_nav_removed, node_id}, %{assigns: %{node_id: own}} = socket)
       when node_id != own,
       do: {:noreply, drop_nav_node(socket, node_id)}
@@ -1012,7 +927,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       when node_id != own,
       do: {:noreply, drop_nav_node(socket, node_id)}
 
-  # a client process that was started again announces its node as new
+  # a client process that restarted announces its node as new
   def handle_info(
         {event, pubsub_topic, %{} = state},
         %{assigns: %{node_id: node_id}} = socket
@@ -1025,9 +940,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # new system definitions: re-mount in place to render with them
-  # until then the pages come from the new code too: a closure of the old
-  # one fails once a second load purges it
+  # New system definitions: mount again in place. Until then the pages come from the new code too,
+  # as a closure of the old one fails once a second load purges it.
   def handle_info({:system_definitions, _generation}, socket) do
     socket =
       assign(socket, :pages, socket.assigns.match && Systems.view_pages(socket.assigns.match))
@@ -1047,8 +961,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     {:noreply, socket}
   end
 
-  # a command run by a view's component (`SystemView.run_command/4`),
-  # checked like the widget's event
+  # from `SystemView.run_command/4`
   def handle_info({:sv_command, role, name, arg, session}, socket)
       when is_binary(role) and is_binary(name) and (is_nil(arg) or is_binary(arg)) do
     {:noreply, run_declared_command(socket, role, name, arg, session)}
@@ -1056,7 +969,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   def handle_info(_message, socket), do: {:noreply, socket}
 
-  # the module keys of a session's messages (`t:Context.module_key/0`)
+  # makes the `t:Context.module_key/0` of a module name in a session's messages
   defp keys_of(%{assigns: %{distributed?: true}}, {_node_id, uuid}), do: &{uuid, &1}
   defp keys_of(_socket, _session), do: & &1
 
@@ -1137,8 +1050,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp own_state_change(socket, _state), do: socket
 
-  # each x–y plot gets one update per batch, with the reports of its own
-  # quantities only
   defp forward_to_xy_plots(plots, _batch) when map_size(plots) == 0, do: :ok
 
   defp forward_to_xy_plots(plots, batch) do
@@ -1159,8 +1070,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     :ok
   end
 
-  # The status of a channel's controller, for the activity strip of the
-  # channel's plot (`SecantService.PlotDB.Activity`).
+  # for the activity strip of a channel's plot
   defp forward_activity_status(sys, batch) do
     statuses = for {module, "status", reports} <- batch, into: %{}, do: {module, reports}
 
@@ -1183,8 +1093,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end)
   end
 
-  ## Events
-
   @impl true
   def handle_event("sv_validate", %{"value" => raw} = params, socket) when is_binary(raw) do
     with %{sys: sys} when sys != nil <- socket.assigns,
@@ -1195,8 +1103,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # a form's change: only the field changed gets a draft, and only while it
-  # differs from the member's value, so the others keep following the node
+  # only the changed field gets a draft, so that the others keep following the node
   def handle_event("sv_validate", %{"members" => members} = params, socket)
       when is_map(members) do
     with %{sys: sys} when sys != nil <- socket.assigns,
@@ -1222,7 +1129,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # the argument typed for a command, checked when it is run
+  # the argument of a command is checked when it is run
   def handle_event("sv_validate", %{"command" => name, "arg" => arg} = params, socket)
       when is_binary(name) and is_binary(arg) do
     with %{"role" => role} when is_binary(role) <- params,
@@ -1235,9 +1142,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # A form's Set: sends the members edited: text typed, and selects the user
-  # moved off the member's value (a draft). A select the browser shows at an
-  # older value than the page now has is not an edit, and is not sent.
+  # Sends only the members that were edited. A select that differs from the member's value without a
+  # draft is not an edit: the browser still shows an older value.
   def handle_event("sv_write", %{"members" => members} = params, socket) when is_map(members) do
     sys = socket.assigns.sys
 
@@ -1248,7 +1154,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       target = Widgets.form_target(role, param, path)
       changes = Enum.filter(fields, &edited?(sys, role, param, &1))
 
-      # a select the node has reached by itself follows the node again
+      # a select whose value the node has reached by itself follows the node again
       socket =
         Enum.reduce(fields, socket, fn {member, _raw, info} = field, acc ->
           if select?(info) and not changes?(sys, role, param, field),
@@ -1291,7 +1197,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # a form whose fields are all disabled sends none: nothing to set
+  # the browser sends no fields of a form whose fields are all disabled
   def handle_event("sv_write", %{"role" => _, "param" => _} = params, socket)
       when not is_map_key(params, "value") and not is_map_key(params, "members"),
       do: handle_event("sv_write", Map.put(params, "members", %{}), socket)
@@ -1332,16 +1238,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     {:noreply, run_declared_command(socket, role, name, params["arg"], params["session"])}
   end
 
-  # a malformed or forged event: nothing to do
+  # malformed or forged
   def handle_event(event, params, socket) do
     Logger.debug("system view: ignored #{inspect(event)} #{inspect(params, limit: 5)}")
     {:noreply, socket}
   end
 
-  # Runs a command for an `sv_command` widget or a view's component
-  # (`SystemView.run_command/4`): only one the view declares, on the live
-  # page of a connected node, with `arg` (JSON text or nil) valid against the
-  # command's argument datainfo.
+  # `arg` is JSON text or nil
   defp run_declared_command(socket, role, name, arg, session) do
     sys = socket.assigns.sys
 
@@ -1374,21 +1277,17 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # the node of a role's module, and its id
   defp node_of(socket, role) do
     node = Context.node(socket.assigns.sys, role)
     {node, Map.get(node, :node_id, socket.assigns.node_id)}
   end
 
-  # Whether an event is meant for the node that is now in `role`: the browser
-  # may have sent it before it showed another one. Only the page of a single
-  # node, which shows one session, takes events that do not say; a `stop` that
-  # does not say, from a button of a view's own, is taken everywhere.
+  # Whether an event is meant for the node that is now in `role`: the browser may have sent it
+  # before it showed another one. Only the page of a single node takes events without a session.
   defp session?(sys, _role, nil), do: sys.nodes == %{}
   defp session?(sys, role, session), do: session == Context.session(sys, role)
 
-  # The declared write target an event names: `{:ok, target, module,
-  # parameter, member_datainfo}` or :error.
+  # `{:ok, target, module, parameter, member_datainfo}` or :error
   defp write_target(sys, %{"role" => role, "param" => param} = params)
        when is_binary(role) and is_binary(param) do
     path = params["path"]
@@ -1408,8 +1307,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
   defp write_target(_sys, _params), do: :error
 
-  # The fields of a form event: `{:ok, [{path, raw, member_datainfo}]}`, each
-  # a member the view may write under the form's `path`, or :error.
+  # `{:ok, [{path, raw, member_datainfo}]}` of the members under the form's `path`, or :error
   defp form_fields(sys, role, param, form_path, members) do
     prefix = blank_to_nil(form_path)
 
@@ -1439,12 +1337,11 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # the member a form's change event names (`_target`: ["members", path])
+  # `_target` of a form's change event
   defp changed_field(["members", path]) when is_binary(path), do: path
   defp changed_field(_target), do: nil
 
-  # whether a submitted field changes its member: text typed, or a select
-  # moved off the member's current value
+  # text typed, or a select moved off the member's current value
   defp changes?(_sys, _role, _param, {_member, "", _info}), do: false
 
   defp changes?(sys, role, param, {member, raw, %{"type" => type}}) when type in ~w(enum bool) do
@@ -1472,8 +1369,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     assign(socket, :sys, %{sys | drafts: Map.delete(sys.drafts, key)})
   end
 
-  # what a write sent (the text of a value, `[{member, text}]` of a form),
-  # for when it is accepted: only for a write started now
+  # Keeps what a write sent, if it was started: the text of a value, or `[{member, text}]` of a form.
   defp remember_sent(socket, target, before, sent) do
     case Map.get(socket.assigns.sys.writes, target) do
       {:pending, _} = pending when pending != before ->
@@ -1484,9 +1380,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # once a write is accepted, what was typed for it follows the node again
-  # (an `sv_input` shows the new value, a form's fields theirs), but for text
-  # edited again since it was sent
+  # the fields of an accepted write follow the node again, unless they were edited since it was sent
   defp settle_sent(socket, target, state) do
     {sent, rest} = Map.pop(socket.assigns.sent, target)
     socket = assign(socket, :sent, rest)
@@ -1547,11 +1441,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     assign(socket, :sys, %{sys | drafts: Map.put(sys.drafts, target, %{text: text, error: error})})
   end
 
-  ## Sending
-
   @locked "Not sent: locked while the system's nodes are in conflict"
 
-  # refused before sending, by the page or by a client not yet initialised
   @not_sent %{
     unknown_current: "Not sent: the current value is unknown",
     not_connected: "Not sent: node not connected",
@@ -1560,8 +1451,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     expired: "Not sent: timed out"
   }
 
-  # the change of a parameter; `sent` as for `remember_sent/4`, `payload` as
-  # for `write/7`
+  # `sent` as for `remember_sent/4`, `payload` as for `write/7`
   defp start_change(socket, target, module, parameter, sent, payload) do
     {node, node_id} = node_of(socket, target_role(target))
     key = {:set, to_string(node.host), to_string(node.port), module.name, parameter.name}
@@ -1602,8 +1492,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # Only of the pending write: the result of an earlier one may belong to a
-  # session whose parameter had another type
+  # only for the pending write: an earlier one may be of a session whose parameter had another type
   defp settle(socket, target, ref, result) do
     if pending?(socket, target, ref) do
       state = feedback(target, result, writing(socket))
@@ -1613,8 +1502,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  # Whether the write `ref` may still go out: not when its node is no longer
-  # part of the system on screen
+  # not when the node of the write `ref` has left the system on screen
   defp may_send?(socket, ref) do
     sys = writing(socket)
 
@@ -1642,15 +1530,15 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   end
 
   @doc false
-  # Runs in the write task. `payload` makes the whole value to send, and gets a
-  # function that reads the current one (`NodeControl.member_payload/4`).
+  # Runs in the write task. `payload` makes the whole value to send from a function that reads the
+  # current one, as SECoP has no change of a single member.
   def write(page, ref, node_id, uuid, module, parameter, payload) do
     read = fn -> reader().(node_id, module.name, parameter.name) end
 
     with :ok <- session(node_id, uuid),
          {:ok, value} <- payload.(read),
          :ok <- owns(page, ref),
-         # last, for the page may take its time to answer
+         # again, as reading the value and asking the page take time
          :ok <- session(node_id, uuid) do
       NodeStatem.change(node_id, module.name, parameter.name, Jason.encode!(value))
     end
@@ -1659,7 +1547,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   @doc false
   # runs in the write task
   def run_command(page, ref, node_id, uuid, module, command, json) do
-    # stop is never locked, so it always owns its send
+    # `stop` is never locked
     with :ok <- if(command == "stop", do: :ok, else: owns(page, ref)),
          :ok <- session(node_id, uuid) do
       NodeStatem.execute_command(node_id, module.name, command, json)
@@ -1700,8 +1588,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       {:error, {:invalid, message}} ->
         {:error, message}
 
-      # the connection dropped or the node process ended while the request
-      # waited: it may have been sent
+      # the connection dropped or the node process ended while the request waited: it may have
+      # been sent
       {:error, reason} when reason in [:disconnected, :not_found] ->
         {:error, "Connection lost — the value may or may not have been applied"}
 
@@ -1739,8 +1627,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp reader,
     do: Application.get_env(:secant_service, :system_view_reader, &NodeControl.read_current/3)
 
-  ## Rendering
-
   @impl true
   def render(assigns) do
     ~H"""
@@ -1752,7 +1638,6 @@ defmodule SecantServiceWeb.SystemsLive.Show do
           address={@nav_address}
         />
         <div :if={@status == :ok and @pages} class="sv-column">
-          <%!-- kept in view below the top bar, however far the body scrolls --%>
           <header
             id="system-header"
             phx-hook="ViewBars"
@@ -1829,7 +1714,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
                 ]}></span>
                 {connection_text(@connected, @sys)}
               </span>
-              <%!-- the node's generic dashboard: every module, not only the view's --%>
+              <%!-- every module, not only the view's --%>
               <.link
                 :if={!@distributed?}
                 id="open-dashboard"
@@ -1906,14 +1791,13 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     """
   end
 
-  # the recorded sessions are kept for a distributed system that is remembered
+  # only the recorded sessions of a remembered distributed system can be found
   defp history_path(%{distributed?: true, listed: listed, local_name: path, wanted_page: page}),
     do: if(listed && listed.known?, do: SystemNav.history_path(path, Pages.query(page)))
 
   defp history_path(%{node: node, match: match, wanted_page: page}),
     do: ~p"/browse/node/#{node.uuid}/systems/#{match.local_name}?#{Pages.query(page)}"
 
-  # the system in conflict: that of the page, or the one the node's is part of
   defp conflict_root(%{distributed?: true, local_name: path}), do: DistributedSystems.root(path)
 
   defp conflict_root(%{distributed: distributed, conflict: conflict}),
@@ -1923,7 +1807,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   defp connection_text(false, %{writable?: true}), do: "Partly connected"
   defp connection_text(false, _sys), do: "Disconnected"
 
-  # the roles of the system at `path` that went with a node, by role path
+  # the roles below `path` that went with a node, `%{role_path => node}`
   defp left_roles(nil, _path), do: %{}
 
   defp left_roles(listed, path) do

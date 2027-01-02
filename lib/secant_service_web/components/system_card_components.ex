@@ -1,14 +1,10 @@
 defmodule SecantServiceWeb.Systems.Components do
   @moduledoc """
-  Building blocks for the bodies of custom system cards
-  (`SecantServiceWeb.SystemRole`). They build the component ids the
-  dashboard routes live values to, so a body only names what it shows.
+  Building blocks for the bodies of custom system cards (`SecantServiceWeb.SystemRole`). They
+  build the component ids to which the dashboard routes live values.
 
-  `card_param` and `card_command` ids include the host's `location`
-  (`"module_dash"` on the dashboard). `card_status` and `card_sparkline` use
-  the fixed ids today's routing reaches, so a page shows a module's status
-  and sparkline at most once. `card_sparkline` draws the generic
-  `value`/`target` trend.
+  Use `card_status` and `card_sparkline` at most once per module on a page: their ids do not
+  include the `location` (`"module_dash"` on the dashboard).
   """
   use Phoenix.Component
 
@@ -27,7 +23,7 @@ defmodule SecantServiceWeb.Systems.Components do
   attr :variant, :atom, default: :row, doc: ":hero, :target or :row"
   attr :class, :string, default: ""
 
-  @doc "A parameter's live value (and its set form when writable)."
+  @doc "A parameter's live value, with its set form when writable."
   def card_param(assigns) do
     assigns =
       assigns
@@ -56,7 +52,6 @@ defmodule SecantServiceWeb.Systems.Components do
   attr :node_state, :atom, default: :initialized
   attr :select, :atom, default: :inner, doc: "the indicator's layout, :inner or :compact"
 
-  @doc "The module's status indicator."
   def card_status(assigns) do
     ~H"""
     <.live_component
@@ -98,7 +93,6 @@ defmodule SecantServiceWeb.Systems.Components do
   attr :name, :string, required: true
   attr :variant, :atom, default: :button
 
-  @doc "A command button."
   def card_command(assigns) do
     assigns =
       assigns

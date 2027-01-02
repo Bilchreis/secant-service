@@ -2,8 +2,8 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { CopyToClipboard } from "./copy_button.mjs";
 
-// A mounted button on a page whose clipboard is `clipboard`. Its element can
-// only be changed through `this.js()`, as LiveView undoes anything else.
+// A mounted button. Its element can only be changed through `this.js()`, as
+// LiveView undoes anything else.
 function mount(t, clipboard) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   t.mock.method(console, "error", () => {});

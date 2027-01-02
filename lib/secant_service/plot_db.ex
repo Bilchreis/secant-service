@@ -1,7 +1,6 @@
 defmodule SecantService.PlotDB do
   @moduledoc """
-  Plots of parameters and modules: what a plot draws (its lines), building
-  it (`SecantService.PlotDB.TimePlot`, or `ArrayLatest` for long arrays) and
+  Plots of parameters and modules: which lines a plot draws, building it, and
   turning later readings into updates of its series.
   """
 
@@ -25,10 +24,6 @@ defmodule SecantService.PlotDB do
   alias SecantService.SecNodes.Module
   alias SecantService.SecNodes.Parameter
 
-  # ---------------------------------------------------------------------------
-  # Lines of a plot, by interface class
-  # ---------------------------------------------------------------------------
-
   @value %{name: "value", setpoint?: false, hidden?: false}
   @target %{name: "target", setpoint?: true, hidden?: false}
 
@@ -40,7 +35,6 @@ defmodule SecantService.PlotDB do
     acquisition_channel: @readable,
     acquisition_controller: @readable,
     drivable: [@value, @target],
-    # the extra lines start hidden in the legend
     calibratable: [
       @value,
       @target,
@@ -54,13 +48,8 @@ defmodule SecantService.PlotDB do
   @doc """
   The lines a plot of `secop_obj` draws, value first, as
   `%{param:, series:, setpoint?:, hidden?:}`. A parameter plotted on its own
-  is the plot's `value` series; a module's lines are its parameters named by
-  its interface class, as far as it has them and they hold values a plot
-  draws (see `SecantService.PlotDB.History.thinnable?/1`). Empty when
-  nothing is plotted.
-
-  A setpoint (`target`, `_target_calibrated`) is only recorded when it
-  changes, so its readings are held from before a window.
+  is the series `"value"`; a module's lines follow from its interface class.
+  Empty when nothing is plotted.
   """
   def lines(%Parameter{} = param) do
     if History.thinnable?(param),
@@ -93,15 +82,9 @@ defmodule SecantService.PlotDB do
   @doc "The names of the parameters whose readings go into `secop_obj`'s plot."
   def param_list(secop_obj), do: secop_obj |> lines() |> Enum.map(& &1.param.name)
 
-  # ---------------------------------------------------------------------------
-  # Building
-  # ---------------------------------------------------------------------------
-
   @doc """
-  The plot of `secop_obj`. With a role's custom plot `spec` (see
-  `SecantServiceWeb.SystemRole`) a module gets that plot instead: a lines
-  plot falls back to the generic plot when none of its traces resolves; an
-  array plot is the generic array plot of `value` with its index labelled.
+  The plot of `secop_obj`. A role's custom plot `spec` replaces a module's
+  generic one; a lines plot without a trace to draw falls back to it.
   """
   def init(secop_obj, mode, spec)
 
@@ -127,10 +110,9 @@ defmodule SecantService.PlotDB do
   end
 
   @doc """
-  Builds a time-series plot directly from recorded/in-progress acquisition
-  data (`SecantService.AcquisitionData.time_window/4`), with line breaks
-  between cycles and without continuous-aggregate envelopes or recording-gap
-  overlays.
+  The plot of the samples of an acquisition channel, `source` as in
+  `SecantService.Acquisition.channel_source/2`. Lines break between cycles;
+  there are no envelopes and no recording gaps.
   """
   def init_acquisition(%{sec_node_id: _, controller: _, role: _} = source, mode \\ :live) do
     window =
@@ -163,17 +145,15 @@ defmodule SecantService.PlotDB do
 
   @doc """
   Whether a role's custom plot `spec` can draw anything on `module`, from
-  the description alone (see `SecantService.PlotDB.Traces.drawable?/2`).
+  the description alone.
   """
   def drawable?(module, spec), do: Traces.drawable?(module, spec)
 
   @doc """
-  Labels the index of an array plot of `module`'s `value` with the custom
-  array plot `spec`'s label source (`_indexLabels`), and names its index
-  axis. A heatmap takes the first 100 labels; a latest-reading plot takes
-  them only when the source has at most 4000 entries, since above that its
-  drawn indexes change from reading to reading. Other plots are returned as
-  they are.
+  Labels the index of an array plot from `spec`'s label source
+  (`_indexLabels`), if that has no more entries than the plot has room for
+  (see `SecantService.PlotDB.ArrayPlot`), and names its index axis. Other
+  plots are returned as they are.
   """
   def put_index_labels(%{plot_type: :array_heatmap, option: option} = plot, module, spec) do
     labels = Traces.index_labels(module, spec, TimePlot.max_array_len())
@@ -206,9 +186,8 @@ defmodule SecantService.PlotDB do
     end
   end
 
-  # Arrays longer than the heatmap can carry are plotted as their latest
-  # reading only. Checked before any history is loaded: a few minutes of a
-  # 350 000-element spectrum would be far too much to fetch.
+  # Checked before any history is loaded: a few minutes of a 350 000-element
+  # spectrum would be far too much to fetch.
   defp long_array([%{param: param} | _]) do
     with true <- ArrayLatest.numeric_array?(param),
          {arr, _ts} = latest <- ArrayLatest.fetch_latest(param),
@@ -222,15 +201,13 @@ defmodule SecantService.PlotDB do
   defp long_array([]), do: nil
 
   @doc """
-  When a reading of the parameter `name` makes a heatmap's array longer than
-  it can carry (e.g. a spectrum that was 3 points at startup and 10 000
-  after an acquisition), the batch's final array reading `{array, ms}`, to
-  rebuild the plot as the latest-reading plot from. Otherwise nil.
+  When readings of the parameter `name` are longer than a heatmap can carry
+  (a spectrum may have 3 points until its first acquisition), the last array
+  among them, `{array, ms}`, to rebuild the plot from. Otherwise nil.
   """
   def outgrown(%{plot_type: :array_heatmap, lines: lines}, name, datapoints) do
-    # any long reading in the batch counts, not only the last one: it must
-    # not go into the heatmap. The new plot starts from the batch's final
-    # reading, long or not (the latest-reading plot shows short ones too).
+    # one long reading anywhere in the batch counts: it must not go into the
+    # heatmap. The plot is rebuilt from the last array, long or not.
     long? = fn {arr, _ts} -> is_list(arr) and length(arr) > TimePlot.max_array_len() end
 
     if Map.has_key?(lines, name) and Enum.any?(datapoints, long?) do
@@ -240,16 +217,11 @@ defmodule SecantService.PlotDB do
 
   def outgrown(_plot, _name, _datapoints), do: nil
 
-  # ---------------------------------------------------------------------------
-  # Plottability check
-  # ---------------------------------------------------------------------------
-
   def plottable?(%Parameter{} = parameter) do
     case parameter.datainfo do
       %{"type" => type} when is_number_type(type) or type == "enum" ->
         true
 
-      # short arrays as a time × index heatmap, long ones as their latest reading
       %{"type" => "array"} = datainfo ->
         ArrayHeatmap.supported_type?(datainfo)
 
@@ -268,28 +240,22 @@ defmodule SecantService.PlotDB do
     end
   end
 
-  # ---------------------------------------------------------------------------
-  # Updates
-  # ---------------------------------------------------------------------------
-
   @doc """
-  The chart update for readings of the parameter `name`: `%{seriesUpdates:
-  [%{seriesIndex:, data:}]}`, with `arrayLen` for a heatmap. Empty for a
-  parameter the plot doesn't draw.
+  The chart update for readings of the parameter `name`:
+  `%{seriesUpdates: [%{seriesIndex:, data:}]}`, with `arrayLen` for a
+  heatmap, or `%{snapshot:}` for a plot of the latest array. No updates for
+  a parameter the plot doesn't draw.
   """
   def trace_updates(%{plot_type: :array_latest} = plot, datapoints, name),
     do: ArrayLatest.trace_updates(plot, datapoints, name)
 
-  # a custom lines plot: the readings of `name` fan out to its traces, each
-  # taking the number at its path; readings without one give no point
-  # (a stacked trace's a point without a number)
+  # a custom lines plot: one parameter can feed several traces
   def trace_updates(%{traces: traces, option: option}, datapoints, name) do
     updates =
       for entry <- Map.get(traces, name, []),
           index = series_index(option, entry.series),
           index != nil do
-        # a stacked trace keeps a point for every reading (see
-        # `TimePlot.build_lines/3`)
+        # the points of a stack must stay in line (`TimePlot.build_lines/3`)
         keep_nil? = Map.get(entry, :stack) != nil
 
         data =

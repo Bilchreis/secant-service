@@ -1,20 +1,16 @@
 defmodule SecantService.PlotDB.Bands do
   @moduledoc """
-  Which lines of a historical plot may be drawn as a min/mean/max band, and
-  the band payloads the chart hook draws them from.
-
-  A band goes on a number line that is not a setpoint: the value of a
-  parameter or module, and a Calibratable's `_value_uncalibrated`. The
-  readings come from `SecantService.PlotDB.History` with `envelope: true`;
-  this module only decides where they go.
+  Which lines of a historical plot are drawn with a min/mean/max band, and
+  what the chart hook draws the bands from: the envelopes of
+  `SecantService.PlotDB.History`.
   """
 
   alias SecantService.PlotDB.DTypes.Scalar
 
   @doc """
-  Whether a line (see `SecantService.PlotDB.lines/1`) may carry a band: not
-  a setpoint, and not a stacked area (`stacked?: true`), whose band would
-  not sit on the drawn stack.
+  Whether a line (see `SecantService.PlotDB.lines/1`) may carry a band: a
+  number that is no setpoint, and no stacked area, whose band would not sit on
+  the drawn stack.
   """
   def eligible?(%{stacked?: true}), do: false
 
@@ -23,19 +19,15 @@ defmodule SecantService.PlotDB.Bands do
 
   def eligible?(_line), do: false
 
-  @doc """
-  Whether the first load of a line is read as an envelope: every line that
-  may carry a band, in historical plots only.
-  """
+  @doc "Whether a line's first load is read as an envelope."
   def on_load?(line, :historical), do: eligible?(line)
   def on_load?(_line, _mode), do: false
 
   @doc """
-  Marks a historical plot with band-capable lines for the chart hook:
-  `_envelope` (the indexes of those series; the first load was read as an
-  envelope) and `_envelopes` (the first load's band payloads). `fetched` is
-  a list of `{line, {values, timestamps, resolution}}`, the resolution
-  carrying the line's `:envelope`. Other plots are returned as they are.
+  Marks a historical plot for the chart hook, if a line of it may carry a band:
+  `_envelope` (the indexes of those series) and `_envelopes` (the payloads of
+  the first load). `fetched` is a list of `{line, {values, timestamps,
+  resolution}}`, the resolution with the line's `:envelope`.
   """
   def put(%{option: option} = plot, fetched, :historical) do
     indexes =
@@ -68,10 +60,8 @@ defmodule SecantService.PlotDB.Bands do
   def put(plot, _fetched, _mode), do: plot
 
   @doc """
-  The payload the chart hook draws one band from: the series it belongs to,
-  its bucket width, the span it covers and its rows `[t, min, mean, max]`.
-  nil without an envelope, or when the plot has no series of that name (no
-  band, rather than a band on another line).
+  What the chart hook draws one band from, its `rows` being `[t, min, mean,
+  max]`. nil without an envelope, or when the plot has no series of that name.
   """
   def payload(_option, _series, nil), do: nil
 

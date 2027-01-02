@@ -1,10 +1,4 @@
 defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
-  @moduledoc """
-  Time-series acquisition plots across the historical data browser, the live
-  dashboard, and system view `sv_plot`: capability-aware defaults, fallback
-  to `value`, `Acquisition | Value` toggling, cycle breaks without splicing
-  idle `value` readings, zoomed detail, and live incremental chunk updates.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   alias SecantService.AcquisitionData.Decode
@@ -81,8 +75,8 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
     })
   end
 
-  # Builds a recorded session in Postgres with an acquisition controller `queue`,
-  # channels `queue_t` and `queue_u`, and a plain `temp` module.
+  # A session in the database with the controller `queue`, its channels `queue_t` and
+  # `queue_u`, and a plain module `temp`; `mode` is :incremental or :end_of_cycle.
   defp recorded_session(mode) do
     node = generate(sec_node(equipment_id: "potentiostat"))
 
@@ -152,8 +146,7 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
     {node, modules}
   end
 
-  # Builds a raw SECoP description for connecting a live node with a controller `queue`
-  # and channels `queue_t` and `queue_u` (incremental or end-of-cycle).
+  # a raw description of a live node with the same controller and channels
   defp live_acq_description(node_id, mode) do
     classes =
       if mode == :incremental,
@@ -209,7 +202,6 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
     test "end-of-cycle channel defaults to Acquisition with cycle breaks (no idle value splicing) and toggles to Value" do
       {node, modules} = recorded_session(:end_of_cycle)
 
-      # Cycle 1: 10:00:00..10:00:02; Cycle 2: 10:15:00..10:15:01
       store_done_cycle(node, @t0, DateTime.add(@t0, 2), %{
         "t" => [0.0, 1.0, 2.0],
         "u" => [1.0, 2.0, 3.0]
@@ -222,7 +214,7 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
         "u" => [10.0, 20.0]
       })
 
-      # Reduced `value` reading logged in the idle interval 10:05:00
+      # a `value` reading in the idle time, which only the Value plot shows
       idle_ts = DateTime.add(@t0, 300)
       rows = [Storage.to_row(99.0, modules["u"].value, idle_ts, %{})]
       %Ash.BulkResult{status: :success} = SecNodes.insert_readings(rows)
@@ -234,7 +226,6 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       assert has_element?(view, ~s([id="#{plot_id}-source-acquisition"][aria-pressed="true"]))
       assert has_element?(view, ~s([id="#{plot_id}-source-value"][aria-pressed="false"]))
 
-      # Initial chart data is Acquisition with nil break and no idle 99.0 value
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)
       [series] = option.series
 
@@ -247,7 +238,6 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
                [@t0_ms + 901_000, 20.0]
              ]
 
-      # Toggle to Value -> reloads parameter `value` readings (including idle 99.0)
       view |> element(~s([id="#{plot_id}-source-value"])) |> render_click()
       render_async(view, 2_000)
 
@@ -264,11 +254,9 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       render_async(view, 2_000)
 
       plot_id = BrowserIndex.plot_id(node, "queue_u", nil)
-      # Toggle is present, but Value is active because no acquisition data exists yet
       assert has_element?(view, ~s([id="#{plot_id}-source-value"][aria-pressed="true"]))
       assert has_element?(view, ~s([id="#{plot_id}-source-acquisition"][aria-pressed="false"]))
 
-      # Plain module has no Acquisition/Value toggle
       {:ok, plain_view, _html} = live(build_conn(), "/browse/node/#{node.uuid}?module=temp")
       render_async(plain_view, 2_000)
       plain_plot_id = BrowserIndex.plot_id(node, "temp", nil)
@@ -284,8 +272,7 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       queue = Ash.get!(SecantService.SecNodes.Module, sec_node_id: node.uuid, name: "queue")
       status = generate(parameter(module_id: queue.id, name: "status", datainfo: @status_info))
 
-      # kept within the current hour: the status aggregates' watermark of
-      # the test database is far ahead, so only the raw readings are read
+      # keep within the current hour so aggregates' future watermark doesn't hide raw readings
       now = DateTime.utc_now() |> DateTime.truncate(:millisecond)
       busy = DateTime.add(now, -120, :second)
       idle = DateTime.add(now, -60, :second)
@@ -311,7 +298,6 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       assert %{controller: "queue", aggregated: false, entries: entries} = option._activity
       assert [busy_ms, idle_ms, "acq", nil] in entries
 
-      # a plain module's plot has none
       {:ok, plain, _html} = live(build_conn(), "/browse/node/#{node.uuid}?module=temp")
       render_async(plain, 2_000)
       temp_id = BrowserIndex.plot_id(node, "temp", nil)
@@ -362,7 +348,6 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: opt}, 2_000)
       assert [%{data: [[_, 1.5], [_, 2.5]]}] = opt.series
 
-      # Append more chunks and broadcast acquisition_cycle update
       store_chunk(open.id, "t", 2, [2.0, 3.0], now_s - 5.0)
       store_chunk(open.id, "u", 2, [3.5, 4.5], now_s - 5.0)
 
@@ -383,7 +368,6 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
 
       assert Enum.map(updated, &Enum.at(&1, 1)) == [1.5, 2.5, 3.5, 4.5]
 
-      # Toggle to Value -> switches to parameter readings and accepts live plot_data
       view |> element(~s([id="#{plot_id}-source-value"])) |> render_click()
       render_async(view, 2_000)
 
@@ -416,11 +400,9 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       node = SecNodes.get_sec_node!(uuid)
       plot_id = DashboardIndex.plot_id(node, "queue_u", nil)
 
-      # Initially fell back to Value
       assert has_element?(view, ~s([id="#{plot_id}-source-value"][aria-pressed="true"]))
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: _}, 2_000)
 
-      # First incremental cycle starts and stores chunks
       now = DateTime.utc_now()
       now_s = DateTime.to_unix(now, :microsecond) / 1_000_000
 
@@ -462,7 +444,6 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       node = SecNodes.get_sec_node!(uuid)
       plot_id = DashboardIndex.plot_id(node, "queue_u", nil)
 
-      # its value only: no choice of a source
       refute has_element?(view, ~s([id="data-source-#{plot_id}"]))
 
       # nothing recorded yet but, maybe, the node's first status (idle)
@@ -584,7 +565,7 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       store_chunk(open.id, "t", 0, [0.0, 1.0], now_s - 5.0)
       store_chunk(open.id, "u", 0, [1.5, 2.5], now_s - 5.0)
 
-      # reported before the plot has loaded: delivered after its load
+      # the status comes before the plot has loaded, and is delivered after its load
       {:ok, view, _html} = live(conn, path)
       send_value_update(node_id, "queue", "status", [[300, "acquiring"], %{t: now_s}])
       SecantService.PlotCache.flush(node_id)
@@ -650,7 +631,6 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       SecantService.PlotCache.flush(node_id)
       render(view)
 
-      # no other activity event (only they carry `closed` and `open`)
       refute_push_event(view, event, %{closed: _, open: _})
     end
   end

@@ -1,19 +1,5 @@
 defmodule SecantServiceWeb.CoreComponents do
-  @moduledoc """
-  Provides core UI components.
-
-  At first glance, this module may seem daunting, but its goal is to provide
-  core building blocks for your application, such as modals, tables, and
-  forms. The components consist mostly of markup and are well-documented
-  with doc strings and declarative assigns. You may customize and style
-  them in any way you want, based on your application growth and needs.
-
-  The default components use Tailwind CSS, a utility-first CSS framework.
-  See the [Tailwind CSS documentation](https://tailwindcss.com) to learn
-  how to customize them or feel free to swap in another framework altogether.
-
-  Icons are provided by [heroicons](https://heroicons.com). See `icon/1` for usage.
-  """
+  @moduledoc "The UI components shared by all pages."
   use Phoenix.Component
 
   alias Phoenix.HTML.Form
@@ -21,22 +7,11 @@ defmodule SecantServiceWeb.CoreComponents do
   use Gettext, backend: SecantServiceWeb.Gettext
 
   @doc """
-  Renders a modal.
-
-  ## Examples
-
-      <.modal id="confirm-modal">
-        This is a modal.
-      </.modal>
-
-  JS commands may be passed to the `:on_cancel` to configure
-  the closing/cancel event, for example:
+  A modal. `on_cancel` takes JS commands for closing it:
 
       <.modal id="confirm" on_cancel={JS.navigate(~p"/posts")}>
-        This is another modal.
+        This is a modal.
       </.modal>
-
-
   """
   attr :title, :string, default: nil
   attr :id, :string, required: true
@@ -112,22 +87,15 @@ defmodule SecantServiceWeb.CoreComponents do
     """
   end
 
-  @doc """
-  Renders flash notices.
-
-  ## Examples
-
-      <.flash kind={:info} flash={@flash} />
-      <.flash kind={:info} phx-mounted={show("#flash")}>Welcome Back!</.flash>
-  """
-  attr :id, :string, doc: "the optional id of flash container"
-  attr :flash, :map, default: %{}, doc: "the map of flash messages to display"
+  @doc ~S|A flash notice: `<.flash kind={:info} flash={@flash} />`.|
+  attr :id, :string, doc: "`flash-<kind>` unless given"
+  attr :flash, :map, default: %{}
   attr :title, :string, default: nil
-  attr :kind, :atom, values: [:info, :error], doc: "used for styling and flash lookup"
+  attr :kind, :atom, values: [:info, :error]
   attr :on_close, JS, default: nil, doc: "closes a message that is not from the flash"
-  attr :rest, :global, doc: "the arbitrary HTML attributes to add to the flash container"
+  attr :rest, :global, doc: "of the container"
 
-  slot :inner_block, doc: "the optional inner block that renders the flash message"
+  slot :inner_block, doc: "the message, instead of the one in `flash`"
 
   def flash(assigns) do
     assigns = assign_new(assigns, :id, fn -> "flash-#{assigns.kind}" end)
@@ -170,30 +138,13 @@ defmodule SecantServiceWeb.CoreComponents do
   end
 
   @doc """
-  Renders an input with label and error messages.
-
-  A `Phoenix.HTML.FormField` may be passed as argument,
-  which is used to retrieve the input name, id, and values.
-  Otherwise all attributes may be passed explicitly.
-
-  ## Types
-
-  This function accepts all HTML input types, considering that:
-
-    * You may also set `type="select"` to render a `<select>` tag
-
-    * `type="checkbox"` is used exclusively to render boolean values
-
-    * For live file uploads, see `Phoenix.Component.live_file_input/1`
-
-  See https://developer.mozilla.org/en-US/docs/Web/HTML/Element/input
-  for more information. Unsupported types, such as hidden and radio,
-  are best written directly in your templates.
-
-  ## Examples
+  An input with label and errors. Name, id and value come from a form field, or are passed
+  explicitly:
 
       <.input field={@form[:email]} type="email" />
       <.input name="my-input" errors={["oh no!"]} />
+
+  `type="select"` renders a `<select>`, `type="checkbox"` is for booleans only.
   """
   attr :id, :any, default: nil
   attr :name, :any
@@ -205,16 +156,15 @@ defmodule SecantServiceWeb.CoreComponents do
     values: ~w(checkbox color date datetime-local email file month number password
                search select tel text textarea time url week)
 
-  attr :field, Phoenix.HTML.FormField,
-    doc: "a form field struct retrieved from the form, for example: @form[:email]"
+  attr :field, Phoenix.HTML.FormField, doc: "e.g. `@form[:email]`"
 
   attr :errors, :list, default: []
-  attr :checked, :boolean, doc: "the checked flag for checkbox inputs"
-  attr :prompt, :string, default: nil, doc: "the prompt for select inputs"
-  attr :options, :list, doc: "the options to pass to Phoenix.HTML.Form.options_for_select/2"
-  attr :multiple, :boolean, default: false, doc: "the multiple flag for select inputs"
-  attr :class, :string, default: nil, doc: "the input class to use over defaults"
-  attr :error_class, :string, default: nil, doc: "the input error class to use over defaults"
+  attr :checked, :boolean, doc: "for checkboxes; follows `value` unless given"
+  attr :prompt, :string, default: nil
+  attr :options, :list, doc: "as `Phoenix.HTML.Form.options_for_select/2` takes them"
+  attr :multiple, :boolean, default: false
+  attr :class, :string, default: nil, doc: "replaces the default classes"
+  attr :error_class, :string, default: nil, doc: "replaces the default error class"
 
   attr :rest, :global,
     include: ~w(accept autocomplete capture cols disabled form list max maxlength min minlength
@@ -299,7 +249,6 @@ defmodule SecantServiceWeb.CoreComponents do
     """
   end
 
-  # All other inputs text, datetime-local, url, password, etc. are handled here...
   def input(assigns) do
     ~H"""
     <div class="fieldset mb-2">
@@ -322,9 +271,6 @@ defmodule SecantServiceWeb.CoreComponents do
     """
   end
 
-  @doc """
-  Generates a generic error message.
-  """
   slot :inner_block, required: true
 
   def error(assigns) do
@@ -337,8 +283,8 @@ defmodule SecantServiceWeb.CoreComponents do
   end
 
   @doc """
-  A name from a node's description (`gas_dosing`): in words, and as the node
-  spells it with the advanced details.
+  A name from a node's description (`gas_dosing`): in words, and as the node spells it with the
+  advanced details.
   """
   attr :name, :string, required: true
 
@@ -348,14 +294,7 @@ defmodule SecantServiceWeb.CoreComponents do
     """
   end
 
-  @doc """
-  Renders a [Heroicon](https://heroicons.com).
-
-  ## Examples
-
-      <.icon name="hero-x-mark-solid" />
-      <.icon name="hero-arrow-path" class="ml-1 size-3 animate-spin" />
-  """
+  @doc ~S|A [Heroicon](https://heroicons.com): `<.icon name="hero-x-mark" class="size-4" />`.|
   attr :name, :string, required: true
   attr :class, :any, default: nil
 
@@ -365,10 +304,7 @@ defmodule SecantServiceWeb.CoreComponents do
     """
   end
 
-  @doc """
-  The icon of SECoP systems. One spread over several nodes has the number of
-  its `nodes` as a badge.
-  """
+  @doc "The icon of SECoP systems; for a distributed system with its number of `nodes` as a badge."
   attr :nodes, :integer, default: nil
   attr :class, :any, default: "size-4"
 
@@ -388,11 +324,8 @@ defmodule SecantServiceWeb.CoreComponents do
     """
   end
 
-  @doc "A number of nodes in words."
   def nodes(1), do: "1 node"
   def nodes(count), do: "#{count} nodes"
-
-  ## JS Commands
 
   def show(js \\ %JS{}, selector) do
     JS.show(js,
@@ -416,9 +349,6 @@ defmodule SecantServiceWeb.CoreComponents do
     )
   end
 
-  @doc """
-  Translates an error message using gettext.
-  """
   def translate_error({msg, opts}) do
     if count = opts[:count] do
       Gettext.dngettext(SecantServiceWeb.Gettext, "errors", msg, msg, count, opts)
@@ -441,8 +371,7 @@ defmodule SecantServiceWeb.CoreComponents do
     ]
   end
 
-  # the node list has many columns: keep them readable and scroll sideways on
-  # narrow screens instead of letting cells overlap
+  # many columns: scrolls sideways on narrow screens instead of letting cells overlap
   def browse_table_opts do
     Keyword.update!(table_opts(), :table_attrs, fn attrs ->
       Keyword.update!(attrs, :class, &(&1 <> " min-w-[57rem] xl:min-w-[72rem]"))

@@ -1,13 +1,10 @@
 defmodule SecantService.KnownNodes do
   @moduledoc """
-  The nodes of the active sessions, which are connected again when recording
-  starts, each with its session.
+  The nodes of the active sessions, which are connected again when recording starts.
 
-  With the session `secant_client` knows a node's uuid and description before
-  it is connected. The node keeps the uuid if it reports the same description,
-  so its session continues; with another one it gets a new uuid, and
-  `SecantService.NodeManager` archives the session. Until it is connected it
-  looks like a node that was disconnected.
+  Each is started with its session, so the client knows its uuid and description
+  before it is connected. A node that then reports the same description keeps the uuid,
+  and its session continues. Otherwise it gets a new uuid and session.
   """
   require Logger
 
@@ -18,10 +15,9 @@ defmodule SecantService.KnownNodes do
   @reconnect_backoff 5_000
 
   @doc """
-  The start options for `SecantClient.NodeSupervisor.start_child/1`, one per
-  address. Of several active sessions with the same address the newest is
-  continued. A session without a stored description can't be: its node is
-  connected and gets a new one.
+  The start options for `SecantClient.NodeSupervisor.start_child/1`, one per address:
+  the newest of several sessions is continued. A session without a stored description
+  can't be: its node gets a new one.
   """
   @spec read() :: {:ok, [map()]} | {:error, term()}
   def read do
@@ -55,8 +51,8 @@ defmodule SecantService.KnownNodes do
     do: %{host: host, port: port, reconnect_backoff: @reconnect_backoff}
 
   @doc """
-  The nodes the client was not told to stop, but does not run: it is about to
-  bring them back, or gave them up because their processes crashed too often.
+  The nodes that the client was not told to stop, but does not run: it is about to
+  bring them back, or gave them up because they crashed too often.
   """
   @spec missing() :: [SecantService.Topics.node_id()]
   def missing do
@@ -66,13 +62,13 @@ defmodule SecantService.KnownNodes do
     ArgumentError -> []
   end
 
-  # `whereis_name/1` also checks that the process is alive
+  # unlike `lookup/2`, `whereis_name/1` checks that the process is alive
   defp running?(node_id),
     do: Registry.whereis_name({SecantClient.Registry.NodeServices, node_id}) != :undefined
 
   @doc """
-  Starts a missing node again. The client continues the session it remembers
-  for it. One that runs by now, or was closed, is left as it is.
+  Starts a missing node again, with the session that the client remembers for it. One
+  that runs by now, or was closed, is left as it is.
   """
   @spec start_again(SecantService.Topics.node_id()) :: :ok | {:error, term()}
   def start_again(node_id) do
@@ -83,8 +79,8 @@ defmodule SecantService.KnownNodes do
   end
 
   @doc """
-  Starts the nodes, without waiting for their connections. One that is running
-  is left as it is. Stops at the first that can't be started.
+  Starts the nodes, without waiting for their connections. Stops at the first that
+  can't be started.
   """
   @spec start([map()]) :: :ok | {:error, term()}
   def start(nodes) do

@@ -1,10 +1,5 @@
 defmodule SecantService.SchemataTest do
-  @moduledoc """
-  Where a node's systems are defined: the schema repositories of its
-  `schemata` property, each system linked to the line defining it.
-  """
-  # resolve/1 fetches in the cache server's tasks, which see the stub only
-  # when it is shared
+  # Req.Test shared mode is needed for cache server tasks
   use ExUnit.Case, async: false
 
   setup do
@@ -87,7 +82,7 @@ defmodule SecantService.SchemataTest do
   test "resolve merges repositories, the first listed winning, and caches them" do
     other = "kind: Repository\nname: Other\nsystems: [MassFlowController:0]\n"
     serve(%{"nodebook.yaml" => @repo, "gas_flow.yaml" => @gas_flow, "other.yaml" => other})
-    # URLs of their own: the cache outlives the test
+    # unique URLs because the cache outlives the test
     tag = "?test=#{System.unique_integer([:positive])}"
     repo_url = @repo_url <> tag
     other_url = @base <> "other.yaml" <> tag
@@ -329,8 +324,7 @@ defmodule SecantService.SchemataTest do
   end
 
   test "a file of many documents that each expand a lot is read" do
-    # three levels of ten: about 10^4 nodes per document when expanded,
-    # under the per-document limit, times a hundred documents
+    # ~10^4 expanded nodes/doc (under limit) x 100 docs
     level = fn n, value ->
       "a#{n}: &a#{n}\n" <> Enum.map_join(1..10, "\n", &"  k#{&1}: #{value}")
     end
@@ -371,8 +365,7 @@ defmodule SecantService.SchemataTest do
   end
 
   test "a document whose aliases expand without bound does not parse" do
-    # block style (flow mappings keep their aliases unexpanded): each level
-    # ten times the one before, about 10^8 nodes at level 8
+    # block style expands aliases (~10^8 nodes); flow style wouldn't
     level = fn n, value ->
       "a#{n}: &a#{n}\n" <> Enum.map_join(1..10, "\n", &"  k#{&1}: #{value}")
     end

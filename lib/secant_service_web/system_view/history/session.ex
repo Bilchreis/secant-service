@@ -17,8 +17,8 @@ defmodule SecantServiceWeb.SystemView.History.Session do
   alias SecantServiceWeb.SystemView.Context
   alias SecantServiceWeb.SystemView.History
 
-  # `roots`: the distributed systems whose part of this session the system is,
-  # with their number of nodes
+  # `roots`: the distributed systems whose part of this session the system is, as
+  # `{root, number of nodes}`
   defstruct [:uuid, :local_name, :equipment_id, :address, :node_id, roots: []]
 
   @impl true
@@ -29,7 +29,6 @@ defmodule SecantServiceWeb.SystemView.History.Session do
     end
   end
 
-  # `roots` are the distributed systems it contributed to
   defp open(%{uuid: uuid} = node, local_name, roots) do
     views = Systems.views(node)
     parts = Enum.map(roots, &elem(&1, 0))
@@ -118,7 +117,6 @@ defmodule SecantServiceWeb.SystemView.History.Session do
       local_name in Map.values(SecantService.Systems.subsystem_paths(node, root))
   end
 
-  # the subsystems' historical views in this recording, by role path
   defp subsystem_paths(node, local_name, views) do
     for {role_path, name} <- SecantService.Systems.subsystem_paths(node, local_name),
         is_map_key(views, name),
@@ -159,7 +157,6 @@ defmodule SecantServiceWeb.SystemView.History.Session do
     ClientEvents.subscribe([:state_change, :new_node])
   end
 
-  # Whether a client of the session's node is connected and initialised now
   @impl true
   def live(%{node_id: nil}), do: nil
 

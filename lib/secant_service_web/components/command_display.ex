@@ -1,7 +1,7 @@
 defmodule SecantServiceWeb.Components.CommandDisplay do
   @moduledoc """
-  Shows a SECoP command with a button to run it, a form or modal for its
-  argument, and its last result.
+  A SECoP command: a button to run it, a form or modal for its argument, and its last
+  result.
   """
 
   use Phoenix.LiveComponent
@@ -112,8 +112,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     {:noreply, assign(socket, :arg_form, updated_arg_form)}
   end
 
-  # one run at a time per command: a second click while the node is still
-  # working on the first must not send the command again (stop is exempt)
+  # a second click while the node is still working must not send the command again (but `stop`)
   def handle_event(
         "set_arg",
         _params,
@@ -150,7 +149,6 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
 
   defp result_text(_), do: nil
 
-  # stop and go are the routine commands; everything else asks first.
   defp confirm_text(%{name: name}, _module_name) when name in ["stop", "go"], do: nil
 
   defp confirm_text(command, module_name),
@@ -412,8 +410,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     socket
   end
 
-  # Which command to run comes from the component's own assigns, never from
-  # the (client-editable) hidden form fields.
+  # from the component's own assigns, never from the (client-editable) hidden form fields
   defp target_params(socket) do
     %{
       "host" => to_string(socket.assigns.host),
@@ -423,7 +420,7 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
     }
   end
 
-  # The message stays when another node is opened, so the page names the node.
+  # the message stays when another node is opened, so the page names the node
   defp report_error(socket, reason) do
     %{node_id: node_id, module_name: module, command: command} = socket.assigns
     send(self(), {:command_failed, node_id, "#{module}:#{command.name}: #{reason}"})
@@ -432,9 +429,6 @@ defmodule SecantServiceWeb.Components.CommandDisplay do
   defp command_key(params),
     do: {:cmd, params["host"], params["port"], params["module"], params["command"]}
 
-  # Commands without an argument are sent unchanged. With an argument, the
-  # modal fields and JSON preview must pass validation and are sent as compact
-  # normalised JSON.
   defp normalise_argument(params, %{assigns: %{has_arg: false}} = socket),
     do: {:ok, params, socket.assigns.arg_form}
 

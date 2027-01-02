@@ -1,18 +1,11 @@
 defmodule SecantService.AggregateHelpers do
   @moduledoc """
-  Helpers for testing the continuous aggregates over `readings`.
+  Helpers for testing continuous aggregates over `readings`.
 
-  `refresh_continuous_aggregate` cannot run inside a transaction, so these
-  tests can't use the sandbox: `unboxed/1` runs a block on a real
-  connection, and what it writes stays in the test database. Every SEC node
-  a test creates through `parameter!/1` is deleted again in `on_exit`, and
-  the views are refreshed once more so they hold none of its buckets.
-
-  The views' refresh policies also run on the test database.
-  `setup_aggregates/1`, as a `setup_all` callback, pauses them for the test
-  module, so only the tests' own refreshes change the views. It also removes
-  the chunks they fill, and SEC nodes a killed earlier run left behind, so
-  only one run of these tests may use a database at a time.
+  `refresh_continuous_aggregate` cannot run inside a transaction, so tests use
+  `unboxed/1` against the real test DB and delete nodes created via `parameter!/1`
+  in `on_exit`. `setup_aggregates/1` (`setup_all`) pauses policy jobs and cleans
+  leftover nodes/chunks, so only one run may use the DB at a time.
   """
 
   import ExUnit.Callbacks, only: [on_exit: 1, on_exit: 2]
@@ -27,14 +20,9 @@ defmodule SecantService.AggregateHelpers do
   @doc "Runs `fun` on a connection outside the sandbox."
   def unboxed(fun), do: Sandbox.unboxed_run(Repo, fun)
 
-  @doc """
-  `setup_all` callback: deletes SEC nodes left by an earlier run that was
-  killed before its `on_exit`, and pauses the aggregates' policy jobs until
-  the test module is done.
-  """
+  @doc "`setup_all` callback: pauses aggregate policy jobs and cleans leftover nodes/chunks."
   def setup_aggregates(_context) do
-    # first, so that they run again whatever fails below; also those that a
-    # killed run left paused
+    # first, so that the jobs run again whatever fails below; also those a killed run left paused
     jobs = unboxed(&policy_jobs/0)
     on_exit(fn -> unboxed(fn -> schedule!(jobs, true) end) end)
 
@@ -45,7 +33,7 @@ defmodule SecantService.AggregateHelpers do
       drop_chunks!()
     end)
 
-    # runs before the one above
+    # LIFO: drops chunks before re-enabling policy jobs above
     on_exit(fn -> unboxed(&drop_chunks!/0) end)
     :ok
   end
@@ -68,8 +56,7 @@ defmodule SecantService.AggregateHelpers do
     )
   end
 
-  # The chunks these tests filled are empty but stay, and each run starts where
-  # the views' watermark ended. Hundreds of them slow every query on `readings`.
+  # drop empty future chunks left by earlier runs so they don't slow queries on readings
   defp drop_chunks! do
     from = ~N[2028-01-01 00:00:00]
 
@@ -87,13 +74,7 @@ defmodule SecantService.AggregateHelpers do
     end
   end
 
-  @doc """
-  A parameter with `datainfo` on a new SEC node, deleted with its readings
-  in `on_exit`. Call it inside `unboxed/1`.
-
-  All nodes created in a test share one `on_exit` callback so the continuous
-  aggregate views refresh once per test rather than once per parameter.
-  """
+  @doc "Creates a parameter on a new SEC node (call inside `unboxed/1`); cleaned up once per test in `on_exit`."
   def parameter!(datainfo) do
     {_node, parameter} =
       SecantService.Generators.node_with_parameter(
@@ -111,10 +92,7 @@ defmodule SecantService.AggregateHelpers do
     parameter
   end
 
-  @doc """
-  Inserts `count` readings of `param`, `step_s` seconds apart from `start`,
-  with values from `value_fun`; returns them as `{value, time}`.
-  """
+  @doc "Inserts `count` readings `step_s` seconds apart from `start`; returns `[{value, time}]`."
   def seed(param, %DateTime{} = start, count, step_s, value_fun) do
     readings =
       for i <- 0..(count - 1), do: {value_fun.(i), DateTime.add(start, i * step_s, :second)}
@@ -124,9 +102,8 @@ defmodule SecantService.AggregateHelpers do
   end
 
   @doc """
-  A whole hour strictly after `after_time` (or after `reading_numbers_1m`'s
-  watermark when omitted) and after 2032, so buckets are never materialized
-  by earlier tests.
+  A whole hour strictly after `after_time` (or `reading_numbers_1m`'s watermark) and after 2032, so that no
+  earlier test has materialized its buckets.
   """
   def fresh_start(after_time \\ :watermark, offset_hours \\ 1) do
     base =
@@ -150,11 +127,7 @@ defmodule SecantService.AggregateHelpers do
     :ok
   end
 
-  @doc """
-  Inserts one reading with SQL, for values the storage helper doesn't
-  produce, such as NaN: `insert_sql!(parameter, "value_float", "'NaN'::float8", at)`.
-  `column` and `sql_value` are SQL, so pass only literals from the test.
-  """
+  @doc "Inserts a reading with raw SQL literals (e.g. NaN) that `Storage.to_row/4` cannot produce."
   def insert_sql!(parameter, column, sql_value, %DateTime{} = at) do
     Repo.query!(
       ~s|INSERT INTO readings (parameter_id, "timestamp", #{column}, qualifiers) | <>
@@ -166,13 +139,9 @@ defmodule SecantService.AggregateHelpers do
   end
 
   @doc """
-  Refreshes a continuous aggregate, over its whole range or over
-  `[from, to)` (`DateTime`s, aligned to its buckets).
-
-  In one batch: by default a manual refresh materializes every 10 buckets on
-  their own (see `SecantService.SecNodes.Reading`), which took 2 s for 72 h
-  of readings 5 minutes apart instead of 30 ms. It still refreshes only what
-  was invalidated.
+  Refreshes a continuous aggregate over its whole range or `[from, to)`
+  (bucket-aligned `DateTime`s). In a single batch, as by default every 10 buckets are materialized on their
+  own, which takes many times as long.
   """
   def refresh!(view, from \\ nil, to \\ nil) when is_binary(view) do
     Repo.query!(

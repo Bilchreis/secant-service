@@ -1,14 +1,10 @@
 defmodule SecantService.Acquisition do
   @moduledoc """
-  Ties an `AcquisitionController` to its `AcquisitionChannel` modules.
-
-  The controller's `acquisition_channels` property maps a role (the key, e.g.
-  `"t"` for the time channel) to a channel module name. The property ends up
-  in the module's custom properties, with string keys when loaded from the
-  database and atom keys straight from a description.
+  Ties an `AcquisitionController` to its `AcquisitionChannel` modules, by the
+  controller's `acquisition_channels` property: a map of role (e.g. `"t"`,
+  the time channel) to channel module name.
   """
 
-  @doc "True for a module whose interface classes include AcquisitionController."
   def controller?(%{interface_classes: classes}) when is_list(classes),
     do: "AcquisitionController" in classes
 
@@ -16,8 +12,7 @@ defmodule SecantService.Acquisition do
 
   @doc """
   The channels of `controller` as `[{role, channel_name, module_or_nil}]`, the
-  `t` role first and the rest by role. `module_or_nil` is the channel module
-  from `modules`, or nil if the node has no module of that name.
+  `t` role first; nil if the node has no module of that name.
   """
   def channels(controller, modules) do
     by_name = Map.new(modules, &{&1.name, &1})
@@ -28,7 +23,7 @@ defmodule SecantService.Acquisition do
     |> Enum.sort_by(fn {role, _, _} -> {role != "t", role} end)
   end
 
-  @doc "Names of all modules that some controller in `modules` claims as a channel."
+  @doc "Names of the modules that some controller in `modules` claims as a channel."
   def channel_names(modules) do
     names = MapSet.new(modules, & &1.name)
 
@@ -41,8 +36,8 @@ defmodule SecantService.Acquisition do
   end
 
   @doc """
-  The controller of `module` among `modules` and the role it has there, as
-  `{controller, role}`, or nil when no controller claims it.
+  The first controller among `modules` that claims `module`, with the role it
+  has there: `{controller, role}`, or nil.
   """
   def controller_of(%{} = module, modules) do
     case controllers_of(module, modules) do
@@ -51,10 +46,7 @@ defmodule SecantService.Acquisition do
     end
   end
 
-  @doc """
-  Every controller among `modules` that lists `module` as a channel, with the
-  role it has there, as `[{controller, role}]` in the order of `modules`.
-  """
+  @doc "Every controller among `modules` that claims `module`, as `[{controller, role}]`."
   def controllers_of(%{name: name}, modules) do
     for module <- modules,
         controller?(module),
@@ -64,12 +56,11 @@ defmodule SecantService.Acquisition do
   end
 
   @doc """
-  What the plots of `module` need to mark when its controller acquires
-  (`SecantService.PlotDB.Activity`): `%{sec_node_id, controller,
-  status_parameter, cycles?}`, or nil. `cycles?` says whether the recorder
-  keeps cycles of the controller (it has a recordable channel). Only a module listed by exactly one controller
-  among `modules`, which is not that controller and has a `status` parameter
-  (`parameters` loaded), gets one, whether or not its data can be recorded.
+  What `SecantService.PlotDB.Activity` needs to mark when the controller of
+  `module` acquires: `%{sec_node_id, controller, status_parameter, cycles?}`.
+  `cycles?` says whether the recorder keeps cycles of the controller. nil
+  unless exactly one controller claims `module`, is not `module` itself and has
+  a `status` parameter (`parameters` loaded).
   """
   def activity_source(%{name: name} = module, modules) when is_list(modules) do
     with [{%{name: controller_name} = controller, _role}] when controller_name != name <-
@@ -99,29 +90,23 @@ defmodule SecantService.Acquisition do
   def activity_sources(_modules), do: %{}
 
   @doc """
-  The channels of `controller` whose full data can be recorded, as maps
-  with the keys `role`, `channel` (module name), `command`, `kind`,
-  `result` (the command's result datainfo) and `unit`, the `t` role first.
+  The channels of `controller` whose full data can be recorded, the `t` role
+  first. `modules` need their `commands` loaded, and `parameters` for units.
 
-  A channel qualifies when it is an AcquisitionChannel and has a `get_data`
-  command without argument that returns a `matrix` (`kind: :matrix`) or an
-  array of `double` or `int` members (`kind: {:array, :f8 | :i8}`). frappy
-  nodes that don't know `get_data` yet export it as `_get_data`, which
-  counts too; `get_data` wins when a channel has both. `command` is the name
-  found, the one to send.
+  A channel qualifies with a `get_data` command without argument that returns
+  a `matrix` or an array of `double` or `int`. `_get_data` counts too: frappy
+  exports it under that name when it doesn't know `get_data`. Each is a map of
 
-  `unit` is the array members' unit. A matrix has none in its datainfo, so
-  its unit is the one of the channel's `value`, a reduction of the same
-  quantity: a best guess.
-
-  `since` is the datainfo of the `data` member of `_get_data_since` (a
-  `matrix`) when the channel can be fetched while its acquisition runs: its
-  interface classes include `_BufferedAcquisitionChannel` and it has a
-  `_get_data_since` command with an `int` argument returning a struct whose
-  `data` member is a `matrix`. Otherwise nil.
-
-  `modules` must have their `commands` loaded (and `parameters`, for the unit
-  of a matrix).
+    * `role` and `channel` (the module name);
+    * `command`: the name to send;
+    * `kind`: `:matrix` or `{:array, :f8 | :i8}`;
+    * `result`: the command's result datainfo;
+    * `unit`: that of the array's members. A matrix has none, so it is the
+      unit of the channel's `value`, a best guess;
+    * `since`: the matrix datainfo of `_get_data_since`'s `data`, if the
+      channel can be fetched while its acquisition runs, else nil. It can if
+      it has the interface class `_BufferedAcquisitionChannel` and that
+      command takes an `int`.
   """
   def recordable_channels(controller, modules) do
     for {role, name, %{} = module} <- channels(controller, modules),
@@ -160,33 +145,25 @@ defmodule SecantService.Acquisition do
   end
 
   @doc """
-  Whether every channel of a controller (from `recordable_channels/2`) can be
-  fetched while its acquisition runs. A controller with one channel that
-  can't is fetched only at the end of each cycle.
+  Whether all of a controller's `channels` (from `recordable_channels/2`) can
+  be fetched while an acquisition runs. Otherwise it is fetched at the end.
   """
   def incremental?([_ | _] = channels), do: Enum.all?(channels, &(&1[:since] != nil))
   def incremental?(_channels), do: false
 
   @doc """
-  Acquisition plot metadata for a single channel `module` among `modules`:
-  `%{sec_node_id, controller, role, mode, unit}`, or `nil` when the module
-  is not a one-dimensional recordable `AcquisitionChannel` whose controller
-  also has a one-dimensional recordable `"t"` channel.
+  Where the acquisition plot of channel `module` gets its data: `%{sec_node_id, controller,
+  role, mode, unit}`, or nil unless it is a one-dimensional recordable channel whose
+  controller also has such a `"t"` channel.
 
-  `mode` is `:incremental` when the controller's recordable channels all
-  support `_get_data_since`, otherwise `:end_of_cycle`.
-
-  When several controllers claim a module, the first in `modules` whose data
-  can be plotted wins.
+  `mode` is `:incremental` when all the controller's recordable channels support
+  `_get_data_since`, otherwise `:end_of_cycle`. Of several controllers that claim a channel,
+  the first in `modules` whose data can be plotted wins.
   """
   def channel_source(%{name: name}, modules), do: sources_by_module(modules)[name]
   def channel_source(_module, _modules), do: nil
 
-  @doc """
-  Map of `%{module_name => channel_source}` for every one-dimensional
-  recordable acquisition channel in `modules` whose controller has a 1D
-  `"t"` channel.
-  """
+  @doc "The `channel_source/2` of every channel in `modules` that has one, by module name."
   def sources_by_module(modules) when is_list(modules) do
     for {controller, channels} <- recordable_controllers(modules),
         has_1d_time_channel?(channels),
@@ -209,11 +186,7 @@ defmodule SecantService.Acquisition do
 
   def sources_by_module(_modules), do: %{}
 
-  @doc """
-  Builds an x–y acquisition source map from two single-channel source maps
-  (from `channel_source/2` or `sources_by_module/1`), or `nil` when they do
-  not share a controller.
-  """
+  @doc "The x–y source of two `channel_source/2` results, or nil when they don't share a controller."
   def xy_source_from_channels(
         %{sec_node_id: node_id, controller: controller, role: x_role, mode: mode},
         %{sec_node_id: node_id, controller: controller, role: y_role}
@@ -291,9 +264,8 @@ defmodule SecantService.Acquisition do
   defp channel_map(_), do: []
 
   @doc """
-  How far a channel is towards its `goal`, as a float in 0..1, or nil when
-  there is nothing to show: the goal is disabled, a value is missing, or
-  either one is not a plain number. A goal of 0 or less has no progress.
+  How far a channel is towards its `goal`, in 0..1, or nil when there is
+  nothing to show: the goal is disabled, not above 0, or a value is missing.
   """
   def goal_progress(value, goal, goal_enable \\ true)
 

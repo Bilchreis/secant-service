@@ -1,7 +1,7 @@
 defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
   @moduledoc """
-  The session page's list of acquisition cycles: one row per cycle with its
-  timing, outcome, stored channels and quality markers. Reads no samples.
+  A session's acquisition cycles, one row each with timing, outcome, stored channels and quality
+  markers. Reads no samples.
   """
   use Phoenix.Component
 

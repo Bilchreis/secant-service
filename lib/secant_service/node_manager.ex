@@ -1,66 +1,28 @@
 defmodule SecantService.NodeManager do
   @moduledoc """
-  Keeps the per-node services (`SecantService.NodeServices`) and the `SecNode`
-  database records in line with the SEC nodes known to `secant_client`.
+  Keeps the services of each node (`SecantService.NodeServices`) and the
+  `SecNode` records in line with the SEC nodes that `secant_client` has.
 
-  Invariant: for every node that `secant_client` has described, the running
-  NodeServices were started from the `SecNode` record whose uuid equals the
-  client's *current* uuid for that node. `secant_client` issues a new uuid
-  whenever the description of a node changes, so a uuid mismatch means the
-  services hold an outdated description and are restarted from the new record.
-  The record they replace is archived.
+  Invariant: the services of a described node run from the record with the uuid
+  that the client has for it *now*. The client issues a new uuid with every new
+  description; then the old session is archived and the services start from a new
+  record.
 
-  When this fails (e.g. the database is briefly unavailable, or a node without
-  services does not say what it is), all nodes are synced again after a short
-  delay, backing off up to a minute between tries.
+  Only this process ends a session. Every sync compares the records with what
+  runs:
 
-  The services of every node are monitored. When they go down while the
-  client still has the node (they crashed more often than their supervisor
-  restarts them, or the `NodeSupervisor` itself was restarted), they are
-  started again after a short delay that doubles, up to a minute, for as long
-  as they keep going down. Without this the node would stay connected and
-  active but unrecorded until the next periodic sync.
+    * an `:active` record without services, that the client does not report, is
+      archived. `SecantService.Recording` therefore gives the client the nodes of
+      all active sessions before the first sync, so those sessions continue;
+    * a record that is not `:active`, but still reported by the client, is
+      reactivated: a session that records must never be cleaned up or purged;
+    * a node that does not answer is left as it is.
 
-  The client does the same for the processes of a node, but gives the node up
-  when they crash too often (more than 3 times in 5 s). It still remembers
-  such a node, and its session stays active, so it is started again here, with
-  pauses that double in the same way. The client continues the session, which
-  then only has a gap.
+  A failed sync is repeated, services that went down while the client has the
+  node are started again, and so is a node that the client gave up because its
+  processes crashed too often: each with pauses that double up to a minute.
 
-  The running services are the source of truth for "which uuid is live", so no
-  separate bookkeeping is kept here that could drift out of sync.
-
-  This is the only place that ends a session (moves its record out of
-  `:active`), and every sync checks the records against what runs:
-
-    * an `:active` record whose services do not run, and that the client does
-      not report as current, is archived. After a restart of the service the
-      client has the nodes of all active records again before the first sync
-      (`SecantService.Recording`), and reports each under the uuid of its
-      record, also while it can't be reached. So its session continues.
-    * a record the client still reports as current but that is no longer
-      `:active` is reactivated before its services start, so a session that
-      keeps recording is never cleaned up or purged.
-
-  Whenever services for a node have been (re)started or stopped, this is
-  broadcast on `SecantService.PubSub`, topic `SecantService.Topics.node_services/0`:
-
-    * `{:node_services_ready, node_id, uuid}`
-    * `{:node_services_stopped, node_id}`
-    * `{:node_closed, node_id}`: the client no longer has the node
-
-  so that LiveViews can reload the node description and values, and drop a
-  node that is gone. Stopped services alone don't mean that: they may be about
-  to start again.
-
-  ## Closing nodes
-
-  The client keeps trying to reconnect to a node until it is told to stop.
-  `close_nodes/1` does that for nodes that are not connected. Asking a node's
-  state machine and stopping it can take seconds, so a task does it for
-  several nodes at a time; this process then stops the services of each,
-  archives its session and says that it is closed. The client goes first,
-  since services that stop while it still has the node are started again.
+  Changes are announced on `SecantService.Topics.node_services/0`.
   """
   use GenServer
   require Logger
@@ -76,11 +38,10 @@ defmodule SecantService.NodeManager do
 
   # Periodic safety-net sync; events (new node, description change) are the primary trigger
   @check_interval :timer.minutes(10)
-  # Asking a node for its state is only waiting, and one that is stuck in a
-  # handshake must not hold up the others
+  # asking is only waiting, and a node stuck in a handshake must not hold up others
   @state_concurrency 100
   @max_retry_interval :timer.minutes(1)
-  # Services that ran this long after a restart start over at the short delay
+  # services that ran this long after a restart start over at the short delay
   @stable_after :timer.minutes(1)
 
   def start_link(opts \\ []) do
@@ -93,13 +54,13 @@ defmodule SecantService.NodeManager do
   end
 
   @doc """
-  Closes those of the nodes that are not connected (see `closable?/1`) when
-  their turn comes: no more attempts to connect, services stopped, session
-  archived. Returns at once; the caller is sent
+  Closes those of the nodes that are still `closable?/1` when their turn comes:
+  no more attempts to connect, services stopped, session archived. Returns at
+  once; when all are done the caller is sent
 
       {:nodes_closed, %{closed: [node_id], kept: [node_id]}}
 
-  when all are done. A node that is gone already counts as closed.
+  A node that is gone already counts as closed.
   """
   @spec close_nodes([SecantService.Topics.node_id()]) :: :ok
   def close_nodes(node_ids), do: GenServer.cast(__MODULE__, {:close_nodes, node_ids, self()})
@@ -119,7 +80,7 @@ defmodule SecantService.NodeManager do
       send(self(), :periodic_sync)
     end
 
-    # Monitor services that outlived a previous NodeManager
+    # services that outlived a previous NodeManager
     for {node_id, pid} <- NodeSupervisor.list_services(), do: monitor_services(node_id, pid)
 
     schedule_missing_check()
@@ -135,8 +96,8 @@ defmodule SecantService.NodeManager do
     {:reply, result, maybe_retry(result, state)}
   end
 
-  # From the task closing nodes: the client stopped this one. Discovery may
-  # have started it again since, as a new session.
+  # Sent by the task that closes nodes. Discovery may have started the node again
+  # since, as a new session.
   def handle_call({:client_stopped, node_id, uuid}, _from, state) do
     fun = if client_node?(node_id), do: &replace_session/2, else: &drop_node/2
     {:reply, :ok, attempt(fn -> fun.(node_id, uuid) end, state)}
@@ -191,35 +152,32 @@ defmodule SecantService.NodeManager do
       "Node #{node_state.equipment_id} connected at #{node_state.host}:#{node_state.port}"
     )
 
-    # Only this node: a sync of all nodes asks every state machine for its
-    # state, so connecting many nodes would take quadratic time.
+    # not a sync of all: that asks every node, quadratic for many new nodes
     {:noreply, attempt(fn -> sync_node(node_state.node_id) end, state)}
   end
 
   def handle_info({:description_change, _pubsub_topic, node_state}, state) do
     Logger.debug("Description change for node: #{node_state.equipment_id}")
 
-    # The message is a snapshot; when it is processed the node may already have
-    # moved on to yet another description, so act on the current state. When
-    # the state machine does not answer, it is asked again: restarting from the
-    # snapshot could end the session that is live.
+    # The node may have moved on since this message. Its current state counts:
+    # restarting from the message could end the session that is live.
     {:noreply, change_description(state, node_state.node_id, retry_interval())}
   end
 
   def handle_info({:retry_description, node_id, delay}, state) do
-    # one the client gave up is started again, which syncs it
+    # one the client gave up is synced when it is started again
     if client_node?(node_id),
       do: {:noreply, change_description(state, node_id, delay)},
       else: {:noreply, state}
   end
 
-  # The services of a node went down. Stopped on purpose they are either
-  # replaced already (new description) or the client no longer has the node.
+  # Services stopped on purpose are replaced already, or the client no longer has
+  # the node.
   def handle_info({{:services_down, node_id}, _ref, :process, _pid, _reason}, state) do
     running = NodeSupervisor.get_services_pid(node_id)
 
     cond do
-      # also when the NodeSupervisor restarted them itself: watch the new ones
+      # replaced by NodeManager, or restarted by the NodeSupervisor
       running != nil ->
         monitor_services(node_id, running)
         {:noreply, state}
@@ -238,18 +196,14 @@ defmodule SecantService.NodeManager do
       else: {:noreply, state}
   end
 
-  # Late replies of timed out get_state calls, and anything else
   def handle_info(_msg, state) do
     {:noreply, state}
   end
 
-  # Private functions
-
   defp attempt(fun, state), do: maybe_retry(guarded(fun), state)
 
-  # Schedules a full sync after a failed attempt, unless one is pending already.
-  # The sync compares uuids of all nodes, so it also completes a failed
-  # description change.
+  # One full sync is enough, also for a failed description change: it compares
+  # the uuids of all nodes.
   defp maybe_retry(:ok, state), do: state
   defp maybe_retry(_error, %{retry_delay: delay} = state) when delay != nil, do: state
 
@@ -282,9 +236,6 @@ defmodule SecantService.NodeManager do
       {:error, {:exit, reason}}
   end
 
-  # Brings the services of one node in line with its current state. The node
-  # may have moved on since the event that led here, so the state is read
-  # again. When the state machine does not answer, the retry sync picks it up.
   defp sync_node(node_id) do
     case fetch_node_state(node_id) do
       {:ok, current} -> if described?(current), do: ensure_services(current), else: :ok
@@ -292,10 +243,9 @@ defmodule SecantService.NodeManager do
     end
   end
 
-  # Tried again for this node until it is done. A sync of all is not enough: it
-  # leaves a node that does not answer alone as long as it has services, also
-  # those of its previous description. But if it failed after it stopped those,
-  # only a sync of all still finds their session, to archive it.
+  # A full sync is not enough for a node that does not answer: it leaves one with
+  # services alone, even if they are of the previous description. But it is needed
+  # if this failed after stopping them: nothing else archives their session then.
   defp change_description(state, node_id, delay) do
     result = guarded(fn -> sync_node(node_id) end)
 
@@ -322,9 +272,7 @@ defmodule SecantService.NodeManager do
   defp schedule_missing_check, do: Process.send_after(self(), :check_missing, retry_interval())
 
   # A node the client has just lost may come back by itself, so the first pause
-  # passes before it is started here, and one that was started here is started
-  # again only after a longer pause. Nodes that run well again, or that the
-  # client was told to stop, are dropped from the list.
+  # passes before it is started here.
   defp start_missing(state) do
     now = System.monotonic_time(:millisecond)
     missing = MapSet.new(KnownNodes.missing())
@@ -367,8 +315,7 @@ defmodule SecantService.NodeManager do
 
     case KnownNodes.start_again(node_id) do
       :ok ->
-        # its services are not started again while the client does not have the
-        # node, and can be those of its previous description
+        # its services may be of its previous description
         change_description(state, node_id, retry_interval())
 
       {:error, reason} ->
@@ -377,14 +324,11 @@ defmodule SecantService.NodeManager do
     end
   end
 
-  # `Registry.lookup/2` still finds a process that stopped a moment ago (the
-  # Registry unregisters asynchronously); `whereis_name/1` checks it is alive.
+  # unlike `Registry.lookup/2`, `whereis_name/1` skips a process that just stopped
   defp client_node?(node_id) do
     Registry.whereis_name({SecantClient.Registry.NodeStatem, node_id}) != :undefined
   end
 
-  # Doubles while the services keep going down, so a node whose services
-  # cannot stay up is tried again and again without flooding the log.
   defp next_restart_delay(state, node_id) do
     now = System.monotonic_time(:millisecond)
 
@@ -399,9 +343,8 @@ defmodule SecantService.NodeManager do
 
   defp retry_interval, do: Application.get_env(:secant_service, :node_retry_interval, 2_000)
 
-  # The DOWN message carries the node_id as its tag, so no bookkeeping of
-  # monitors is needed. Monitoring the same services twice would report them
-  # down twice.
+  # The DOWN message carries the node_id as its tag. A second monitor on the same
+  # services would report them down twice.
   defp monitor_services(node_id, pid) do
     {:monitors, monitors} = Process.info(self(), :monitors)
 
@@ -420,8 +363,6 @@ defmodule SecantService.NodeManager do
       |> Enum.filter(&described?/1)
       |> Enum.map(&ensure_services/1)
 
-    # Stop services of nodes secant_client no longer knows about. Nodes whose
-    # state machine did not answer in time are kept; they are still there.
     known = node_states |> Map.keys() |> MapSet.new() |> MapSet.union(unreachable)
 
     NodeSupervisor.list_node_id_services()
@@ -440,9 +381,8 @@ defmodule SecantService.NodeManager do
     if Enum.all?(results, &(&1 == :ok)), do: :ok, else: {:error, :incomplete}
   end
 
-  # After a restart inside the client its nodes come back one after the other,
-  # and those it gave up are started again (`start_missing/1`). Until then they
-  # are nodes that do not answer, not nodes that are gone.
+  # After a restart inside the client its nodes come back one after the other.
+  # Until then they count as not answering, not as gone.
   defp not_back_yet(node_states) do
     for node_id <- SecantClient.NodeSupervisor.remembered(),
         not is_map_key(node_states, node_id),
@@ -450,28 +390,23 @@ defmodule SecantService.NodeManager do
         do: node_id
   end
 
-  # A node that did not answer may have been described: without services it is
-  # not recorded, and nothing else may trigger a sync once it answers.
+  # Without services a node is not recorded, and nothing else may trigger a sync
+  # once it answers.
   defp recorded_or_retry(unreachable) do
     if Enum.all?(unreachable, &NodeSupervisor.services_running?/1),
       do: :ok,
       else: {:error, :unreachable}
   end
 
-  # A live session must be active, whatever moved it out (e.g. a second
-  # instance of the app on the same database, whose Registry knows none of
-  # this one's services).
+  # e.g. after a second instance of the app on the same database archived them
   defp reactivate_live_sessions(live) do
     with {:ok, ended} <- SecNodes.ended_sec_nodes_among(MapSet.to_list(live)) do
       ended |> Enum.map(&reactivate/1) |> all_ok()
     end
   end
 
-  # Archives the active records that are not live: no services run for them
-  # and the client does not report them as current. The live set is taken
-  # after (re)starting services, and this process is the only one that starts
-  # them. Records of nodes whose state machine did not answer are left alone
-  # until it does: their current uuid is unknown.
+  # `live` is taken after (re)starting services. Records of nodes that did not
+  # answer are left alone: their current uuid is unknown.
   defp close_ended_sessions(live, unreachable) do
     with {:ok, active} <- SecNodes.active_sec_nodes() do
       active
@@ -487,14 +422,11 @@ defmodule SecantService.NodeManager do
     Enum.find(results, :ok, &(&1 != :ok))
   end
 
-  # Only nodes that completed a describe can be stored and served.
   defp described?(node_state) do
     node_state[:description] != nil and node_state[:uuid] != nil
   end
 
   @doc false
-  # Makes sure the services of `node_state.node_id` run from the record of
-  # `node_state.uuid`, (re)starting them if needed.
   def ensure_services(node_state) do
     node_id = node_state.node_id
     uuid = node_state.uuid
@@ -563,9 +495,8 @@ defmodule SecantService.NodeManager do
     end
   end
 
-  # The client no longer has the node. `uuid` is the session it last reported,
-  # which has no services when they were down just then. Of a node the client had
-  # given up neither may be known, only its address.
+  # `uuid` is the session the client last reported; its services may have been down.
+  # Of a node the client had given up, only the address may be known.
   defp drop_node(node_id, uuid \\ nil) do
     running = NodeSupervisor.running_uuid(node_id)
 
@@ -587,8 +518,7 @@ defmodule SecantService.NodeManager do
          do: active |> Enum.filter(&(address(&1) == node_id)) |> Enum.map(&archive/1) |> all_ok()
   end
 
-  # The client stopped the node and has it again. Its old session ends here and
-  # not with the next description: the new one may never get that far.
+  # The old session ends here, not with the next description: that may never come.
   defp replace_session(node_id, uuid) do
     if uuid != nil and NodeSupervisor.running_uuid(node_id) == uuid do
       services = NodeSupervisor.get_services_pid(node_id)
@@ -601,8 +531,8 @@ defmodule SecantService.NodeManager do
     sync_node(node_id)
   end
 
-  # Stopped on purpose while the client has the node: not to be taken for a
-  # crash, after which they are started again.
+  # Stopped on purpose while the client has the node: not to be started again as
+  # after a crash.
   defp forget_services_down(node_id, pid) do
     receive do
       {{:services_down, ^node_id}, _ref, :process, ^pid, _reason} -> :ok
@@ -610,8 +540,6 @@ defmodule SecantService.NodeManager do
       100 -> :ok
     end
   end
-
-  ## Closing, in a task
 
   @close_concurrency 10
 
@@ -632,8 +560,8 @@ defmodule SecantService.NodeManager do
     }
   end
 
-  # The node may have reconnected since the caller chose it. One that does not
-  # answer is in the middle of a handshake.
+  # The node may have reconnected meanwhile. One that runs but does not answer is
+  # in a handshake.
   defp close_client(node_id) do
     case fetch_node_state(node_id) do
       {:ok, node_state} ->
@@ -644,6 +572,7 @@ defmodule SecantService.NodeManager do
     end
   end
 
+  # The client goes first: services that stop while it has the node are started again.
   defp stop_client(node_id, uuid) do
     try do
       SecantClient.NodeServices.stop(node_id)
@@ -679,8 +608,6 @@ defmodule SecantService.NodeManager do
     end
   end
 
-  # The client still reports this uuid, so the node is still recording into
-  # this session: it must not stay archived (and later be cleaned up).
   defp reactivate(node_db) do
     Logger.warning(
       "NodeManager: session #{node_db.uuid} is #{node_db.state} but still live, reactivating"
@@ -696,7 +623,7 @@ defmodule SecantService.NodeManager do
     end
   end
 
-  # A node state machine blocks while handshaking, don't let one node stall all others
+  # a node does not answer while it is in a handshake
   defp get_state_timeout do
     Application.get_env(:secant_service, :node_state_timeout, 5_000)
   end
@@ -705,10 +632,9 @@ defmodule SecantService.NodeManager do
     Phoenix.PubSub.broadcast(SecantService.PubSub, SecantService.Topics.node_services(), message)
   end
 
-  # The states by node_id and the set of node_ids that did not answer, e.g. in a
-  # handshake. One slow or dying state machine can neither block nor crash the
-  # sync of all others. Unlike SecantClient.NodeSupervisor.get_active_nodes/0, it
-  # asks them: what they answer comes after all they have received before.
+  # The states by node_id, and the node_ids that did not answer. Not
+  # SecantClient.NodeSupervisor.get_active_nodes/0: only what the state machine
+  # itself answers comes after all that it has received before.
   defp fetch_node_states do
     timeout = get_state_timeout()
 
@@ -733,7 +659,6 @@ defmodule SecantService.NodeManager do
       {:ok, {node_id, :error}}, {states, unreachable} ->
         {states, MapSet.put(unreachable, node_id)}
 
-      # cut off: it did not answer either
       {:exit, {{node_id, _pid}, _reason}}, {states, unreachable} ->
         {states, MapSet.put(unreachable, node_id)}
     end)
