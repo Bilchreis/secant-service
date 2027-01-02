@@ -16,9 +16,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
   setup %{conn: conn} do
     for key <- [
           :systems,
-          :system_view_task_starter,
-          :system_view_reader,
-          :system_view_write_timeout_ms
+          :node_operation_starter,
+          :system_view_reader
         ] do
       previous = Application.fetch_env(:secant_service, key)
 
@@ -660,98 +659,37 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       eventually(fn -> render(view) =~ "Accepted: 5" end)
     end
 
-    test "a reply that never comes: the timeout clears the write and a retry is sent", ctx do
-      Application.put_env(:secant_service, :system_view_write_timeout_ms, 50)
-      view = open_gas(ctx)
-      FakeNodeStatem.hold(ctx.node_id, :change)
-      write(view, "setpoint", "", "5")
-      eventually(fn -> render(view) =~ "No answer" end)
-
-      write(view, "setpoint", "", "6")
-      eventually(fn -> length(changes(ctx.node_id)) == 2 end)
-      FakeNodeStatem.release(ctx.node_id, :change)
-    end
-
-    test "a late reply clears neither a newer write's state nor its lock", ctx do
-      test_pid = self()
-
-      Application.put_env(:secant_service, :system_view_task_starter, fn fun ->
-        {:ok, pid} = Task.start(fun)
-        send(test_pid, {:task, pid})
-        {:ok, pid}
-      end)
-
-      Application.put_env(:secant_service, :system_view_write_timeout_ms, 100)
+    test "a parameter stays locked until its change is answered", ctx do
       view = open_gas(ctx)
       FakeNodeStatem.hold(ctx.node_id, :change)
 
       write(view, "valves", "v1", "true")
-      assert_receive {:task, first}, 1_000
       assert_receive {:fake_request, _, {:change, _, "valves", ~s({"v1":true})}}, 2_000
-      eventually(fn -> match?({:error, "No answer" <> _}, state_of(view, "valves", "v1")) end)
-
-      # the second must not expire while the first's reply comes
-      Application.put_env(:secant_service, :system_view_write_timeout_ms, 5_000)
-      write(view, "valves", "v3", "true")
-      assert_receive {:task, _second}, 1_000
-      assert_receive {:fake_request, _, {:change, _, "valves", ~s({"v3":true})}}, 2_000
-
-      ref = Process.monitor(first)
-      FakeNodeStatem.release(ctx.node_id, :change, &match?({:change, _, _, ~s({"v1":true})}, &1))
-      assert_receive {:DOWN, ^ref, :process, ^first, _}, 2_000
-      _ = render(view)
-
-      # the first's late reply changed nothing: the second is still pending
-      # and still holds the lock
-      assert {:pending, _} = state_of(view, "valves", "v3")
-      assert {:error, "No answer" <> _} = state_of(view, "valves", "v1")
       write(view, "valves", "v2", "false")
       assert {:error, "Another change" <> _} = state_of(view, "valves", "v2")
-      assert length(changes(ctx.node_id)) == 2
+      assert {:pending, _} = state_of(view, "valves", "v1")
 
       FakeNodeStatem.release(ctx.node_id, :change)
-      eventually(fn -> match?({:ok, "Accepted" <> _}, state_of(view, "valves", "v3")) end)
+      eventually(fn -> match?({:ok, "Accepted" <> _}, state_of(view, "valves", "v1")) end)
+      write(view, "valves", "v2", "false")
+      assert_receive {:fake_request, _, {:change, _, "valves", ~s({"v2":false})}}, 2_000
+      assert length(changes(ctx.node_id)) == 2
     end
 
-    test "a write that expired during its read sends nothing", ctx do
-      test_pid = self()
-
-      Application.put_env(:secant_service, :system_view_task_starter, fn fun ->
-        {:ok, pid} = Task.start(fun)
-        send(test_pid, {:task, pid})
-        {:ok, pid}
-      end)
-
-      Application.put_env(:secant_service, :system_view_write_timeout_ms, 100)
+    @tag :capture_log
+    test "a write that crashed unlocks its parameter", ctx do
       view = open_gas(ctx)
-      current = %{"valves" => %{"v1" => false, "v2" => true, "v3" => false}, "pressure" => 1.2}
 
-      FakeNodeStatem.set_reply(ctx.node_id, :read, fn {:read, m, p} ->
-        {:reply, m, p, [current, %{}]}
+      Application.put_env(:secant_service, :node_operation_starter, fn _job ->
+        Task.Supervisor.async_nolink(SecantService.TaskSupervisor, fn -> raise "broken" end)
       end)
 
-      FakeNodeStatem.hold(ctx.node_id, :read)
+      write(view, "setpoint", "", "5")
+      eventually(fn -> match?({:error, "No answer" <> _}, state_of(view, "setpoint", "")) end)
 
-      write(view, "value", "valves.v3", "true")
-      assert_receive {:task, first}, 1_000
-      assert_receive {:fake_request, _, {:read, _, _}}, 2_000
-
-      eventually(fn ->
-        match?({:error, "No answer" <> _}, state_of(view, "value", "valves.v3"))
-      end)
-
-      # the second must not expire too
-      Application.put_env(:secant_service, :system_view_write_timeout_ms, 5_000)
-      write(view, "value", "valves.v3", "true")
-      assert_receive {:task, second}, 1_000
-      assert_receive {:fake_request, _, {:read, _, _}}, 2_000
-
-      ref1 = Process.monitor(first)
-      ref2 = Process.monitor(second)
-      FakeNodeStatem.release(ctx.node_id, :read)
-      assert_receive {:DOWN, ^ref1, :process, ^first, _}, 2_000
-      assert_receive {:DOWN, ^ref2, :process, ^second, _}, 2_000
-      assert length(changes(ctx.node_id)) == 1
+      Application.delete_env(:secant_service, :node_operation_starter)
+      write(view, "setpoint", "", "5")
+      assert_receive {:fake_request, _, {:change, _, "setpoint", "5"}}, 2_000
     end
 
     test "another node stuck in its handshake does not delay a write", ctx do

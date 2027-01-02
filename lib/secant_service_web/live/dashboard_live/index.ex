@@ -35,6 +35,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   import SecantServiceWeb.DashboardComponents.ModuleDetail
 
   on_mount SecantServiceWeb.LiveTrends
+  on_mount SecantServiceWeb.NodeOperations
 
   # Only the connected LiveView subscribes. The first, static render runs in
   # the process of the HTTP request, which a keep-alive connection keeps
@@ -785,13 +786,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
-  # a Set or command finished; release its lock even if the widget that
-  # sent it is no longer on screen
-  def handle_info({:in_flight_done, key}, socket) do
-    SecantServiceWeb.InFlight.release(key)
-    {:noreply, socket}
-  end
-
   # NodeValues publishes the changed values of a node in one batch per
   # interval (250 ms by default), the current value per parameter, so each viewer handles
   # a few messages per second however fast the node updates.
@@ -973,6 +967,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   defp accumulate_card_update(acc, _module, _accessible, _data_report), do: acc
+
+  @impl true
+  def terminate(_reason, socket), do: SecantServiceWeb.NodeOperations.flush(socket)
 
   @impl true
   def handle_event("toggle-conn-state", _unsigned_params, socket) do
