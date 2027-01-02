@@ -1,11 +1,13 @@
 // Recording-gap merging, line/band/heatmap breaking, and shaded region helpers.
 // Pure functions are tested via `node --test`; see SecantService.PlotDB.Gaps.
+import { countUntil } from "./follow.mjs";
 
 const MIN_GAP_MS = 2000;
 const FALLBACK_FACTOR = 5;
 const FALLBACK_MIN_MS = 60_000;
 const GAP_MARKER_SIZE = 5;
 
+const startOf = (item) => item[0];
 const end = (g) => (g[1] == null ? Infinity : g[1]);
 const gapOf = (g0, g1, reason) => (reason == null ? [g0, g1] : [g0, g1, reason]);
 
@@ -114,14 +116,7 @@ export function breakLine(data, gaps, { widthAt = () => 0, used } = {}) {
 // index of the pair that starts at the last point at or before t (data in
 // time order; a few out of order are harmless: the scan then starts earlier)
 function firstPairFrom(data, t) {
-  let lo = 0;
-  let hi = data.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (data[mid][0] <= t) lo = mid;
-    else hi = mid - 1;
-  }
-  return Math.max(0, lo - 1);
+  return Math.max(0, countUntil(data, t, startOf) - 2);
 }
 
 // Breaks a step/setpoint line across each qualifying gap, resuming at gap end.
@@ -195,15 +190,8 @@ export function clipRowEnds(times, ends, gaps, { widthAt = () => 0, used } = {})
 
 // The marked gap under time t: regions in time order, not overlapping
 export function gapAt(t, regions) {
-  let lo = 0;
-  let hi = regions.length - 1;
-  if (hi < 0 || t < regions[0][0]) return null;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (regions[mid][0] <= t) lo = mid;
-    else hi = mid - 1;
-  }
-  return t < end(regions[lo]) ? regions[lo] : null;
+  const region = regions[countUntil(regions, t, startOf) - 1];
+  return region && t < end(region) ? region : null;
 }
 
 const REASONS = {
