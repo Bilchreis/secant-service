@@ -1,31 +1,19 @@
 defmodule SecantService.Schemata do
   @moduledoc """
-  Where the SECoP systems of a node are defined. The node's `schemata`
-  property lists schema repository files (`kind: Repository`), each naming
-  the systems it holds and the files that define them. `resolve/1` fetches
-  those files and returns, per system reference `Name:version`, a link to
-  its definition: the line of the defining file on GitHub or GitLab, else
-  the file itself, else the repository.
+  Where the SECoP systems of a node are defined. The node's `schemata` property lists
+  schema repository files (`kind: Repository`), each with the systems it holds and the
+  files that define them. `resolve/1` fetches those and links every system reference
+  `Name:version` to its definition: the line of the file on GitHub or GitLab, else the
+  file, else the repository.
 
-  Only the background job that resolves a stored node calls `resolve/1`
-  (`SecantService.SecNodes.Changes.ResolveSchemata`); the pages show what it
-  stored. Schema repositories rate-limit quickly, so requests are kept few:
-  each is made once, without retrying, and the job tries again later.
+  Schema repositories rate-limit quickly. So `resolve/1` is for the background job only (the
+  pages show what it stored), and concurrent fetches of one URL are one. A repository that
+  loaded is cached for an hour, unless a later attempt may get more of it: no request is
+  retried here, the job decides when to try again. Without this server every call fetches.
 
-  Repositories that loaded are cached for an hour in an ETS table owned by
-  this server; failures are not, so the job alone decides when to try again.
-  The server also folds concurrent fetches of one URL into one. Without it (it
-  is not started) every call fetches.
-
-  The URLs come from the node, so the work one node can cause is bounded:
-  http(s) URLs only, at most 10 repositories of at most 20 files, the
-  files on the repository's own origin (redirects too), bodies limited in
-  size while they stream, each YAML document parsed in a process of its own
-  with a heap limit and a timeout (aliases expand without sharing), and one
-  repository's fetch killed after a deadline. Nothing here
-  raises on what the node or the repositories serve. Private addresses are
-  allowed: schema repositories on a lab network are legitimate, and the
-  SECoP check fetches the same URLs anyway.
+  The URLs come from the node, so the work one node can cause is bounded (the limits are
+  below), files must be on the repository's own origin, and nothing raises on what is served.
+  Private addresses are allowed: a lab network may have its own schema repositories.
   """
   use GenServer
 
@@ -48,10 +36,8 @@ defmodule SecantService.Schemata do
   @parse_timeout 5_000
   # one request
   @request_timeout 10_000
-  # the whole of one repository: the repository file, then its files four
-  # at a time (@max_files / 4 rounds), each request within its timeout
-  # (redirects aside); a fetch still running then is killed and counts as
-  # failed
+  # one repository: its file, then the others four at a time (@max_files / 4 rounds), each
+  # within @request_timeout (redirects aside)
   @fetch_deadline 70_000
   @call_timeout @fetch_deadline + 5_000
 
@@ -59,11 +45,9 @@ defmodule SecantService.Schemata do
   @type definition :: %{url: String.t(), repository: String.t()}
 
   @typedoc """
-  A repository listed by a node: `name` and `link` (its browsable page) from
-  the repository file, `ok?` false when it could not be loaded, `complete?`
-  false when it or one of its files could not be, `retry?` true when that
-  may pass (a 408, 429 or 5xx, a timeout, a connection that failed) rather
-  than be final (a 404, a file that does not parse).
+  A repository of a node. `name` and `link` (its web page) are from the repository file.
+  `ok?` is false when it could not be loaded, `complete?` when it or one of its files could
+  not be, and `retry?` is true when a later attempt may get past that.
   """
   @type repository :: %{
           url: String.t(),
@@ -77,15 +61,14 @@ defmodule SecantService.Schemata do
 
   @type index :: %{repositories: [repository()], systems: %{String.t() => definition()}}
 
-  @doc "An index without repositories, for a node without `schemata` or before resolving."
+  @doc "An index without repositories."
   @spec empty() :: index()
   def empty, do: %{repositories: [], systems: %{}}
 
-  @doc "The repository URLs of `node`'s `schemata` property (http(s) only, deduplicated)."
+  @doc "The repository URLs of `node`'s `schemata` property, normalised and deduplicated."
   @spec urls(map() | nil) :: [String.t()]
   def urls(%{custom_properties: props}) when is_map(props) do
     case Map.get(props, "schemata") || Map.get(props, :schemata) do
-      # normalised, so one request is one URL (and one cache entry)
       list when is_list(list) ->
         list
         |> Enum.filter(&http_url?/1)
@@ -103,22 +86,21 @@ defmodule SecantService.Schemata do
 
   def urls(_), do: []
 
-  # without a fragment, the host in lower case, a default port left out
-  # (`URI.to_string/1` omits it)
+  # so that one file is one URL, one request and one cache entry; `URI.to_string/1` also
+  # leaves out a default port
   defp normalize(url) do
     uri = URI.parse(url)
     URI.to_string(%{uri | fragment: nil, host: String.downcase(uri.host)})
   end
 
   @doc """
-  Resolves the repositories `urls`. A system defined by several repositories
-  links to the first one listed.
+  Fetches the repositories `urls`. A system that several of them define links to the first
+  one listed.
   """
   @spec resolve([String.t()]) :: index()
   def resolve([]), do: empty()
 
   def resolve(urls) when is_list(urls) do
-    # repository/1 does not raise
     repositories =
       urls
       |> Task.async_stream(&repository/1, timeout: :infinity, max_concurrency: 8)
@@ -148,22 +130,17 @@ defmodule SecantService.Schemata do
   def retry?(%{repositories: repositories}), do: Enum.any?(repositories, & &1.retry?)
 
   @doc """
-  An index of the repositories `urls`, none of them loaded: what is stored
-  when a resolved index cannot be (it should not happen; this ends a job
-  that would otherwise be queued again and again).
+  An index of the repositories `urls`, none of them loaded. For one that can't be stored,
+  so that its job still ends.
   """
   @spec unavailable([String.t()]) :: index()
   def unavailable(urls), do: %{repositories: Enum.map(urls, &failed(&1, false)), systems: %{}}
 
-  @doc "`index` with only the systems `references` (`Name:version`), e.g. those a node uses."
+  @doc "`index` with only the systems `references` (`Name:version`)."
   @spec only(index(), [String.t()]) :: index()
   def only(index, references), do: %{index | systems: Map.take(index.systems, references)}
 
-  @doc """
-  `index` as stored with a recorded node (`schemata` of
-  `SecantService.SecNodes.SecNode`): string keys, the repositories without
-  their systems. `load/1` reads it back.
-  """
+  @doc "`index` as stored with a recorded session, for `load/1`. The repositories lose their `systems`."
   @spec dump(index()) :: map()
   def dump(%{repositories: repositories, systems: systems}) do
     %{
@@ -185,7 +162,7 @@ defmodule SecantService.Schemata do
     }
   end
 
-  @doc "The index `dump/1` stored; nil for anything else (nothing stored yet)."
+  @doc "The index `dump/1` stored, nil if nothing is stored yet."
   @spec load(map() | nil) :: index() | nil
   def load(%{"repositories" => repositories, "systems" => systems})
       when is_list(repositories) and is_map(systems) do
@@ -220,7 +197,7 @@ defmodule SecantService.Schemata do
         fetch_cached(url)
     end
   rescue
-    # no cache server (not started, or restarting)
+    # the cache server is not started, or restarting
     ArgumentError -> fetch_repository(url)
   end
 
@@ -229,8 +206,6 @@ defmodule SecantService.Schemata do
   catch
     :exit, _ -> failed(url, true)
   end
-
-  ## server
 
   def start_link(opts), do: GenServer.start_link(__MODULE__, opts, name: __MODULE__)
 
@@ -298,7 +273,7 @@ defmodule SecantService.Schemata do
     {url, tasks} = Map.pop(state.tasks, ref)
     {callers, waiting} = Map.pop(state.waiting, url, [])
     now = now()
-    # expired entries go, so URLs a node varies do not pile up
+    # expired entries go, or the URLs of a node that varies them pile up
     :ets.select_delete(@table, [{{:_, :_, :"$1"}, [{:"=<", :"$1", now}], [true]}])
 
     if repository.ok? and not repository.retry?,
@@ -310,20 +285,16 @@ defmodule SecantService.Schemata do
 
   defp now, do: System.monotonic_time(:millisecond)
 
-  ## fetching
-
   @doc false
-  # Fetches and indexes one repository, without the cache.
   @spec fetch_repository(String.t()) :: repository()
   def fetch_repository(url) do
-    # the repository may have moved (a redirect): its files are relative to
-    # where it is now
+    # after a redirect, its files are relative to where it is now
     with {:ok, text, at} <- get(url, &http_url?/1),
          {docs, all_parsed?} = documents(text),
          [first | _] = repositories <-
            for(%{doc: %{"kind" => "Repository"} = doc} <- docs, do: doc) do
-      # the repository file may define systems itself; the entities of all
-      # its repository documents are merged, name and link from the first
+      # the repository file may define systems itself, and hold several repository
+      # documents: name and link are those of the first
       in_repository = systems_in(docs, at)
       name = if is_binary(first["name"]), do: first["name"]
       link = if http_url?(first["link"]), do: first["link"], else: at
@@ -334,8 +305,7 @@ defmodule SecantService.Schemata do
         if listed == [] do
           {in_repository, all_parsed?, false}
         else
-          # set by the first file rate limited: the files after it are not
-          # requested (those already running finish)
+          # set by the first file that is rate limited: those after it are not requested
           limited = :atomics.new(1, [])
 
           repositories
@@ -349,7 +319,7 @@ defmodule SecantService.Schemata do
             timeout: :infinity,
             max_concurrency: 4
           )
-          # in the listed order: the first file defining a system wins
+          # in the listed order: the first file that defines a system wins
           |> Enum.reduce({in_repository, all_parsed?, false}, fn
             {:ok, {:ok, found}}, {acc, complete?, retry?} ->
               {Map.merge(found, acc), complete?, retry?}
@@ -389,14 +359,10 @@ defmodule SecantService.Schemata do
     %{url: url, name: nil, link: url, ok?: false, complete?: false, retry?: retry?, systems: %{}}
   end
 
-  # `{:ok, %{"Name:version" => link}}` of the systems defined in the file at
-  # `url`; `:retry` when it failed in a way a later attempt may get past (it
-  # is not requested after another file was rate limited); `:error` when it
-  # did not load or a document in it did not parse. A file's redirect is
-  # followed only within the repository's origin.
+  # `{:ok, %{"Name:version" => link}}` of the systems defined in the file, `:retry` after
+  # a failure that may pass, else `:error`. Redirects stay within the repository's origin.
   defp file_systems(url, repository, limited) do
     with :ok <- if(:atomics.get(limited, 1) == 1, do: {:retry, 429}, else: :ok),
-         # a redirect is not followed once another file was rate limited
          {:ok, text, at} <-
            get(url, &(same_origin?(&1, repository) and :atomics.get(limited, 1) == 0)),
          {docs, true} <- documents(text) do
@@ -421,8 +387,7 @@ defmodule SecantService.Schemata do
         do: {"#{name}:#{version}", browse_url(url, line)}
   end
 
-  # `version` is a key of its own; without it the name may carry it. A
-  # version of another type is no reference at all.
+  # Without a `version` the name may carry it. A version of another type is no reference.
   defp reference(%{"name" => name, "version" => version})
        when is_binary(name) and is_integer(version) and version >= 0,
        do: {:ok, name, version}
@@ -432,8 +397,6 @@ defmodule SecantService.Schemata do
 
   defp reference(_), do: :error
 
-  # entries are `Name:version` (or `{definition: "Name:version", ...}`,
-  # reduced to the string by `slim/1`)
   defp references(list) when is_list(list) do
     for ref <- list, {:ok, name, version} <- [Systems.parse_reference(ref)] do
       "#{name}:#{version}"
@@ -445,9 +408,8 @@ defmodule SecantService.Schemata do
   defp strings(list) when is_list(list), do: Enum.filter(list, &is_binary/1)
   defp strings(_), do: []
 
-  # The fields of a document used here, with the lists capped, so what a
-  # parse returns stays small however large the document grew. A `version`
-  # that is no integer stays present (as `:invalid`), so it is no reference.
+  # Only the fields used here, with the lists capped: what a parse returns stays small,
+  # however large the document grew.
   defp slim(doc) do
     %{}
     |> put_string(doc, "kind")
@@ -460,8 +422,7 @@ defmodule SecantService.Schemata do
         _ -> slim
       end
     end)
-    # deduplicated before the cap, so repeats cannot crowd out other files;
-    # the fetch limit applies after the URLs are normalised
+    # deduplicated before the cap, so that repeats can't crowd out other files
     |> Map.put(
       "files",
       doc["files"]
@@ -477,8 +438,7 @@ defmodule SecantService.Schemata do
     if storable?(doc[key]), do: Map.put(slim, key, doc[key]), else: slim
   end
 
-  # what ends up stored with a node: short, valid UTF-8 and no NUL, which
-  # Postgres does not take in JSON
+  # this is stored with a node, and Postgres takes no NUL in JSON
   defp storable?(value) when is_binary(value) and byte_size(value) <= 2_000,
     do: String.valid?(value) and not String.contains?(value, <<0>>)
 
@@ -493,11 +453,8 @@ defmodule SecantService.Schemata do
 
   defp definitions(_), do: []
 
-  # The YAML documents of `text` as `{[%{doc: map, line: line}], all_parsed?}`,
-  # `line` being the 1-based line of the document's `name:` key (or of its
-  # first line). Each document is parsed alone so one bad document spoils
-  # only itself. A separator line is `---` or `...`, alone or followed by a
-  # comment, a tag or (after `---`) the first content of the next document.
+  # `{[%{doc: map, line: line}], all_parsed?}`, `line` being that of the document's `name:`
+  # key, or its first. Parsed one by one, so that a bad document spoils only itself.
   defp documents(text) do
     text
     |> String.split(~r/\r?\n/)
@@ -517,8 +474,7 @@ defmodule SecantService.Schemata do
 
           {[%{doc: doc, line: line} | docs], all_parsed?}
 
-        # documents that are no mapping (blank or comment-only chunks parse
-        # to an empty map above and match nothing)
+        # no mapping, or blank
         {:ok, _other} ->
           {docs, all_parsed?}
 
@@ -531,8 +487,7 @@ defmodule SecantService.Schemata do
 
   defp separator?(line), do: Regex.match?(~r/\A(---|\.\.\.)(\s|\z)/, line)
 
-  # `--- {kind: System, ...}` or `--- !!map ...`: the separator, then its
-  # content on that line
+  # `--- {kind: System, ...}`: the separator, then content on the same line
   defp split_document_start({line, n}) do
     case Regex.run(~r/\A---\s+([^#\s].*)\z/, line) do
       [_, content] -> [{"---", n}, {content, n}]
@@ -540,15 +495,13 @@ defmodule SecantService.Schemata do
     end
   end
 
-  # In a process of its own: yamerl expands aliases without sharing, so a
-  # small document can grow without bound, and is slow on some input; past
-  # the heap limit or the timeout the process is killed and the document
-  # counts as not parsed. Only `slim/1` of the document leaves it.
+  # yamerl expands aliases without sharing, so a small document can grow without bound: in
+  # a process of its own it can be killed.
   defp parse_yaml(source) do
     {pid, ref} =
       spawn_monitor(fn ->
         Process.flag(:max_heap_size, %{size: @max_parse_words, kill: true, error_logger: false})
-        # bounded on its own, so it ends even when its caller was killed
+        # so that it ends even when its caller was killed
         {:ok, _} = :timer.kill_after(@parse_timeout)
 
         result =
@@ -582,8 +535,8 @@ defmodule SecantService.Schemata do
     end
   end
 
-  # `{:ok, body, url}` with the URL it was served from after redirects that
-  # `allowed?` accepts, else `:error`
+  # `{:ok, body, url}` with the URL it was served from, after redirects that `allowed?`
+  # accepts
   defp get(url, allowed?, hops \\ @max_redirects) do
     options =
       Keyword.merge(
@@ -594,11 +547,10 @@ defmodule SecantService.Schemata do
           # not retried here: the repositories rate-limit quickly, and the
           # job that resolves a node tries again later
           retry: false,
-          # followed below, so each target can be checked
+          # followed below, where each target is checked
           redirect: false,
           decode_body: false,
-          # streamed, so a body over the limit stops at the limit; streaming
-          # also asks for no compression, which would lift the limit
+          # streaming also asks for no compression, which would get around the limit
           into: &collect_limited/2
         ],
         Application.get_env(:secant_service, :schemata_req_options, [])
@@ -625,15 +577,13 @@ defmodule SecantService.Schemata do
       {:ok, %Req.Response{}} ->
         :error
 
-      # a timeout, a connection refused or closed, a failed name lookup
-      # (Erlang reports a resolver that is down as :nxdomain too), a TLS
-      # handshake: none reaches a rate limit, and each may pass
+      # A timeout, a refused or closed connection, a TLS failure, a failed name lookup:
+      # Erlang reports a resolver that is down as :nxdomain too.
       {:error, _exception} ->
         {:retry, :transport}
     end
   rescue
-    # e.g. no connection from the pool in time; a raise that repeats costs
-    # a few attempts but no requests
+    # e.g. no connection from the pool in time
     _ -> {:retry, :exception}
   end
 
@@ -645,8 +595,6 @@ defmodule SecantService.Schemata do
       else: {:cont, {request, %{response | body: body}}}
   end
 
-  # `file` against the repository URL, without a fragment and with the host
-  # in lower case, so one file is one URL
   defp file_url(base, file) do
     uri = base |> URI.parse() |> URI.merge(file)
     URI.to_string(%{uri | fragment: nil, host: uri.host && String.downcase(uri.host)})
@@ -654,15 +602,13 @@ defmodule SecantService.Schemata do
     _ -> nil
   end
 
-  # a repository's files are fetched only from its own scheme, host and port
   defp same_origin?(url, base) do
     origin = fn uri -> {uri.scheme, uri.host && String.downcase(uri.host), uri.port} end
     http_url?(url) and origin.(URI.parse(url)) == origin.(URI.parse(base))
   end
 
-  # The page of a raw file on GitHub or GitLab, at `line`; other hosts get
-  # the raw file.
   @doc false
+  # the web page of a raw file on GitHub or GitLab, at `line`; other hosts get the raw file
   def browse_url(url, line) do
     uri = URI.parse(url)
 

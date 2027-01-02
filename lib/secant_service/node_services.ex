@@ -1,10 +1,6 @@
 defmodule SecantService.NodeSupervisor do
-  @moduledoc """
-  Starts and stops the services (`SecantService.NodeServices`) of each
-  connected node.
-  """
+  @moduledoc "Starts and stops the services of each node (`SecantService.NodeServices`)."
 
-  # Automatically defines child_spec/1
   require Logger
   use DynamicSupervisor
 
@@ -51,11 +47,8 @@ defmodule SecantService.NodeSupervisor do
   def services_running?(uuid), do: MapSet.member?(running_uuids(), uuid)
 
   @doc """
-  The uuid of the SecNode record the running services of `node_id` were started
-  from, or `nil` if no services are running.
-
-  The uuid is the value of the services' Registry entry, so this never waits
-  on a node process: it answers the same while a child is busy or restarting.
+  The uuid of the session that the services of `node_id` record, nil without
+  services. Never waits for a process of the node.
   """
   def running_uuid(node_id) do
     case Registry.lookup(Registry.NodeServices, node_id) do
@@ -71,7 +64,7 @@ defmodule SecantService.NodeSupervisor do
     end
   end
 
-  @doc "`{node_id, pid}` of the services supervisor of every node."
+  @doc "`{node_id, pid}` of the services of every node."
   def list_services do
     Registry.select(Registry.NodeServices, [{{:"$1", :"$2", :_}, [], [{{:"$1", :"$2"}}]}])
   end
@@ -80,7 +73,7 @@ defmodule SecantService.NodeSupervisor do
     Registry.select(Registry.NodeServices, [{{:"$1", :_, :_}, [], [:"$1"]}])
   end
 
-  @doc "The uuids of all sessions that have running services."
+  @doc "The uuids of all sessions with running services."
   def running_uuids do
     Registry.select(Registry.NodeServices, [{{:_, :_, :"$1"}, [], [:"$1"]}])
     |> MapSet.new()
@@ -92,21 +85,12 @@ defmodule SecantService.NodeServices do
   require Logger
 
   @moduledoc """
-  Supervisor for all processes related to a specific SEC Node, including:
-  - NodeValues: Buffering and caching of incoming node values
-  - PlotCache: collects live values and sends them to the dashboard plots in
-    one batch every few seconds. Under a `BackoffSupervisor`, so a crash of it
-    never restarts the processes below, which record
-  - DBWriter: Process responsible for writing node values to the database
-  - RecordingTracker: records when the node was being recorded (recording
-    spans), so the plots can break their lines where it wasn't. After the
-    PlotCache, so its final close still reaches it.
-  - AcquisitionRecorder: fetches and stores the full data of acquisition
-    channels at the end of each acquisition cycle; not started for nodes
-    without such channels. Its processes run under a `BackoffSupervisor` each,
-    so they never restart the others, however often they crash, and a slow
-    fetch never delays them.
+  Supervises the processes for one session of a node: its current values, the
+  live data of its plots, and the three that record (readings, recording spans,
+  acquisition cycles). Each depends on those before it (`:rest_for_one`).
 
+  The plot cache and the acquisition recorders run under a
+  `SecantService.BackoffSupervisor`, so their crashes never restart the others.
   """
 
   def start_link(node_db) do
@@ -121,22 +105,15 @@ defmodule SecantService.NodeServices do
     Logger.debug("Initializing NodeServices for #{inspect(node_db.node_id)}")
 
     children = [
-      # Buffer process for this specific node
       {SecantService.NodeValues, node_db},
-
-      # Batches live values for the dashboard plots
       {SecantService.BackoffSupervisor,
        child: {SecantService.PlotCache, node_db},
        label: "The plot cache of #{node_db.uuid}",
        min_pause: Application.get_env(:secant_service, :node_retry_interval, 2_000)},
-
-      # DB Writer process for this specific node
       {SecantService.NodeDBWriter, node_db},
 
-      # When the node was being recorded
+      # after the plot cache, which is told when recording stops
       {SecantService.RecordingTracker, node_db},
-
-      # The full data of acquisition channels, per cycle
       {SecantService.AcquisitionRecorder, node_db}
     ]
 

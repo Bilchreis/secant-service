@@ -1,17 +1,12 @@
 defmodule SecantServiceWeb.SystemView.Timeline do
   @moduledoc """
-  The timeline of a historical system view: the session's range with its
-  recording gaps and a cursor at the chosen time, to drag, click or move with
-  the keyboard.
+  The timeline of a historical system view: its range with the gaps, and a cursor
+  at the chosen time to drag, click or move with the keyboard.
 
-  The server renders the range, the gaps and the chosen time as `data-*`
-  attributes (Unix ms; gaps as JSON pairs); the colocated hook draws the
-  track from them and keeps them up to date, since LiveView still patches
-  `data-*` attributes of an element it otherwise leaves alone. While the
-  cursor is dragged or moved with keys the hook pushes `"scrub"` at most
-  every 50 ms with `%{"at" => ms}`, then one `"scrub_end"` when the pointer
-  or key is released. It ignores the server's cursor meanwhile, and formats
-  times in the browser's locale. Its pure parts are in `assets/js/system_timeline.mjs`.
+  The server gives the state as `data-*` attributes (Unix ms), which LiveView
+  patches also under `phx-update="ignore"`. While the cursor is dragged or moved
+  with keys the hook ignores the server's, and pushes `"scrub"` with
+  `%{"at" => ms}` at most every 50 ms, then one `"scrub_end"`.
   """
   use Phoenix.Component
 
@@ -81,8 +76,6 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           if (this.dragging || this.keying) moveCursor(this.local, true);
         },
 
-        // a playback tick moves only the cursor: the gaps are laid out
-        // again only when the range or the gaps changed
         updated() {
           const layout = this.layoutKey;
           this.read();
@@ -171,7 +164,7 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           this.scrub(t);
         },
 
-        // "scrub" at most every 50 ms, the last time always sent
+        // throttled, but the last time is always sent
         scrub(t) {
           moveCursor(t);
           const now = Date.now();

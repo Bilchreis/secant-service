@@ -1,7 +1,7 @@
 defmodule SecantService.NodeControlTest do
   @moduledoc """
-  Validation of values before they are sent to a node. Datainfo comes from the
-  database with string keys; values come from what the user typed.
+  Validation of values before they are sent to a node. Datainfo comes from the database with string keys;
+  values come from what the user typed.
   """
   use ExUnit.Case, async: true
 

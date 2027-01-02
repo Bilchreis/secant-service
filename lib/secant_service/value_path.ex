@@ -1,28 +1,22 @@
 defmodule SecantService.ValuePath do
   @moduledoc """
-  Paths into SECoP values: struct members by name, tuple and array elements
-  by index, as `"valves.v3"` or `"composition.2"`. Tuple elements can also be
-  written `f0`, `f1`, … as `SecantService.NodeControl` names them.
+  Paths into SECoP values: struct members by name, tuple and array elements by index, as
+  `"valves.v3"` or `"composition.2"`. Tuple elements can also be written `f0`, `f1`, ….
 
-  The functions walk a value together with its datainfo, so a path only
-  resolves where the datainfo declares it. They read live values (members
-  that are existing atoms arrive as atom keys) and stored values (string
-  keys) alike, create no atoms, and never raise: anything that does not fit
-  gives `:error`.
+  A path only resolves where the datainfo declares it; anything else is `:error`, nothing
+  raises. Live values (with existing atoms as keys) and stored ones (string keys) are read
+  alike, and no atoms are created.
   """
 
   @type path :: [String.t()]
 
-  @doc "Splits a dotted path; nil or `\"\"` is the whole value (`[]`)."
+  @doc "Splits a dotted path. nil or `\"\"` is the whole value (`[]`)."
   def parse(nil), do: []
   def parse(""), do: []
   def parse(path) when is_binary(path), do: String.split(path, ".")
   def parse(path) when is_list(path), do: path
 
-  @doc """
-  The datainfo of the member `path` leads to, read from the datainfo alone:
-  `{:ok, member_datainfo}` or `:error`.
-  """
+  @doc "The datainfo of the member at `path`: `{:ok, member_datainfo}` or `:error`."
   def info(datainfo, path) do
     Enum.reduce_while(parse(path), {:ok, datainfo}, fn segment, {:ok, info} ->
       case member_info(info, segment) do
@@ -33,10 +27,8 @@ defmodule SecantService.ValuePath do
   end
 
   @doc """
-  The keys `path` leads through in a stored value, as strings: struct
-  members by name, tuple and array elements by index (`"f1"` becomes
-  `"1"`). `{:ok, keys}` or `:error`, read from the datainfo alone. They
-  address the value as JSON (`value_json #> keys`).
+  `path` as the keys of a stored value, for `value_json #> keys` (`"f1"` becomes `"1"`):
+  `{:ok, keys}` or `:error`.
   """
   def keys(datainfo, path) do
     parse(path)
@@ -53,10 +45,7 @@ defmodule SecantService.ValuePath do
     end
   end
 
-  @doc """
-  The member `path` leads to in `value`, with its datainfo:
-  `{:ok, member_value, member_datainfo}` or `:error`.
-  """
+  @doc "The member at `path` of `value`: `{:ok, member_value, member_datainfo}` or `:error`."
   def get(value, datainfo, path) do
     Enum.reduce_while(parse(path), {:ok, value, datainfo}, fn segment, {:ok, current, info} ->
       with {:ok, member, key} <- member_info(info, segment),
@@ -68,21 +57,17 @@ defmodule SecantService.ValuePath do
     end)
   end
 
-  @doc "The value with string keys throughout (a JSON round trip)."
   def stringify(value), do: value |> Jason.encode!() |> Jason.decode!()
 
-  @doc """
-  Fetches a struct member by string name from a map that may have string keys
-  (stored) or existing atom keys (live), without creating new atoms.
-  """
+  @doc "A struct member by name from a map with string or existing atom keys: `{:ok, member}` or `:error`."
   def fetch_member(map, name) when is_map(map) and is_binary(name),
     do: fetch(map, {:struct, name})
 
   def fetch_member(_map, _name), do: :error
 
   @doc """
-  Replaces the member `path` leads to in a stringified `value` (see
-  `stringify/1`) with `new`: `{:ok, updated}` or `:error`.
+  Replaces the member at `path` of a value with string keys (`stringify/1`): `{:ok, updated}`
+  or `:error`.
   """
   def put(value, datainfo, path, new), do: do_put(value, datainfo, parse(path), new)
 
@@ -98,9 +83,8 @@ defmodule SecantService.ValuePath do
     end
   end
 
-  # the member to change; an optional struct member the value leaves out can
-  # still be set when it is the path's last step (a required one missing
-  # means the value does not fit)
+  # An optional struct member that the value leaves out can still be set, as the last step.
+  # If a required one is missing, the value does not fit.
   defp current(value, datainfo, {:struct, name} = key, []) when is_map(value) do
     case fetch(value, key) do
       {:ok, member} ->
@@ -114,11 +98,9 @@ defmodule SecantService.ValuePath do
   defp current(value, _datainfo, key, _rest), do: fetch(value, key)
 
   @doc """
-  The value to send to change only the member `path` leads to, when the
-  datainfo allows leaving the rest out: `{:ok, branch}` when every struct on
-  the path lists all the members beside the path in its `optional`, and
-  `:full` otherwise, including any path through a tuple or array element (the
-  whole value must then be sent). An empty path is the whole value.
+  The value to send to change only the member at `path`: `{:ok, branch}` if every struct on
+  the path declares its other members `optional`, else `:full`, as for any path through a
+  tuple or array: the whole value must be sent.
   """
   def partial(datainfo, path, new), do: branch(datainfo, parse(path), new)
 
@@ -139,8 +121,6 @@ defmodule SecantService.ValuePath do
 
   defp branch(_datainfo, _path, _new), do: :full
 
-  # The datainfo of one step and the key to read it with: `{:struct, name}`,
-  # or `{:index, i}` for tuples and arrays.
   defp member_info(%{"type" => "struct", "members" => members}, name) when is_map(members) do
     case Map.fetch(members, name) do
       {:ok, member} when is_map(member) -> {:ok, member, {:struct, name}}
@@ -172,7 +152,7 @@ defmodule SecantService.ValuePath do
   defp tuple_index("f" <> digits), do: index(digits)
   defp tuple_index(segment), do: index(segment)
 
-  # a plain index, one way to write each: no leading zeros, at most 9 digits
+  # one way to write each index: no leading zeros
   defp index(segment) when is_binary(segment) do
     if Regex.match?(~r/\A(0|[1-9]\d{0,8})\z/, segment),
       do: {:ok, String.to_integer(segment)},
@@ -185,7 +165,6 @@ defmodule SecantService.ValuePath do
         {:ok, member}
 
       :error ->
-        # live values: members that are existing atoms arrive as atom keys
         Enum.find_value(value, :error, fn
           {key, member} when is_atom(key) -> if Atom.to_string(key) == name, do: {:ok, member}
           _ -> nil

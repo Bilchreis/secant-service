@@ -1,19 +1,11 @@
 defmodule SecantService.SecNodes.Changes.ResolveSchemata do
   @moduledoc """
-  Stores where the node's SECoP systems are defined (`SecantService.Schemata`)
-  in `schemata`, so the recorded node shows the schema links it had, without
-  fetching its repositories again.
+  Stores in `schemata` where the systems of a node are defined (`SecantService.Schemata`), so a
+  recorded session keeps its links, and announces it on `SecantService.Topics.schemata/0`.
 
-  When a repository or one of its files failed in a way a later attempt may
-  get past (a 408, 429 or 5xx, a timeout), the action fails so its job is
-  retried, unless this was its last attempt: then what did load is stored, the
-  rest marked as not loaded. A final failure (a 404, a file that does not
-  parse) is stored at once. Only the systems the node uses are stored, which
-  also bounds the row. The stored index is broadcast on
-  `SecantService.Topics.schemata/0` as `{:schemata, uuid, schemata}`.
-
-  This is the only place the repositories are fetched for a node (the pages
-  show what it stored), so the requests to them stay few.
+  When a later attempt may get what failed to load (after a 429 or a timeout, say), the
+  action fails so that its job is retried. The last attempt stores what did load, with the
+  rest marked as not loaded. Only the systems the node uses are stored, which bounds the row.
   """
 
   use Ash.Resource.Change
@@ -44,8 +36,8 @@ defmodule SecantService.SecNodes.Changes.ResolveSchemata do
     if last_attempt?(changeset.context) or not Schemata.retry?(index) do
       stored = index |> Schemata.only(SecantService.Systems.references(node)) |> Schemata.dump()
 
-      # a value the column does not take would fail every attempt, and the
-      # scheduler would queue the node again and again
+      # A value that the column does not take would fail every attempt, and the scheduler
+      # would queue the node again and again.
       stored =
         case Jason.encode(stored) do
           {:ok, _json} -> stored

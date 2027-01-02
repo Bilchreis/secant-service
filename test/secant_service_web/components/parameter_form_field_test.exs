@@ -24,7 +24,7 @@ defmodule SecantServiceWeb.Components.ParameterFormFieldTest do
   test "every field has the name of what it sets" do
     number = %{"type" => "double"}
     position = %{"type" => "tuple", "members" => [number, %{"type" => "bool"}]}
-    # a member can be called what a tuple's item is called in the form
+    # member name "f1" collides with tuple field naming
     struct = %{"type" => "struct", "members" => %{"f1" => number, "position" => position}}
 
     assert names(number, []) == ["Value"]

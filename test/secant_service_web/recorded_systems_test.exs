@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.RecordedSystemsTest do
-  @moduledoc """
-  Which systems were recorded, when, and what their recordings open, from the
-  database (`SecantService.RecordedSystems`) to the list.
-  """
   use SecantService.DataCase, async: false
 
   alias SecantService.DistributedSystems
@@ -281,7 +277,6 @@ defmodule SecantServiceWeb.RecordedSystemsTest do
       assert RecordedSystems.target(views, "group", []) == "nested"
       assert RecordedSystems.target(views, "alone", []) == nil
 
-      # as of the whole node
       whole = node.uuid |> SecNodes.get_sec_node!() |> Systems.views()
       assert Map.keys(views.views) == Map.keys(whole)
     end

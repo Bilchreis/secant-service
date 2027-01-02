@@ -1,11 +1,8 @@
 defmodule SecantService.DistributedSystems do
   @moduledoc """
-  What the service remembers of systems spread over several nodes (draft
-  RFC-110): which nodes belong to each, and which sessions contributed.
-
-  This is only the copy in the database. `SecantServiceWeb.DistributedSystems`
-  decides what is remembered, and is the only one to change it. The history of
-  a system reads its `recordings/1`.
+  What the service remembers of distributed systems (draft RFC-110): which nodes belong to
+  each, and which sessions contributed. Only `SecantServiceWeb.DistributedSystems` changes
+  it, and decides what is remembered.
   """
   use Ash.Domain, otp_app: :secant_service
 
@@ -34,9 +31,8 @@ defmodule SecantService.DistributedSystems do
   end
 
   @doc """
-  Every remembered system by root name (without its sessions), and when each
-  of its nodes was last recorded, by node name, as far as its sessions are
-  still there.
+  Every remembered system by root name (without its sessions), and when each node was last
+  recorded, by node name, as far as its sessions are still there.
   """
   @spec load() ::
           {:ok, %{String.t() => known()}, %{String.t() => DateTime.t()}} | {:error, term()}
@@ -77,9 +73,8 @@ defmodule SecantService.DistributedSystems do
   end
 
   @typedoc """
-  A stretch in which a session of a system was recorded: `name` and `address`
-  are those of its node, and `contributed_at` when the session became part of
-  the system. The rest as in `SecantService.SecNodes.RecordingSpan`.
+  A recording span of a session of a distributed system. `name` and `address` are those of
+  its node, and `contributed_at` is when the session became part of the system.
   """
   @type recording :: %{
           uuid: Ecto.UUID.t(),
@@ -92,9 +87,8 @@ defmodule SecantService.DistributedSystems do
         }
 
   @doc """
-  When the sessions of `root` were recorded, oldest first, without those in
-  the trash, and the number of nodes that belong to it. `:unknown` when the
-  system is not remembered.
+  The recording spans of the sessions of `root`, oldest first, without those in the trash,
+  and the number of nodes that belong to it. `:unknown` when the system is not remembered.
   """
   @spec recordings(String.t()) ::
           {:ok, [recording()], nodes :: non_neg_integer()} | {:error, :unknown | term()}
@@ -144,8 +138,8 @@ defmodule SecantService.DistributedSystems do
   end
 
   @doc """
-  The names of the systems that the session `uuid` contributed to, each with
-  the number of nodes that belong to it.
+  The names of the distributed systems that the session `uuid` contributed to, each with the
+  number of nodes that belong to it.
   """
   @spec roots_of_session(Ecto.UUID.t()) :: [{String.t(), non_neg_integer()}]
   def roots_of_session(uuid) do
@@ -162,13 +156,12 @@ defmodule SecantService.DistributedSystems do
   end
 
   @doc """
-  Makes the record of `root` what is `known` of it: other nodes no longer
-  belong to it, and its sessions are added to those recorded.
+  Makes the record of `root` what is `known` of it: other nodes no longer belong to it, and
+  its sessions are added to those recorded.
 
-  A system that had no record also gets the sessions stored earlier that
-  declare it, but none that began after the first of `known.sessions` became
-  part of it: those may be of nodes that were kept out, also when the record
-  could only be stored some time after.
+  A system that had no record also gets the stored sessions that declare it, up to the time
+  the first of `known.sessions` became part of it. Later ones may be of nodes that were kept
+  out.
   """
   @spec remember(String.t(), known()) :: :ok | {:error, term()}
   def remember(root, known) do
@@ -191,8 +184,7 @@ defmodule SecantService.DistributedSystems do
         system.id
       )
 
-      # one that was deleted meanwhile cannot be recorded, and would keep
-      # the rest from being
+      # one that was deleted meanwhile would keep the rest from being recorded
       uuids = Map.keys(known.sessions)
 
       existing =
@@ -214,7 +206,6 @@ defmodule SecantService.DistributedSystems do
     end)
   end
 
-  # The stored sessions with a top-level system `root`, from their beginning on
   defp earlier_sessions(root, sessions) do
     declaring =
       from(n in SecNodes.SecNode,
@@ -231,10 +222,7 @@ defmodule SecantService.DistributedSystems do
   defp begun_by(query, nil), do: query
   defp begun_by(query, at), do: from(n in query, where: n.inserted_at <= ^at)
 
-  @doc """
-  The role paths of `root` that each of the sessions `uuids` provides, without
-  those that are gone.
-  """
+  @doc "The role paths of `root` that each of the sessions `uuids` provides, without those that are gone."
   @spec roles(String.t(), [Ecto.UUID.t()]) :: %{Ecto.UUID.t() => [String.t()]}
   def roles(root, uuids) do
     from(n in SecNodes.SecNode, where: n.uuid in ^uuids)
@@ -242,7 +230,7 @@ defmodule SecantService.DistributedSystems do
     |> Map.new(&{&1.uuid, Distributed.roles(&1, root)})
   end
 
-  # of a session only what says which systems it declares
+  # only what says which systems a session declares
   defp declarations(query) do
     fields = [:uuid, :equipment_id, :host, :port, :inserted_at, :custom_properties]
     nodes = Repo.all(from n in query, select: map(n, ^fields))

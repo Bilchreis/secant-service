@@ -1,18 +1,17 @@
 defmodule SecantService.PlotDB.XY.Quantity do
   @moduledoc """
-  One quantity of an x–y plot, resolved against its parameter: where its
-  value is stored and how to read it, in the database
-  (`SecantService.PlotDB.XY`) and from a live report (`value/2`).
+  One number or state of a parameter that `SecantService.PlotDB.XY` reads, from
+  the database or from a live report (`value/2`).
 
-    * `kind`: `:number` (`double`, `int`, `scaled`; scaled values are
-      multiplied by their scale) or `:state` (a number, enum, bool or
-      string, compared as it is stored);
-    * `column`: the parameter's value column (`Reading.Storage.column/1`);
-    * `keys`: the path into the stored value, as strings: a JSON path into
-      `value_json` (under its `"value"`), or one element index into a
-      numeric array column; `[]` for the whole value;
-    * `path`: the path as the view gave it, for reading live values;
-    * `datainfo`: the datainfo the path leads to.
+    * `kind`: `:number` (`double`, `int`, `scaled`) or `:state` (a number, enum,
+      bool or string, compared as it is stored);
+    * `column`: the parameter's value column;
+    * `keys`: the path into the stored value: a JSON path under the `"value"` of
+      `value_json`, one element index into a numeric array column, or `[]` for
+      the whole value;
+    * `path`: the path as the view gave it, for live values;
+    * `datainfo`: the datainfo the path leads to;
+    * `scale`: what a stored scaled number is multiplied by, else nil.
   """
 
   import SecantService.Util, only: [is_number_type: 1]
@@ -26,8 +25,8 @@ defmodule SecantService.PlotDB.XY.Quantity do
   @array_columns [:value_float_array, :value_int_array]
 
   @doc """
-  The quantity `path` leads to in `parameter`, if it is of `kind`:
-  `{:ok, quantity}` or `:error`.
+  The quantity `path` leads to in `parameter`, or `:error` if there is none of
+  `kind`.
   """
   def new(%{id: id, datainfo: datainfo}, path, kind) when kind in [:number, :state] do
     with {:ok, leaf} <- ValuePath.info(datainfo, path),
@@ -58,8 +57,6 @@ defmodule SecantService.PlotDB.XY.Quantity do
 
   defp of_kind?(_datainfo, _kind), do: false
 
-  # where the member can be read: the column itself, a JSON path, or one
-  # element of a numeric array column
   defp stored?(_column, []), do: true
   defp stored?(:value_json, _keys), do: true
   defp stored?(column, [_index]) when column in @array_columns, do: true
@@ -69,9 +66,8 @@ defmodule SecantService.PlotDB.XY.Quantity do
   defp scale(_datainfo), do: nil
 
   @doc """
-  The quantity's value in a value the node reported (live), or nil when it
-  has none of its kind there: a float for a number, the stored form for a
-  state.
+  The quantity's value in a value the node reported, or nil when it has none of
+  its kind there: a float for a number, the stored form for a state.
   """
   def value(%__MODULE__{} = q, raw) do
     case ValuePath.get(raw, q.parameter_datainfo, q.path) do
@@ -88,9 +84,8 @@ defmodule SecantService.PlotDB.XY.Quantity do
   defp cast(%{kind: :state} = q, v), do: state(q, v)
 
   @doc """
-  A state value as live and loaded values compare: a `double` is a float,
-  also where the database gives a whole number back as an integer
-  (`to_jsonb(2.0)` is `2`).
+  A state value in the form that live and loaded values compare in: a `double`
+  is a float, also where the database gives an integer (`to_jsonb(2.0)` is `2`).
   """
   def state(%__MODULE__{datainfo: %{"type" => "double"}}, v) when is_integer(v), do: v * 1.0
   def state(%__MODULE__{}, v), do: v

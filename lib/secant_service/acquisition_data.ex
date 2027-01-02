@@ -1,26 +1,17 @@
 defmodule SecantService.AcquisitionData do
   @moduledoc """
-  Reading recorded and in-progress acquisition data back (see
-  `SecantService.AcquisitionRecorder` for how it is recorded).
+  Reads recorded and running acquisitions back, as time series or aligned rows.
 
-  Reads are transparent with respect to storage state: finalised (`:done`)
-  cycles are read from `acquisition_channel_data`, while `:open` and
-  `:pending` cycles are joined on the fly from `acquisition_channel_chunks`
-  and cut at the shortest channel so all requested channels stay aligned by
-  index. If a cycle finalises between reading the cycle header and reading
-  its chunks, the reader falls back to `acquisition_channel_data` so plots
-  never flash empty during the handoff.
+  A `:done` cycle is read from its channel data, an `:open` or `:pending` one
+  is joined from its chunks. Channels line up by sample index: those of a
+  cycle marked `complete` must have the same length, those of any other are
+  cut at the shortest, since they may lack their last samples.
 
-  ## Time channel (`t`) timestamps
-
-  SECoP nodes may report `t` either as relative seconds since acquisition
-  start (`0.0, 0.01, ...`) or as absolute Unix epoch seconds
-  (`1_700_000_100.0, ...`). For each cycle, the first finite sample `t0` of
-  the `t` channel selects the mode: if `t0 >= 946_684_800.0` (2000-01-01 UTC)
-  and `cycle.started_at` is also on or after 2000-01-01 UTC, `t` is treated
-  as absolute Unix seconds; otherwise `t` is treated as relative seconds added
-  to `origin(cycle)` (`cycle.acquisition` when positive, else
-  `cycle.started_at`). Non-finite `t` samples (`NaN` / infinity) are omitted.
+  The time channel `t` is in seconds, since the Unix epoch or since the start
+  of the acquisition. It is taken as absolute when its first finite sample
+  and the cycle's `started_at` both lie in 2000 or later. Relative times count
+  from the acquisition's id (the node's start time), else from `started_at`.
+  Samples whose time is NaN or infinite are left out.
   """
   import Ecto.Query, only: [from: 2]
   import SecantService.Util, only: [is_node_time: 1]
@@ -40,14 +31,14 @@ defmodule SecantService.AcquisitionData do
   # 2000-01-01T00:00:00Z in Unix seconds
   @absolute_epoch_threshold 946_684_800
 
-  # Default point budget for time-series plots
+  # the points of a time series, by default
   @time_budget 4_000
-  # Number of cycles fetched per DB batch to keep BEAM memory flat
+  # cycles loaded at once, so that a long window does not fill the memory
   @cycle_batch_size 20
 
   @doc """
-  Whether `source` (`%{sec_node_id, controller}`) has any recorded or
-  in-progress acquisition samples.
+  Whether the controller `source` names (`%{sec_node_id, controller}`) has any
+  stored samples, of finished or running acquisitions.
   """
   def has_data?(%{sec_node_id: sec_node_id, controller: controller}),
     do: SecNodes.controller_has_acquisition_data?(sec_node_id, controller)
@@ -60,13 +51,9 @@ defmodule SecantService.AcquisitionData do
   either bound may be `nil`), returned in `PlotDB.History` window shape:
   `%{values, timestamps, aggregated, bucket_ms}`.
 
-  Finalised cycles are read in bounded batches using `:thin` copies (or
-  `:data` of short channels, which have no copy, and when zoomed into a
-  sub-range of a single large cycle), unfinished
-  cycles are joined transparently from chunks, each cycle is thinned to its
-  proportional share of `budget` (default #{@time_budget}) via
-  `Thinning.minmax/2`, and a `[break_ms, nil]` point is inserted between
-  separate cycles so charts break lines across idle intervals.
+  Options: `:budget`, the points in all (default #{@time_budget}), shared
+  among the cycles by their sample counts, each keeping its lowest and highest
+  values; and `:batch_size`, the cycles loaded per query.
   """
   def time_window(
         %{sec_node_id: sec_node_id, controller: controller, role: role},
@@ -140,10 +127,9 @@ defmodule SecantService.AcquisitionData do
   end
 
   @doc """
-  Aligned `[t_us, y, x]` rows for an x–y pair `source` (`%{sec_node_id,
-  controller, x_role, y_role}`) in `(from_us, to_us]` (Unix microseconds),
-  matching the output shape and thinning contract of
-  `SecantService.PlotDB.XY.aligned/2`.
+  Rows `[t_us, y, x]` of two channels, `source` being `%{sec_node_id,
+  controller, x_role, y_role}`, in `(from_us, to_us]` (Unix microseconds), as
+  `SecantService.PlotDB.XY.aligned/2` returns them.
 
   Options:
     * `:max` — maximum rows returned (default `XY.default_max/0`, minimum 2);
@@ -210,10 +196,6 @@ defmodule SecantService.AcquisitionData do
     end
   end
 
-  # ---------------------------------------------------------------------------
-  # Transparent cycle loading
-  # ---------------------------------------------------------------------------
-
   defp load_cycles_batch(cycles, roles, full?) do
     wanted = Enum.uniq(["t" | roles])
     {done_cycles, unfinished_cycles} = Enum.split_with(cycles, &(&1.state == :done))
@@ -233,8 +215,8 @@ defmodule SecantService.AcquisitionData do
     done_map |> Map.merge(unfinished_map) |> Map.merge(fallback_map)
   end
 
-  # cycles whose chunks were gone when read: the Finaliser has just stored
-  # them, so read their final `complete` (each kept as it was if not found)
+  # The chunks of `cycles` were gone: the finaliser has just stored them, which
+  # may have changed `complete`.
   defp finalised(cycles) do
     ids = Enum.map(cycles, & &1.id)
 
@@ -259,10 +241,8 @@ defmodule SecantService.AcquisitionData do
     end)
   end
 
-  # The stored channels with either all samples or the thinned ones in
-  # `samples`. A channel thinned with stride 1 has no thinned copy: its
-  # samples are its data. Only one of the two is ever sent for a channel, so
-  # an overview never loads the data of a long one.
+  # A channel thinned with stride 1 has no thinned copy: its samples are its
+  # data. Only one of the two is sent, so an overview never loads long data.
   defp channel_rows(cycle_ids, wanted, full?) do
     rows =
       from(ch in AcquisitionChannelData,
@@ -309,10 +289,6 @@ defmodule SecantService.AcquisitionData do
     end)
   end
 
-  # Channels need not have the same number of samples, so those of a complete
-  # cycle line up by index only when their lengths match. An incomplete
-  # cycle's channels may lack their last samples: they are cut at the
-  # shortest of them.
   defp decode_channel_data_rows(rows, roles, full?, cycle) do
     by_role = Map.new(rows, &{&1.role, &1})
     cut? = cycle.complete != true
@@ -366,8 +342,6 @@ defmodule SecantService.AcquisitionData do
     end
   end
 
-  # where the joined channels are cut: at the shortest, unless the cycle is
-  # complete (awaiting the Finaliser), whose channels must match in length
   defp chunk_cut(joined_by_role, cycle) do
     lengths = joined_by_role |> Map.values() |> Enum.map(fn %{len: [n]} -> n end)
 
@@ -392,10 +366,6 @@ defmodule SecantService.AcquisitionData do
       end
     end)
   end
-
-  # ---------------------------------------------------------------------------
-  # Timestamp conversion (relative vs. absolute t channel) & row builders
-  # ---------------------------------------------------------------------------
 
   defp timestamp_converter(cycle, times) do
     first_t = Enum.find(times, &is_number/1)
@@ -465,18 +435,13 @@ defmodule SecantService.AcquisitionData do
     {thinned, meta.thinned? or exceeded?}
   end
 
-  # ---------------------------------------------------------------------------
-  # Window helpers: budgets, cycle breaks, resolution, uniform stride
-  # ---------------------------------------------------------------------------
-
   defp empty_time_window,
     do: %{values: [], timestamps: [], aggregated: false, bucket_ms: nil}
 
   defp empty_done?(%{state: :done, sample_count: 0}), do: true
   defp empty_done?(_cycle), do: false
 
-  # Only read raw `:data` when zoomed into a sub-range of a single completed
-  # cycle whose pre-thinned copy would be coarser than full resolution.
+  # The thinned copies do, except for a window inside one long finished cycle.
   defp single_cycle_zoom_full?(
          [%{state: :done, started_at: started_at, ended_at: ended_at} = cycle],
          from_ms,
@@ -506,8 +471,7 @@ defmodule SecantService.AcquisitionData do
     end)
   end
 
-  # Joins non-empty cycle point lists, inserting a `[break_ms, nil]` point
-  # between consecutive cycles so ECharts breaks the line across idle gaps.
+  # ECharts breaks the line at a point without a value.
   defp join_with_cycle_breaks([]), do: {[], [], 0}
 
   defp join_with_cycle_breaks([first | rest]) do
@@ -541,7 +505,7 @@ defmodule SecantService.AcquisitionData do
     {true, History.bucket_width(span_ms, buckets)}
   end
 
-  # Uniform stride keeping the first and last row (matches PlotDB.XY.aligned/2).
+  # every n-th row, the first and the last
   defp uniform_stride(rows, max_rows) do
     total = length(rows)
 
@@ -587,7 +551,6 @@ defmodule SecantService.AcquisitionData do
       else: {:error, :not_aligned}
   end
 
-  # all channels thinned with one stride, so their first n values line up
   defp cut_at_shortest(numbers_by_role) do
     n = numbers_by_role |> Map.values() |> Enum.map(&length/1) |> Enum.min(fn -> 0 end)
     Map.new(numbers_by_role, fn {role, values} -> {role, Enum.take(values, n)} end)

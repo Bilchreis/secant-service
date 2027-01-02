@@ -1,9 +1,7 @@
 defmodule SecantServiceWeb.ValueFreshness do
   @moduledoc """
-  Pure helpers for SECoP reading freshness: extracting timestamps (`t` or server
-  `received_at` fallback) and uncertainty (`e`), and computing staleness
-  thresholds from `pollinterval`. How old and whether stale a reading is, the
-  browser says (`assets/js/value_freshness.mjs`).
+  The time and uncertainty of a reading, and the age from which it is stale. How old it is, and
+  whether stale, the browser says (`assets/js/value_freshness.mjs`).
   """
 
   import SecantService.Util, only: [is_node_time: 1, node_time_ms: 1]
@@ -22,9 +20,8 @@ defmodule SecantServiceWeb.ValueFreshness do
         }
 
   @doc """
-  Extracts freshness metadata from a processed `NodeValues` report map.
-  When an `error_report` is present alongside an older `data_report`, the error
-  report is the latest reading and its qualifiers are used.
+  The freshness of a processed report (`SecantService.NodeValues`). An
+  `error_report` beside an older `data_report` is the latest reading.
   """
   @spec extract(map() | nil) :: t()
   def extract(%{error_report: [_cls, _msg, %{} = qualifiers]} = processed),
@@ -46,8 +43,8 @@ defmodule SecantServiceWeb.ValueFreshness do
     do: %{ts_ms: nil, source: nil, e: nil, qualifiers: %{}}
 
   @doc """
-  Extracts freshness metadata from a raw SECoP qualifiers map and optional
-  server `received_at` fallback (Unix milliseconds).
+  The freshness from a reading's qualifiers, with the server's `received_at` (Unix ms) for one
+  without a time stamp `t`.
   """
   @spec extract(map() | nil, integer() | nil) :: t()
   def extract(qualifiers, received_at) do
@@ -84,8 +81,8 @@ defmodule SecantServiceWeb.ValueFreshness do
   end
 
   @doc """
-  Extracts a positive module `pollinterval` in milliseconds from a processed
-  report or numeric seconds value. Returns `nil` when absent or non-positive.
+  A `pollinterval` in milliseconds, from its processed report or in seconds; nil
+  when absent or not positive.
   """
   @spec pollinterval_ms(map() | number() | nil) :: pos_integer() | nil
   def pollinterval_ms(%{data_report: [seconds, _]}) when is_number(seconds) and seconds > 0,
@@ -96,10 +93,7 @@ defmodule SecantServiceWeb.ValueFreshness do
 
   def pollinterval_ms(_other), do: nil
 
-  @doc """
-  Staleness threshold in milliseconds: `10 × pollinterval` when positive,
-  otherwise `60_000` (60 s).
-  """
+  @doc "The age in ms from which a reading is stale: 10 × `pollinterval`, or 60 s without one."
   @spec threshold_ms(integer() | nil) :: pos_integer()
   def threshold_ms(pollinterval_ms) when is_integer(pollinterval_ms) and pollinterval_ms > 0,
     do: @pollinterval_multiplier * pollinterval_ms

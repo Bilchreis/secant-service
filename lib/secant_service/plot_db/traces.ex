@@ -1,18 +1,16 @@
 defmodule SecantService.PlotDB.Traces do
   @moduledoc """
   Resolves a role's custom plot (`SecantService.PlotDB.LinesPlot`,
-  `SecantService.PlotDB.ArrayPlot`) against a module: which traces it can
-  draw, their elements, stable series names and labels.
+  `SecantService.PlotDB.ArrayPlot`) against a module.
 
-    * `drawable?/2` reads the description only and never raises, so it can
-      run while rendering.
-    * `resolve/2` also reads the latest value of the parameters it needs
-      (undeclared array lengths, `:each` counts, `:match` lookups, label
-      sources), once per parameter, before any window is fetched. It runs in
-      the plot's async load.
+    * `drawable?/2` reads the description only and never raises, so it can run while
+      rendering.
+    * `resolve/2` also reads the latest value of the parameters it needs (undeclared array
+      lengths, `:each` counts, `:match` lookups, label sources), once per parameter. It runs
+      in the plot's async load.
 
-  Element traces read arrays of at most `TimePlot.max_array_len/0` elements: longer arrays would
-  have their whole readings fetched for every window.
+  Element traces read arrays of at most `TimePlot.max_array_len/0` elements: every window
+  would fetch the whole readings of a longer one.
   """
 
   alias SecantService.PlotDB.ArrayPlot
@@ -44,10 +42,7 @@ defmodule SecantService.PlotDB.Traces do
           stack: String.t() | nil
         }
 
-  @doc """
-  Whether `spec` can draw anything on `module`, from the description alone.
-  Never raises: malformed datainfo gives false.
-  """
+  @doc "Whether `spec` can draw anything on `module`; malformed datainfo gives false."
   def drawable?(module, %LinesPlot{traces: traces} = spec) when is_list(traces) do
     params = params(module)
     panels = panel_count(spec)
@@ -98,9 +93,9 @@ defmodule SecantService.PlotDB.Traces do
   def resolve(_module, _spec), do: :no_traces
 
   @doc """
-  The index labels of an array plot on `module`: the label texts of the
-  first `limit` entries of its label source's latest reading, nil where an
-  entry gives none. `[]` without a usable source.
+  The index labels of an array plot on `module`: the label texts of its label
+  source's latest reading, nil where an entry gives none. `[]` when there is no
+  usable source, or it has more than `limit` entries.
   """
   def index_labels(module, %ArrayPlot{labels: %LabelSource{param: name} = source}, limit)
       when is_binary(name) do
@@ -131,22 +126,15 @@ defmodule SecantService.PlotDB.Traces do
 
   def latest_value(_param), do: nil
 
-  # ---------------------------------------------------------------------------
-
   defp params(%{parameters: parameters}) when is_list(parameters),
     do: Map.new(parameters, &{&1.name, &1})
 
   defp params(_module), do: %{}
 
-  @doc """
-  The number of panels a lines plot declares: 0 for a plot on one panel
-  (no `panels`, or anything but a list).
-  """
+  @doc "The number of panels a lines plot declares, 0 for a plot without `panels`."
   def panel_count(%LinesPlot{panels: panels}) when is_list(panels), do: length(panels)
   def panel_count(_spec), do: 0
 
-  # a trace goes on a declared panel; without panels, every trace is on the
-  # one panel
   defp on_panel?(%Trace{}, 0), do: true
 
   defp on_panel?(%Trace{panel: panel}, count),
@@ -184,7 +172,6 @@ defmodule SecantService.PlotDB.Traces do
 
   defp drawable_type?(_datainfo, _pick), do: false
 
-  # the datainfo at a path of struct fields
   defp datainfo_at(datainfo, []) when is_map(datainfo), do: {:ok, datainfo}
 
   defp datainfo_at(%{"type" => "struct", "members" => members}, [key | rest])
@@ -197,10 +184,7 @@ defmodule SecantService.PlotDB.Traces do
 
   defp datainfo_at(_datainfo, _path), do: :error
 
-  # The latest value of each parameter the traces need one of, read once
-  # each: picks into arrays without a declared length (their length is
-  # checked before any window is fetched), `:each` counts, `:match` lookups
-  # and label sources.
+  # The latest value, by name, of each parameter the traces need one of.
   defp latest_values(candidates, params) do
     names =
       candidates
@@ -230,8 +214,8 @@ defmodule SecantService.PlotDB.Traces do
   end
 
   defp needs_latest(trace, param) do
-    # an undeclared array's length decides whether it is drawn (and how
-    # many `:each` traces it gives)
+    # the length of an undeclared array decides whether it is drawn, and how
+    # many `:each` traces it gives
     own =
       if trace.pick != nil and undeclared_array?(param, trace.path),
         do: [param.name],
@@ -285,7 +269,6 @@ defmodule SecantService.PlotDB.Traces do
     end
   end
 
-  # an array read longer than the plots carry per element
   defp too_long?(trace, param, latest) do
     case latest |> Map.get(param.name) |> Trace.at_path(trace.path) do
       list when is_list(list) -> length(list) > @max_elements
@@ -307,7 +290,6 @@ defmodule SecantService.PlotDB.Traces do
           _ -> 0
         end
 
-    # never more than the plot can draw
     case min(count, @max_traces) do
       0 -> []
       n -> Enum.to_list(0..(n - 1))
@@ -333,7 +315,7 @@ defmodule SecantService.PlotDB.Traces do
       hidden?: trace.hidden? == true,
       axis: if(trace.axis == 1, do: 1, else: 0),
       panel: trace.panel,
-      # a setpoint holds its readings: it is never stacked
+      # a setpoint holds its readings: it can't be stacked
       stack:
         if(is_binary(trace.stack) and trace.stack != "" and trace.setpoint? != true,
           do: trace.stack
@@ -341,8 +323,8 @@ defmodule SecantService.PlotDB.Traces do
     }
   end
 
-  # The same number on several panels: a series each, named apart from
-  # the first by its panel (`value.total_flow@1`), labelled as the first
+  # A number drawn on several panels needs a series name for each: from the
+  # second on, `value.total_flow@1`, labelled as the first.
   defp panel_series(entries) do
     first_panel =
       Enum.reduce(entries, %{}, fn e, acc -> Map.put_new(acc, e.series, e.panel) end)
@@ -359,9 +341,8 @@ defmodule SecantService.PlotDB.Traces do
   end
 
   @doc """
-  A trace's stable series name: the parameter's name for the whole
-  parameter (`value`, `target`), else with its path and element, e.g.
-  `value.composition[2]` or `value[27]`.
+  A trace's stable series name: the parameter's (`value`), followed by its path
+  and element, if any: `value.composition[2]` or `value[27]`.
   """
   def series_name(name, path, index) do
     Enum.map_join([name | path], ".", & &1) <> if(index, do: "[#{index}]", else: "")
@@ -384,8 +365,7 @@ defmodule SecantService.PlotDB.Traces do
 
   defp label(_label, _param, _index, _latest), do: nil
 
-  # the unit along the trace's path: a struct member's, or an array's
-  # elements'
+  # the unit of an array is that of its members
   defp unit(datainfo, path, index) do
     case datainfo_at(datainfo, path) do
       {:ok, %{"members" => %{} = members}} when is_integer(index) -> unit_of(members)

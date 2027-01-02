@@ -36,7 +36,7 @@ defmodule SecantService.SecopCheckTest do
   end
 
   test "an exception inside the checker is reported, not crashed on" do
-    # a JSON list instead of an object makes the checker raise AttributeError
+    # JSON array triggers AttributeError inside the Python checker
     assert {:ok, %{"result" => [%{"severity" => "CATASTROPHIC", "message" => message}]}} =
              SecopCheck.run("[]", "v1.0")
 
@@ -58,7 +58,6 @@ defmodule SecantService.SecopCheckTest do
     assert Enum.any?(diags, &(&1["message"] =~ "404 Client Error"))
   end
 
-  # an HTTP server on a free port that answers every request with 404
   defp serve_not_found do
     {:ok, listen} = :gen_tcp.listen(0, [:binary, active: false, reuseaddr: true])
     {:ok, port} = :inet.port(listen)

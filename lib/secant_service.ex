@@ -1,10 +1,7 @@
 defmodule SecantService do
   @moduledoc """
-  SecantService keeps the contexts that define your domain
-  and business logic.
-
-  Contexts are also responsible for managing your data, regardless
-  if it comes from the database, an external API or others.
+  Connects to SEC nodes, records what they send and keeps it in the database. The web
+  interface is `SecantServiceWeb`.
   """
 
   alias SecantClient

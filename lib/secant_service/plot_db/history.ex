@@ -1,50 +1,32 @@
 defmodule SecantService.PlotDB.History do
   @moduledoc """
-  Readings of a parameter for the historical plots, thinned out in the
-  database when a time window holds more than a chart can show. Works for
-  every type the plots draw: numbers, enums, numeric arrays and structs.
+  Readings of a parameter for the historical plots, thinned out in the database
+  when a time window holds more than a chart can show.
 
-  A window with up to `max_raw` readings is returned as stored. A larger one
-  is split into time buckets (`time_bucket`), and each bucket keeps a few of
-  its readings: its first and last, plus what each of the parameter's
-  channels picks (see `SecantService.PlotDB.History.Channels`), such as the
-  readings with the lowest and highest value of every array element, or the
-  first reading of each enum state. The kept readings are returned whole, as
-  stored, so every plot draws them like any other readings. Zooming in asks
-  for a smaller window, which gets narrower buckets and finally every reading.
+  A window with few readings is returned as stored. A larger one is split into
+  time buckets, and each keeps a few of its readings, whole: its first and last,
+  and those the parameter's channels pick
+  (`SecantService.PlotDB.History.Channels`). An enum parameter instead keeps,
+  per bucket, where each state's first and last run begin, and the bucket's last
+  reading. Ties go by time, so a window always comes back the same, however the
+  rows are stored.
 
-  For arrays and structs, ties (several readings with the same lowest value,
-  say) go to the earliest reading, so a window always comes back the same,
-  however the rows are stored (compressed chunks are scanned in another
-  order).
-
-  A plain number or enum in its own column is thinned in one aggregate pass
-  that returns the kept values directly. Arrays and structs pick reading ids
-  in a CTE and fetch those readings in the same statement.
-
-  The limits follow from a budget of values per chart (`@point_budget`): a
-  reading of a 50-element array costs 50 values, so its window gets fewer
-  readings and buckets than a plain number's.
+  The limits follow from a budget of values per chart: a reading of a 50-element
+  array costs 50 values, so its window gets fewer readings and buckets.
 
   ## Envelope
 
-  With `envelope: true`, a number whose window is split into
-  buckets of a minute or more is drawn as an envelope: per bucket its min,
-  mean and max, read from the continuous aggregates
-  (`SecantService.PlotDB.Aggregates`) instead of thinned from every reading.
-  The window splits into a head, the whole buckets in the middle, and a tail
-  (see `SecantService.PlotDB.History.Envelope`):
+  With `envelope: true`, a number whose buckets are a minute or wider is drawn as
+  an envelope: the min, mean and max of each bucket, read from
+  `SecantService.PlotDB.Aggregates`.
 
-    * the middle holds the whole buckets inside the window that are
-      materialized. Each becomes a mean point in the line and a band row
-      (`envelope.rows`), at its centre moved into the span of its readings;
-    * the head (before the first whole bucket) and the tail (after the last
-      materialized one) are thinned as above, so the newest readings always
-      show. An empty head or tail is replaced by the first or last stored
-      reading of the middle, so the line starts and ends at a real reading.
+    * The middle of the window, its whole and materialized buckets, becomes a
+      mean point in the line and a band row (`envelope.rows`) for each.
+    * What is before and after it is thinned as above, so the newest readings
+      always show. If there is nothing, the first or last stored reading of the
+      middle is added, so the line starts and ends at a real reading.
 
-  Narrower buckets, raw windows, windows the aggregates don't cover yet and
-  other types come back as without the option, with `envelope: nil`.
+  Other windows come back as without the option, with `envelope: nil`.
   """
 
   import Ecto.Query
@@ -57,16 +39,16 @@ defmodule SecantService.PlotDB.History do
   alias SecantService.SecNodes.Parameter
   alias SecantService.SecNodes.Reading.Storage
 
-  # values (readings × values per reading) a chart is sent at most
+  # the most values (readings × values per reading) of a chart
   @point_budget 200_000
   # a window with at most this many readings is returned in full ...
   @default_max_raw 3000
   # ... otherwise it is split into at most this many buckets
   @default_max_buckets 400
-  # wide structs and arrays still get this many
+  # even when wide structs and arrays exceed the budget
   @min_buckets 50
 
-  # bucket widths to pick from, in milliseconds; wider ones are whole days
+  # in milliseconds; wider ones are whole days
   @second 1_000
   @minute 60 * @second
   @hour 60 * @minute
@@ -97,15 +79,10 @@ defmodule SecantService.PlotDB.History do
 
   @doc """
   Readings of `param` between `from_ms` and `to_ms` (Unix milliseconds, both
-  inclusive; `nil` means from the first / to the last reading).
+  inclusive; nil: from the first, or to the last reading).
 
-  Options: `:max_raw` and `:max_buckets`, see the module doc. Without them,
-  both follow from the parameter's type (see `limits/1`).
-
-  With `envelope: true`, a window of a number split into
-  buckets of a minute or more is read from the aggregates instead (see
-  "Envelope" in the module doc), and the result gets an `:envelope` key:
-  the band rows, or nil when the window is drawn as without the option.
+  Options: `:max_raw` and `:max_buckets` (default `limits/1`), and `:envelope`
+  (see the module doc), which adds the key `:envelope` to the result.
   """
   @spec window(Parameter.t(), integer | nil, integer | nil, keyword) :: window
   def window(%Parameter{} = param, from_ms, to_ms, opts \\ []) do
@@ -131,8 +108,8 @@ defmodule SecantService.PlotDB.History do
   end
 
   @doc """
-  How `window/4` would answer, without loading the readings:
-  `%{aggregated: boolean, bucket_ms: pos_integer | nil}`.
+  The `aggregated` and `bucket_ms` that `window/4` would answer with, without
+  loading the readings.
   """
   def resolution(%Parameter{} = param, from_ms, to_ms, opts \\ []) do
     case plan(param, from_ms, to_ms, opts) do
@@ -142,8 +119,8 @@ defmodule SecantService.PlotDB.History do
   end
 
   @doc """
-  One resolution for a plot of several parameters: aggregated if any of them
-  is, with the widest bucket.
+  One resolution for a plot of several parameters: aggregated if any of them is,
+  with the widest bucket.
   """
   def coarsest(resolutions) do
     case resolutions |> Enum.filter(& &1.aggregated) |> Enum.map(& &1.bucket_ms) do
@@ -153,8 +130,9 @@ defmodule SecantService.PlotDB.History do
   end
 
   @doc """
-  `{max_raw, max_buckets}` for a parameter: as many readings and buckets as
-  fit the value budget, never more than for a plain number.
+  `{max_raw, max_buckets}` for a parameter: as many readings and buckets as fit
+  the value budget, but at least #{@min_buckets} and never more than for a plain
+  number.
   """
   def limits(%Parameter{datainfo: datainfo}) do
     channels = Channels.from_datainfo(datainfo)
@@ -186,8 +164,8 @@ defmodule SecantService.PlotDB.History do
   end
 
   @doc """
-  The narrowest bucket width (ms) from a fixed list of round widths that
-  covers `span_ms` with at most `max_buckets` buckets.
+  The narrowest round bucket width (ms) that covers `span_ms` with at most
+  `max_buckets` buckets.
   """
   def bucket_width(span_ms, max_buckets) do
     needed = max(span_ms, 1) / max_buckets
@@ -197,17 +175,16 @@ defmodule SecantService.PlotDB.History do
 
   defp empty, do: %{values: [], timestamps: [], aggregated: false, bucket_ms: nil}
 
-  # the parameter's value column; readings kept in another column (a value
-  # that did not fit the declared type) are not plotted
+  # a reading kept in another column (its value did not fit the declared type) is
+  # not plotted
   defp column(param), do: Storage.column(param)
 
-  # The requested window, with open ends replaced by the parameter's first and
-  # last reading. nil when the parameter has no readings.
+  # nil when there are no readings
   defp bounds(_col, _id, from_ms, to_ms) when is_number(from_ms) and is_number(to_ms) do
     {to_naive(from_ms), to_naive_end(to_ms)}
   end
 
-  # from a given start only the last one is looked for, and only after it: the
+  # with a given start only the last reading is looked for, and only after it: the
   # first would be searched for in every chunk
   defp bounds(col, id, from_ms, nil) when is_number(from_ms) do
     from = to_naive(from_ms)
@@ -239,12 +216,10 @@ defmodule SecantService.PlotDB.History do
     ms |> from_ms() |> DateTime.to_naive()
   end
 
-  # The end of a window, `to_ms` inclusive: the last microsecond of that
-  # millisecond. Readings are stored in microseconds and plotted at their
-  # millisecond, so a window ending at a plotted reading holds it.
+  # Readings are stored in microseconds and plotted at their millisecond: a window
+  # that ends at a plotted reading has to hold it.
   defp to_naive_end(ms), do: ms |> to_naive() |> NaiveDateTime.add(999, :microsecond)
 
-  # `{:before, to}` makes the upper bound exclusive
   defp readings(col, id, from, {:before, to}) do
     from v in "readings",
       where:
@@ -259,7 +234,6 @@ defmodule SecantService.PlotDB.History do
           not is_nil(field(v, ^col))
   end
 
-  # number of readings in the window, counting no further than `limit`
   defp count_up_to(col, id, from, to, limit) do
     capped = from v in readings(col, id, from, to), limit: ^limit, select: %{one: 1}
 
@@ -275,7 +249,6 @@ defmodule SecantService.PlotDB.History do
     |> to_window(col, false, nil)
   end
 
-  # Scalar numbers/states aggregate in one pass; arrays/structs pick ids then fetch rows.
   defp bucketed(param, col, from, to, bucket_ms) do
     width = %Postgrex.Interval{microsecs: bucket_ms * 1000}
 
@@ -292,7 +265,7 @@ defmodule SecantService.PlotDB.History do
     |> to_window(col, true, bucket_ms)
   end
 
-  # Per bucket: first, last, min and max readings as `[ts, value]`.
+  # `[ts, value]` of each bucket's first, lowest, highest and last reading
   defp number_buckets(col, id, from, to, width) do
     from(v in readings(col, id, from, to),
       group_by: fragment("time_bucket(?::interval, ?)", ^width, v.timestamp),
@@ -312,7 +285,6 @@ defmodule SecantService.PlotDB.History do
     |> sorted_unique()
   end
 
-  # Per bucket and state: first/last run-start timestamps plus the bucket's final reading.
   defp state_buckets(col, id, from, to, width) do
     rows =
       from v in readings(col, id, from, to),
@@ -357,15 +329,16 @@ defmodule SecantService.PlotDB.History do
     |> sorted_unique()
   end
 
-  # oldest first, one point per timestamp; ordering by value as well keeps
-  # the choice between two readings at the same instant the same every time
+  # by value as well, so that the choice between two readings at one instant is
+  # the same every time
   defp sorted_unique(points) do
     points
     |> Enum.sort_by(fn [ts, value] -> {NaiveDateTime.to_gregorian_seconds(ts), value} end)
     |> Enum.uniq_by(&hd/1)
   end
 
-  # Pick ids via a materialized CTE hash semi-join (compressed chunks lack an id index).
+  # The ids are collected first and joined by a hash: compressed chunks have no
+  # index on them.
   defp picked_readings(channels, col, id, from, to, width) do
     base = readings(col, id, from, to)
 
@@ -401,8 +374,9 @@ defmodule SecantService.PlotDB.History do
 
   defp union_all_of([first | rest]), do: Enum.reduce(rest, first, &union_all(&2, ^&1))
 
-  # Pick keys are float8 arrays (`[epoch_s, id]` or `[val, epoch_s, id]`) so
-  # parallel workers can combine them; `date_part` avoids costly numeric `extract`.
+  # Pick keys are float8 arrays (`[epoch_s, id]` or `[value, epoch_s, id]`), which
+  # parallel workers can combine. `date_part` gives float8, `extract` a slow
+  # numeric.
   defp bucket_ends(base, width) do
     from v in base,
       group_by: fragment("time_bucket(?::interval, ?)", ^width, v.timestamp),
@@ -419,7 +393,6 @@ defmodule SecantService.PlotDB.History do
   defp channel_picks(base, width, %Channels{picker: :extremes} = channel),
     do: [extremes(base, width, channel)]
 
-  # the first reading of each value
   defp channel_picks(base, width, %Channels{picker: :each_state} = channel) do
     values = channel_values(base, width, channel)
 
@@ -437,7 +410,6 @@ defmodule SecantService.PlotDB.History do
     [group_per_element(query, channel)]
   end
 
-  # the readings with the lowest and the highest value
   defp extremes(base, width, channel) do
     values = channel_values(base, width, channel)
 
@@ -459,8 +431,8 @@ defmodule SecantService.PlotDB.History do
 
   defp group_per_element(query, _channel), do: group_by(query, [c], c.b)
 
-  # One row per value of the channel: `%{id, t, b, i, v}` with the reading's
-  # id and seconds since epoch, its bucket, the array index (0 for a single value) and
+  # One row `%{id, t, b, i, v}` per value of the channel: the reading's id, its
+  # time (epoch seconds), its bucket, the array index (0 for a single value) and
   # the value.
   defp channel_values(base, width, %Channels{kind: kind, source: source}) do
     query =
@@ -514,12 +486,6 @@ defmodule SecantService.PlotDB.History do
       select_merge: %{i: e.i, v: e.v}
   end
 
-  # -- envelope --------------------------------------------------------------------
-
-  # The middle of the window from the aggregates, its head and tail thinned
-  # as today. Falls back to today's window (with `envelope: nil`) when the
-  # parameter has no number aggregates, the window holds no whole bucket, or
-  # no whole bucket is materialized.
   defp enveloped(param, col, from, to, bucket_ms) do
     {a, b} = Envelope.edges(to_ms(from), to_ms(to), bucket_ms)
 
@@ -552,9 +518,7 @@ defmodule SecantService.PlotDB.History do
     end
   end
 
-  # Band rows and mean points of the buckets in the middle: per bucket a row
-  # `[t, min, mean, max]` and a point `{t, mean}`, at its centre moved into
-  # the span of the bucket's readings.
+  # Band rows `[t, min, mean, max]` and mean points `{t, mean}` of the middle.
   defp envelope_rows(buckets, bucket_ms, until) do
     buckets
     |> Enum.filter(&(&1.idx == 1 and to_ms(&1.bucket) + bucket_ms <= until))
@@ -572,8 +536,6 @@ defmodule SecantService.PlotDB.History do
 
   defp window_points(%{timestamps: ts, values: vs}), do: Enum.zip(ts, vs)
 
-  # An empty head or tail: the first or last stored reading of the middle,
-  # whole, so the line starts and ends at a real reading.
   defp edge_or([], col, id, a, until, which) do
     order = if which == :first, do: [asc: :timestamp], else: [desc: :timestamp]
 
@@ -588,8 +550,6 @@ defmodule SecantService.PlotDB.History do
   end
 
   defp edge_or(points, _col, _id, _a, _until, _which), do: points
-
-  # -- decoding --------------------------------------------------------------------
 
   defp to_window(rows, col, aggregated, bucket_ms) do
     {timestamps, values} =
@@ -609,7 +569,7 @@ defmodule SecantService.PlotDB.History do
   defp decode(_col, values) when is_list(values), do: Enum.map(values, &number/1)
   defp decode(_col, value), do: number(value)
 
-  # NaN and infinities (Postgrex returns them as atoms) can't be plotted
+  # Postgrex returns NaN and infinities as atoms
   defp number(value) when is_number(value) or is_boolean(value), do: value
   defp number(_nan_or_infinity), do: nil
 end

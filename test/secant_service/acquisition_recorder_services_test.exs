@@ -1,8 +1,7 @@
 defmodule SecantService.AcquisitionRecorderServicesTest do
   @moduledoc """
-  The recorder within a session's node services: started from the stored
-  description (frappy's `_get_data` included), and a crash of it disturbs
-  neither the recording of values nor the recording spans.
+  The recorder within a session's node services: started from the stored description, and a crash of it
+  disturbs neither the recording of values nor the recording spans.
   """
   use SecantService.NodeCase, async: false
 
@@ -119,7 +118,6 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     assert {:ok, %{id: span_id, ended_at: nil}} = SecNodes.open_span(uuid)
     assert span_id == span.id
 
-    # the writer still records values
     [value] =
       uuid
       |> SecNodes.parameters_of_node!()
@@ -181,21 +179,19 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     })
   end
 
-  # Makes the recorder crash at every start, until `:acquisition_read_unfinished`
-  # is gone again
+  # Makes the recorder crash at every start (on an incomplete cycle), until
+  # `:acquisition_read_unfinished` is gone again
   defp break_recorder(node_id, worker, controller \\ "queue") do
     test_pid = self()
 
     put_env(:acquisition_read_unfinished, fn _uuid ->
       send(test_pid, :started)
-      # not a whole cycle
       {:ok, [%{controller: controller}]}
     end)
 
     node_id |> recorder(worker) |> Process.exit(:kill)
   end
 
-  # logs the crashes
   @tag :capture_log
   test "a recorder that crashes at every start stops nothing else, and comes back",
        %{node_id: node_id, uuid: uuid} do
@@ -208,7 +204,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     [%{id: cycle_id}] = cycles(uuid)
     break_recorder(node_id, EndOfCycle)
 
-    # more than the restarts of a supervisor: the last after 100 + 200 + 400 ms
+    # 5 restarts exceeds default supervisor max_restarts (3)
     for _ <- 1..5, do: assert_receive(:started, 5_000)
 
     assert NodeSupervisor.get_services_pid(node_id) == services
@@ -224,7 +220,6 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     assert [%{id: ^cycle_id}] = cycles(uuid)
   end
 
-  # logs the crashes
   @tag :capture_log
   test "an acquisition that came and went while the recorder was down is fetched" do
     node_id = unique_node_id()
@@ -343,10 +338,9 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
 
     assert child_ids == [EndOfCycle, {Incremental, "inc_ctrl"}]
 
-    # one that crashes at every start leaves the other alone: the cycle of its
-    # controller below is recorded meanwhile
+    # the one that crashes at every start leaves the other alone, whose cycle is recorded below
     eventually(fn -> Finaliser.recorder_ready?(state.uuid, "eoc_ctrl") end)
-    # killed while it reads, it would take the connection of this test with it
+    # wait before killing; killing mid-query would drop the shared test DB connection
     eventually(fn -> Finaliser.recorder_ready?(state.uuid, "inc_ctrl") end)
     end_of_cycle = recorder(node_id)
     break_recorder(node_id, {Incremental, "inc_ctrl"}, "inc_ctrl")
@@ -427,8 +421,7 @@ defmodule SecantService.AcquisitionRecorderServicesTest do
     [%{id: cycle_id}] = cycles(state.uuid)
     assert SecNodes.acquisition_chunks!(cycle_id) != []
 
-    # Removing the node and syncing retires its services and archives the session,
-    # which has its cycles looked for
+    # the sync retires the services and archives the session, which has its cycles looked for
     remove_node(node_id)
     assert :ok == NodeManager.sync_nodes!()
 

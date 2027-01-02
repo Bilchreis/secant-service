@@ -1,17 +1,13 @@
 defmodule SecantService.NexusExport do
   @moduledoc """
-  Writes the recorded data of one SEC node as a NeXus (HDF5) file.
+  Writes the recorded data of a session as a NeXus (HDF5) file, with the
+  `secop-to-nexus` Python package: an `NXsensor`, `NXactuator` or `NXcollection`
+  per module, and an `NXlog` per parameter. A parameter that never changed is a
+  plain field instead, and a changing string is left out, as an `NXlog` holds
+  numbers.
 
-  The file is built by the `secop-to-nexus` Python package from the node's
-  describe message and the recorded history of every parameter: one
-  `NXsensor`/`NXactuator`/`NXcollection` per module and one `NXlog` per
-  parameter that changed. A parameter whose value never changed in the
-  exported range is a plain field instead, and a changing string parameter
-  (such as the status text) is left out, since an `NXlog` holds numbers.
-
-  The whole history is read into memory and handed to the shared Python
-  interpreter, so a large export is slow and holds up the other Python work
-  (SECoP check, ophyd class generation) while it runs.
+  The whole history is read into memory, and the shared Python interpreter does
+  no other work (SECoP check, ophyd class) meanwhile.
   """
 
   alias SecantService.SecNodes
@@ -21,9 +17,8 @@ defmodule SecantService.NexusExport do
 
   require Logger
 
-  # Timestamps and double values cross to Python as packed native float64
-  # (read with `np.frombuffer`), everything else as JSON. Elixir strings would
-  # otherwise arrive as Python `bytes`, and long lists are slow to convert.
+  # Timestamps and doubles are passed as packed native float64, everything else
+  # as JSON: Elixir strings arrive as Python `bytes`, and long lists are slow.
   @python """
   import json
   import numpy as np
@@ -45,10 +40,9 @@ defmodule SecantService.NexusExport do
   """
 
   @doc """
-  Returns the NeXus file of `node` as a binary.
-
-  `node` needs its modules and their parameters loaded. `time_range` may hold
-  `:start_timestamp` and `:end_timestamp` to restrict the exported values.
+  The NeXus file of `node`, which needs its modules and their parameters loaded.
+  `time_range` may restrict the values with `:start_timestamp` and
+  `:end_timestamp`.
   """
   @spec node_file(SecNode.t(), map()) :: {:ok, binary()} | {:error, :no_description | :failed}
   def node_file(%SecNode{} = node, time_range \\ %{}) do
@@ -83,7 +77,6 @@ defmodule SecantService.NexusExport do
   defp unix_seconds(%DateTime{} = timestamp),
     do: DateTime.to_unix(timestamp, :microsecond) / 1_000_000
 
-  # doubles as packed float64 when every value is one, JSON otherwise
   defp pack_values(values, parameter) do
     raw = Enum.map(values, &Storage.raw_value/1)
 

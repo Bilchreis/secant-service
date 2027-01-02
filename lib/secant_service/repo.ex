@@ -6,11 +6,10 @@ defmodule SecantService.Repo do
   alias Ecto.Query.JoinExpr
   alias Ecto.SubQuery
 
-  # Readings are stored in one chunk per day. The plan that Postgres keeps of a
-  # named statement after a few runs is for any time, so it covers every chunk
-  # and can run 100 times longer than one for the time asked for. An unnamed
-  # statement is planned for its values each time. Only for reads of the
-  # readings: planning anew more than doubles the time of a large insert.
+  # Postgres keeps the plan of a named statement, which for the readings covers every
+  # chunk (one per day) and can take 100 times longer than a plan for the time asked for.
+  # An unnamed statement is planned each time. Not for inserts: planning more than
+  # doubles their time.
   @impl true
   def prepare_query(:all, query, opts) do
     if reads_readings?(query),
@@ -37,12 +36,9 @@ defmodule SecantService.Repo do
 
   @impl true
   def installed_extensions do
-    # Add extensions here, and the migration generator will install them.
     ["ash-functions", "citext", "timescaledb"]
   end
 
-  # Don't open unnecessary transactions
-  # will default to `false` in 4.0
   @impl true
   def prefer_transaction? do
     false

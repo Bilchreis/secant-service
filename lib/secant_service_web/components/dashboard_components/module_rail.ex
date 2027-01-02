@@ -1,5 +1,5 @@
 defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
-  @moduledoc "List of a node's modules, grouped, with their status (live and historical)."
+  @moduledoc "List of a node's modules, grouped, with their status."
   use Phoenix.Component
 
   alias SecantService.Acquisition
@@ -44,7 +44,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
       <div class="px-1.5 pt-1 pb-1 sc-label [column-span:all]">
         Modules · {length(@node.modules)}
       </div>
-      <%!-- finds by name and group; in the browser alone, and kept over updates --%>
+      <%!-- finds by name and group, in the browser alone --%>
       <div
         :if={length(@node.modules) > 5}
         id={"module-filter-#{@node.uuid}"}
@@ -83,7 +83,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
             });
             this.filter = () => {
               const words = input.value.toLowerCase().replaceAll("_", " ").trim();
-              // what is folded is up to the styles alone then
+              // without words the styles alone decide what is folded
               if (!words) {
                 this.clear();
                 none.hidden = true;

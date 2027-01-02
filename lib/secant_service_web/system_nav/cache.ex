@@ -1,29 +1,11 @@
 defmodule SecantServiceWeb.SystemNav.Cache do
   @moduledoc """
-  Shared ETS cache of each running node's live system-view tabs
-  (`SecantServiceWeb.SystemNav.node_entries/4`).
+  Keeps the entries of every running node for the tabs of the live system views
+  (`SecantServiceWeb.SystemNav.node_entries/5`) in ETS, so that a page can show
+  them at once (`snapshot/1`).
 
-  Maintains one entry per running node in a `:protected` ETS table with
-  `read_concurrency: true`. Each node is refreshed asynchronously in its own
-  task under `SecantService.TaskSupervisor` with a short timeout, so a slow
-  node never delays other nodes or blocks callers:
-
-    * on startup (for nodes already running);
-    * on `{:node_services_ready, node_id, uuid}` (refreshes that node);
-    * on `{:node_services_stopped, node_id}` (drops that node);
-    * on `{:state_change, pubsub_topic, state}`, and `:new_node` alike (updates
-      the connection in place);
-    * on `{:system_definitions, _generation}` (rebuilds all running nodes);
-    * on `:distributed_systems` (refreshes the nodes whose parts of
-      distributed systems changed, see `SystemNav.rows/3`);
-    * after a lost subscription to the client's PubSub (all running nodes), and
-      a little later for a node that did not answer.
-
-  Every change is broadcast on `SecantService.Topics.system_nav/0`.
-  `SystemsLive.Show` reads the full tab bar from ETS synchronously in
-  `mount/3` via `snapshot/1`, and only starts a per-node `start_async` via
-  `fetch_node/2` for any running node that is not yet cached (or whose
-  session uuid or definitions key changed).
+  Each node is read in a task of its own, so that a slow one delays no other. Every
+  change is broadcast on `SecantService.Topics.system_nav/0`.
   """
   use GenServer
 
@@ -49,11 +31,8 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   end
 
   @doc """
-  Fingerprint of the currently active system definitions configuration.
-
-  Entries in ETS are tagged with this key so changes to the definitions
-  directory (`Systems.generation/0`) or application env (`:systems` /
-  `:disabled_systems`, used in tests) immediately invalidate stale cache rows.
+  The loaded definitions and the settings that override them. An entry in ETS counts
+  only under the key of now.
   """
   def config_key do
     {
@@ -64,19 +43,14 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   end
 
   @doc """
-  Reads the cached nav entries for all currently running nodes directly from
-  ETS, returning `{found, missing}` where:
+  The entries of the running nodes, `{found, missing}`: `found` is
+  `%{node_id => {uuid, entries}}`, and `missing` the ids of the nodes without an
+  entry for their current session and `config_key/0`.
 
-    * `found` is `%{node_id => {uuid, entries}}` for every running node whose
-      cached row matches its current `uuid` and `config_key/0`;
-    * `missing` is the list of running `node_id`s that do not yet have a fresh
-      cache entry.
+  Options:
 
-  ## Options
-
-    * `:exclude` - a `node_id` to omit (typically the page's own node)
-    * `:table` - ETS table name (defaults to `#{inspect(__MODULE__)}`)
-    * `:list_running` - 0-arity function returning `[{node_id, uuid}]`
+    * `:exclude`: a `node_id` to leave out
+    * `:table`, `:list_running` (returns `[{node_id, uuid}]`): for tests
   """
   def snapshot(opts \\ []) do
     exclude = Keyword.get(opts, :exclude)
@@ -100,9 +74,8 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   end
 
   @doc """
-  Reads a single running node's fresh ETS row (`{:ok, {uuid, entries}}`),
-  `:not_running` if its services are not running, `:cache_down` if the ETS
-  table does not exist, or `:miss` if no fresh row is cached yet.
+  The entry of one node: `{:ok, {uuid, entries}}`, `:miss` when none is fresh,
+  `:not_running` without services, or `:cache_down` without the ETS table.
   """
   def get_node(node_id, opts \\ []) do
     table = Keyword.get(opts, :table, @table)
@@ -123,12 +96,9 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   end
 
   @doc """
-  Ensures `node_id` is read and cached under the current `config_key/0`,
-  returning `{:ok, {uuid, entries}}` or `:error`.
-
-  Concurrent calls for the same `node_id` and session share one in-flight
-  task. Only falls back to a direct read when the cache server is not running
-  (`:noproc`), never on a call timeout.
+  The entry of one node as `{:ok, {uuid, entries}}`, read if none is fresh, or
+  `:error`. Calls for the same node share one read. The caller reads the node
+  itself only when the cache is not running, not after a timeout.
   """
   def fetch_node(node_id, server \\ __MODULE__, timeout \\ @fetch_call_timeout_ms) do
     GenServer.call(server, {:fetch, node_id}, timeout)
@@ -198,13 +168,9 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     ArgumentError -> nil
   end
 
-  ## GenServer
-
   @impl true
   def init(opts) do
-    # Trap exits so the loss of a subscription, as of the one to the
-    # client's PubSub when NodeRuntime restarts, does not kill the cache;
-    # the :EXIT message triggers re-subscription and reconciliation.
+    # the loss of a subscription must not end it (`ClientSubscription`)
     Process.flag(:trap_exit, true)
 
     table = Keyword.get(opts, :table, @table)
@@ -224,7 +190,6 @@ defmodule SecantServiceWeb.SystemNav.Cache do
       in_flight: %{},
       refs: %{},
       hidden: DistributedSystems.hidden(DistributedSystems.list()),
-      # to client_pubsub; if not, it is tried again soon
       subscribed?: false
     }
 
@@ -311,7 +276,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     {:noreply, state}
   end
 
-  # a client process that was started again announces the node as new
+  # a client process that restarted announces its node as new
   def handle_info({event, pubsub_topic, %{} = client_state}, state)
       when event in [:state_change, :new_node] do
     case Topics.parse_node_address(pubsub_topic) do
@@ -378,10 +343,9 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     end
   end
 
-  # From the part of a PubSub that held the subscriptions of this process
   def handle_info({:EXIT, _pid, _reason}, state) do
     cond do
-      # it starts again with new subscriptions, and reads everything
+      # a restart subscribes again and reads everything
       ClientSubscription.lost?(state.pubsub) ->
         {:stop, {:shutdown, :subscriptions_lost}, state}
 
@@ -395,8 +359,6 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   end
 
   def handle_info(_message, state), do: {:noreply, state}
-
-  ## Internals
 
   defp subscribe_client_pubsub(state) do
     subscribed? =
@@ -412,8 +374,6 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     running = state.list_running.()
     running_ids = MapSet.new(running, &elem(&1, 0))
 
-    # Drop ETS rows and cancel jobs for nodes whose services are no longer running,
-    # notifying mounted views so they never keep stale tabs after a runtime restart.
     stale_ids =
       state.table
       |> :ets.tab2list()
@@ -519,9 +479,8 @@ defmodule SecantServiceWeb.SystemNav.Cache do
         state
 
       true ->
-        # The session restarted or definitions changed while this read ran;
-        # discard the stale result (the newer lifecycle/definitions event
-        # owns the fresh refresh).
+        # The session or the definitions changed during the read, and that event
+        # starts one of its own.
         reply_all(job.waiters, :error)
         state
     end
@@ -536,8 +495,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     state
   end
 
-  # The node's services are busy or just restarting, and nothing else says when
-  # they can be read.
+  # The services are busy or restarting, and nothing tells when they can be read.
   defp read_again_later(state, node_id),
     do: Process.send_after(self(), {:read_again, node_id}, state.read_retry_ms)
 

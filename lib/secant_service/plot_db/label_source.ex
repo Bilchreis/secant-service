@@ -1,11 +1,11 @@
 defmodule SecantService.PlotDB.LabelSource do
   @moduledoc """
-  Where a label comes from: a path in the latest reading of a parameter of
-  the module (`param`, nil for the trace's own parameter), written through an
-  optional template whose `{}` takes the value, e.g. `"m/z {}"`.
+  Where a label comes from: the value at `path` (struct fields) in the latest
+  reading of the module's parameter `param` (nil: the trace's own).
 
-  For per-element traces and array plots the path leads to an array, read at
-  the element's index.
+  For a trace that picks elements, and for an array plot, the path leads to an
+  array, which is read at the element's index. `template` is optional; its `{}`
+  takes the value, e.g. `"m/z {}"`.
   """
 
   defstruct param: nil, path: [], template: nil
@@ -17,10 +17,9 @@ defmodule SecantService.PlotDB.LabelSource do
         }
 
   @doc """
-  The text of a label value: a non-empty string as it is, a whole number
-  without a fraction (28.0 → "28"), any other number in its shortest form;
-  put into the template's `{}` when there is one. nil for anything else.
-  Never raises.
+  The text of a label value: a non-empty string as it is, a number in its
+  shortest form (28.0 → "28"), put into the template's `{}`. nil for anything
+  else.
   """
   def text(value, template \\ nil) do
     case raw_text(value) do

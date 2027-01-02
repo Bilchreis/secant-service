@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.SystemViewTest do
-  @moduledoc """
-  What a view's own component uses: `run_command/4`, and the size of a
-  value update through a body that renders a component.
-  """
   use ExUnit.Case, async: true
 
   import Phoenix.Component
@@ -179,7 +175,6 @@ defmodule SecantServiceWeb.SystemViewTest do
           Diff.new_components()
         )
 
-      # the component came with the first render
       assert [{_cid, rendered}] = Map.to_list(first.c)
       assert Jason.encode!(rendered) =~ "Move"
 

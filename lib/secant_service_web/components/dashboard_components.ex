@@ -2,18 +2,10 @@ defmodule SecantServiceWeb.DashboardComponents do
   @moduledoc """
   Shared helpers of the node views: module grouping, ids, connection state.
 
-  The components themselves are split by part of the page:
-  `NodeTabs` (live node tabs and handshake), `NodeHeader`, `ModuleRail`,
-  `ModuleGrid` (live cards) and `ModuleDetail` (inspector and data-browser
-  panel). The live dashboard and the data browser share the header, the rail
-  and the detail panel; the card grid is live only.
-
-  Everything is rendered from the node's self-description, so none of these
-  components may assume a particular module or parameter beyond what SECoP
-  defines (`value`, `target`, `status`, `stop`, `go`). The one exception is a
-  module bound to a role of a SECoP system with a definition in code
-  (`SecantServiceWeb.Systems`): the system's schema guarantees more, and the
-  role's card body and module plot may rely on it.
+  The node views are rendered from the node's self-description, so they may not
+  assume a module or parameter beyond what SECoP defines (`value`, `target`,
+  `status`, `stop`, `go`). Only a module bound to a role of a system with a
+  definition in code (`SecantServiceWeb.Systems`) guarantees more.
   """
   use Phoenix.Component
 
@@ -23,10 +15,7 @@ defmodule SecantServiceWeb.DashboardComponents do
   alias SecantService.Util
   alias SecantService.Visibility
 
-  @doc """
-  Groups modules by their SECoP `group` property, ungrouped modules last.
-  Returns `[{label, modules}]`.
-  """
+  @doc "Modules by their SECoP `group` as `[{label, modules}]`, ungrouped ones last."
   def group_modules(modules) do
     {ungrouped, grouped} =
       modules
@@ -46,10 +35,9 @@ defmodule SecantServiceWeb.DashboardComponents do
   end
 
   @doc """
-  The module cards of the dashboard by group, in the order of `group_modules/1`:
-  `[{label, controllers, others}]`, acquisition controllers apart from the other
-  modules. The channels of an acquisition are left out, as they show inside
-  their controller's card.
+  The module cards by group, in the order of `group_modules/1`: `[{label,
+  controllers, others}]`, acquisition controllers apart. The channels of an
+  acquisition are left out, as they show inside their controller's card.
   """
   def group_cards(modules) do
     claimed = Acquisition.channel_names(modules)
@@ -94,7 +82,7 @@ defmodule SecantServiceWeb.DashboardComponents do
     end
   end
 
-  @doc "What a module is, on its card: the first line of its description, or its class in a word."
+  @doc "The first line of a module's description, or its class in a word."
   def module_subtitle(module) do
     case module.description && String.trim(module.description) do
       text when text in [nil, ""] -> class_word(module.highest_interface_class)
@@ -103,16 +91,15 @@ defmodule SecantServiceWeb.DashboardComponents do
   end
 
   @doc """
-  Whether a module is only shown with the advanced details: its author meant it
-  for more than the ordinary user. Not when it has something to say (a warning
-  or an error), and not while it is on screen.
+  Whether a module is only shown with the advanced details. Never while it has a
+  warning or an error, or is on screen.
   """
   def folded?(module, status, selected?),
     do: Visibility.advanced?(module) and status not in [:warning, :error] and not selected?
 
   @doc """
-  The `target` that the plot of a card shows beside the value, nil without one.
-  The plot is for everyone, so a target that is not is left out.
+  The `target` that a card's plot shows beside the value. nil without one, and for
+  an advanced one, as the plot is for everyone.
   """
   def plotted_target(module) do
     target = Module.get_parameter(module, "target")
@@ -148,23 +135,22 @@ defmodule SecantServiceWeb.DashboardComponents do
     """
   end
 
-  @doc "What a recording's state means to its reader."
   def recording_state_label(:active), do: "Live"
   def recording_state_label(state) when state in [:processed, :archived], do: "Finished"
   def recording_state_label(:trashed), do: "In trash"
 
-  @doc "DOM/component id of a card's sparkline; the dashboard routes plot data to it."
-  # The uuid changes with the description; a new id makes LiveView start the
+  @doc "DOM and component id of a card's sparkline."
+  # The uuid changes with the description: a new id makes LiveView start the
   # component from scratch instead of keeping state for the old description.
   def sparkline_id(node, module_name),
     do: "spark:#{node.uuid}:#{node.host}:#{node.port}:#{module_name}"
 
-  @doc "Combined connection state: :initialized (live), :paused or the raw disconnected state."
+  @doc "`:initialized` (live), `:paused`, or the raw state of a node that is not connected."
   def conn_state(%{state: :initialized, active: false}), do: :paused
   def conn_state(%{state: state}), do: state
   def conn_state(_), do: :disconnected
 
-  # what a node sends can be of any length
+  # a node can send text of any length
   @error_length 300
 
   @doc """

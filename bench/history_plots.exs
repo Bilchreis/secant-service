@@ -1,73 +1,33 @@
-# Benchmarks and profiles the historical plots on long recordings: what the
-# server does from the database query to the JSON it pushes to the browser.
+# Benchmarks the historical plots on long recordings: what the server does from the
+# database query to the JSON it pushes to the browser.
 #
 #     MIX_ENV=test mix run --no-start bench/history_plots.exs
 #
-# Runs in the test env (consolidated protocols, no NodeManager, no node
-# discovery) against its own database, `secant_service_bench` on the test
-# env's Postgres, so neither the dev nor the test database is touched. The
-# first run creates and migrates that database and seeds one recording per
-# type; later runs reuse it (a different size seeds another recording).
+# Runs in the test env against its own database, which the first run creates, migrates and seeds;
+# later runs reuse it (another size seeds another recording). It measures per type:
 #
-# Per type (double, int, array of doubles, struct) it measures:
+#   initial load         `PlotDB.init/2` and the JSON of its option, as the history view opens a plot
+#   db: window           the thinning query alone, over the whole recording
+#   build option         the chart option from an already loaded window
+#   encode               the JSON of that option
+#   zoom 10% / 30 min    a `fetch-chart-window` event, thinned / short enough to come back raw
 #
-#   * initial load  `PlotDB.init(module, :historical)` + JSON of the pushed
-#                   option, as the history view does when it opens a plot
-#   * db: window    `PlotDB.History.window/4` over the whole recording,
-#                   the thinning query alone
-#   * build option  the chart option from an already loaded window (what
-#                   `PlotDB.TimePlot.build/2` does after its fetch)
-#   * encode        JSON of the initial load's option
-#   * zoom 10%      a zoom into the middle tenth of the recording, as the
-#                   `fetch-chart-window` event does: window, trace updates, JSON
-#   * zoom 30 min   the same for a window short enough to come back raw
+# Environment variables (defaults in `HistoryBench.Config`):
 #
-# Before benchee, a breakdown table shows for each step the database time
-# (from the Repo's telemetry), the time spent in Elixir, the JSON time, the
-# payload size and the number of readings sent.
-#
-# Before that, an aggregates section refreshes the continuous aggregates over
-# the readings (`SecantService.SecNodes.Reading.AggregateViews`), and times
-# `PlotDB.Aggregates.numbers/4` at 15-minute buckets over the recording for
-# the double, array and struct, and for an array of BENCH_WIDE_LEN elements
-# with a reading a minute (a 1-minute view's size depends on its buckets and
-# elements, not on how often the parameter reads). It reports each view's size
-# and the timings with the views that get compressed (the 1-minute views and
-# `reading_numbers_1h`) uncompressed and compressed. The
-# views' policy jobs are paused, so the bench refreshes them itself.
-#
-# Environment variables (defaults in brackets):
-#
-#   BENCH_HOURS        length of each recording [72]
-#   BENCH_INTERVAL_MS  time between readings [1000]
-#   BENCH_ARRAY_LEN    elements per array reading, at most 100 [50]
-#   BENCH_STORAGE      raw | compressed | both: chunks as rows or in
-#                      TimescaleDB's columnstore [both]
-#   BENCH_DTYPES       comma separated subset of double,int,array,struct [all]
-#   BENCH_JOBS         comma separated substrings of the job names [all]
-#   BENCH_TIME         seconds per job [5]
-#   BENCH_WARMUP       warmup seconds per job [1]
-#   BENCH_MEMORY_TIME  seconds of memory measurement per job, 0 for none [1]
-#   BENCH_PROFILE      eprof | fprof | cprof | tprof: profile each job after
-#                      measuring it (only this process, so the database
-#                      time shows as waiting) [none]
-#   BENCH_EXPLAIN      1 prints EXPLAIN (ANALYZE, BUFFERS) of the slowest
-#                      query of each step [0]
-#   BENCH_SAVE         path prefix to save the results for comparison, e.g.
-#                      bench/results/main [none]
-#   BENCH_LOAD         path prefix of saved results to compare with [none]
-#   BENCH_DB           database name [secant_service_bench]
-#   BENCH_RESEED       1 seeds this size's recording again [0]
-#   BENCH_AGGREGATES   0 skips the aggregates section [1]
-#   BENCH_PLOTS        0 skips the plot breakdown and benchee [1]
-#   BENCH_WIDE_LEN     elements of the aggregates section's wide array; over
-#                      100 only its length is aggregated [100]
-#
-# The aggregates section ends with envelope windows: `History.window/4`
-# with `envelope: true` (bucket means and bands from the aggregates, head
-# and tail thinned) against the same window thinned as today, for the
-# double over the whole recording and over 4 h in its middle. It raises if an envelope window comes back without
-# band rows, so a stale or empty view can't pass for a fast one.
+#   BENCH_HOURS         length of each recording
+#   BENCH_INTERVAL_MS   time between readings
+#   BENCH_ARRAY_LEN     elements per array reading, at most 100
+#   BENCH_WIDE_LEN      elements of the aggregates section's array; over 100 only its length is aggregated
+#   BENCH_STORAGE       raw | compressed | both: chunks as rows or in the columnstore
+#   BENCH_DTYPES        comma separated subset of double,int,array,struct
+#   BENCH_JOBS          comma separated substrings of the job names
+#   BENCH_TIME, BENCH_WARMUP, BENCH_MEMORY_TIME   seconds per job
+#   BENCH_PROFILE       eprof | fprof | cprof | tprof: profiles each job after measuring it
+#   BENCH_EXPLAIN=1     prints EXPLAIN (ANALYZE, BUFFERS) of the slowest query of each step
+#   BENCH_SAVE, BENCH_LOAD   path prefix of the results to save, and to compare with
+#   BENCH_DB            database name
+#   BENCH_RESEED=1      seeds this size's recording again
+#   BENCH_AGGREGATES=0, BENCH_PLOTS=0   skip that section
 
 defmodule HistoryBench.Config do
   @moduledoc false
@@ -115,7 +75,6 @@ end
 
 defmodule HistoryBench.Setup do
   @moduledoc false
-  # The bench database and its recordings.
 
   alias SecantService.Repo
   alias SecantService.SecNodes.Module
@@ -136,7 +95,7 @@ defmodule HistoryBench.Setup do
     }
   }
 
-  # rows per INSERT, so seeding shows progress and no statement runs forever
+  # rows per INSERT to show progress and avoid oversized statements
   @batch 100_000
 
   def start(config) do
@@ -145,10 +104,10 @@ defmodule HistoryBench.Setup do
       |> Application.fetch_env!(Repo)
       |> Keyword.merge(
         database: config.database,
-        # the pool the app runs on in production, not the test sandbox
+        # production pool instead of test sandbox
         pool: DBConnection.ConnectionPool,
         pool_size: 10,
-        # the aggregates section reads a 100-element array's 29,000 buckets
+        # wide-array aggregates read ~29,000 buckets
         timeout: 120_000,
         log: false
       )
@@ -167,11 +126,9 @@ defmodule HistoryBench.Setup do
     {:ok, _} = Application.ensure_all_started(:secant_service)
     Logger.configure(level: :warning)
 
-    # the columnstore policy would compress chunks in the background, in the
-    # middle of a run; the bench sets the storage itself
+    # disable background compression/refresh jobs so the bench controls storage
     Repo.query!("CALL remove_columnstore_policy('readings', if_exists => true)")
 
-    # the same for the aggregates' refresh and columnstore jobs
     Repo.query!("""
     SELECT (alter_job(j.job_id, scheduled => false)).job_id
     FROM timescaledb_information.jobs j
@@ -237,8 +194,7 @@ defmodule HistoryBench.Setup do
       )
     end
 
-    # the session starts where the recording does (see `plot_start_ms/1`),
-    # ending about now
+    # align session start with recording start (plot_start_ms/1 uses inserted_at)
     span_ms = config.hours * 3_600_000
 
     t0 =
@@ -286,10 +242,7 @@ defmodule HistoryBench.Setup do
     end
   end
 
-  @doc """
-  An array of `config.wide_len` doubles with a reading a minute over the
-  recording's span, on its own SEC node; seeded unless already there.
-  """
+  @doc "Seeds (unless present) a `config.wide_len`-element array with 1 reading/min."
   def wide_array(config) do
     equipment_id = "aggregates_bench_#{config.hours}h_wide#{config.wide_len}"
     readings = config.hours * 60
@@ -322,7 +275,6 @@ defmodule HistoryBench.Setup do
               )
             )
 
-          # the recording ends about now, as in create_node/2
           t0 =
             DateTime.utc_now() |> DateTime.add(-config.hours, :hour) |> DateTime.truncate(:second)
 
@@ -372,8 +324,7 @@ defmodule HistoryBench.Setup do
     end
   end
 
-  # slow waves with noise, so the thinning has extremes to keep; i is the
-  # reading's index
+  # waves with noise so thinning has extremes to keep; i is the reading's index
   defp value_sql("double", _len), do: {"value_float", "sin(i / 600.0) * 10 + random()"}
 
   defp value_sql("int", _len),
@@ -384,7 +335,7 @@ defmodule HistoryBench.Setup do
      "ARRAY(SELECT sin(i / 600.0 + k / 5.0) * 10 + random() FROM generate_series(1, #{len}) AS k)"}
   end
 
-  # wrapped in "value", as the app stores a struct (see Reading.Storage)
+  # structs are stored wrapped in %{"value" => ...}
   defp value_sql("struct", _len) do
     {"value_json",
      """
@@ -398,7 +349,6 @@ defmodule HistoryBench.Setup do
      """}
   end
 
-  @doc "Puts every chunk of the readings in row storage or in the columnstore."
   def set_storage(storage) do
     IO.write("Moving the readings to #{storage} storage ... ")
 
@@ -419,7 +369,6 @@ end
 
 defmodule HistoryBench.Steps do
   @moduledoc false
-  # What the server does per step, as `SecantServiceWeb.HistoryDB` does it.
 
   alias SecantService.PlotDB
   alias SecantService.PlotDB.DTypePlot
@@ -431,8 +380,6 @@ defmodule HistoryBench.Steps do
 
   @json Phoenix.json_library()
 
-  # the history view opens a plot: `PlotDB.init/2` in `start_async`, then the
-  # option goes out with `push_event(socket, "echarts-data-…", %{option: …})`
   def initial_load(%{module: module}) do
     plot = PlotDB.init(module, :historical)
     @json.encode_to_iodata!(%{option: plot.option})
@@ -442,13 +389,10 @@ defmodule HistoryBench.Steps do
 
   def encode(plot), do: @json.encode_to_iodata!(%{option: plot.option})
 
-  # the thinning query over the whole recording, as
-  # `Builders.fetch_param_window/3` runs it
   def window(%{param: param, from_ms: from_ms}),
     do: History.window(param, from_ms, nil)
 
-  # `PlotDB.TimePlot.build/2` after its fetch (the initial load also holds the
-  # last reading before the session start; there is none here)
+  # `PlotDB.TimePlot.build/2` after its fetch
   def build_option(%{param: param}, %{values: val, timestamps: ts}) do
     datainfo = param.datainfo
 
@@ -477,8 +421,7 @@ defmodule HistoryBench.Steps do
     end
   end
 
-  # the `fetch-chart-window` event of a zoomed chart; the window lies after
-  # the session start, so no held reading is added
+  # the window lies after the session start, so no held reading is added
   def zoom(%{param: param, plot: plot}, {from_ms, to_ms}) do
     window = History.window(param, from_ms, to_ms)
     datapoints = Enum.zip(window.values, window.timestamps)
@@ -493,7 +436,6 @@ end
 
 defmodule HistoryBench.Aggregates do
   @moduledoc false
-  # The continuous aggregates: refresh, sizes, and reading them.
 
   alias HistoryBench.Breakdown
   alias SecantService.PlotDB.Aggregates
@@ -509,8 +451,7 @@ defmodule HistoryBench.Aggregates do
     for view <- AggregateViews.views() do
       {us, _} =
         :timer.tc(fn ->
-          # batched as the policies are: a manual refresh otherwise runs in
-          # 10-bucket batches, newest first, and takes many times as long
+          # match policy batching; default refresh uses 10-bucket newest-first batches
           Repo.query!(
             "CALL refresh_continuous_aggregate($1::text::regclass, NULL, NULL, options => $2)",
             [view, %{buckets_per_batch: 360, refresh_newest_first: false}],
@@ -562,9 +503,7 @@ defmodule HistoryBench.Aggregates do
     end
   end
 
-  # compresses or decompresses the views that have a columnstore, then vacuums
-  # them, as autovacuum would, so reads don't pay for the rows' first
-  # visibility check
+  # vacuum after (de)compressing so reads don't pay initial visibility-map cost
   defp set_view_storage(call) do
     %{rows: views} =
       Repo.query!("""
@@ -582,7 +521,6 @@ defmodule HistoryBench.Aggregates do
     end
   end
 
-  # numbers/4 for each parameter over its recording
   defp reads(params, config) do
     for {dtype, rec} <- params do
       from = DateTime.to_unix(rec.t0, :millisecond)
@@ -600,8 +538,7 @@ defmodule HistoryBench.Aggregates do
     end
   end
 
-  # Envelope windows against today's thinning, with the views as
-  # they are now (compressed by run/3 before this).
+  # Raises without band rows, so that a stale or empty view can't pass for a fast one.
   defp envelopes(config, params) do
     span_ms = config.hours * 3_600_000
 
@@ -645,7 +582,6 @@ defmodule HistoryBench.Aggregates do
     end
   end
 
-  # rows and total size per view, from its materialization hypertable
   defp sizes do
     %{rows: rows} =
       Repo.query!("""
@@ -667,7 +603,6 @@ end
 
 defmodule HistoryBench.Breakdown do
   @moduledoc false
-  # Where a step's time goes: database (Repo telemetry), Elixir, JSON.
 
   alias SecantService.Repo
 
@@ -765,8 +700,6 @@ defmodule HistoryBench.Breakdown do
   defp ms(us), do: :erlang.float_to_binary(us / 1000, decimals: 1)
 end
 
-# ------------------------------------------------------------------------------
-
 saved = fn config, storage ->
   save =
     if config.save,
@@ -799,7 +732,6 @@ end
 for storage <- if(config.plots?, do: config.storage, else: []) do
   Setup.set_storage(storage)
 
-  # what each step works on, loaded once
   inputs =
     Map.new(recording, fn {dtype, rec} ->
       from_ms = DateTime.to_unix(rec.t0, :millisecond)
@@ -815,8 +747,6 @@ for storage <- if(config.plots?, do: config.storage, else: []) do
 
       {dtype, Map.merge(rec, %{plot: plot, window: window, zooms: zooms})}
     end)
-
-  # -- breakdown ----------------------------------------------------------------
 
   IO.puts("\n== Breakdown, #{storage} storage (median of 5 runs) ==\n")
 
@@ -859,8 +789,6 @@ for storage <- if(config.plots?, do: config.storage, else: []) do
   IO.puts("\n(zoom rows: elixir_ms includes their JSON)")
 
   if config.explain?, do: Enum.each(rows, &Breakdown.explain/1)
-
-  # -- benchee ------------------------------------------------------------------
 
   jobs =
     %{

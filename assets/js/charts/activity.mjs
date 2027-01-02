@@ -1,12 +1,10 @@
-// The acquisition activity strip: when a channel's controller was acquiring,
-// held or idle, along the top of its plot. Pure functions, tested via
-// `node --test`; see SecantService.PlotDB.Activity for the entries.
+// The acquisition activity strip along the top of a plot: when the channel's
+// controller was acquiring, held or idle.
 //
-// An entry is `[t0, t1, state, extra]`: `t1` is null while it lasts (the
-// end of the recorded data), `state` is "acq", "held", "idle" or "run" (a
-// run of acquisitions joined at a coarse zoom). `extra` is the end status
-// `[name, text]` of an acquisition or hold that did not end in IDLE, or
-// `[count, total_ms]` of a run (null where unknown).
+// An entry is `[t0, t1, state, extra]`. `t1` is null while it lasts. `state` is
+// "acq", "held", "idle" or "run" (acquisitions joined at a coarse zoom). `extra` is
+// `[name, text]` of the end status of an acquisition or hold that did not end in
+// IDLE, `[count, total_ms]` of a run, or null.
 
 import { countUntil } from "./follow.mjs";
 import { timeAxes } from "./gaps.mjs";
@@ -17,10 +15,9 @@ const STATES = { acq: "Acquiring", held: "Held", idle: "Idle" };
 const endOf = (e) => (e[1] == null ? Infinity : e[1]);
 const sameEntry = (a, b) => a[0] === b[0] && a[2] === b[2];
 
-// The entries of `base` with `part` ({from, to, entries}, `to` null: up to
-// now) in its place. The part's entries keep their true start and end,
-// which can reach past its window: what it covers runs from the earlier of
-// its window and its entries to the later.
+// The entries of `base` with `part` ({from, to, entries}, `to` null: up to now) in
+// its place. The part covers from the earlier of its window and its entries to the
+// later, as entries keep their true start and end.
 export function spliceActivity(base, part) {
   if (!part) return base || [];
   const entries = part.entries || [];
@@ -31,7 +28,6 @@ export function spliceActivity(base, part) {
     const end = endOf(e);
     if (end <= lo || e[0] >= hi) outside.push(e);
     else {
-      // what lies outside the part (a run cut at its edges)
       if (e[0] < lo) outside.push([e[0], lo, e[2], e[3]]);
       if (end > hi) outside.push([hi, e[1], e[2], e[3]]);
     }
@@ -39,8 +35,8 @@ export function spliceActivity(base, part) {
   return tidy([...outside, ...entries]);
 }
 
-// Live changes `{closed, open}` on top of `entries`: each one ends what
-// was open, puts the entry it closed (once) and opens the new one, if any.
+// Live changes `{closed, open}` on top of `entries`: each ends what was open, puts the
+// entry it closed (once) and opens the new one, if any.
 export function applyActivityEvents(entries, events = []) {
   let out = entries || [];
   events.forEach(({ closed, open }) => {
@@ -51,14 +47,12 @@ export function applyActivityEvents(entries, events = []) {
   return tidy(out);
 }
 
-// The entries to draw: the overview with the detail of the zoomed window
-// in its place, and the live changes on top.
 export function mergeActivity(overview, detail, events = []) {
   return applyActivityEvents(spliceActivity(overview, detail), events);
 }
 
-// in time order, each entry once (a finished one before an open one with
-// the same start: the open one is older news)
+// In time order, each entry once: a finished one wins over an open one with the same
+// start, which is older news.
 function tidy(entries) {
   const sorted = [...entries].sort((a, b) => a[0] - b[0] || (a[1] == null) - (b[1] == null));
   const out = [];
@@ -68,12 +62,10 @@ function tidy(entries) {
   return out;
 }
 
-// The marks of the strip at a zoom of `pxPerMs`: acquisitions, holds and
-// runs, each at least `minPx` wide. Those less than `minPx` apart join into
-// one run (an acquisition and its holds, back to back, stay as they are
-// unless such a run takes them in). An ongoing entry is never joined.
-// Each mark: {t0, t1, s, x, d0, d1}, `t0`/`t1`/`x` as in its entry (`t1`
-// null: ongoing), drawn from `d0` to `d1` (Infinity: the right edge).
+// The marks of the strip at a zoom of `pxPerMs`, each at least `minPx` wide. Those
+// less than `minPx` apart join into one run, but for an ongoing entry, and for an
+// acquisition and its holds alone. A mark is {t0, t1, s, x, d0, d1}: its entry, drawn
+// from `d0` to `d1` (Infinity: the right edge).
 export function stripMarks(entries, pxPerMs, minPx = 3) {
   const minMs = pxPerMs > 0 ? minPx / pxPerMs : 0;
   const active = (entries || []).filter((e) => ACTIVE.has(e[2]));
@@ -111,9 +103,8 @@ function entryMark(e, minMs) {
   return { t0: e[0], t1: e[1], s: e[2], x: e[3] ?? null, d0: e[0], d1 };
 }
 
-// A run of the group's entries: how many acquisitions (an acquisition and
-// the holds right after it count once) and how long they took, or null if
-// a run in it does not know
+// An acquisition and the holds right after it count once. The count and the time are
+// null if a run in the group does not know them.
 function runMark(group, minMs) {
   let count = 0;
   let total = 0;
@@ -136,13 +127,12 @@ function runMark(group, minMs) {
   return { t0, t1, s: "run", x: known ? [count, total] : null, d0: t0, d1: Math.max(t1, t0 + minMs) };
 }
 
-// The entries as marks drawn at their true times (for idle time, which has
-// no mark of its own)
+// For idle time, which has no mark of its own.
 export const asMarks = (entries) =>
   (entries || []).map((e) => ({ t0: e[0], t1: e[1], s: e[2], x: e[3] ?? null, d0: e[0], d1: endOf(e) }));
 
-// The mark at time t, or null: marks in time order (by `d0`). A widened
-// mark can reach over the next, so the latest one covering t wins.
+// The mark at time t, or null; `marks` are ordered by `d0`. A widened mark can reach
+// over the next, so the latest one covering t wins.
 export function activityAt(t, marks) {
   const last = countUntil(marks || [], t, (m) => m.d0) - 1;
   for (let k = last; k >= 0 && k >= last - 3; k--) {
@@ -151,8 +141,8 @@ export function activityAt(t, marks) {
   return null;
 }
 
-// The readout of a mark, one line each: what, when, then how it ended or
-// what a run holds. `time` and `duration` format ms.
+// The readout of a mark: what, when, then how it ended or what a run holds. `time`
+// and `duration` format ms.
 export function activityText(m, now, { time, duration }) {
   const lines = [];
   if (m.s === "run") {
@@ -174,9 +164,6 @@ export function activityText(m, now, { time, duration }) {
   return lines.join("\n");
 }
 
-// --- The strip on the chart (methods of the EChartsChart hook) -------------
-
-// the id of the series that draws the strip on time axis `i`
 export const stripId = (i) => `activity-strip-${i}`;
 
 const STRIP_PX = 4; // the strip's height
@@ -184,7 +171,6 @@ const MIN_PX = 3; // the narrowest mark
 const HOVER_PX = 3; // how far above and below the strip the pointer finds it
 const OPACITY = 0.85;
 
-// one hatch tile per colour (the theme's), drawn once
 const hatches = new Map();
 function hatch(color) {
   if (!hatches.has(color)) {
@@ -195,7 +181,7 @@ function hatch(color) {
     ctx.strokeStyle = color;
     ctx.lineWidth = 1.2;
     ctx.beginPath();
-    // "/" lines across the tile and its corners, so the tiles join up
+    // across the tile and its corners, so that the tiles join up
     [[0, 4, 4, 0], [-2, 2, 2, -2], [2, 6, 6, 2]].forEach(([x0, y0, x1, y1]) => {
       ctx.moveTo(x0, y0);
       ctx.lineTo(x1, y1);
@@ -207,8 +193,6 @@ function hatch(color) {
 }
 
 export const ActivityStrip = {
-  // Server events of the strip: a change of the controller's state on a
-  // live plot, and the activity of a zoomed window (`fetch-activity-window`).
   _listenActivity() {
     this.handleEvent(`activity-chart-${this.el.id}`, (ev) => {
       if (!this._activityOn) return;
@@ -219,7 +203,6 @@ export const ActivityStrip = {
     this.handleEvent(`activity-window-${this.el.id}`, ({ activity }) => this._addActivity(activity));
   },
 
-  // a new chart (the option's `_activity`, or none: no strip)
   _resetActivity(activity) {
     this._activityOn = !!activity;
     this._activityBase = (activity && activity.entries) || [];
@@ -232,8 +215,6 @@ export const ActivityStrip = {
     this._activityAsked = null;
   },
 
-  // The activity of a reply (a window, the overview, a wider live range, an
-  // acquisition refresh): its entries in place of those of its window.
   _addActivity(activity) {
     if (!this._activityOn || !activity) return;
     const from = activity.from ?? -Infinity;
@@ -249,9 +230,8 @@ export const ActivityStrip = {
     return this._activityCache;
   },
 
-  // The series that draw the strip, one per time axis: no data, no name
-  // (no legend entry), marks above the readings. Their marks come with the
-  // patches, once the grid is laid out (`_activityPatches`).
+  // One series per time axis without data or name (so no legend entry). The marks come
+  // with the patches, once the grid is laid out.
   _activitySeries(option) {
     return timeAxes(option).map(({ xAxisIndex, yAxisIndex }) => ({
       id: stripId(xAxisIndex),
@@ -265,8 +245,8 @@ export const ActivityStrip = {
     }));
   },
 
-  // The marks of every time axis at its zoom and the grid's real top (the
-  // composed option's differs by plot mode). Kept for the readout.
+  // At the grid's real top, as the composed option's differs by plot mode. The marks
+  // are kept for the readout.
   _activityPatches() {
     if (!this._activityOn || !this._chart) return [];
     const entries = this._activityEntries();
@@ -293,8 +273,7 @@ export const ActivityStrip = {
     });
   },
 
-  // the grid's rectangle and the time axis' scale as drawn, or null before
-  // the chart is laid out
+  // null before the chart is laid out
   _activityGeometry(xAxisIndex, gridIndex) {
     const model = this._chart.getModel();
     const rect = model?.getComponent("grid", gridIndex)?.coordinateSystem?.getRect();
@@ -303,7 +282,7 @@ export const ActivityStrip = {
     return { rect, pxPerMs: rect.width / (extent[1] - extent[0]) };
   },
 
-  // the status colour of BUSY; a hold hatched in it
+  // the status colour of BUSY; a hold is hatched in it
   _activityStyle() {
     const css = getComputedStyle(document.documentElement);
     const color = css.getPropertyValue("--sc-st-busy-fill").trim() || "#d49a00";
@@ -313,15 +292,13 @@ export const ActivityStrip = {
     };
   },
 
-  // the marks again: the zoom, the size or the entries changed
   _refreshActivity() {
     if (!this._activityOn || !this._chart) return;
     this._chart.setOption({ series: this._activityPatches() });
   },
 
-  // The activity of the window shown, when what is there is thinned (an
-  // aggregated load): it comes back unthinned for a short enough window,
-  // even when the readings need no new load.
+  // Asks for the window shown when what is there is thinned: a short enough window
+  // comes back unthinned, even when the readings need no new load.
   _fetchActivityWindow(visible = this._visibleWindow()) {
     if (!this._activityOn || !this._chart || !visible) return;
     const [from, to] = visible;
@@ -339,8 +316,8 @@ export const ActivityStrip = {
     });
   },
 
-  // The mark under pixel (x, y), within the strip (and a little around
-  // it), idle time included; null elsewhere and where the state is unknown.
+  // The mark under pixel (x, y), idle time included; null off the strip and where the
+  // state is unknown.
   _activityAtPixel(x, y) {
     if (!this._activityOn) return null;
     for (const { xAxisIndex, rect, marks, idle } of this._activityShown || []) {

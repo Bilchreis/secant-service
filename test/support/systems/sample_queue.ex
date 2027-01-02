@@ -1,8 +1,5 @@
 defmodule SecantServiceWeb.TestSystems.SampleQueue do
-  @moduledoc """
-  Test system definition: a queue whose view has a LiveView component with
-  state of its own (`SampleQueue.Mover`), which runs the command `_move`.
-  """
+  @moduledoc "Test system definition with a stateful LiveComponent (`SampleQueue.Mover`)."
   @behaviour SecantServiceWeb.SystemDefinition
 
   alias SecantServiceWeb.TestSystems.SampleQueue.View

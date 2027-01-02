@@ -1,13 +1,11 @@
 defmodule SecantServiceWeb.RecordedSystems do
   @moduledoc """
-  The list of the systems that were recorded, worked out from what
-  `SecantService.RecordedSystems` reads. Everything here is pure.
+  The list of the recorded systems, from what `SecantService.RecordedSystems` reads.
 
-  A system of one node is the same as long as the node's equipment id and the
-  system's local name are, and has a recording per session. A distributed
-  system has one per run (`SecantServiceWeb.SystemView.Runs`). The sessions
-  that contributed to one are no recordings of their node's system of that
-  name.
+  A system of one node is known by the node's equipment id and its local name,
+  and has a recording per session. A distributed system has one per run
+  (`SecantServiceWeb.SystemView.Runs`); the sessions that contributed to it are
+  no recordings of their node's system of that name.
 
   Times are Unix milliseconds.
   """
@@ -21,15 +19,12 @@ defmodule SecantServiceWeb.RecordedSystems do
   alias SecantServiceWeb.SystemView.History
   alias SecantServiceWeb.SystemView.Runs
 
-  @typedoc """
-  A system of the node with that equipment id, or address without one, or a
-  distributed one by its root name.
-  """
+  @typedoc "`node` is an equipment id, or the address of a node without one."
   @type key :: {{:node, String.t()}, String.t()} | {:distributed, String.t()}
 
   @typedoc """
   A session (`uuid`) or a run (`nodes`, the names of those recorded in it).
-  `stop` is now for one that goes on, and nil for a session of which only its
+  `stop` is now for one that goes on, and nil for a session of which only the
   start is known.
   """
   @type recording :: %{
@@ -41,9 +36,8 @@ defmodule SecantServiceWeb.RecordedSystems do
         }
 
   @typedoc """
-  A row of the list, its `recordings` newest first. `references` are those of
-  a distributed system and its subsystems in its last run, and
-  empty without one.
+  A row of the list, its `recordings` newest first. `references` are the schemas
+  of a distributed system and its subsystems in its last run, else empty.
   """
   @type system :: %{
           key: key(),
@@ -54,13 +48,11 @@ defmodule SecantServiceWeb.RecordedSystems do
           references: [%{system: String.t(), version: non_neg_integer()}]
         }
 
-  @typedoc "`contributed`: the roots of the distributed systems that a session contributed to."
   @type t :: %{systems: [system()], contributed: %{Ecto.UUID.t() => [String.t()]}}
 
   @doc """
-  The systems in the order of the list: those being recorded, then by the end
-  of the last recording, the latest first, then those without any, and by name
-  where that is the same.
+  The systems in the order of the list: those being recorded, then by the end of
+  the last recording, the latest first, then those without any; then by name.
   """
   @spec list(RecordedSystems.stored(), integer()) :: t()
   def list(stored, now) do
@@ -89,10 +81,7 @@ defmodule SecantServiceWeb.RecordedSystems do
   @doc "When a recording ended, or began when that is all that is known."
   def ended(recording), do: recording.stop || recording.start
 
-  # the greater, the later
   defp age(recording), do: {recording.recording?, ended(recording), recording.start}
-
-  ## Systems of one node
 
   defp own(declarations, contributed, now) do
     declared =
@@ -125,14 +114,12 @@ defmodule SecantServiceWeb.RecordedSystems do
     end
   end
 
-  # Module names are not read for the list: they only matter where a module and
-  # a system of one node have the same name, which RFC-104 forbids.
+  # Without the modules: they only matter where one has the name of a system, which RFC-104 forbids.
   defp top_level(systems), do: systems |> declaring() |> SecantService.Systems.tree()
   defp declaring(systems), do: %{custom_properties: %{"systems" => systems}, modules: []}
 
   defp reference(%{system: system, version: version}), do: "#{system}:#{version}"
 
-  @doc "The roots of the distributed systems that the session `uuid` contributed to."
   def roots(contributed, uuid), do: Map.get(contributed, uuid, [])
 
   defp session(%{started_at: nil} = session, _now) do
@@ -151,8 +138,6 @@ defmodule SecantServiceWeb.RecordedSystems do
       recording?: session.ended_at == nil and stop >= now
     }
   end
-
-  ## Distributed systems
 
   defp distributed(stored, contributed, now) do
     spans =
@@ -190,7 +175,6 @@ defmodule SecantServiceWeb.RecordedSystems do
     }
   end
 
-  # what the sessions of `run` declare under `root`, and not their other systems
   defp references(nil, _root, _declared), do: []
 
   defp references(run, root, declared) do
@@ -207,12 +191,6 @@ defmodule SecantServiceWeb.RecordedSystems do
   defp uuids(run),
     do: run.nodes |> Enum.flat_map(&elem(&1, 1)) |> Enum.map(& &1.uuid) |> Enum.uniq()
 
-  ## Views
-
-  @typedoc """
-  What tells which view opens for a system of a session: the systems it
-  declares, and the names of those with a view.
-  """
   @type views :: %{node: map(), views: %{String.t() => true}}
 
   @doc "The `t:views/0` of a session (`SecantService.RecordedSystems.descriptions/1`)."
@@ -224,7 +202,7 @@ defmodule SecantServiceWeb.RecordedSystems do
     %{
       node: %{
         custom_properties: %{"systems" => systems},
-        # a module only counts here where a system has its name
+        # only these count in `SystemNav.rows/3`
         modules:
           for(%{name: name} <- description.modules, is_map_key(names, name), do: %{name: name})
       },
@@ -233,10 +211,10 @@ defmodule SecantServiceWeb.RecordedSystems do
   end
 
   @doc """
-  The system that opens for the top-level system `name` of a session: itself,
-  or its first subsystem with a view, or nil. `parts` are the roots of the
-  distributed systems the session contributed to: what these share with
-  another system belongs to that one.
+  The system that opens for the top-level system `name` of a session: itself, or
+  its first subsystem with a view, or nil. `parts` are the roots of the
+  distributed systems the session contributed to: what these share with another
+  system belongs to that one.
   """
   @spec target(views(), String.t(), [String.t()]) :: String.t() | nil
   def target(%{node: node, views: views}, name, parts) do
@@ -248,8 +226,6 @@ defmodule SecantServiceWeb.RecordedSystems do
     end)
   end
 
-  ## Addresses
-
   @doc "The page of the list with the row of the system `key` open, if any."
   @spec path(key() | nil) :: String.t()
   def path(nil), do: ~p"/browse/systems"
@@ -257,10 +233,9 @@ defmodule SecantServiceWeb.RecordedSystems do
   def path({{:node, node}, name}), do: ~p"/browse/systems?#{[system: name, node: node]}"
 
   @doc """
-  The row that lists the system `name` of a session: that of the top-level
-  system containing it, which is the distributed one when the session
-  contributed to it. `node` is the stored session, and `parts` are the roots it
-  contributed to. nil when it declares no such system.
+  The row that lists the system `name` of the stored session `node`: that of its
+  top-level system, which is the distributed one if its root is in `parts`, those
+  the session contributed to. nil when the session declares no such system.
   """
   @spec row_of(map(), String.t(), [String.t()]) :: key() | nil
   def row_of(node, name, parts) do
@@ -276,7 +251,7 @@ defmodule SecantServiceWeb.RecordedSystems do
   defp node_name(%{equipment_id: id, host: host, port: port}),
     do: NodeGroups.name(id, "#{host}:#{port}")
 
-  @doc "The system that the `params` of an address name (`path/1`)."
+  @doc "The system that `path/1` was made for, from the `params` of its address."
   @spec key(map()) :: key() | nil
   def key(%{"system" => name, "node" => node}) when is_binary(name) and is_binary(node),
     do: {{:node, node}, name}

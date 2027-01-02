@@ -1,8 +1,7 @@
 defmodule SecantService.FakeNodeValues do
   @moduledoc """
-  Stands in for a node's `SecantService.NodeValues` in tests: registered
-  under the node id in `Registry.NodeValues`, it answers `get_values/1` with
-  the values given at start (`%{module => %{param => %{data_report: ...}}}`).
+  Stands in for `SecantService.NodeValues` in `Registry.NodeValues`: answers `get_values/1` with the values
+  given at start (`%{module => %{param => %{data_report: ...}}}`).
   """
   use GenServer
 

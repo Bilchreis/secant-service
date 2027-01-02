@@ -1,12 +1,11 @@
 defmodule SecantServiceWeb.SystemView.History.Run do
   @moduledoc """
-  The history of a system spread over several nodes, one run of it at a time
-  (`SecantServiceWeb.SystemView.Runs`): assembled, at each time, from the
-  stored descriptions of the sessions its nodes had then.
+  The history of a distributed system, one run of it at a time
+  (`SecantServiceWeb.SystemView.Runs`): assembled, at each time, from the stored
+  descriptions of the sessions its nodes had then.
 
-  The descriptions are read only when the choice of sessions changes. The view
-  keeps those of the sessions on screen, and the roles of every session seen,
-  which is all that the choice needs.
+  The descriptions are read only when the choice of sessions changes. For that the
+  view keeps those of the sessions on screen, and the roles of every session seen.
   """
   @behaviour SecantServiceWeb.SystemView.History.Source
 
@@ -24,9 +23,8 @@ defmodule SecantServiceWeb.SystemView.History.Run do
   alias SecantServiceWeb.SystemView.History
   alias SecantServiceWeb.SystemView.Runs
 
-  # `runs`: all of them, newest first, as `%{start:, end:, nodes: [name]}`;
-  # `run` is the one on screen, with its spans; `nodes` is how many belong to
-  # the system
+  # `runs`: all of them, newest first, as `%{start:, end:, nodes: [name]}`; `run`:
+  # the one on screen, with its spans; `nodes`: how many belong to the system
   defstruct [:path, :root, :run, :nodes, runs: []]
 
   @impl true
@@ -115,8 +113,6 @@ defmodule SecantServiceWeb.SystemView.History.Run do
 
   def shown(_view, {:new, view, readings}), do: {view, readings}
 
-  ## The view of a choice of sessions
-
   defp key(chosen), do: chosen |> Enum.map(& &1.uuid) |> Enum.sort()
   defp off(chosen), do: for(%{recorded?: false, uuid: uuid} <- chosen, do: uuid)
 
@@ -155,8 +151,8 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     }
   end
 
-  # The menu lists the systems that were there. While the nodes' parts do not
-  # fit together, or there are none, it stays as it was, to leave the page by.
+  # While the nodes' parts do not fit together, or there are none, the menu stays
+  # as it was, to leave the page by.
   defp entry(%{problems: []} = assembly, views, _before) do
     DistributedSystems.address()
     |> SystemNav.node_entries(assembly.node, views, SystemNav.connection(nil, nil))
@@ -165,10 +161,10 @@ defmodule SecantServiceWeb.SystemView.History.Run do
 
   defp entry(_assembly, _views, before), do: before
 
-  # The sessions chosen from `candidates`, with their descriptions and the
-  # roles of all that the choice asks for. A run can have hundreds of those, so
-  # their roles are read together, without the descriptions. A session that is
-  # gone by now has no roles, and the choice is made again without it.
+  # The sessions chosen from `candidates`, with their descriptions and the roles of
+  # all that the choice asks for. A run can have hundreds of those, so their roles
+  # are read together, without the descriptions. When a chosen session is gone by
+  # now, the choice is made again without it.
   defp settle(kept, candidates, root) do
     kept = put_roles(kept, Runs.asked(candidates), root)
     chosen = Runs.choose(candidates, &kept.roles[&1])
@@ -254,9 +250,6 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     }
   end
 
-  ## The page around it
-
-  @doc "The address of the page, with a `query`."
   def path(%{path: path}, query), do: SystemNav.history_path(path, query)
 
   @impl true

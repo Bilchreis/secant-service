@@ -1,12 +1,10 @@
 defmodule SecantService.Systems.Binding do
   @moduledoc """
-  A module's place in one SECoP system of its node (see `SecantService.Systems`):
-  the role `role` of the system entry `local_name`, which implements the
-  schema `system` in version `version`.
+  A module's place in one SECoP system of its node: the role `role` of the system entry
+  `local_name`, which implements the schema `system` in version `version`.
 
-  `parents` lists the systems that contain this one as a subsystem, innermost
-  first, as `%{local_name:, system:, version:, role:}`, where `role` is the
-  role that names the inner system.
+  `parents` are the systems that contain this one, innermost first. Their `role` is the one that
+  names the inner system.
   """
 
   @enforce_keys [:local_name, :system, :version, :role, :module]
@@ -29,6 +27,6 @@ defmodule SecantService.Systems.Binding do
           parents: [parent()]
         }
 
-  @doc "The binding's system reference, e.g. `PowerSupply:0`."
+  @doc "The system reference, e.g. `PowerSupply:0`."
   def reference(%{system: system, version: version}), do: "#{system}:#{version}"
 end

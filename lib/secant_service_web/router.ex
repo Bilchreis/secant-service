@@ -20,7 +20,6 @@ defmodule SecantServiceWeb.Router do
 
     plug AshAuthentication.Strategy.ApiKey.Plug,
       resource: SecantService.Accounts.User,
-      # if you want to require an api key to be supplied, set `required?` to true
       required?: false
 
     plug :load_from_bearer
@@ -69,8 +68,6 @@ defmodule SecantServiceWeb.Router do
       forward "/mailbox", Plug.Swoosh.MailboxPreview
     end
   end
-
-  ## Authentication routes
 
   if Application.compile_env(:secant_service, :dev_routes) do
     import AshAdmin.Router

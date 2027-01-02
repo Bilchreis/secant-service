@@ -51,7 +51,6 @@ defmodule SecantService.SecNodes.AcquisitionCycleTest do
     assert {:error, error} = SecNodes.record_acquisition_cycle(cycle(node))
     assert inspect(error) =~ "acquisition_cycles_one_open_per_controller_index"
 
-    # another controller, or the same once the first is no longer open
     assert {:ok, _} = SecNodes.record_acquisition_cycle(cycle(node, controller: "other"))
   end
 
@@ -166,7 +165,6 @@ defmodule SecantService.SecNodes.AcquisitionCycleTest do
         cycle(node, started_at: DateTime.add(@t0, 240), ended_at: nil, state: :open)
       )
 
-    # another controller is excluded
     SecNodes.record_acquisition_cycle!(
       cycle(node,
         controller: "other",
@@ -176,14 +174,13 @@ defmodule SecantService.SecNodes.AcquisitionCycleTest do
       )
     )
 
-    # unbounded returns all three in ascending order
     assert Enum.map(SecNodes.controller_cycles_in_window!(node.uuid, "queue"), & &1.id) == [
              c1.id,
              c2.id,
              c3.id
            ]
 
-    # window touching c1's end boundary and c2's start boundary
+    # the window ends touch c1's end and c2's start
     assert Enum.map(
              SecNodes.controller_cycles_in_window!(
                node.uuid,
@@ -194,7 +191,7 @@ defmodule SecantService.SecNodes.AcquisitionCycleTest do
              & &1.id
            ) == [c1.id, c2.id]
 
-    # window after c1 ends includes c2 and open c3
+    # c3 is still open: without an end it is in every later window
     assert Enum.map(
              SecNodes.controller_cycles_in_window!(
                node.uuid,
@@ -205,7 +202,6 @@ defmodule SecantService.SecNodes.AcquisitionCycleTest do
              & &1.id
            ) == [c2.id, c3.id]
 
-    # window after c2 ends includes open c3 (ended_at is nil)
     assert Enum.map(
              SecNodes.controller_cycles_in_window!(
                node.uuid,
@@ -222,11 +218,9 @@ defmodule SecantService.SecNodes.AcquisitionCycleTest do
   } do
     refute SecNodes.controller_has_acquisition_data?(node.uuid, "queue")
 
-    # empty cycle with 0 samples does not count
     empty = SecNodes.record_acquisition_cycle!(cycle(node, state: :done, sample_count: 0))
     refute SecNodes.controller_has_acquisition_data?(node.uuid, "queue")
 
-    # storing a chunk counts
     SecNodes.store_acquisition_chunk!(%{
       cycle_id: empty.id,
       role: "t",
@@ -241,7 +235,7 @@ defmodule SecantService.SecNodes.AcquisitionCycleTest do
     assert SecNodes.controller_has_acquisition_data?(node.uuid, "queue")
     refute SecNodes.controller_has_acquisition_data?(node.uuid, "other")
 
-    # another controller with finalised channel_data (even if sample_count is nil) counts
+    # finalised channel data counts, also without a sample_count
     other = SecNodes.record_acquisition_cycle!(cycle(node, controller: "other", state: :done))
     SecNodes.store_acquisition_channel_data!(channel(other.id, "t"))
     assert SecNodes.controller_has_acquisition_data?(node.uuid, "other")

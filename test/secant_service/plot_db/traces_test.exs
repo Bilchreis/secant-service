@@ -1,12 +1,5 @@
 defmodule SecantService.PlotDB.TracesTest do
-  @moduledoc """
-  Resolving a system role's custom plot against a module: what can be drawn
-  from the description alone, which elements and labels the traces get from
-  the latest readings, and reading numbers and labels out of node values
-  without ever raising.
-  """
-  # inserts readings: hypertable chunk creation deadlocks with other tests
-  # inserting readings concurrently
+  # async: false because hypertable chunk creation deadlocks across concurrent tests
   use SecantService.DataCase, async: false
 
   alias SecantService.PlotDB.ArrayPlot

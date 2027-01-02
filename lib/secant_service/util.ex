@@ -4,15 +4,14 @@ defmodule SecantService.Util do
   byte sizes, http(s) links, describe messages, number types and times.
   """
 
-  # the years 0 to 9999, which `DateTime` and the database both have. Up to a
-  # whole second, so that no rounding of a smaller unit reaches the year 10000
+  # The years 0 to 9999, which `DateTime` and the database both have. Whole
+  # seconds, so that no rounding of a smaller unit reaches the year 10000.
   @min_time -62_167_219_200
   @max_time 253_402_300_799
 
   @doc """
-  Whether the timestamp of a report (its `t`, in Unix seconds) is a possible
-  date. A node can send any number: to convert one outside of these limits
-  fails, and above about 1e302 already the multiplication does.
+  Whether the `t` of a report (Unix seconds) is a possible date. A node can send
+  any number, and converting one outside of these limits raises.
   """
   defguard is_node_time(t) when is_number(t) and t >= @min_time and t <= @max_time
 
@@ -47,9 +46,8 @@ defmodule SecantService.Util do
   defguard is_number_type(type) when type in ["double", "int", "scaled"]
 
   @doc """
-  Human-readable name from a SECoP identifier: underscores become spaces and
-  each word starts upper case. Existing capitals are kept, so `MFC_group_1`
-  becomes "MFC Group 1" rather than "Mfc Group 1".
+  The display name of a SECoP identifier: `MFC_group_1` becomes "MFC Group 1".
+  Existing capitals are kept.
   """
   def display_name(nil), do: ""
 
@@ -68,10 +66,7 @@ defmodule SecantService.Util do
   def describe_json(%{describe_message: message}) when is_map(message), do: Jason.encode!(message)
   def describe_json(_node), do: nil
 
-  @doc """
-  Compact one-line rendering of an arbitrary (JSON-like) value for property
-  lists, cut to `max` characters.
-  """
+  @doc "One line of JSON for a (JSON-like) value, a string as it is, cut to `max` characters."
   def short_inspect(value, max \\ 140)
 
   def short_inspect(value, max) when is_binary(value), do: truncate(value, max)
@@ -91,8 +86,8 @@ defmodule SecantService.Util do
   end
 
   @doc """
-  Whether `url` is an absolute http(s) URL with a host: the only URLs from a
-  node that are fetched or rendered as links (no `javascript:` or `data:`).
+  Whether `url` is an absolute http(s) URL with a host. Only such URLs of a node
+  may be fetched or linked (no `javascript:` or `data:`).
   """
   @spec http_url?(term()) :: boolean()
   def http_url?(url) when is_binary(url) do
@@ -111,12 +106,10 @@ defmodule SecantService.Util do
     cond do
       Enum.member?(iflist, "AcquisitionController") -> :acquisition_controller
       Enum.member?(iflist, "AcquisitionChannel") -> :acquisition_channel
-      # removed later
+      # Triggerable and Measurable: names of SECoP drafts
       Enum.member?(iflist, "Triggerable") -> :acquisition
-      # removed later
       Enum.member?(iflist, "Measurable") -> :acquisition
       Enum.member?(iflist, "Acquisition") -> :acquisition
-      # custom calibratable IF class
       Enum.member?(iflist, "_Calibratable") -> :calibratable
       Enum.member?(iflist, "Drivable") -> :drivable
       Enum.member?(iflist, "Readable") -> :readable
@@ -125,17 +118,7 @@ defmodule SecantService.Util do
     end
   end
 
-  @doc """
-  Format bytes into human-readable format (B, KB, MB, GB, TB).
-
-  Examples:
-      iex> format_bytes(1024)
-      "1.0 KB"
-      iex> format_bytes(1024 * 1024)
-      "1.0 MB"
-      iex> format_bytes(512)
-      "512 B"
-  """
+  @doc "A byte count in units of 1024, such as `512 B` or `1.5 MB`, up to TB. `nil` is `0 B`."
   def format_bytes(bytes) when is_integer(bytes) and bytes >= 0 do
     cond do
       bytes < 1024 ->
@@ -159,17 +142,12 @@ defmodule SecantService.Util do
     end
   end
 
-  # Handle Decimal values from database aggregates
+  # the database's sums are Decimals
   def format_bytes(%Decimal{} = bytes) do
     bytes
     |> Decimal.to_integer()
     |> format_bytes()
   end
 
-  # Handle nil
   def format_bytes(nil), do: "0 B"
-
-  # Handle Decimal values from database aggregates
-
-  # Handle nil
 end

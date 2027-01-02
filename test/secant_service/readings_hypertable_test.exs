@@ -1,13 +1,11 @@
 defmodule SecantService.ReadingsHypertableTest do
-  @moduledoc "`readings` is a compressed hypertable, and data survives compression."
   use SecantService.DataCase, async: false
 
   alias SecantService.Repo
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading.Storage
 
-  # One reading per hour over the last three days, so the values span several
-  # one-day chunks, with long runs of the same value.
+  # 72 hourly readings span multiple 1-day chunks
   defp insert_readings(
          parameter,
          count \\ 72,
@@ -91,7 +89,7 @@ defmodule SecantService.ReadingsHypertableTest do
     assert compress_all_chunks() > 1
     assert {values_for(scalar), values_for(spectrum)} == before
 
-    # Late data can still be inserted into an already compressed chunk.
+    # late data can still be inserted into an already compressed chunk
     insert_readings(scalar, 1)
     assert length(values_for(scalar)) == length(rows) + 1
   end

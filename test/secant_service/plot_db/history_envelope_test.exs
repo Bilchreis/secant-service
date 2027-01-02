@@ -1,12 +1,9 @@
 defmodule SecantService.PlotDB.HistoryEnvelopeTest do
   @moduledoc """
-  Envelope windows: `History.window/4` with `envelope: true`, reading whole
-  buckets from the continuous aggregates. These refresh views, so they run
-  outside the sandbox (see `SecantService.AggregateHelpers`).
+  `History.window/4` with `envelope: true`, outside the sandbox as the tests refresh views.
 
-  A view's watermark never moves back, and the test database keeps it from
-  run to run, so each test seeds its readings after the watermark the views
-  report when it starts, and refreshes only the range it needs.
+  A view's watermark never moves back and outlives the test run, so each test seeds its readings after the
+  current watermark, and refreshes only the range it needs.
   """
   use ExUnit.Case, async: false
 
@@ -33,7 +30,7 @@ defmodule SecantService.PlotDB.HistoryEnvelopeTest do
       start = fresh_start()
       # every 10 s for 2 h, value = index
       seed(param, start, 719, 10, &(&1 * 1.0))
-      # the last reading has a fraction of a millisecond
+      # sub-millisecond timestamp tests truncation at window end
       last_at = DateTime.add(start, 7_195_000_700, :microsecond)
       insert!(param, [{-1.0, last_at}])
       refresh(start, DateTime.add(start, 1, :hour))
@@ -56,13 +53,11 @@ defmodule SecantService.PlotDB.HistoryEnvelopeTest do
       points = Enum.zip(window.timestamps, window.values)
       assert {t0, mean0} in points
 
-      # the window starts at its first reading and ends at its last
       assert hd(window.timestamps) == ms(start)
       assert List.last(window.timestamps) == ms(last_at)
       assert {ms(last_at), -1.0} in points
 
-      # the tail after the materialized hour is today's thinned line: raw
-      # readings, not means
+      # the tail after the materialized hour is thinned: raw readings, not means
       assert Enum.any?(points, fn {t, v} -> t > until_ms and v == 396.0 end)
     end)
   end

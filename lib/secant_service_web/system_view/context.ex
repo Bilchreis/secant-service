@@ -1,45 +1,38 @@
 defmodule SecantServiceWeb.SystemView.Context do
   @moduledoc """
-  The one assign of a system view's body, `sys`: the matched system, the
-  modules of its roles, every value the view reads, and the page state the
-  widgets (`SecantServiceWeb.SystemView.Widgets`) need.
+  The one assign of a system view's body, `sys`: the matched system, the modules
+  of its roles, the values the view reads, and the state of the page. The widgets
+  (`SecantServiceWeb.SystemView.Widgets`) read it; a body of its own may use
 
+    * `mode`: `:live` or `:historical`.
+    * `at`: the time shown in a historical view (Unix ms), and `span` the
+      `{start, end}` of the session or run.
     * `values`: `%{{role_path, parameter} => processed}` in the shape of
-      `SecantService.NodeValues.process_data_report/3`, live or recorded
-      alike; a missing key is a parameter without a value yet.
-    * `poll_intervals`: `%{role_path => pollinterval_ms}` for matched role
-      modules with a positive `pollinterval`, used for live staleness thresholds.
-    * `mode`: `:live` or `:historical`; `at` the time of the shown state in
-      a historical view (Unix ms), which its plots mark and follow, and
-      `span` the session's `{start, end}` there, which bounds their time axes.
-    * `writable?`: whether writes can be sent now (a live view of a connected,
-      initialised node).
-    * `writes`: the send state per write target, `{:pending, ref}`,
+      `SecantService.NodeValues.process_data_report/3`, live or recorded; without
+      a key for a parameter that has no value yet.
+    * `writes`: the state of the last write or run per target: `{:pending, ref}`,
       `{:ok, summary}` or `{:error, message}`.
-    * `drafts`: text typed per target and its validation error,
-      `%{text: text, error: message | nil}`.
-    * `location`: the prefix of every widget's DOM id on this page.
-    * `nodes`: `%{role_path => node}` in a system spread over several nodes
-      (`SecantService.Systems.Distributed`), the node of each role's module as
-      `%{node_id:, host:, port:, uuid:, equipment_id:}`; empty when all are
-      on `node`. Read it with `node/2`.
-    * `offline`: the role paths whose node is not connected while others of
-      the system are, or in a historical view those whose node was not recorded
-      at the time shown; `writable?` says whether any is, so ask
-      `SecantServiceWeb.SystemView.Widgets.writable?/2` for a role.
-    * `locked?`: whether the system is in conflict
-      (`SecantServiceWeb.DistributedSystems.lock/3`): nothing but `stop` is
-      sent then.
-    * `absent`: the declared role paths that lead to no module, each with why
-      it is shown as it is: `:expected`, `:optional`, or `{:left, node}` for
-      one that the node of this equipment id provided until it left. Read it
-      with `SecantServiceWeb.SystemView.Widgets.part_state/2`.
-    * `subsystems`: the addresses of the views of subsystems, by role path.
-      Read them with `SecantServiceWeb.SystemView.Widgets.subsystem_path/2`.
+    * `drafts`: what is typed per target, `%{text: text, error: message | nil}`.
 
-  A LiveView component that a body renders may read `writes` and `drafts`
-  too, for the commands it runs with
-  `SecantServiceWeb.SystemView.run_command/4`.
+  For these, ask the function instead:
+
+    * `nodes`: `node/2`. In a distributed system `%{role_path => node}`, as
+      `%{node_id:, host:, port:, uuid:, equipment_id:}`; empty when all modules
+      are on `node`.
+    * `writable?`, `offline`, `locked?`:
+      `SecantServiceWeb.SystemView.Widgets.writable?/2`. `writable?` is whether any
+      node of a live view is connected. `offline` has the role paths whose node is
+      not, while others are, or was not recorded at the time shown. `locked?` is
+      whether the system is in conflict
+      (`SecantServiceWeb.DistributedSystems.lock/3`).
+    * `absent`: `SecantServiceWeb.SystemView.Widgets.part_state/2`. The declared
+      role paths that lead to no module: `:expected`, `:optional`, or
+      `{:left, equipment_id}` for one that went with that node.
+    * `subsystems`: `SecantServiceWeb.SystemView.Widgets.subsystem_path/2`. The
+      addresses of the views of subsystems, by role path.
+
+  `poll_intervals` has the positive `pollinterval`s in ms by role path, for when a
+  live value counts as stale, and `location` is the prefix of the DOM ids.
   """
 
   alias SecantService.Acquisition
@@ -68,8 +61,8 @@ defmodule SecantServiceWeb.SystemView.Context do
             subsystems: %{}
 
   @typedoc """
-  What names a module on the page: its name, or `{uuid, name}` in a system
-  spread over several nodes, where two nodes can have modules of one name.
+  The key of a module on the page: its name, or `{uuid, name}` in a distributed
+  system, where two nodes can have modules of one name.
   """
   @type module_key :: String.t() | {String.t(), String.t()}
 
@@ -99,8 +92,8 @@ defmodule SecantServiceWeb.SystemView.Context do
         }
 
   @doc """
-  The context for a view match (`SecantServiceWeb.Systems.views/1`) of a
-  session `node`, with no values and nothing written yet.
+  The context for a view match of the stored session `node`, without values.
+  `:mode` is the only option.
   """
   def new(match, node, opts \\ []) do
     %__MODULE__{
@@ -119,10 +112,8 @@ defmodule SecantServiceWeb.SystemView.Context do
   end
 
   @doc """
-  The context for a view match of a distributed system: `match.nodes` has
-  the node of every role and `match.sources` what the plots need of its
-  nodes (`SecantServiceWeb.DistributedSystems.view/3`); `node` is the page's
-  stand-in for the whole (`host`, `port`, `uuid`).
+  As `new/3` for a distributed system (`SecantServiceWeb.DistributedSystems.view/3`),
+  with `node` as the page's stand-in for the whole.
   """
   def new_distributed(match, node, opts \\ []) do
     %{
@@ -136,10 +127,8 @@ defmodule SecantServiceWeb.SystemView.Context do
   @doc "The node of the module in `role`."
   def node(sys, role), do: Map.get(sys.nodes, role, sys.node)
 
-  @doc "The session (uuid) of the node of `role`, which writes and commands name."
   def session(sys, role), do: Map.get(node(sys, role), :uuid)
 
-  @doc "The key of the module `name` on the node of `role` (`t:module_key/0`)."
   def module_key(sys, role, name) do
     case sys.nodes do
       %{^role => %{uuid: uuid}} -> {uuid, name}
@@ -153,6 +142,5 @@ defmodule SecantServiceWeb.SystemView.Context do
   @doc "Whether the node of `role` is connected, in a live view."
   def online?(sys, role), do: sys.writable? and not MapSet.member?(sys.offline, role)
 
-  @doc "The DOM id prefix of a view: the session and the local system name."
   def location(uuid, local_name), do: "sv-#{uuid}-#{Base.encode16(local_name, case: :lower)}"
 end

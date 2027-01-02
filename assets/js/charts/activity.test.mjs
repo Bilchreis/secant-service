@@ -16,10 +16,9 @@ const HOUR = 60 * MIN;
 const DAY = 24 * HOUR;
 const T = Date.UTC(2026, 11, 8, 10, 0, 0);
 
-// a plot area of 800 px over `span`
 const scale = (span) => 800 / span;
 
-// single shots of 4 s every 10 minutes over `days`, with idle between
+// single shots of 4 s every 10 minutes, with idle between
 function singleShots(days) {
   const out = [];
   for (let t = T; t < T + days * DAY; t += 10 * MIN) {
@@ -59,7 +58,7 @@ test("at a 30-day zoom single shots join into runs with their counts and totals"
   const marks = stripMarks(entries, scale(30 * DAY));
   assert.ok(marks.length < 100);
   assert.ok(marks.every((m) => m.s === "run"));
-  // nothing lost: every acquisition is in a run, and its 4 s with it
+  // every acquisition is in a run, and its 4 s with it
   assert.equal(marks.reduce((n, m) => n + m.x[0], 0), 144 * 30);
   assert.equal(marks.reduce((n, m) => n + m.x[1], 0), 144 * 30 * 4 * S);
 });

@@ -1,5 +1,5 @@
-// Recording-gap merging, line/band/heatmap breaking, and shaded region helpers.
-// Pure functions are tested via `node --test`; see SecantService.PlotDB.Gaps.
+// The recording gaps of a plot: where its lines, bands and heatmaps break, and the
+// shaded regions. The server's part is SecantService.PlotDB.Gaps.
 import { countUntil } from "./follow.mjs";
 
 const MIN_GAP_MS = 2000;
@@ -11,7 +11,7 @@ const startOf = (item) => item[0];
 const end = (g) => (g[1] == null ? Infinity : g[1]);
 const gapOf = (g0, g1, reason) => (reason == null ? [g0, g1] : [g0, g1, reason]);
 
-// Merges stored gap sets with live open/close transitions, joining overlaps.
+// Joins the gaps of all `sets`, then applies the live open and close events.
 export function mergeGaps(sets, liveEvents = []) {
   let gaps = [];
   sets.forEach((set) => (set || []).forEach(([g0, g1, r]) => gaps.push(gapOf(g0, g1 == null ? null : g1, r))));
@@ -22,7 +22,6 @@ export function mergeGaps(sets, liveEvents = []) {
       if (ev.kind === "open") {
         gaps.push(gapOf(ev.ms, null, ev.reason));
       } else {
-        // the latest open gap that started at or before it
         let best = -1;
         gaps.forEach((g, k) => {
           if (g[1] == null && g[0] <= ev.ms && (best < 0 || g[0] > gaps[best][0])) best = k;
@@ -31,8 +30,8 @@ export function mergeGaps(sets, liveEvents = []) {
       }
     });
 
-  // an open gap gives way to a finite one with the same start, which takes
-  // its reason when it has none
+  // an open gap gives way to a finite one with the same start, which takes its
+  // reason when it has none
   const finite = new Map();
   gaps.forEach((g) => g[1] != null && !finite.has(g[0]) && finite.set(g[0], g));
   gaps.forEach((g) => {
@@ -55,14 +54,14 @@ export function mergeGaps(sets, liveEvents = []) {
   return out;
 }
 
-// Gaps of a line of a session without spans, from the spacing of its points
+// For a session without recording spans: gaps from the spacing of the points.
 export function spacingGaps(data, pollMs, widthAt = () => 0) {
   const gaps = [];
   for (let k = 1; k < data.length; k++) {
     const a = data[k - 1][0];
     const b = data[k][0];
     if (b <= a) continue;
-    // further apart than 5 poll intervals (or buckets), and at least a minute
+    // more than 5 poll intervals (or buckets) apart, and at least a minute
     if (b - a > FALLBACK_FACTOR * Math.max(pollMs, widthAt(a, b)) && b - a >= FALLBACK_MIN_MS) gaps.push([a, b]);
   }
   return gaps;
@@ -70,7 +69,7 @@ export function spacingGaps(data, pollMs, widthAt = () => 0) {
 
 const overlap = (a, b, g) => Math.min(b, end(g)) - Math.max(a, g[0]);
 
-// Breaks a line series at qualifying gaps; collects matching gaps in `used`.
+// Breaks a line at each qualifying gap, and adds those gaps to `used`.
 export function breakLine(data, gaps, { widthAt = () => 0, used } = {}) {
   if (gaps.length === 0 || data.length < 2) return { data, breaks: [] };
   const breakAt = new Map(); // pair index -> gap
@@ -78,7 +77,6 @@ export function breakLine(data, gaps, { widthAt = () => 0, used } = {}) {
     const min = Math.max(MIN_GAP_MS, widthAt(g[0], end(g)));
     let best = -1;
     let bestOverlap = 0;
-    // pairs that can overlap the gap: from the last point at or before g0
     let k = firstPairFrom(data, g[0]);
     for (; k < data.length - 1; k++) {
       const a = data[k][0];
@@ -113,13 +111,13 @@ export function breakLine(data, gaps, { widthAt = () => 0, used } = {}) {
   return { data: out, breaks };
 }
 
-// index of the pair that starts at the last point at or before t (data in
-// time order; a few out of order are harmless: the scan then starts earlier)
+// The index of the pair that starts at the last point at or before t. Data is in
+// time order; a few out of order are harmless, as the scan then starts earlier.
 function firstPairFrom(data, t) {
   return Math.max(0, countUntil(data, t, startOf) - 2);
 }
 
-// Breaks a step/setpoint line across each qualifying gap, resuming at gap end.
+// Breaks a setpoint's line at each qualifying gap and resumes it at the gap's end.
 export function breakHeld(data, gaps, { widthAt = () => 0, used } = {}) {
   const qualifying = gaps.filter((g) => end(g) - g[0] >= Math.max(MIN_GAP_MS, widthAt(g[0], end(g))));
   if (qualifying.length === 0 || data.length === 0) return data;
@@ -148,8 +146,7 @@ export function breakHeld(data, gaps, { widthAt = () => 0, used } = {}) {
   return out;
 }
 
-// Band rows ({t, ...} or null) with a break wherever the line broke between
-// two consecutive rows
+// Breaks band rows ({t, ...} or null) wherever the line broke between two of them.
 export function breakRows(rows, breaks) {
   if (breaks.length === 0) return rows;
   const out = [];
@@ -166,7 +163,7 @@ export function breakRows(rows, breaks) {
   return out;
 }
 
-// Clips heatmap row hold-ends at the earliest qualifying or open gap.
+// Ends heatmap rows at the earliest qualifying or open gap.
 export function clipRowEnds(times, ends, gaps, { widthAt = () => 0, used } = {}) {
   if (gaps.length === 0) return ends;
   const out = ends.slice();
@@ -188,7 +185,7 @@ export function clipRowEnds(times, ends, gaps, { widthAt = () => 0, used } = {})
   return out;
 }
 
-// The marked gap under time t: regions in time order, not overlapping
+// The marked gap under time t, or null. `regions` are in time order and do not overlap.
 export function gapAt(t, regions) {
   const region = regions[countUntil(regions, t, startOf) - 1];
   return region && t < end(region) ? region : null;
@@ -201,8 +198,8 @@ const REASONS = {
   interrupted: "Recording interrupted",
 };
 
-// The readout of a gap, one line each: what, why, when. `time` and
-// `duration` format ms (passed in: their module needs a browser).
+// The readout of a gap: what, why, when. `time` and `duration` format ms; passed in,
+// as their module needs a browser.
 export function gapText(g, now, { time, duration }) {
   const lines = ["Not recorded"];
   if (REASONS[g[2]]) lines.push(REASONS[g[2]]);
@@ -214,8 +211,8 @@ export function gapText(g, now, { time, duration }) {
   return lines.join("\n");
 }
 
-// The marks of the regions: a shaded area each (an open one to the right
-// edge), and a dashed line at each start and end
+// A shaded area for each region (an open one to the right edge), and a dashed line
+// at each start and end.
 export function regionMarks(regions) {
   return {
     areas: regions.map((g) => [{ xAxis: g[0] }, { xAxis: end(g) }]),
@@ -223,11 +220,10 @@ export function regionMarks(regions) {
   };
 }
 
-// the id of the series that draws the gap regions on time axis `i`
 export const regionId = (i) => `gap-regions-${i}`;
 
-// The time axes of `option`: for each, its index, its grid and the first
-// value axis of that grid (a multi-grid plot's panels each have their own)
+// For each time axis of `option`: its index, its grid and the first value axis of
+// that grid.
 export function timeAxes(option) {
   const xAxes = Array.isArray(option.xAxis) ? option.xAxis : [option.xAxis || {}];
   const yAxes = Array.isArray(option.yAxis) ? option.yAxis : [option.yAxis || {}];
@@ -238,9 +234,8 @@ export function timeAxes(option) {
   });
 }
 
-// One series per time axis that draws the gap regions on its grid: no data
-// of its own, no name (no legend entry), its marks behind every line and
-// heatmap cell. `area` and `line` are the marks' item and line styles.
+// One series per time axis that only carries the marks, without a name, so that it
+// has no legend entry.
 export function regionSeries(option, regions, { area, line }) {
   const { areas, lines } = regionMarks(regions);
   return timeAxes(option).map(({ xAxisIndex, yAxisIndex }) => ({
@@ -256,7 +251,6 @@ export function regionSeries(option, regions, { area, line }) {
   }));
 }
 
-// The patches that move the regions of `count` time axes (by id)
 export function regionPatches(count, regions) {
   const { areas, lines } = regionMarks(regions);
   return Array.from({ length: count }, (_, i) => ({
@@ -266,24 +260,23 @@ export function regionPatches(count, regions) {
   }));
 }
 
-// Each drawn series' own marker, for the data patches: null for series
-// that draw no reading as a point (band helpers are stacked, heatmaps and
-// state bands are no lines), but a custom plot's stacked areas (`_stacked`)
-// are lines with readings (undefined: the theme's default)
+// The marker of each drawn series that shows readings as points (undefined: the
+// theme's default), null for the others: band helpers, heatmaps, state bands. A
+// custom plot's stacked areas (`_stacked`) do show readings.
 export function seriesSymbols(series) {
   return (series || []).map((s) => (s && s.type === "line" && (!s.stack || s._stacked) ? s.symbol : null));
 }
 
-// The indexes of a custom plot's stacked areas: ECharts stacks their points
-// by position, so they are never sampled (`_gapPatch`)
+// The indexes of a custom plot's stacked areas. ECharts stacks points by position,
+// so these are never sampled.
 export function stackedSeries(series) {
   return new Set((series || []).flatMap((s, j) => (s && s._stacked ? [j] : [])));
 }
 
 export const hasNull = (data) => data.some((p) => Array.isArray(p) && p[1] == null);
 
-// Indexes of readings a break left on their own (nulls, or the ends of the
-// data, on both sides): without a marker they would not show at all
+// Indexes of readings a break left on their own: without a marker they would not
+// show at all.
 export function isolatedPoints(data) {
   const out = new Set();
   if (!hasNull(data)) return out;
@@ -295,8 +288,6 @@ export function isolatedPoints(data) {
 }
 
 export const Gaps = {
-  // Server events of gaps: recording stopped or resumed while a live plot
-  // is open.
   _listenGaps() {
     this._gapLive = [];
     this.handleEvent(`gap-chart-${this.el.id}`, (ev) => {
@@ -305,7 +296,6 @@ export const Gaps = {
     });
   },
 
-  // a new chart (the option, also sent again): its gaps
   _resetGaps(gaps) {
     this._gapsOn = !!gaps;
     this._gapSets = gaps ? [gaps.gaps || []] : [];
@@ -314,7 +304,6 @@ export const Gaps = {
     this._gapCache = null;
   },
 
-  // gaps of a reply (window, overview, live range)
   _addGaps({ gaps, fallback }) {
     if (!this._gapsOn) return;
     if (Array.isArray(gaps)) this._gapSets.push(gaps);
@@ -334,8 +323,8 @@ export const Gaps = {
     return this._gapCache;
   },
 
-  // The bucket width a gap is judged at: the finest part of the plot it
-  // reaches into (raw parts: 0)
+  // The bucket width (ms) a gap is judged at: that of the finest part of the plot
+  // it reaches into, 0 for raw readings.
   _gapWidth(g0, g1) {
     if (this._rangeButtons) {
       if (g1 >= this._rawFrom) return 0;
@@ -356,14 +345,13 @@ export const Gaps = {
     return !!(this._targetIdx && this._targetIdx.has(String(idx)));
   },
 
-  // an array plot (heatmap or its element lines; not a struct)
+  // a heatmap or its element lines, not a struct
   _gapArray() {
     return !!(this._isArrayPlot && this._isArrayPlot());
   },
 
-  // the data of buffer `idx` with its breaks, and the times it broke at. An
-  // array plot's buffer is heatmap cells, not a line: it stays as it is
-  // (its rows end in `_heatRowEnds`, its element lines in `_elementLine`).
+  // The data of buffer `idx` with its breaks, and the times it broke at. An array
+  // plot's buffer is heatmap cells, not a line, and stays as it is.
   _broken(idx) {
     const d = this._seriesData[idx] || [];
     if (!this._gapsOn || this._gapArray()) return { data: d, breaks: [] };
@@ -374,40 +362,36 @@ export const Gaps = {
     if (poll && !this._rangeButtons)
       gaps = [...gaps, ...spacingGaps(d, poll, widthAt)].sort((a, b) => a[0] - b[0]);
     if (gaps.length === 0) return { data: d, breaks: [] };
-    // the gaps behind the breaks are marked (inferred ones are not in
-    // `_gapList()`, so they never are)
+    // inferred gaps are not in `_gapList()`, so they are never marked
     const used = this._marked;
     if (this._isHeldSeries(idx)) return { data: breakHeld(d, gaps, { widthAt, used }), breaks: [] };
     return breakLine(d, gaps, { widthAt, used });
   },
 
-  // What series `idx` draws: its breaks, then a setpoint's hold to the end
+  // with its breaks, then a setpoint's hold to the end
   _drawnData(idx) {
     const { data } = this._broken(idx);
     return this._isHeldSeries(idx) ? this._heldTarget(data) : data;
   },
 
-  // the times a band's line broke at
   _lineBreaks(src) {
     return this._gapsOn ? this._broken(src).breaks : [];
   },
 
-  // An array element line with its breaks (Lines mode)
   _elementLine(data) {
     if (!this._gapsOn || this._gapList().length === 0) return data;
     const widthAt = (a, b) => this._gapWidth(a, b);
     return breakLine(data, this._gapList(), { widthAt, used: this._marked }).data;
   },
 
-  // The ends of a heatmap's rows, ended at gaps
   _heatRowEnds(times, ends, used) {
     if (!this._gapsOn || this._gapList().length === 0) return ends;
     return clipRowEnds(times, ends, this._gapList(), { widthAt: (a, b) => this._gapWidth(a, b), used });
   },
 
-  // A heatmap's rows from its cells [t, index, value] in time order: the
-  // reading times, and how long each holds (to the next reading; the last
-  // to now when live, else for one typical interval)
+  // A heatmap's rows from its cells [t, index, value] in time order: the reading
+  // times, and the time each holds until (the next reading; for the last one now
+  // when live, else one typical interval).
   _heatRows(timeAt, n, live) {
     const starts = [];
     const times = [];
@@ -424,17 +408,14 @@ export const Gaps = {
     return { starts, times, held };
   },
 
-  // --- Marking the gaps the plot shows --------------------------------------
-
-  // Before the series data is computed: collect anew. The breaks add the
-  // gaps they used (`_broken`, `_elementLine`).
+  // Call before the series data is computed: the breaks collect the gaps they used.
   _markBegin() {
     this._marked = this._gapsOn ? new Set() : null;
     this._regions = null;
   },
 
-  // After it: a heatmap's rows add theirs, then the regions are the gaps
-  // marked, plus those at the ends of the readings (see `_edgeGap`).
+  // Call after it: the regions are the gaps marked, plus those at the ends of the
+  // readings (`_edgeGap`).
   _markEnd() {
     if (!this._marked) return;
     if (this._gapList().length === 0) {
@@ -451,8 +432,8 @@ export const Gaps = {
     this._regions = this._gapList().filter((g) => marked.has(g) || this._edgeGap(g, span));
   },
 
-  // The first and last reading in the buffers (recorded readings, not the
-  // points added to draw them), or null without any
+  // The first and last recorded reading, without the points added to draw them;
+  // null without any.
   _readingSpan() {
     let first = Infinity;
     let last = -Infinity;
@@ -464,23 +445,21 @@ export const Gaps = {
     return first === Infinity ? null : { first, last };
   },
 
-  // A gap at an end of the readings shows though no line breaks there: no
-  // reading after it yet (an open gap always), or none before it (a live
-  // range trimmed it, or the plot was opened during the gap)
+  // A gap at an end of the readings shows though no line breaks there: no reading
+  // after it yet, or none before it (a live range trimmed it, or the plot was opened
+  // during the gap).
   _edgeGap(g, span) {
     if (!span) return true;
     return end(g) > span.last || g[0] < span.first;
   },
 
-  // The marked regions, in time order (computed with the series data)
   _gapRegions() {
     return this._regions || [];
   },
 
-  // The data patch of drawn series `j` with gaps in play, or null for the
-  // ordinary one: number lines (their fallback breaks come with an empty
-  // gap list), and array element lines while there are gaps. Bands and a
-  // heatmap's own series take the ordinary patch.
+  // The data patch of drawn series `j` where gaps matter, else null: number lines
+  // (also with an empty gap list, for their inferred breaks), and array element lines
+  // while there are gaps.
   _gapPatch(data, j) {
     if (!this._gapsOn) return null;
     const m = this._seriesMap && this._seriesMap[j];
@@ -491,9 +470,7 @@ export const Gaps = {
     return { ...this._gapDataPatch(data, symbol), sampling: this._sampling(data, stacked) };
   },
 
-  // A line's data patch: a reading a break left on its own gets a marker
-  // (a circle where the line has none), the others none (they show on
-  // hover, as without gaps).
+  // Readings a break left on their own get a marker, a circle where the line has none.
   _gapDataPatch(data, symbol) {
     const alone = isolatedPoints(data);
     if (alone.size === 0 || this._lone(data)) {
@@ -502,8 +479,8 @@ export const Gaps = {
       return { ...patch, symbol: patch.symbol || "emptyCircle", symbolSize: GAP_MARKER_SIZE };
     }
     const marker = symbol && symbol !== "none" ? symbol : "circle";
-    // the symbol, not the size, picks the marked readings: ECharts creates no
-    // element for "none", but one per point for a zero size
+    // the symbol, not the size, picks the marked readings: ECharts creates no element
+    // for "none", but one per point for a zero size
     return {
       data,
       showSymbol: true,
@@ -512,9 +489,8 @@ export const Gaps = {
     };
   },
 
-  // sampling of a drawn line: LTTB keeps one null per frame, so a line with
-  // breaks (or a band, or a stacked area: its points must stay in line with
-  // the others of its stack) is not sampled
+  // LTTB keeps one null per frame, and the points of a band or a stacked area must
+  // stay in line with those of their stack.
   _sampling(data, banded) {
     return banded || hasNull(data) ? "none" : "lttb";
   },

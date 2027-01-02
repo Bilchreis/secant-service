@@ -1,7 +1,7 @@
 defmodule SecantService.RepoTest do
   @moduledoc """
-  Reads of the readings are planned for their values (an unnamed statement),
-  whatever way the query names them; other statements keep their plan.
+  Reads of the readings are planned for their values (an unnamed statement), whatever way the query names them;
+  other statements keep their plan.
   """
   use ExUnit.Case, async: true
 

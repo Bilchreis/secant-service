@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.DashboardSystemsLiveTest do
-  @moduledoc """
-  The way from the dashboard's node header to the system views, for a node
-  with systems of its own and parts of systems spread over several nodes.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   import SecantServiceWeb.SystemViewFixtures
@@ -124,7 +120,6 @@ defmodule SecantServiceWeb.DashboardSystemsLiveTest do
     start(ctx.a, Map.merge(@own, part(:hotel1, :current)))
     view = open(ctx)
 
-    # two systems of the node, as before
     assert has_element?(view, "#system-views-menu a#open-system-view-hotel1")
     refute has_element?(view, "[data-distributed]")
 

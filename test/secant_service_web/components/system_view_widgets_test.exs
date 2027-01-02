@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.SystemViewWidgetsTest do
-  @moduledoc """
-  The widgets of system view bodies, rendered from a hand-built context: what
-  they show, when writing is disabled, the feedback on writes, the SVG
-  widgets, untrusted text, and one body for live and recorded values.
-  """
   use ExUnit.Case, async: true
 
   import Phoenix.Component
@@ -120,7 +115,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       for {fun, assigns} <- widgets do
         assert offline?(fun, sys(writable?: false), assigns), inspect(fun)
-        # the node of this role, in a system over several nodes
+        # the node of this role, in a distributed system
         assert offline?(fun, sys(offline: MapSet.new(["manifold"])), assigns), inspect(fun)
         refute offline?(fun, sys(offline: MapSet.new(["other"])), assigns), inspect(fun)
         refute offline?(fun, sys(mode: :historical, writable?: false), assigns), inspect(fun)
@@ -264,7 +259,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       refute out =~ "Accepted: input"
       assert out =~ ~s(name="members[pressure]")
-      # not replayed after a reconnect
       assert out =~ ~s(phx-auto-recover="ignore")
     end
   end
@@ -356,7 +350,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
              }) =~
                "missing"
 
-      # a parameter the view does not declare
       reads = %{"manifold" => ["value"]}
 
       assert html(&Widgets.sv_value/1, %{sys: sys(reads: reads), role: "manifold", param: "mode"}) =~
@@ -375,7 +368,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
     announced = fn state ->
       d = doc(&Widgets.sv_input/1, %{sys: sys(state), role: "manifold", param: "label"})
-      # there, if empty, before there is anything to say
+      # there, if empty, before there is anything to say: a screen reader announces only changes
       assert [draft, write] = d |> LazyHTML.query("[role=status]") |> Enum.to_list()
       {LazyHTML.text(draft), LazyHTML.text(write)}
     end
@@ -455,7 +448,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert [plain] = class.(doc(&Widgets.sv_choice/1, assigns), "select")
       assert String.trim(plain) == "select select-sm"
 
-      # no colour without a member that is chosen
       for value <- [7, nil] do
         values =
           Map.put(stored_values(), {"manifold", "mode"}, %{
@@ -509,7 +501,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert texts.(d) == ["auto", "off"]
       assert text_of(d, "option[selected][disabled]") == "auto"
 
-      # nothing to offer: the current member alone, and nothing to choose
       d = doc(&Widgets.sv_choice/1, %{sys: sys(), role: "manifold", param: "mode", options: []})
       assert texts.(d) == ["auto"]
       assert d |> LazyHTML.query("select[disabled]") |> Enum.count() == 1
@@ -522,7 +513,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       refute html(&Widgets.sv_command/1, %{sys: sys(), role: "manifold", command: "stop"}) =~
                ~s(name="arg")
 
-      # not declared
       assert html(&Widgets.sv_command/1, %{
                sys: sys(commands: %{}),
                role: "manifold",
@@ -667,8 +657,8 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
   end
 
   describe "change tracking" do
-    # the parts a widget re-sends when `sys` changed from `old` to `new`:
-    # LiveView keeps the previous `sys` in `__changed__`
+    # The parts a widget re-sends when `sys` changed from `old` to `new`:
+    # LiveView keeps the previous `sys` in `__changed__`.
     defp sent(fun, old, new, attrs) do
       %{__changed__: %{sys: old}, sys: new, key: nil, class: nil, rest: %{}}
       |> Map.merge(attrs)
@@ -951,13 +941,12 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
       assert text_of(no_unit, "span") == "1.2"
 
-      # digits apply to numbers only: an enum keeps its name
       assert text_of(
                doc(&Widgets.sv_value/1, %{sys: sys(), role: "manifold", param: "mode", digits: 2}),
                "span"
              ) == "auto"
 
-      # whole integer sent for a double still formats decimals; huge int doesn't crash
+      # a whole number sent for a double still gets its decimals; a huge one doesn't crash
       for {pressure, expected} <- [
             {3, "3.00 mbar"},
             {Integer.pow(10, 400), Integer.to_string(Integer.pow(10, 400))}
@@ -982,7 +971,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
                }) =~ expected
       end
 
-      # digits out of range never raise
       for digits <- [-1, 300] do
         assert html(&Widgets.sv_value/1, %{
                  sys: sys(),
@@ -1133,7 +1121,7 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
       assert LazyHTML.attribute(g, "data-write") == ["pending"]
       assert LazyHTML.attribute(g, "phx-click") == []
 
-      # said as it is: without an answer, the valve may have switched
+      # without an answer, the valve may have switched
       unknown = "No answer — the value may or may not be applied"
       g = svg_state(sys(writes: %{target => {:error, unknown}}))
       assert [label] = LazyHTML.attribute(g, "aria-label")
@@ -1184,7 +1172,6 @@ defmodule SecantServiceWeb.SystemViewWidgetsTest do
 
     assert html(&Widgets.sv_status/1, %{sys: sys, role: "manifold"}) =~ "RangeError"
 
-    # a valid status code with an object for its text
     odd_status =
       Map.put(values, {"manifold", "status"}, %{
         data_report: [[100, %{"x" => 1}], %{t: 1.0}],

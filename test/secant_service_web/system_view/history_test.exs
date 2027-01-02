@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.SystemView.HistoryTest do
-  @moduledoc """
-  The timeline of a historical system view: range and gaps from spans and
-  readings, the chosen time, playback through recorded time, and stored
-  readings as the view's values.
-  """
   use ExUnit.Case, async: true
 
   alias SecantService.PlotDB.Gaps
@@ -51,7 +46,6 @@ defmodule SecantServiceWeb.SystemView.HistoryTest do
       assert range.gaps == [[12 * @h, 12 * @h + 300_000]]
       assert History.in_gap?(range.gaps, 12 * @h + 1)
       refute History.in_gap?(range.gaps, range.end)
-      # playback skips it
       assert History.advance(11 * @h, 2 * @h, range.gaps) > range.end
     end
 

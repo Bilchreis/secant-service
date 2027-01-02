@@ -9,11 +9,7 @@ defmodule SecantServiceWeb.Telemetry do
   @impl true
   def init(_arg) do
     children = [
-      # Telemetry poller will execute the given period measurements
-      # every 10_000ms. Learn more here: https://hexdocs.pm/telemetry_metrics
       {:telemetry_poller, measurements: periodic_measurements(), period: 10_000}
-      # Add reporters as children of your supervision tree.
-      # {Telemetry.Metrics.ConsoleReporter, metrics: metrics()}
     ]
 
     Supervisor.init(children, strategy: :one_for_one)
@@ -21,7 +17,6 @@ defmodule SecantServiceWeb.Telemetry do
 
   def metrics do
     [
-      # Phoenix Metrics
       summary("phoenix.endpoint.start.system_time",
         unit: {:native, :millisecond}
       ),
@@ -50,8 +45,6 @@ defmodule SecantServiceWeb.Telemetry do
         tags: [:event],
         unit: {:native, :millisecond}
       ),
-
-      # Recording (SecantService.NodeDBWriter)
       summary("secant_service.node_db_writer.write.duration",
         unit: {:native, :millisecond},
         tags: [:result],
@@ -65,8 +58,6 @@ defmodule SecantServiceWeb.Telemetry do
       last_value("secant_service.nodes.recording.count",
         description: "Nodes whose services are running"
       ),
-
-      # Database Metrics
       summary("secant_service.repo.query.total_time",
         unit: {:native, :millisecond},
         description: "The sum of the other measurements"
@@ -88,8 +79,6 @@ defmodule SecantServiceWeb.Telemetry do
         description:
           "The time the connection spent waiting before being checked out for the query"
       ),
-
-      # VM Metrics
       summary("vm.memory.total", unit: {:byte, :kilobyte}),
       summary("vm.total_run_queue_lengths.total"),
       summary("vm.total_run_queue_lengths.cpu"),
@@ -103,8 +92,8 @@ defmodule SecantServiceWeb.Telemetry do
     ]
   end
 
-  # The poller starts before the node registry and drops a measurement that
-  # raises, so skip the beat until the registry is up.
+  # The poller starts before the node registry, and a measurement that raises
+  # once is never taken again.
   @doc false
   def measure_recording do
     count = MapSet.size(SecantService.NodeSupervisor.running_uuids())

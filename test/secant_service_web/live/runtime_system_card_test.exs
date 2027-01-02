@@ -1,9 +1,7 @@
 defmodule SecantServiceWeb.RuntimeSystemCardTest do
   @moduledoc """
-  System definitions loaded from a directory at runtime reach the pages:
-  the dashboard shows their cards, and open dashboard and data-browser pages
-  showing a node with systems re-mount after a successful load, keeping node
-  and module.
+  Definitions loaded at runtime reach the pages: open ones with a node with systems re-mount after a successful
+  load, and keep node and module.
   """
   use SecantServiceWeb.ConnCase, async: false, node: true
 

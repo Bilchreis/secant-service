@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.AcquisitionCardTest do
-  @moduledoc """
-  An AcquisitionController shows as one card with its channels (its
-  `acquisition_channels` property). Each channel keeps its own status and
-  shows its progress towards its goal.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   @t 1_700_000_100.0
@@ -47,7 +42,7 @@ defmodule SecantServiceWeb.AcquisitionCardTest do
     {:ok, view: view, node_id: node_id, raw: raw}
   end
 
-  # Another node, with modules in groups: `%{"ctrl" => "detectors"}`.
+  # another node, with modules in groups: `%{"ctrl" => "detectors"}`
   defp open_grouped(conn, raw, groups) do
     node_id = unique_node_id()
 
@@ -87,23 +82,20 @@ defmodule SecantServiceWeb.AcquisitionCardTest do
     assert has_element?(view, "#acq-ctrl #acq-channel-counts")
     assert has_element?(view, ~s(#acq-ctrl [id$=":ctrl:go"]))
     assert has_element?(view, ~s(#acq-ctrl [id$=":ctrl:stop"]))
-    # no separate cards for the channels; unrelated modules keep theirs
     refute has_element?(view, "#card-timer")
     refute has_element?(view, "#card-counts")
     assert has_element?(view, "#card-temp")
-    # the rail still lists every module
     assert has_element?(view, "#rail-timer")
   end
 
   test "names its group where the other cards do", %{conn: conn, raw: raw, view: view} do
     refute has_element?(view, "#acq-ctrl [data-group-name]")
 
-    # several groups: when the user chose no headings
+    # several groups: a heading only when the user chose no headings
     view = open_grouped(conn, raw, %{"ctrl" => "detectors"})
     assert has_element?(view, "#module-groups")
     assert has_element?(view, "#acq-ctrl > header [data-group-name].sc-ungrouped", "Detectors")
 
-    # a single one: always
     view = open_grouped(conn, raw, %{"ctrl" => "detectors", "temp" => "detectors"})
     refute has_element?(view, "#module-groups")
 

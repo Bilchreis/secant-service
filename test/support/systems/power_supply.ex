@@ -1,8 +1,5 @@
 defmodule SecantServiceWeb.TestSystems.PowerSupply do
-  @moduledoc """
-  Test system definition: the proposed `PowerSupply` schema, version 0, with
-  role cards and a view of the whole system.
-  """
+  @moduledoc "Test system definition for `PowerSupply:0` with role cards and a system view."
   @behaviour SecantServiceWeb.SystemDefinition
 
   alias SecantServiceWeb.TestSystems.PowerSupply

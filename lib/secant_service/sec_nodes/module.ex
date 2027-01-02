@@ -96,9 +96,8 @@ defmodule SecantService.SecNodes.Module do
       public? true
     end
 
-    # SECoP `implementation`: the class that implements the module, e.g.
-    # `frappy.io.StringIO`. Stored in the column `implementor`, its name before
-    # the module's own `implementor` (a custom property here) was told apart.
+    # The class that implements the module, e.g. `frappy.io.StringIO`. The column has an
+    # older name; a module's SECoP `implementor` is a custom property here.
     attribute :implementation, :string do
       source :implementor
       public? true
@@ -137,10 +136,8 @@ defmodule SecantService.SecNodes.Module do
   end
 
   @doc """
-  The module a proxy module copies, from its custom property `_origin`:
-  `%{equipment_id: _, module: _}`, or `nil` when the module declares none or
-  a malformed one. It names the module that runs the hardware, so every
-  proxy layer declares the same origin.
+  The module that a proxy module copies, from its custom property `_origin`, nil without a
+  valid one. Every layer of proxies names the module that runs the hardware.
   """
   @spec origin(map()) :: %{equipment_id: String.t(), module: String.t()} | nil
   def origin(%{custom_properties: %{} = properties}) do

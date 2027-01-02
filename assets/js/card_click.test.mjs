@@ -3,7 +3,7 @@ import { test } from "node:test";
 
 import { cardButton } from "./card_click.mjs";
 
-// an element in `parent`, that matches the selectors in `is`
+// an element in `parent` that matches the selectors in `is`
 const element = (parent, ...is) => ({
   closest(selectors) {
     const wanted = selectors.split(", ");

@@ -1,8 +1,5 @@
 defmodule SecantServiceWeb.TestSystems.GasAnalysis do
-  @moduledoc """
-  Test system definition `GasAnalysis`: a synoptic view of three devices
-  that are each optional, drawing a device's part only when it is there.
-  """
+  @moduledoc "Test system with three optional devices rendered only when present."
   @behaviour SecantServiceWeb.SystemDefinition
   use Phoenix.Component
 

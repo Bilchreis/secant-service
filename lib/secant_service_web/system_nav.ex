@@ -1,14 +1,8 @@
 defmodule SecantServiceWeb.SystemNav do
   @moduledoc """
-  Navigation between the live views of SECoP systems, built from node
-  descriptions and their view matches (`SecantServiceWeb.Systems.views/1`).
-
-  `rows/2` is the Systems page's list of a node's systems; `node_entries/4`
-  turns it into one entry per top-level system that can be opened in a view,
-  each with the members of its subsystem menu. `tabs/2` groups the entries of
-  all nodes into the tabs of the live view: one per equipment id and local
-  name (`SecantService.NodeGroups`), so the same system on several nodes of
-  one equipment id shares a tab. Everything here is pure.
+  Navigation between the live views of SECoP systems: the rows of the Systems page
+  (`rows/3`), the systems that can be opened (`node_entries/5`), and the tabs of the
+  live view (`tabs/2`).
   """
   use SecantServiceWeb, :verified_routes
 
@@ -18,15 +12,15 @@ defmodule SecantServiceWeb.SystemNav do
   alias SecantServiceWeb.DistributedSystems
 
   @doc """
-  The systems of `node` in the order of the Systems page: each subsystem after
-  its container, with the local names of the systems containing it
-  (`ancestors`, outermost first), its number of subsystems, whether
-  `views` (`%{local_name => match}`) has a view for it, and what draws it
-  (`SecantServiceWeb.Systems.thumbnail/1`). A subsystem reached a
-  second time (shared, or a cycle) is listed once, where first reached. The
-  top-level systems named in `parts`, a node's parts of distributed systems,
-  come last, so what they share with a system of the node's own is listed
-  there.
+  The systems of `node` in the order of the Systems page, each subsystem after
+  its container. `ancestors` are the systems containing it, outermost first;
+  `view?` says whether `views` (`%{local_name => match}`) has a view for it, and
+  `drawing` is what `SecantServiceWeb.Systems.thumbnail/1` takes, or nil.
+
+  A subsystem reached a second time (shared, or a cycle) is listed only where
+  first reached. The systems in `parts`, the node's parts of distributed
+  systems, come last, so that what they share with a system of the node's own
+  is listed there.
   """
   def rows(node, views, parts \\ []) do
     node
@@ -40,7 +34,6 @@ defmodule SecantServiceWeb.SystemNav do
     end)
   end
 
-  # where the drawing that stands for a system is from: the definition of its view
   defp drawing(%{definition: definition, version: version}), do: {definition, version}
   defp drawing(_view), do: nil
 
@@ -73,12 +66,10 @@ defmodule SecantServiceWeb.SystemNav do
         disconnected_at:, state:, module_count:, drawing:,
         members: [%{key:, local_name:, depth:, view?:}]}
 
-  `target` is the system the tab opens: itself when it has a view, else its
-  first subsystem with one. `members` are the system and its subsystems in
-  row order, keeping those with a view or with a subsystem that has one.
-  `drawing` is what draws the system, or else its target.
-  `module_count` counts the distinct modules bound by the system and its
-  subsystems at any depth. `connection` is the node's `connection/2`, and
+  `target` is the system that opens: itself when it has a view, else its first
+  subsystem with one. `members` are the system and its subsystems, in row
+  order, that have a view or contain one that has. `module_count` counts the
+  distinct modules bound at any depth. `connection` is from `connection/2`, and
   `parts` as for `rows/3`.
   """
   def node_entries(address, node, views, connection, parts \\ []) do
@@ -117,7 +108,6 @@ defmodule SecantServiceWeb.SystemNav do
     end
   end
 
-  # the systems with a view and every system containing one
   defp needed(rows) do
     for %{view?: true} = row <- rows,
         name <- [row.local_name | row.ancestors],
@@ -152,13 +142,12 @@ defmodule SecantServiceWeb.SystemNav do
 
   @doc """
   The tabs for the entries of all nodes, with the node at `address` on screen:
-  groups as from `SecantService.NodeGroups.group/3`, keyed by equipment id (or
-  node) and local name. A tab stands for its `shown` entry and opens its
-  `primary` one. Distributed systems are no node's, and are not grouped.
+  the groups of `SecantService.NodeGroups.group/3` by equipment id (or address
+  without one) and local name. A tab shows its `shown` entry and opens its
+  `primary` one. Each distributed system has a tab of its own.
 
-  The shown entry with most modules comes first, then by equipment id (or
-  address without one), then by local name in natural order. None of these
-  changes when a node moves to another port.
+  The system with most modules comes first, then by equipment id or address,
+  then by local name.
   """
   def tabs(entries, address) do
     entries
@@ -169,11 +158,10 @@ defmodule SecantServiceWeb.SystemNav do
   end
 
   @doc """
-  The tabs of `tabs/2` in the groups of the rail, in the order of each group's
-  first tab: `%{key:, heading:, address:, tabs:}`. The systems of one equipment
-  id are a group, whose `address` is that of its nodes shown, or nil when they
-  differ. A node without an equipment id is headed by its address. A
-  distributed system is a group of its own, without a heading.
+  The tabs of `tabs/2` in the groups of the rail, one per equipment id, in the
+  order of each group's first tab: `%{key:, heading:, address:, tabs:}`.
+  `address` is nil when the group's nodes differ or the heading is the address.
+  A distributed system is a group of its own, without a heading.
   """
   def groups(tabs) do
     by_key = Enum.group_by(tabs, &rail_key/1)
@@ -184,7 +172,6 @@ defmodule SecantServiceWeb.SystemNav do
     end
   end
 
-  # all distributed systems share the first part of their keys
   defp rail_key(%{key: {node, _local_name} = key}) do
     if node == {:node, DistributedSystems.address()}, do: {:distributed, key}, else: node
   end
@@ -200,9 +187,8 @@ defmodule SecantServiceWeb.SystemNav do
   defp heading({:distributed, _key}, _tabs), do: %{heading: nil, address: nil}
 
   @doc """
-  A few letters for a system without a drawing: the first of each word and
-  the numbers after them (`"potentiostat_channel1"` → `"pc1"`), of a single
-  word the first three (`"hotel1"` → `"hot1"`). Two systems can have the same.
+  A few letters for a system without a drawing (`"potentiostat_channel1"` →
+  `"pc1"`, `"hotel1"` → `"hot1"`). Not unique.
   """
   def short_name(local_name) do
     case String.split(local_name, ~r/[^\p{L}\p{N}]+/u, trim: true) do
@@ -213,9 +199,8 @@ defmodule SecantServiceWeb.SystemNav do
   end
 
   @doc """
-  What tells the tabs apart whose systems have the same drawing: the number at
-  the end of the name, or else its short name, by the key of the shown entry.
-  Tabs without a like have none, nor those that show letters.
+  What tells tabs with the same drawing apart, by the key of the shown entry: the
+  number at the end of the name, else its short name.
   """
   def marks(tabs) do
     alike = Enum.frequencies_by(tabs, & &1.shown[:drawing])
@@ -250,10 +235,8 @@ defmodule SecantServiceWeb.SystemNav do
   end
 
   @doc """
-  The connection of a node with running services of session `uuid`, from its
-  client state (nil when the client does not have the node): whether it is online,
-  which takes the client to be initialized with that session, when the
-  connection was lost, and the client's state.
+  The connection of a node from its client state, nil when the client does not have
+  it. It is online only when the client is initialized with the session `uuid`.
   """
   def connection(nil, _uuid), do: %{online?: false, disconnected_at: nil, state: nil}
 
@@ -267,14 +250,11 @@ defmodule SecantServiceWeb.SystemNav do
     }
   end
 
-  @doc "Sets the node's `connection/2` on its entries."
   def put_connection(entries, connection), do: Enum.map(entries, &Map.merge(&1, connection))
 
   @doc """
-  The page of the live view of the system `local_name` of the node at
-  `address`, or of the distributed system at that path for
-  `SecantServiceWeb.DistributedSystems.address/0`, with `query` (`page`). The
-  one place that knows.
+  The live view of a system; for `SecantServiceWeb.DistributedSystems.address/0`,
+  `local_name` is the path of a distributed one.
   """
   def view_path(address, local_name, query \\ []) do
     if address == DistributedSystems.address(),
@@ -282,12 +262,7 @@ defmodule SecantServiceWeb.SystemNav do
       else: ~p"/systems/#{address}/#{local_name}?#{query}"
   end
 
-  @doc """
-  The page of the history of the distributed system at `path`, with `query`
-  (`at`, `from`, `to`, `page`).
-  """
   def history_path(path, query \\ []), do: ~p"/distributed/#{path}/history?#{query}"
 
-  @doc "The key of a system, unique across nodes: `address/local_name`."
   def key(address, local_name), do: address <> "/" <> local_name
 end

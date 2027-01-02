@@ -1,10 +1,7 @@
 defmodule SecantServiceWeb.Components.LocalTime do
   @moduledoc """
-  A point in time shown in the viewer's time zone, with the zone named.
-
-  The page renders the time in UTC (marked as such); a hook rewrites it in the
-  browser's time zone, the zone the charts use, so every time on every page
-  reads the same way.
+  A point in time in the viewer's time zone, with the zone named. The server renders it in UTC, and
+  a hook rewrites it in the browser's zone.
   """
   use Phoenix.Component
 

@@ -1,11 +1,5 @@
 defmodule SecantService.PlotDB.XYTest do
-  @moduledoc """
-  Aligned rows of several quantities (exact and as-of pairing, thinning,
-  log-axis filter, member paths) and the runs of a state (segment start,
-  change points, latest reading).
-  """
-  # not async: these readings create chunks of the readings hypertable,
-  # which deadlocks with another async test creating chunks at the same time
+  # async: false because hypertable chunk creation deadlocks across concurrent tests
   use SecantService.DataCase, async: false
 
   alias SecantService.PlotDB.XY
@@ -258,7 +252,6 @@ defmodule SecantService.PlotDB.XYTest do
       assert XY.segment_end(q(s, nil, :state), 1, t(4)) == t(5)
       # no reading yet
       assert XY.segment_end(q(s, nil, :state), nil, t(0)) == t(1)
-      # in force at an earlier time
       assert XY.segment_start(q(s, nil, :state), t(4)) == {t(1), 1}
     end
 

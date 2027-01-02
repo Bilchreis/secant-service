@@ -1,5 +1,4 @@
-// The page of a system view: how its drawings fit the screen, its rail of
-// systems, and fullscreen (see "Drawings" in guides/system-views.md).
+// The page of a system view; see "Drawings" in guides/system-views.md.
 import { bestLayout } from "./fit_page.mjs";
 import { createPrefs, VIEW_CHOICE_EVENT } from "./view_prefs.mjs";
 
@@ -18,10 +17,10 @@ for (const { from } of Object.values(choices)) {
 }
 window.addEventListener("storage", prefs.refresh);
 
-// A button for a choice (`data-choice`): with `data-value` it chooses that
-// value and is pressed while it is in effect, without it it switches between
-// the two, and is expanded while the first is in effect; a `role="switch"` is on
-// while the second is.
+// A button for a choice (`data-choice`). With `data-value` it chooses that value
+// and is pressed while it is in effect. Without it, it switches between the two:
+// expanded while the first is in effect, or as a `role="switch"` on while the
+// second is.
 const ViewChoice = {
   mounted() {
     const { choice, value } = this.el.dataset;
@@ -44,9 +43,9 @@ const ViewChoice = {
   },
 };
 
-// A select that asks before its choice is written (`data-question`; with
-// `data-confirm`, phoenix_html would ask at the click that opens it). A choice
-// is an `input` and a `change` event, which LiveView hears on the window.
+// A select that asks before its choice is written (`data-question`). With
+// `data-confirm`, phoenix_html would ask at the click that opens it. A choice is
+// an `input` and a `change` event, which LiveView hears on the window.
 const ConfirmChoice = {
   mounted() {
     let asked = false;
@@ -72,7 +71,7 @@ const ConfirmChoice = {
 };
 
 // The whole document goes to fullscreen, so messages still show and moving to
-// another system keeps it. CSS hides the top bar.
+// another system keeps it.
 const Fullscreen = {
   mounted() {
     this.sync = () =>
@@ -92,12 +91,12 @@ const Fullscreen = {
   },
 };
 
-// The block kept in view above the body: its height, as --sv-bars-h on the
-// document, is what drawings leave free. Every page with one sets it when it
-// mounts, so it stays behind on the others.
+// Sets the height of the block kept in view above the body as --sv-bars-h, which
+// drawings leave free. Every page with one sets it when it mounts, so it may stay
+// behind on the others.
 const ViewBars = {
   mounted() {
-    // not once the page is left: it is out of the document before `destroyed()`
+    // LiveView takes the element out of the document before `destroyed()`
     const measure = () => {
       if (!this.el.isConnected) return;
       root.style.setProperty("--sv-bars-h", `${this.el.offsetHeight}px`);
@@ -112,10 +111,8 @@ const ViewBars = {
   },
 };
 
-// The page on screen is fitted into the room that the bars leave: its panels
-// in as few columns and its plots as high as fit; one that is too high in any
-// case is laid out wider and shown smaller (./fit_page.mjs). The result is on
-// <html>, outside the LiveView DOM, as one page is shown at a time.
+// Fits the page on screen into the room the bars leave (`bestLayout`). The result
+// is on <html>, outside the LiveView DOM, as one page is shown at a time.
 const wide = window.matchMedia("(min-width: 48rem)");
 const PLAIN = { columns: null, scale: 1, grow: 1, tall: false, fits: false, failed: null };
 let fitted = null;
@@ -123,8 +120,8 @@ let layout = PLAIN;
 let shownPage = null;
 let shownIn = null;
 
-// How many columns the page's grid has at a layout: fewer than it was given
-// where the window is too narrow for them. Without one, nothing.
+// How many columns the page's grid really has: fewer than it was given where the
+// window is too narrow for them.
 function columnsOf(content) {
   const grid = content.querySelector(".sv-grid");
   if (!grid) return "";
@@ -137,14 +134,13 @@ function showLayout(content, { columns, scale, grow }, height = 0) {
   root.style.setProperty("--sv-shrink", scale);
   root.style.setProperty("--sv-shrink-gap", `${Math.floor(height * (scale - 1))}px`);
   root.style.setProperty("--sv-grow", grow);
-  // a little less than its share, for the gaps: of the grid that uses it
+  // less than its share, for the gaps
   root.style.setProperty("--sv-col", columns ? `calc(${100 / columns}% - 1rem)` : "0px");
-  // for the panel left over in the last row, which would hold columns open
+  // the rule for the panel left over in the last row would hold columns open
   root.removeAttribute("data-sv-columns");
   root.setAttribute("data-sv-columns", columnsOf(content));
 }
 
-// What is left on <html> once the page is gone.
 function resetLayout() {
   layout = PLAIN;
   fitted = shownPage = null;
@@ -175,8 +171,8 @@ function fitPage() {
     showLayout(content, tried);
     return content.offsetHeight * tried.scale;
   };
-  // at another size of the window a scale may fit where none did; with the
-  // page's own scroll bar, which comes and goes, it is the same size
+  // `failed` holds for one size of the window; offsetWidth, as it does not change
+  // when the page's own scroll bar comes and goes
   const size = [room, page.offsetWidth].join();
   const was = page === shownPage ? { ...layout, failed: size === shownIn ? layout.failed : null } : null;
   shownPage = page;
@@ -193,15 +189,14 @@ function fitPage() {
 
 const FitPage = {
   mounted() {
-    // its size changes with values and folded parts; next frame, as fitting
-    // changes the size again
+    // in the next frame, as fitting changes the size again
     this.observer = new ResizeObserver(() => {
       cancelAnimationFrame(this.frame);
       this.frame = requestAnimationFrame(fitPage);
     });
     this.observer.observe(this.el);
     this.observer.observe(this.el.querySelector(":scope > .sv-page-content"));
-    // the bar goes in fullscreen, which gives a page room but no other size
+    // fullscreen hides the bar, which gives a page room but no other size
     const bar = document.getElementById("app-top-bar");
     if (bar) this.observer.observe(bar);
     this.hidden = this.el.hidden;
@@ -222,9 +217,8 @@ const FitPage = {
 window.addEventListener("resize", () => fitPage());
 window.addEventListener(VIEW_CHOICE_EVENT, () => fitPage());
 
-// The list of the rail keeps its scroll position from one system to the next.
-// It is noted while scrolling: the list is out of the page by the time of
-// `destroyed()`.
+// The scroll position of the rail's list, kept from one system to the next. Noted
+// while scrolling, as the list is out of the page by the time of `destroyed()`.
 let railTop = 0;
 
 const SystemRail = {

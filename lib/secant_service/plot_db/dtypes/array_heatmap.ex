@@ -1,7 +1,6 @@
 defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
   @moduledoc """
-  Plots arrays of numbers as a heatmap: time on the x axis, one row per array
-  index.
+  Plots short arrays of numbers over time as a heatmap, one row per array index.
   """
 
   @behaviour SecantService.PlotDB.DTypePlot
@@ -32,11 +31,9 @@ defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
   def supported_type?(_), do: false
 
   @doc """
-  One series for a 1-D numeric array over time: points `[ts, index, value]`.
-
-  The browser (`_arrayHeat` in app.js) paints it as a time × index heatmap in
-  which each reading holds until the next one, or as one line per array
-  element.
+  The series of an array over time: points `[ts, index, value]`. The chart hook
+  draws it as a heatmap in which each reading holds until the next one, or as one
+  line per element.
   """
   def heatmap_series(ts_list, val_list) do
     data = ts_list |> Enum.zip(val_list) |> Enum.flat_map(fn {ts, arr} -> cells(arr, ts) end)
@@ -56,7 +53,6 @@ defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
     datainfo["unit"] || get_in(datainfo, ["members", "unit"])
   end
 
-  @doc "Y axis for an array of `array_len` elements: one row per index."
   def index_axis(array_len) do
     %{
       type: "value",
@@ -88,8 +84,8 @@ defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
   end
 
   @doc """
-  Option for a 1-D array plot. `opts[:name]` is the parameter name, used for
-  the value axis label of the lines view.
+  The option of an array plot. `opts[:name]` is the parameter's name, for the
+  value axis of the lines view.
   """
   def heatmap_option(series, array_len, unit, mode, opts \\ []) do
     base = %{
@@ -105,7 +101,6 @@ defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
         top: "middle",
         itemHeight: 160,
         dimension: 2,
-        # unit above the colour scale
         text: [unit || "", ""],
         textGap: 14,
         inRange: %{color: @heatmap_colors}
@@ -117,7 +112,6 @@ defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
     }
 
     if mode == :historical do
-      # plot below the zoom tools
       base
       |> Map.update!(:grid, &%{&1 | top: 28})
       |> Builders.history_zoom(keep_outside: true)
@@ -141,21 +135,16 @@ defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
     [%{seriesIndex: 0, data: Enum.flat_map(datapoints, fn {arr, ts} -> cells(arr, ts) end)}]
   end
 
-  # `[ts, index, value]` per element; nothing for a reading that is no list
-  # (a struct field missing from a reading, a value of another type)
+  # nothing for a reading that is no list (a field missing from a struct)
   defp cells(arr, ts) when is_list(arr),
     do: arr |> Enum.with_index() |> Enum.map(fn {v, i} -> [ts, i, v] end)
 
   defp cells(_not_a_list, _ts), do: []
 
-  # longest reading in the batch: lengths can differ between readings
   def array_len_from_datapoints(datapoints),
     do: datapoints |> Enum.map(&elem(&1, 0)) |> max_len()
 
-  @doc """
-  Longest array among the loaded readings (lengths can change, e.g. a
-  spectrometer that reports 3 points until its first acquisition).
-  """
+  @doc "The longest array among `values`, whose lengths can differ."
   def max_len(values) do
     Enum.reduce(values, 0, fn
       v, acc when is_list(v) -> max(acc, length(v))

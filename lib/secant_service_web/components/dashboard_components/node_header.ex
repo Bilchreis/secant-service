@@ -1,7 +1,7 @@
 defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   @moduledoc """
-  Header of a node: name, description, connection state (live and
-  historical), and the banner shown while its values are not live.
+  Header of a node: name, description and connection state, and the banner shown while its values
+  are not live.
   """
   use Phoenix.Component
   use SecantServiceWeb, :verified_routes
@@ -40,8 +40,8 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
     ~H"""
     <section id="node-header" class="flex flex-col gap-3">
       <div class="flex flex-wrap items-start justify-between gap-x-8 gap-y-3">
-        <%!-- a fixed basis, not the text's width: a long description wraps inside
-             this block instead of pushing the buttons onto a row of their own --%>
+        <%!-- a fixed basis, not the text's width: a long description wraps inside this block instead of
+              pushing the buttons onto a row of their own --%>
         <div class="min-w-0 max-w-[48rem] flex-[1_1_20rem]">
           <div class="flex flex-wrap items-center gap-x-3 gap-y-1.5">
             <.dynamic_tag tag_name={@heading} class="sc-title">
@@ -125,7 +125,6 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         </div>
       </div>
 
-      <%!-- what only developers and sample environment staff need of it --%>
       <div class="sc-adv">
         <div class="sc-panel flex flex-wrap gap-x-10 gap-y-3 px-4 py-3" id="node-facts">
           <dl class="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-xs">
@@ -193,7 +192,6 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
   attr :error, :string, default: nil, doc: "what a node that does not answer properly said"
   slot :action
 
-  @doc "Warns that the values on screen are not live."
   def stale_banner(assigns) do
     ~H"""
     <div

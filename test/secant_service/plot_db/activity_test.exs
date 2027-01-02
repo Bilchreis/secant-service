@@ -1,5 +1,4 @@
 defmodule SecantService.PlotDB.ActivityTest do
-  @moduledoc "The activity states from status readings: the pure parts."
   use ExUnit.Case, async: true
 
   alias SecantService.PlotDB.Activity

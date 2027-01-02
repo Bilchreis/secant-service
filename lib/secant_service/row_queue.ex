@@ -1,15 +1,10 @@
 defmodule SecantService.RowQueue do
   @moduledoc """
-  Rows a process has to write, in order, through outages of the database.
+  Rows that a process has to write in order, through outages of the database.
 
-  For the processes that record when something was recorded or acquired
-  (`SecantService.RecordingTracker` and the acquisition recorders). Every row is
-  whole and has an `id`, so a newer version of a row replaces the one that
-  waits. One row is written at a time, in a linked task, so a slow database
-  never holds up the process. It has to trap exits.
-
-  The queue is part of the state of its process, which decides what follows a
-  write:
+  Every row is whole and has an `id`, so a newer version replaces the one that waits. One
+  row is written at a time, in a linked task: the process is never held up, and has to trap
+  exits.
 
       queue |> RowQueue.put(row) |> RowQueue.flush(&write/1)
 
@@ -20,13 +15,13 @@ defmodule SecantService.RowQueue do
         {:refused, row, error, queue} -> # still there: `drop/2` it, or `pause/1`
       end
 
-  After a failure the row stays where it is. So an old version can never get
-  behind or in the place of a newer one.
+  After a failure the row stays where it is, so an old version never gets behind or in the
+  place of a newer one.
   """
 
   alias SecantService.DBErrors
 
-  # the first pause between attempts of a `drain/3`, and the longest
+  # ms between the attempts of a `drain/3`: the first pause, and the longest
   @retry 100
   @max_retry 1_000
 
@@ -40,23 +35,17 @@ defmodule SecantService.RowQueue do
           paused?: boolean()
         }
 
-  @doc "Adds a row, or replaces the waiting one with its id."
   def put(%__MODULE__{waiting: waiting} = queue, %{id: id} = row) do
     if Enum.any?(waiting, &(&1.id == id)),
       do: update(queue, fn rows -> Enum.map(rows, &if(&1.id == id, do: row, else: &1)) end),
       else: update(queue, &(&1 ++ [row]))
   end
 
-  @doc "Changes the list of waiting rows, the one being written included."
   def update(%__MODULE__{} = queue, fun), do: %{queue | waiting: fun.(queue.waiting)}
 
-  @doc "Removes a row, unless a newer version has replaced it."
   def drop(%__MODULE__{} = queue, row), do: update(queue, &List.delete(&1, row))
 
-  @doc """
-  What is not written yet, the row being written included, also if a newer
-  version of it waits.
-  """
+  @doc "What is not written yet. The row being written is included, also if a newer version waits."
   def rows(%__MODULE__{writing: {_task, row}, waiting: waiting}),
     do: [row | List.delete(waiting, row)]
 
@@ -71,7 +60,7 @@ defmodule SecantService.RowQueue do
 
   def flush(%__MODULE__{} = queue, _write), do: queue
 
-  @doc "What a message to the process says about the row being written."
+  @doc "What a message to the process says about the row being written, see above."
   def result(%__MODULE__{writing: {%Task{ref: ref}, _row}} = queue, {ref, result}) do
     Process.demonitor(ref, [:flush])
     judge(queue, {:ok, result})
@@ -86,9 +75,9 @@ defmodule SecantService.RowQueue do
   def result(%__MODULE__{}, _message), do: :ignore
 
   @doc """
-  Writes what is left before the process stops, and tries again what fails for
-  now, until `deadline` (monotonic, in ms). Returns what became of the rows, and
-  the queue with those that are left: `error` says why, nil if none is.
+  Writes what is left before the process stops, until `deadline` (monotonic, in ms). Returns
+  what became of the rows, and the queue with those that are left: `error` says why, nil if
+  none is.
   """
   @spec drain(t(), write(), integer()) ::
           {%{written: [row()], refused: [{row(), term()}], error: term()}, t()}
@@ -131,8 +120,8 @@ defmodule SecantService.RowQueue do
     end
   end
 
-  # An exception is an answer, e.g. to a row that can't be written. An exit is
-  # not: no process of the database is there.
+  # An exception is an answer, e.g. to a row that can't be written. An exit is not: the
+  # database could not be asked.
   defp start(row, write) do
     Task.async(fn ->
       try do

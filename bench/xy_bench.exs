@@ -1,13 +1,8 @@
 defmodule SecantService.PlotDB.XYBenchTest do
   @moduledoc """
-  The x–y plot's queries on a long run in compressed chunks: two
-  parameters with a reading every 0.1 s for a day (864 000 rows each), the
-  same timestamps for exact pairing and a third parameter 0.05 s later for
-  as-of pairing. A load of the whole day, thinned to 20 000 rows, took
-  about 0.7 s (exact) and 0.9 s (as-of) when measured (design.md, Risks);
-  the bench fails above 1.5 s. The start of the current run of a segment
-  value that changed with every one of a day's readings took about 45 ms
-  (mostly planning); it fails above 100 ms.
+  Benchmarks x–y plot queries on a day of 10 Hz compressed readings: exact and
+  as-of pairing (fail above 1.5 s; 0.7 s and 0.9 s when measured) and the start of the
+  current segment (fails above 100 ms; 45 ms when measured).
 
   Run with `mix test bench/xy_bench.exs`.
   """
@@ -28,7 +23,7 @@ defmodule SecantService.PlotDB.XYBenchTest do
     late = generate(parameter(name: "late", module_id: x.module_id))
     run = generate(parameter(name: "run", module_id: x.module_id, datainfo: %{"type" => "int"}))
 
-    # x and y every 0.1 s for a day, `late` 0.05 s after each
+    # `late` has its readings 0.05 s after x and y, for as-of pairing
     Repo.query!(
       """
       INSERT INTO readings (parameter_id, timestamp, value_float)
@@ -40,8 +35,7 @@ defmodule SecantService.PlotDB.XYBenchTest do
       timeout: :infinity
     )
 
-    # a segment value that changes with every reading: the current run is
-    # one reading long, the parameter's history the whole day
+    # worst case: value changes every reading (1-reading run in a day's history)
     Repo.query!(
       """
       INSERT INTO readings (parameter_id, timestamp, value_int)
@@ -68,7 +62,7 @@ defmodule SecantService.PlotDB.XYBenchTest do
     q
   end
 
-  # as `XY.aligned/2` runs it: without nested loops
+  # matches XY.aligned/2, which disables nested loops
   defp explain({sql, params}) do
     {:ok, plan} =
       Repo.transaction(fn ->

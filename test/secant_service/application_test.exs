@@ -1,11 +1,10 @@
 defmodule SecantService.ApplicationTest do
   use ExUnit.Case, async: false
 
-  # A supervisor starts its children in order, and ends when one can't start.
-  # So a web server without a port or certificate ends the service before it
-  # connects to a node, and the pages find all they need from the first request.
+  # A web server without a port or certificate then stops the app before it connects to a
+  # node, and the pages find all they need from the first request.
   test "the web server starts before the recording, and after what its pages read" do
-    # the last one started comes first
+    # Supervisor.which_children/1 returns children in reverse start order
     started =
       SecantService.Supervisor
       |> Supervisor.which_children()

@@ -1,10 +1,5 @@
 defmodule SecantServiceWeb.TestSystems.GasManifold do
-  @moduledoc """
-  Test system definition: a gas manifold with a view and no role
-  definitions. Its module `manifold` has a struct `valves` of bools whose
-  members are all optional, a `value` struct of `pressure` and a nested,
-  non-optional `valves`, and an optional `setpoint`.
-  """
+  @moduledoc "Test system definition for `GasManifold` (view only, no role definitions)."
   @behaviour SecantServiceWeb.SystemDefinition
 
   alias SecantServiceWeb.TestSystems.GasManifold.View

@@ -1,10 +1,7 @@
 defmodule SecantService.FrappyServer do
   @moduledoc """
-  Runs the simulated cryostat SEC node from frappy (`frappy_demo.cryo`) as an
-  OS process for end to end tests.
-
-  Uses `frappy-server` from the PATH if there is one, otherwise runs it from
-  PyPI through `uvx`.
+  Runs frappy's simulated cryostat (`frappy_demo.cryo`) as an OS process for end to end tests: with
+  `frappy-server` from the PATH if there is one, otherwise from PyPI through `uvx`.
   """
 
   @frappy_version "0.20.9"
@@ -28,7 +25,6 @@ defmodule SecantService.FrappyServer do
 
   def available?, do: command() != nil
 
-  @doc "A TCP port nothing listens on right now."
   def free_tcp_port do
     {:ok, socket} = :gen_tcp.listen(0, [])
     {:ok, port} = :inet.port(socket)
@@ -75,8 +71,7 @@ defmodule SecantService.FrappyServer do
     pid = to_string(server.os_pid)
     System.cmd("kill", ["-TERM", pid], stderr_to_stdout: true)
 
-    # frappy occasionally ignores SIGTERM; then kill it and, when it runs
-    # through uvx, its python child
+    # frappy sometimes ignores SIGTERM; kill it and any uvx python child
     try do
       wait_until(5_000, "frappy to stop", fn -> stopped?(server) end)
     rescue

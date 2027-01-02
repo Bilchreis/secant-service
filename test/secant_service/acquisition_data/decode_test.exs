@@ -112,7 +112,7 @@ defmodule SecantService.AcquisitionData.DecodeTest do
     test "give back the same bytes for every element size" do
       for type <- ["<u1", "<i2", ">i4", "<f4", "<i8", ">f8"], n <- [0, 1, 2, 1000] do
         {:ok, size} = Decode.element_size(type)
-        # slowly rising numbers, which compress
+        # compressible vs incompressible input
         rising = for k <- 1..n//1, into: <<>>, do: <<k::size(size)-unit(8)>>
         random = :crypto.strong_rand_bytes(n * size)
 

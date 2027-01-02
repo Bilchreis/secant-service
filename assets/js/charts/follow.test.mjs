@@ -19,7 +19,6 @@ test("a window holds the points in it, both ends included", () => {
 test("a held line starts with the value in force", () => {
   assert.deepEqual(windowOf(points, 25, 35, true), [[25, 2], [30, 3]]);
   assert.deepEqual(windowOf(points, 32, 35, true), [[32, 3]]);
-  // a point at the start, or nothing before it
   assert.deepEqual(windowOf(points, 20, 25, true), [[20, 2]]);
   assert.deepEqual(windowOf(points, 0, 12, true), [[10, 1]]);
 });
@@ -33,7 +32,6 @@ test("a thinned run is cut at the time, but for the time whose points were loade
   const exact = { at: 1070, series: new Map([[0, data(0, 35, 70)]]) };
   assert.deepEqual(cut({ ...run, exact }, 1070), [[0, [0, 35, 70]]]);
   assert.deepEqual(cut({ ...run, exact }, 1071), [[0, [0, 40]]]);
-  // the window leaves out its start
   assert.deepEqual(cut({ ...run, window: 40 }, 1080), [[0, [80]]]);
 });
 

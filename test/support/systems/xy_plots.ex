@@ -1,10 +1,5 @@
 defmodule SecantServiceWeb.TestSystems.XYPlots do
-  @moduledoc """
-  Test system definition: a view of x–y plots. Roles `x` and `y` (numbers
-  stamped alike), `series` (an enum), `segment` (an int), `loop` (a struct
-  of `field`, `moment` and the string `label`) and `setpoint` (a `value`
-  and a `target`).
-  """
+  @moduledoc "Test system definition for x–y plots."
   @behaviour SecantServiceWeb.SystemDefinition
 
   alias SecantServiceWeb.TestSystems.XYPlots.View
@@ -16,8 +11,7 @@ defmodule SecantServiceWeb.TestSystems.XYPlots do
   def view(0) do
     %SecantServiceWeb.SystemView{
       required: %{"x" => ["value"], "y" => ["value"]},
-      # the plots load their own readings: the roles are declared, their
-      # parameters need not be
+      # plots fetch their own readings, so roles need no parameter list
       optional: %{"series" => [], "segment" => [], "loop" => [], "setpoint" => []},
       body: &View.body/1
     }

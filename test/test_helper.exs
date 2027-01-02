@@ -13,8 +13,7 @@ exclude =
       [:frappy]
   end
 
-# also how long render_async and assert_push_event wait; 100 ms is short on a
-# busy machine, and a test that passes does not wait longer
+# also governs render_async and assert_push_event; 100 ms flakes on busy machines
 ExUnit.start(exclude: exclude, assert_receive_timeout: 2_000)
 
 Ecto.Adapters.SQL.Sandbox.mode(SecantService.Repo, :manual)

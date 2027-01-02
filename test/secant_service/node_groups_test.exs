@@ -8,7 +8,7 @@ defmodule SecantService.NodeGroupsTest do
   defp online(address, id \\ "eq"),
     do: %{address: address, equipment_id: id, online?: true, disconnected_at: nil}
 
-  # disconnected `minutes` after noon, or never connected
+  # disconnected `minutes` after noon; nil: never connected
   defp offline(address, minutes, id \\ "eq") do
     at = minutes && DateTime.add(@noon, minutes, :minute)
     %{address: address, equipment_id: id, online?: false, disconnected_at: at}

@@ -1,9 +1,8 @@
 defmodule SecantServiceWeb.DistributedHistoryBenchTest do
   @moduledoc """
-  The history of a distributed system with 3 nodes, 300 sessions, a node that stopped on the first day, and three
-  weeks of readings, for a view of 30 parameters: how long opening it, a state
-  within the same sessions and one in other sessions take. A state within the
-  same sessions must take under 100 ms and use the index of the readings.
+  The history of a distributed system (3 nodes, one of which stopped on the first day; 300 sessions, 3 weeks,
+  30 parameters): the time to open it, to show a state within the same sessions (must take < 100 ms and use the
+  index of the readings), and one in other sessions.
 
   Run with `mix test bench/distributed_history_bench.exs`.
   """
@@ -64,7 +63,6 @@ defmodule SecantServiceWeb.DistributedHistoryBenchTest do
 
         from = DateTime.add(@start, i * length)
 
-        # a reading of each parameter every 30 s, and three recordings
         Repo.query!(
           """
           INSERT INTO readings (parameter_id, timestamp, value_float)
@@ -147,7 +145,7 @@ defmodule SecantServiceWeb.DistributedHistoryBenchTest do
 
     query = SecNodes.latest_readings_query(view.ids, at: DateTime.from_unix!(at, :millisecond))
     plan = SQL.explain(Repo, :all, query)
-    # a compressed chunk is read whole only inside a segment of its parameter
+    # compressed chunks must be scanned by parameter segment, not whole
     refute plan =~ ~r/Seq Scan on (_hyper|readings)/
   end
 end

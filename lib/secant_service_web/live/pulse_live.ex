@@ -1,11 +1,8 @@
 defmodule SecantServiceWeb.PulseLive do
   @moduledoc """
-  The pulse of all equipment, on every page: whether every node the service
-  knows is connected and recording, in a few words, and which ones are not.
-
-  The root layout renders it beside the page, so it stays as it is while pages
-  change. It reads the connection states only, never values, and only after a
-  change (`state_change` and the like), at most every 300 ms.
+  The pulse of all equipment, on every page: whether every node the service knows is connected and
+  recording, and which ones are not. The root layout renders it beside the page, so that it stays
+  while pages change. It reads connection states only, after a change and at most every 300 ms.
   """
   use SecantServiceWeb, :live_view
 
@@ -40,8 +37,7 @@ defmodule SecantServiceWeb.PulseLive do
 
   def handle_info(_change, socket), do: {:noreply, socket}
 
-  # a connected node is recorded by the services of its session, which can still
-  # be starting or have gone down; `Topics.node_services/0` says when they are there
+  # the services of a connected node can still be starting, or have gone down
   defp recorded(%{state: :initialized, active: true} = node) do
     if NodeSupervisor.running_uuid(node.node_id) == node.uuid,
       do: node,
@@ -53,10 +49,9 @@ defmodule SecantServiceWeb.PulseLive do
   defp refresh_in(ms), do: Process.send_after(self(), :refresh, ms)
 
   @doc """
-  What to say of the nodes with these client states:
-  `%{level:, title:, text:, nodes:}`, with the nodes that need a look. Of
-  several nodes with the same equipment id it is enough that one is recorded:
-  the others are earlier addresses of the same equipment.
+  What to say of the nodes with these client states: `%{level:, title:, text:, nodes:}`, with the
+  nodes that need a look. Of several nodes with the same equipment id it is enough that one is
+  recorded: the others are earlier addresses of the same equipment.
   """
   @spec pulse([map()]) :: map()
   def pulse(states) do

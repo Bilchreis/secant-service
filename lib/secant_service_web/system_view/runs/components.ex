@@ -1,9 +1,7 @@
 defmodule SecantServiceWeb.SystemView.Runs.Components do
   @moduledoc """
-  What the history of a system spread over several nodes shows of its runs
-  (`SecantServiceWeb.SystemView.Runs`): a lane per node above the timeline, the
-  list of runs, the nodes without a recording at the chosen time, and why there
-  is no view then.
+  What the history of a distributed system shows of its runs
+  (`SecantServiceWeb.SystemView.Runs`) and nodes.
   """
   use SecantServiceWeb, :html
 
@@ -14,10 +12,10 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
   @listed_runs 50
 
   attr :lanes, :list, required: true, doc: "`SecantServiceWeb.SystemView.Runs.lanes/2`"
-  attr :range, :map, required: true, doc: "the stretch they cover, that of the cursor's track"
+  attr :range, :map, required: true, doc: "the stretch they cover, as the track below them"
   attr :at, :integer, required: true
 
-  @doc "When each node was recorded, each session leading to its recording."
+  @doc "A lane per node with its sessions, each leading to its recording."
   def lanes(assigns) do
     ~H"""
     <div id="history-lanes" class="flex flex-col gap-1">
@@ -68,12 +66,11 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
     """
   end
 
-  # a session or a run that is a single moment
   defp place(_start, _stop, from, to) when to <= from, do: "left: 0%; width: 100%"
 
   defp place(start, stop, from, to) do
     left = percent(start, from, to)
-    # what is at the very end stays inside, as wide as it is at least
+    # what is at the very end stays inside, at its least width
     "left: min(#{left}%, 100% - 2px); width: #{Float.round(percent(stop, from, to) - left, 4)}%"
   end
 
@@ -85,7 +82,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
   attr :source, Run, required: true
   attr :query, :list, default: [], doc: "what the addresses of the other runs keep"
 
-  @doc "The runs of the system, and the one before and after that on screen."
+  @doc "The list of runs, and links to the one before and after that on screen."
   def runs_nav(assigns) do
     %{run: run, runs: runs} = assigns.source
     index = Enum.find_index(runs, &(&1.start == run.start))
@@ -184,7 +181,7 @@ defmodule SecantServiceWeb.SystemView.Runs.Components do
   defp run_path(source, run, query),
     do: Run.path(source, [at: History.iso(run.end)] ++ query)
 
-  @doc "A length of time in words, to the minute, and to the second below one."
+  @doc "A length of time as text, to the minute, and to the second below one."
   def duration(ms) do
     minutes = div(ms, 60_000)
 

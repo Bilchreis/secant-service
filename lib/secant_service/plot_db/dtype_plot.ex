@@ -4,7 +4,7 @@ defmodule SecantService.PlotDB.DTypePlot do
   of the module for a datainfo.
   """
 
-  @doc "Build the ECharts series of one struct field (see `DTypes.Struct`)."
+  @doc "The ECharts series of one struct field (see `DTypes.Struct`)."
   @callback build_series(
               name :: String.t(),
               ts :: [integer],
@@ -12,17 +12,15 @@ defmodule SecantService.PlotDB.DTypePlot do
               datainfo :: map
             ) :: [map]
 
-  @doc "Convert a batch of live datapoints into series update payloads for the JS chart hook."
+  @doc "The updates of the series `series_name` for readings `{value, ms}`, live or of a window."
   @callback series_updates(
               option :: map,
               datapoints :: [{term, integer}],
               series_name :: String.t()
             ) :: [map]
 
-  @doc "Return true if this module handles the given datainfo type."
   @callback supported_type?(datainfo :: map) :: boolean
 
-  # Most-specific first: Struct before ArrayHeatmap before Enum before Scalar.
   @registered [
     SecantService.PlotDB.DTypes.Struct,
     SecantService.PlotDB.DTypes.ArrayHeatmap,
@@ -30,7 +28,7 @@ defmodule SecantService.PlotDB.DTypePlot do
     SecantService.PlotDB.DTypes.Scalar
   ]
 
-  @doc "Return the first registered dtype module that supports `datainfo`, or `nil`."
+  @doc "The module that plots `datainfo`, or nil."
   def for_datainfo(nil), do: nil
 
   def for_datainfo(datainfo) do

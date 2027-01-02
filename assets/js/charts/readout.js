@@ -1,6 +1,5 @@
-// Pointer hover readout for canvas heatmaps, marked recording-gap regions and
-// the acquisition activity strip.
-// Methods of the EChartsChart hook (see ./echarts_chart.js).
+// The readout under the pointer for heatmap cells, recording gaps and the activity
+// strip. Methods of the EChartsChart hook.
 
 import { formatAxisNumber, formatBucket } from "./common";
 import { formatTime } from "../time.mjs";
@@ -44,7 +43,7 @@ export const Readout = {
 
   _showReadout() {
     const p = this._pointer;
-    // the strip first: it lies over the readings at the top of the grid
+    // the strip lies over the readings at the top of the grid
     const strip = p && this._activityAtPixel(p.x, p.y);
     const hit = p && !strip && this._heatCellAt(p.x, p.y);
     const gap = p && !strip && !hit && this._gapAtPixel(p.x, p.y);
@@ -80,7 +79,6 @@ export const Readout = {
     this._heatTip.style.left = "0px";
     const left = Math.min(p.x + 12, this.el.clientWidth - this._heatTip.offsetWidth - 4);
     this._heatTip.style.left = `${Math.max(0, left)}px`;
-    // below the strip, which it would hide; above the pointer elsewhere
     const above = strip ? p.y + 14 : p.y - 30;
     const top = Math.min(above, this.el.clientHeight - this._heatTip.offsetHeight - 4);
     this._heatTip.style.top = `${Math.max(0, top)}px`;

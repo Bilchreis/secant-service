@@ -57,7 +57,7 @@ export const EChartsChart = {
     ChartFlushDriver.register(this);
     ChartVisibilityObserver.observe(this.el, this);
 
-    // Register handlers immediately — server may push data before rAF fires
+    // before the chart exists: the server may push data before rAF fires
     this.handleEvent(`echarts-data-${this.el.id}`, ({ option }) => {
       const { _rangeButtons, _activeButton, _arrayLen, _arrayUnit, _arrayName, _arrayLatest, _arrayTimes, _windowFetch, _envelope, _envelopes, _gaps, _activity, ...echartsOption } = option;
       this._resetGaps(_gaps);
@@ -82,13 +82,13 @@ export const EChartsChart = {
       this._arrayName = _arrayName || null;
       this._arrayLatest = _arrayLatest || null;
       this._arrayTimes = Array.isArray(_arrayTimes) ? _arrayTimes : null;
-      this._scrubIndex = null; // null = follow the latest reading
+      this._scrubIndex = null; // the latest reading
       this._wantT = null;
       // a request for a system view's cursor belongs to the chart replaced
       if (this._releaseCursorReading) this._releaseCursorReading();
       this._beforeFirst = false;
-      // the starting reading may not be in the database yet either: cache it
-      // like a live one so "latest" on the slider finds it
+      // the starting reading may not be in the database yet: cached like a live
+      // one, so that "latest" on the slider finds it
       this._liveReadings = new Map();
       if (_arrayLatest && _arrayLatest.t != null) {
         const { unit: _u, ...info } = _arrayLatest;
@@ -99,23 +99,19 @@ export const EChartsChart = {
       this._visualMapMin = null;
       this._visualMapMax = null;
       this._xAxisCount = Array.isArray(echartsOption.xAxis) ? echartsOption.xAxis.length : 1;
-      // a custom plot on panels (grids placed by top and height)
+      // a custom plot on panels: grids placed by top and height in px
       this._panelsPlot = !!echartsOption._panels;
       (echartsOption.series || []).forEach((s, i) => {
         this._seriesData[i] = s.data || [];
       });
       if (this._windowFetch) this._overview = { ...this._seriesData };
-      // live plots: the time from which the buffers hold every reading
-      // (the range shown at load, or all of them)
+      // the time from which a live plot's buffers hold every reading
       const xAxis0 = Array.isArray(echartsOption.xAxis) ? echartsOption.xAxis[0] : echartsOption.xAxis;
       this._coveredFrom = xAxis0 && xAxis0.min != null ? xAxis0.min : -Infinity;
-      // ... and from which those readings are not thinned out (a wider range
-      // can come back thinned, see `fetch-chart-range`)
+      // ... and from which those are not thinned out
       this._rawFrom = this._coveredFrom;
-      // a new chart: its time range slider starts closed
       const sliderBtn = document.getElementById(`rangeslider-btn-${this.el.id}`);
       if (sliderBtn) this.js().setAttribute(sliderBtn, "aria-pressed", "false");
-      // Seed min/max from initial data and bake into the option (visualMap present = heatmap)
       if (echartsOption.visualMap && this._arrayLen != null) {
         this._trackHeatRange(this._seriesData[0] || []);
         if (this._visualMapMin !== null) {
@@ -158,7 +154,7 @@ export const EChartsChart = {
     };
     window.addEventListener("myapp:close-modal", this._onCloseModal);
 
-    // Defer echarts.init until after paint so clientWidth/clientHeight are non-zero
+    // after paint, so that clientWidth and clientHeight are not zero
     this._onThemeChange = () => this._rebuild({ reinit: true });
     ThemeWatch.add(this._onThemeChange);
 
@@ -168,25 +164,22 @@ export const EChartsChart = {
       this._chart = this._initChart();
 
       this._resizeObserver = new ResizeObserver(() => {
-        // out of sight (a page of a system view): it stays as it was drawn
+        // out of sight (a page of a system view)
         if (!this._chart || !this.el.clientWidth) return;
         this._chart.resize();
         if (!this._sized || (this._placed() && this._drawnHeight !== this.el.clientHeight)) {
-          // it was drawn out of sight, and laid out for no width, or for
-          // another height
+          // it was laid out for no width, or for another height
           this._rebuild();
         }
-        // the strip's marks are sized in pixels (./activity.mjs)
+        // the strip's marks are sized in pixels
         this._refreshActivity();
       });
       this._resizeObserver.observe(this.el);
 
-      // Apply option that arrived before the chart was ready
       if (this._pendingOption) {
         this._applyInitialOption(this._pendingOption);
         this._pendingOption = null;
       } else {
-        // Normal path: request data now that chart is initialized
         this.pushEventTo(this.el, "request-chart-data", { id: this.el.id });
       }
     });
@@ -194,15 +187,11 @@ export const EChartsChart = {
 
   _initChart() {
     const chart = echarts.init(this.el, isDarkTheme() ? "dark" : null, { renderer: "canvas" });
-    // zooming and panning (wheel, drag, box zoom, slider) and the reset tool;
-    // in a system view also the width that follows its cursor (./cursor.mjs)
     const moved = () => {
       this._noteZoom();
-      // the history view's session bar follows (./interval.mjs)
       this._noteInterval();
       this._onWindowMoved();
-      // the strip's marks at the new zoom, and its detail (./activity.mjs;
-      // after the event: ECharts takes no setOption while it dispatches)
+      // after the event: ECharts takes no setOption while it dispatches
       queueMicrotask(() => this._refreshActivity());
       if (!this._windowFetch) this._scheduleActivityFetch();
     };
@@ -215,8 +204,7 @@ export const EChartsChart = {
     return chart;
   },
 
-  // The data of every drawn series, plus whether a line is sampled: not
-  // while it shows bucket means (each one counts), as today otherwise.
+  // Bucket means are not sampled: each one counts.
   _seriesPatch() {
     const data = this._chartSeriesData();
     if (!this._envActive()) return this._withRegions(data.map((d, j) => this._dataPatch(d, j)));
@@ -230,14 +218,11 @@ export const EChartsChart = {
     );
   },
 
-  // A series patch with the gap regions' and the activity strip's patches
-  // after it (by id), one per time axis
   _withRegions(patches) {
     const regions = this._gapsOn ? regionPatches(this._xAxisCount, this._gapRegions()) : [];
     return [...patches, ...regions, ...this._activityPatches()];
   },
 
-  // The series that draw the gap regions, one per time axis (./gaps.mjs)
   _regionSeries(option) {
     const css = getComputedStyle(document.documentElement);
     const muted = css.getPropertyValue("--sc-muted").trim() || "#888";
@@ -258,12 +243,10 @@ export const EChartsChart = {
     return n === 1;
   },
 
-  // The new data of drawn series `j`. Lines show no marker on their
-  // readings, so a lone reading gets one, or it would not show at all
-  // (array lines have no symbol, not even on hover: it gets one, and gets
-  // its own back with the next reading).
+  // Lines show no marker on their readings, so a lone reading gets one, or it
+  // would not show at all. Array lines have symbol "none": they get it back with
+  // the next reading.
   _dataPatch(data, j) {
-    // a line with breaks is not sampled, and marks lone readings (./gaps.mjs)
     const gapPatch = this._gapPatch(data, j);
     if (gapPatch) return gapPatch;
     return this._dataPatchOf(data, this._symbols ? this._symbols[j] : undefined);
@@ -275,23 +258,18 @@ export const EChartsChart = {
     return symbol ? { data, showSymbol: false, symbol } : { data, showSymbol: false };
   },
 
-  // --- Rebuilding -----------------------------------------------------------
-
-  // Draws the chart from scratch: on a new plot, when bands appear or go,
-  // the array grew, Heatmap/Lines switched, or the theme changed (`reinit`:
-  // a new ECharts instance in the new theme). Unless `fresh`, the view
-  // stays: zoom, the legend's hidden series, the part of a colour scale and
-  // an open time range slider.
+  // Draws the chart from scratch; `reinit` with a new ECharts instance, which a
+  // new theme needs. Unless `fresh`, zoom, the legend's hidden series, the chosen
+  // part of a colour scale and an open time range slider stay.
   _rebuild({ reinit = false, fresh = false } = {}) {
     if (!this._chart || !this._lastOption) return;
     // out of sight it is laid out for no width: again once it has one
     this._sized = this.el.clientWidth > 0;
     const current = fresh ? {} : this._chart.getOption() || {};
     const shown = !fresh && this._windowFetch ? this._visibleWindow() : null;
-    // a live chart has all of its data: the part of it on screen
     const part = !this._windowFetch && (current.dataZoom || [])[0];
-    // a system view's plot spans its session, not only its readings
-    // (in the history view too, ./interval.mjs)
+    // in system views and the history view the axis spans the session, not only
+    // the readings
     const full = (this._cursorOn() && this._cursorBounds()) || this._intervalBounds() || this._overviewExtent();
     const legend = (current.legend || [])[0];
     const selected = legend && legend.selected;
@@ -309,8 +287,6 @@ export const EChartsChart = {
     }
     if (option.visualMap) option = { ...option, visualMap: keepRanges(option.visualMap, current.visualMap) };
     this._chart.setOption(option, { notMerge: true });
-    // each drawn line's own marker, for _dataPatch, and which are stacked
-    // areas (./gaps.mjs)
     this._symbols = seriesSymbols(option.series);
     this._stacked = stackedSeries(option.series);
     if (slider) this._setSlider(true);
@@ -326,8 +302,7 @@ export const EChartsChart = {
       );
     }
     this._bindHeatTooltip();
-    // the buffers as they are now (the option holds the data of the load),
-    // with a heatmap's index axis and colour scale to match
+    // the option holds the data of the load, the buffers have what came since
     const patch = { series: this._seriesPatch() };
     if (this._isArrayPlot() && this._arrayMode !== "lines") Object.assign(patch, this._heatPatch());
     this._chart.setOption(patch);
@@ -335,7 +310,6 @@ export const EChartsChart = {
     this._renderEnvelopeToggle();
     this._renderResolution();
     this._renderEmpty();
-    // a live chart's time window is where the next flush puts it
     this._dataDirty = true;
     this._flushBuffer();
   },
@@ -344,10 +318,9 @@ export const EChartsChart = {
     return (((this._chart && this._chart.getOption()) || {}).dataZoom || []).some((dz) => dz && dz.type === "slider");
   },
 
-  // Opens or closes the time range slider under the (last) time axis.
   _setSlider(on) {
     this._sliderOpen = on;
-    // all time axes of a multi-grid (struct) plot move together
+    // all time axes of a multi-grid plot move together
     const axes = this._xAxisCount > 1 ? [...Array(this._xAxisCount).keys()] : 0;
     const current = this._chart.getOption();
     const zooms = (current.dataZoom || [])
@@ -357,10 +330,9 @@ export const EChartsChart = {
     const update = {
       dataZoom: on ? [...zooms, { type: "slider", xAxisIndex: axes, bottom: 8, filterMode }] : zooms,
     };
-    // make room below the time axis so the slider doesn't cover its labels:
-    // a custom plot's panels (placed by top and height, one or several) all
-    // move up (./layout.mjs), and back; a struct plot's titles and colour
-    // scales sit by their grids, which stay
+    // room below the time axis, so that the slider does not cover its labels: a
+    // custom plot's panels all move up; a struct plot's titles and colour scales
+    // sit by their grids, so those stay
     if (this._panelsPlot) {
       if (on) {
         const grids = current.grid || [];
@@ -382,7 +354,6 @@ export const EChartsChart = {
     this._chart.setOption(update, { replaceMerge: ["dataZoom"] });
   },
 
-  // "No readings" over a chart with nothing to draw yet.
   _renderEmpty() {
     const empty =
       !this._arrayLatest && Object.values(this._seriesData).every((d) => !d || d.length === 0);
@@ -401,15 +372,11 @@ export const EChartsChart = {
     this._emptyNote.style.display = "";
   },
 
-  // Page colours on top of the server-built option: transparent background,
-  // theme text colour and the accent palette.
   _themed(option) {
-    // time axes: drop labels that would overlap in narrow panels
     const fixAxis = (ax) =>
       ax && ax.type === "time"
         ? { ...ax, axisLabel: { hideOverlap: true, ...(ax.axisLabel || {}) } }
         : ax;
-    // axis text, axis lines and grid lines in the page's muted and line colours
     const css = getComputedStyle(document.documentElement);
     const muted = css.getPropertyValue("--sc-muted").trim() || undefined;
     const line = css.getPropertyValue("--sc-line").trim() || undefined;
@@ -423,11 +390,11 @@ export const EChartsChart = {
       };
     const mapAxes = (a, f) => (Array.isArray(a) ? a.map(f) : f(a));
     const xAxis = mapAxes(option.xAxis, (ax) => tint(fixAxis(ax)));
-    // array index axes: whole-number labels only (the axis runs -0.5 … n-0.5)
+    // array index axes run -0.5 … n-0.5: whole-number labels only
     const heatAxes = new Set(
       (option.series || []).filter((s) => s && s._arrayHeat).map((s) => s.yAxisIndex || 0),
     );
-    // a system plot's labelled index (canvas text: the raw label)
+    // canvas text: the raw label, not escaped
     const indexLabels = option._indexLabels;
     const intLabels = (ax, i) =>
       heatAxes.has(i || 0)
@@ -451,9 +418,8 @@ export const EChartsChart = {
       }
       return s;
     });
-    // a system plot's display labels (e.g. gas names): the legend shows
-    // them (canvas text: raw), and tooltips escape them. Series keep their
-    // names, so updates and hidden lines stay with the right line.
+    // Display labels are canvas text in the legend (raw) and escaped in tooltips.
+    // Series keep their names, so updates and hidden lines stay with the right line.
     this._labels = labelMap(option.series);
     const labelled = (l) => (this._labels ? { formatter: (name) => labelOf(this._labels, name), ...l } : l);
     const legend = mapAxes(
@@ -464,7 +430,6 @@ export const EChartsChart = {
       this._labels && option.tooltip && !option.tooltip.formatter
         ? { ...option.tooltip, formatter: (ps) => this._labelTooltip(ps) }
         : option.tooltip;
-    // colour scale labels for array heatmaps
     const visualMap =
       heatAxes.size > 0 && option.visualMap
         ? mapAxes(option.visualMap, (vm) => vm && { formatter: formatAxisNumber, ...vm })
@@ -478,15 +443,13 @@ export const EChartsChart = {
       ...(legend ? { legend } : {}),
       ...(tooltip ? { tooltip } : {}),
       series,
-      // no tweening: on every update the points would slide into place
+      // tweening would slide the points into place on every update
       animation: false,
       backgroundColor: "transparent",
       textStyle: { fontFamily: "JetBrains Mono, ui-monospace, monospace", color: muted, ...(option.textStyle || {}) },
     };
   },
 
-  // Axis tooltip of a number plot with display labels: each line once, by
-  // its label (escaped: it comes from a reading).
   _labelTooltip(ps) {
     if (!ps || ps.length === 0) return "";
     const t = ps[0].value && ps[0].value[0];
@@ -503,8 +466,7 @@ export const EChartsChart = {
     return `<div>${escHtml(formatTime(t))}</div>${rows.join("<br>")}`;
   },
 
-  // Enum states as continuous bands: each reading holds until the next one
-  // (and, on live charts, until now). Colour comes from the point's itemStyle.
+  // Each state holds until the next reading and, on live charts, until now.
   _enumBand(series, live) {
     return {
       ...series,
@@ -532,24 +494,19 @@ export const EChartsChart = {
     };
   },
 
-  // The option to draw, with envelope bands where they are on, the gap
-  // regions after every other series (./gaps.mjs), the acquisition activity
-  // strip (./activity.mjs), and last a system view's time cursor
-  // (./cursor.mjs).
-  // Whether parts of the chart are placed in pixels (_stretched).
+  // Whether parts of the chart are placed in pixels (`_stretched`).
   _placed() {
     return this._panelsPlot || !!this._lastOption?.visualMap;
   },
 
-  // The panels of a custom plot are placed for the height the server knows, and
-  // a colour scale has one of its own: a system view may have made the chart
-  // higher or lower.
+  // Panels are placed for the height the server knows, and a colour scale has one
+  // of its own, but a system view may have made the chart higher or lower.
   _stretched(option) {
     const height = (this._drawnHeight = this.el.clientHeight);
     const grid = this._panelsPlot && stretchGrids(option.grid, height);
     if (grid) return { ...option, grid };
     const scale = option.visualMap;
-    // with its two labels; 140 px is ECharts' own
+    // 70 px for its two labels; 140 px is ECharts' own height
     if (height && height < 200 && scale && !Array.isArray(scale)) {
       return { ...option, visualMap: { ...scale, itemHeight: Math.min(scale.itemHeight ?? 140, Math.max(height - 70, 40)) } };
     }
@@ -558,10 +515,10 @@ export const EChartsChart = {
 
   _composeOption(option) {
     const composed = this._withBands(this._composeBase(this._stretched(option)));
-    // where the pointer finds a gap (./arrays.js) or the strip
+    // where the pointer finds a gap or the strip
     this._timeAxes = timeAxes(composed);
     if (!this._gapsOn && !this._activityOn) return this._withInterval(this._withCursor(composed));
-    // the readout over a gap or the strip hides the axis tooltip by its class
+    // the class by which the readout over a gap or the strip hides the tooltip
     const visualMap = scopeVisualMap(composed.visualMap);
     const tooltip = composed.tooltip && { ...composed.tooltip, className: "sc-chart-tooltip" };
     return this._withInterval(this._withCursor({
@@ -576,12 +533,11 @@ export const EChartsChart = {
     }));
   },
 
-  // The data of each drawn series, from the buffers: as buffered, or one
-  // element of an array buffer (lines mode).
-  // Also collects the gaps the plot shows, for their regions (./gaps.mjs).
+  // The data of each drawn series: a buffer, or one element of an array buffer
+  // (Lines mode). Also collects the gaps the plot shows.
   _chartSeriesData() {
     this._markBegin();
-    // a heatmap's cells as drawn next; until then the readout finds none
+    // filled when the heatmap is drawn; until then the readout finds no cells
     this._heatCache = {};
     const map = this._seriesMap;
     let out;
@@ -593,7 +549,6 @@ export const EChartsChart = {
         if (band) return this._bandData(src, band);
         if (elem == null) return this._drawnData(src);
         if (!split[src]) split[src] = this._splitArray(this._seriesData[src] || [], this._elementCount(src));
-        // element lines break at gaps (./gaps.mjs)
         return this._elementLine(split[src][elem] || []);
       });
     }
@@ -611,7 +566,6 @@ export const EChartsChart = {
     this._initInterval();
     this._renderScrub();
     this._renderRangeButtons();
-    // the browser's preference differs from the server's default
     if (this._envMeta && this._envFlag() !== this._overviewEnvelope) this._onEnvFlagChange();
   },
 
@@ -622,8 +576,7 @@ export const EChartsChart = {
     }
   },
 
-  // Timestamp of a buffered point, regardless of series data shape:
-  // plain [ts, ...] arrays (line/scatter/heatmap) or enum's {value: [ts, y], ...} objects.
+  // [ts, ...] of lines, scatter and heatmaps, or {value: [ts, y], ...} of enums
   _pointTs(point) {
     if (!point) return null;
     return Array.isArray(point) ? point[0] : (point.value ? point.value[0] : null);

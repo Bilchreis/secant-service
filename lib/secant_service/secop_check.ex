@@ -3,10 +3,8 @@ defmodule SecantService.SecopCheck do
   Checks a node's description against the SECoP specification with
   secop-checker (https://github.com/SampleEnvironment/secop-checker).
 
-  The checker downloads every repository the description lists in its
-  `schemata` property, so a check can take seconds and can fail on the
-  network. It runs in the background, see the `:run_secop_check` trigger of
-  `SecantService.SecNodes.SecNode`.
+  The checker downloads every repository in the description's `schemata`
+  property, so a check can take seconds and fail on the network.
   """
   require Logger
 
@@ -16,12 +14,12 @@ defmodule SecantService.SecopCheck do
   @type result :: %{String.t() => term()}
 
   @doc """
-  Checks `describe_str` against the rules for `secop_version`, the version
-  the node reported (e.g. "v1.0").
+  Checks `describe_str` against the rules for `secop_version`, the version the
+  node reported (e.g. "v1.0").
 
-  Returns `{:transient, result}` when the checker marks a failure as
-  retryable: a remote `schemata` repository that timed out, refused the
-  connection or answered 408, 429 or 5xx. Any other result is final.
+  `{:transient, result}` when a later attempt may get past a failure: a
+  repository timed out, refused the connection or answered 408, 429 or 5xx. Any
+  other result is final.
   """
   @spec run(String.t(), String.t() | nil) :: {:ok, result} | {:transient, result}
   def run(describe_str, secop_version) do
@@ -108,8 +106,8 @@ defmodule SecantService.SecopCheck do
   end
 
   @doc """
-  The checker names its rule sets by bare version ("1.0", "2.0"). A node
-  that reports no usable version is checked against 1.0.
+  The checker's name of a version: "v1.1" is "1.1". Without a usable version the
+  node is checked against 1.0.
   """
   def check_version(secop_version) when is_binary(secop_version) do
     case Regex.run(~r/^[vV]?(\d+\.\d+)$/, String.trim(secop_version)) do

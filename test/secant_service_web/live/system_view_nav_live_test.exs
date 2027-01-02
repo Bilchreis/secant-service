@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.SystemViewNavLiveTest do
-  @moduledoc """
-  Navigation of the live system view: tabs for the top-level systems of every
-  node, most modules first, the subsystem menu, switching, and how both follow
-  nodes starting, stopping and disconnecting.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   import SecantServiceWeb.SystemViewFixtures
@@ -86,7 +81,7 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
 
     assert has_element?(view, tab(a, "magnet") <> "[aria-current=page]")
     refute has_element?(view, tab(a, "solo") <> "[aria-current=page]")
-    # two power supplies first: magnet binds 2 modules, solo 1
+    # most modules first: magnet binds 2, solo 1
     assert tab_order(view) == [
              String.trim_leading(tab(a, "magnet"), "#"),
              String.trim_leading(tab(a, "solo"), "#")
@@ -109,7 +104,6 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     start(a, @systems_a, @modules_a)
     {:ok, view, _html} = live(conn, view_path(a, "solo"))
     assert has_element?(view, tab(a, "solo") <> "[aria-current=page]")
-    # with only itself to open it has no menu
     refute has_element?(view, "#subsystem-menu")
 
     # a viewless top-level system opens its first subsystem with a view
@@ -141,18 +135,15 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
                &String.trim_leading(&1, "#")
              )
 
-    # a disconnect marks the tab
     state = node_state(b, description(b, @systems_b, @modules_b))
     broadcast("state_change", {:state_change, topic(b), %{state | state: :disconnected}})
     eventually(fn -> has_element?(view, tab(b, "huge") <> "[data-connected=false]") end)
 
-    # its services stop: the tab goes
     remove_node(b)
     assert :ok = NodeManager.sync_nodes!()
     assert_receive {:node_services_stopped, ^b}, 5_000
     eventually(fn -> not has_element?(view, tab(b, "huge")) end)
 
-    # it comes back: the tab appears at the front without a reload
     start(b, @systems_b, @modules_b)
     eventually(fn -> List.first(tab_order(view)) == String.trim_leading(tab(b, "huge"), "#") end)
   end
@@ -198,7 +189,6 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
       render_async(view, 2_000)
       assert length(tab_order(view)) == 2
 
-      # shows the node on screen, marked also from a subsystem
       stale = tab(old, "magnet")
       assert has_element?(view, stale <> "[aria-current=page][data-connected=false]")
       assert has_element?(view, stale <> " [data-online-hint]", "1 online")
@@ -319,14 +309,13 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     start(a, @systems_a, @modules_a)
     start(b, @systems_b, @modules_b)
 
-    # Explicitly ensure both nodes are warm in ETS before testing warm navigation
+    # both nodes must be cached before warm navigation is tested
     assert {:ok, _} = SystemNav.Cache.fetch_node(a)
     assert {:ok, _} = SystemNav.Cache.fetch_node(b)
 
     expected =
       Enum.map([tab(b, "huge"), tab(a, "magnet"), tab(a, "solo")], &String.trim_leading(&1, "#"))
 
-    # Even the very first visit renders every tab synchronously in the initial HTML
     {:ok, view, html} = live(conn, view_path(a, "solo"))
 
     assert html
@@ -334,7 +323,6 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
            |> LazyHTML.query("#system-tabs a[id^=system-tab-]")
            |> LazyHTML.attribute("id") == expected
 
-    # Click to the other node's system view: initial HTML already has every tab in sorted order
     assert {:error, {:live_redirect, %{to: to_b}}} =
              view |> element(tab(b, "huge")) |> render_click()
 
@@ -347,7 +335,6 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
 
     assert has_element?(view_b, tab(b, "huge") <> "[aria-current=page]")
 
-    # Click back to node A: again all tabs are present in the very first render
     assert {:error, {:live_redirect, %{to: to_a}}} =
              view_b |> element(tab(a, "solo")) |> render_click()
 
@@ -369,19 +356,19 @@ defmodule SecantServiceWeb.SystemViewNavLiveTest do
     start(b, @systems_b, @modules_b)
     assert {:ok, _} = SystemNav.Cache.fetch_node(b)
 
-    # Change configured systems without broadcasting :system_definitions -> config_key changes
+    # other systems without a :system_definitions broadcast: only the cache's config key changes
     Application.put_env(:secant_service, :systems, [])
     assert {cached, missing} = SystemNav.Cache.snapshot(exclude: a)
     assert cached == %{}
     assert b in missing
 
-    # Opening the view while uncached under [] fetches asynchronously and caches empty entries
+    # the page reads the uncached node asynchronously, and caches that it has no views
     {:ok, view_empty, _html} = live(conn, view_path(a, "solo"))
     render_async(view_empty, 2_000)
     refute has_element?(view_empty, tab(b, "huge"))
     assert {%{^b => {_uuid, []}}, []} = SystemNav.Cache.snapshot(exclude: a)
 
-    # Restore PowerSupply -> cache miss again -> async fetch repopulates ETS and shows huge
+    # a cache miss again: the next page reads huge anew
     Application.put_env(:secant_service, :systems, [PowerSupply])
     assert SystemNav.Cache.snapshot(exclude: a) == {%{}, [b]}
 

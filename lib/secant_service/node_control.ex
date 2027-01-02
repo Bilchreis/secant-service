@@ -1,7 +1,9 @@
 defmodule SecantService.NodeControl do
   @moduledoc """
-  Changes parameters and runs commands on SEC nodes from form input, and
-  validates the input against the SECoP datainfo first.
+  Changes parameters and runs commands on SEC nodes from form input, validated
+  against the SECoP datainfo.
+
+  Datainfo and values have string keys: no atoms are made from what a user typed.
   """
 
   require Logger
@@ -37,19 +39,11 @@ defmodule SecantService.NodeControl do
     NodeStatem.execute_command(nodeid, module, command, value)
   end
 
-  # Datainfo and values are handled with string keys, exactly as they come
-  # from the database and the JSON the user typed. Nothing here creates
-  # atoms from user input.
-
   @doc """
-  Flattens a decoded SECoP `value` according to `datainfo` into a map of form
-  field names (`"value.member"`, `"value.f0"`, or `"arg"` for a top-level
-  scalar) to display strings suitable for `ParameterFormFieldComponents`.
-
-  String leaves are kept unquoted; `bool` and `enum` leaves are formatted for
-  their select options; missing or `nil` members inside a composite become `""`
-  so reverse-syncing clears stale inputs. A `nil` top-level value returns `%{}`.
-  Struct members are read safely without creating atoms.
+  The form fields of a `value`, as a map of field name to text: `"value.member"`
+  for struct members, `"value.f0"` for tuple elements, `"arg"` for any other type.
+  Members below `:max_depth` (1) are JSON in one field. A missing or `nil` member
+  is `""`, so that it clears its field; a `nil` value gives `%{}`.
   """
   def flatten_value(value, datainfo, opts \\ [])
 
@@ -138,9 +132,7 @@ defmodule SecantService.NodeControl do
     end)
   end
 
-  # Navigate from the top-level datainfo to the datainfo of a nested form
-  # field such as "value.position.f1" or a top-level scalar "arg". Returns nil
-  # for a path that does not exist in the datainfo.
+  # the datainfo of a field such as "value.position.f1" or "arg", nil if there is none
   defp get_datainfo_by_path(datainfo, [root]) when root in ["value", "arg"], do: datainfo
   defp get_datainfo_by_path(datainfo, []), do: datainfo
 
@@ -176,8 +168,7 @@ defmodule SecantService.NodeControl do
 
   defp tuple_index(_key), do: :error
 
-  # Write `target` into `value` at `path`, seeding missing containers along the
-  # way so blank-start modals (commands and nil-valued parameters) assemble cleanly.
+  # Creates the containers on the way that are missing: forms can start blank.
   defp put_validated(_value, _datainfo, [root], target) when root in ["value", "arg"], do: target
   defp put_validated(_value, _datainfo, [], target), do: target
 
@@ -214,8 +205,7 @@ defmodule SecantService.NodeControl do
 
   defp put_validated(value, _datainfo, _path, _target), do: value
 
-  # Remove a cleared field from `value` (deletes a struct key or sets a tuple
-  # element to nil).
+  # Removes a struct member, or sets a tuple element to nil.
   defp delete_validated(_value, _datainfo, [root]) when root in ["value", "arg"], do: nil
   defp delete_validated(_value, _datainfo, []), do: nil
 
@@ -255,9 +245,8 @@ defmodule SecantService.NodeControl do
 
   defp delete_validated(value, _datainfo, _path), do: value
 
-  # The top-level field is read in templates as `form[:value]`, nested fields
-  # as `form["value.member"]` or `form["arg"]`; Phoenix.HTML.Form matches errors
-  # by that exact key, so only "value" is an atom.
+  # The templates read `form[:value]` but `form["value.member"]` and `form["arg"]`,
+  # and Phoenix.HTML.Form finds errors only under that exact key.
   defp error_key("value"), do: :value
   defp error_key(target) when is_binary(target), do: target
 
@@ -314,7 +303,7 @@ defmodule SecantService.NodeControl do
 
     case get_datainfo_by_path(datainfo, path) do
       nil ->
-        # not a field of this parameter/command (e.g. a hidden input)
+        # not a field of this parameter or command (e.g. a hidden input)
         {form, value_edited}
 
       field_info ->
@@ -324,10 +313,9 @@ defmodule SecantService.NodeControl do
   end
 
   @doc """
-  Validates a modal form on submit: flushes any field edits that changed since
-  the last `phx-change`, checks member errors, handles blank inputs (accepting
-  `{}` for an all-optional struct), and validates the assembled JSON against
-  `datainfo`.
+  Validates a modal form on submit, with the edits since the last `phx-change`
+  included. A blank value is `{}` for a struct without required members, otherwise
+  an error (`:blank_error`).
   """
   def validate_modal_submit(unsigned_params, datainfo, modal_form, opts \\ []) do
     max_depth = Keyword.get(opts, :max_depth, 1)
@@ -423,8 +411,6 @@ defmodule SecantService.NodeControl do
     end
   end
 
-  # When the user edits or pastes into the JSON preview directly, validate it
-  # and reverse-sync valid decoded values back into individual form fields.
   defp validate_preview_edit(raw, datainfo, form, max_depth) do
     form = put_param(form, "value", raw || "")
 
@@ -598,7 +584,6 @@ defmodule SecantService.NodeControl do
       {:ok, value} ->
         case validate_against_datainfo(datainfo, value) do
           {:ok, _} ->
-            # Add validation indicator AND update the form's value
             pretty_value = Jason.encode!(value, pretty: true)
 
             set_form = %{
@@ -611,7 +596,6 @@ defmodule SecantService.NodeControl do
             set_form
 
           {:error, msg} ->
-            # Field-specific error
             %{set_form | errors: [value: {msg, []}]}
         end
 
@@ -621,8 +605,7 @@ defmodule SecantService.NodeControl do
   end
 
   @doc """
-  Decodes text typed for a value of `datainfo`: JSON, except that plain text
-  typed for a string needs no JSON quotes.
+  Decodes text typed for a value of `datainfo`: JSON, but a string needs no quotes.
   """
   def decode_input(raw, %{"type" => "string"}) when is_binary(raw) and raw != "" do
     case Jason.decode(raw) do
@@ -635,22 +618,18 @@ defmodule SecantService.NodeControl do
   def decode_input(_raw, _datainfo), do: {:error, :not_text}
 
   @doc """
-  The value to send to change the member `path` of a parameter with
-  `datainfo` to `new` (already decoded), for the system views' member
-  writes (`SecantService.ValuePath` paths; an empty path is the whole value).
+  The value to send to change the member `path` (see `SecantService.ValuePath`) of a
+  parameter with `datainfo` to the decoded value `new`.
 
-    * The member is validated against its own datainfo first:
-      `{:error, {:invalid, message}}` when it does not fit, or when the path
-      is not declared by the datainfo.
-    * When every struct on the path lists all the other members as
-      `optional`, only the branch to the member is sent.
-    * Otherwise the whole value is sent: `read_fun` (0-arity, `{:ok, value}`
-      or anything else) reads the parameter's current value, the member is
-      replaced in it, and the whole value is validated.
-      `{:error, :unknown_current}` when the read fails,
-      `{:error, {:invalid_current, message}}` when the result does not fit.
+  If the structs on the path declare all other members `optional`, only the branch
+  to the member is sent. Otherwise `read_fun` reads the current value (`{:ok, value}`),
+  and the whole value with the member replaced is validated and sent.
 
-  Returns `{:ok, value}`, still to be encoded with `Jason`.
+  Returns `{:ok, value}` or an error:
+
+    * `{:error, {:invalid, message}}`: `new` does not fit, or there is no such member
+    * `{:error, :unknown_current}`: the read failed
+    * `{:error, {:invalid_current, message}}`: the whole value does not fit
   """
   def member_payload(datainfo, path, new, read_fun) do
     with {:info, {:ok, member_info}} <- {:info, ValuePath.info(datainfo, path)},
@@ -666,17 +645,9 @@ defmodule SecantService.NodeControl do
   end
 
   @doc """
-  The value to send to change several members of a parameter with
-  `datainfo` at once, for the system views' forms (`sv_form`): `members` is
-  a list of `{path, new}` (already decoded), each as for `member_payload/4`.
-
-  Each member is validated against its own datainfo first. When every one
-  of them could be sent as a branch alone, the branches are merged and sent
-  without reading anything; otherwise all members are replaced in the
-  current value read with `read_fun`, and the whole value is validated, so
-  members that are only valid together (fractions that must add up) are
-  checked together. Errors as for `member_payload/4`; an empty `members` is
-  `{:error, {:invalid, "Nothing to set"}}`.
+  As `member_payload/4` for several members at once, `[{path, new}]`. In a whole
+  value they are validated together, so members that depend on each other (fractions
+  that must add up) have to fit. No members, or ones that overlap, are `:invalid`.
   """
   def members_payload(_datainfo, [], _read_fun), do: {:error, {:invalid, "Nothing to set"}}
 
@@ -693,7 +664,7 @@ defmodule SecantService.NodeControl do
     end
   end
 
-  # no member twice, and none inside another (`valves` and `valves.v1`)
+  # also none inside another (`valves` and `valves.v1`)
   defp distinct_members(members) do
     paths =
       Enum.map(members, fn {path, _new} -> path |> ValuePath.parse() |> Enum.map(&index/1) end)
@@ -782,11 +753,7 @@ defmodule SecantService.NodeControl do
       )
   end
 
-  @doc """
-  Reads the current value of `module:parameter` fresh from the node (a SECoP
-  `read`): `{:ok, value}`, or `{:error, reason}` when the node does not
-  answer with a value.
-  """
+  @doc "Reads the current value of a parameter from the node (a SECoP `read`)."
   def read_current(node_id, module, parameter) do
     case NodeStatem.read(node_id, module, parameter) do
       {:reply, _module, _parameter, [value, _qualifiers]} -> {:ok, value}
@@ -795,12 +762,10 @@ defmodule SecantService.NodeControl do
   end
 
   @doc """
-  The argument to send with a command whose datainfo is `command_datainfo`,
-  from the text `raw` typed for it, as JSON text: `{:ok, json}` or
-  `{:error, message}`. A command without an argument sends `null`, whatever
-  was typed. The argument is decoded, validated and encoded again, so the
-  text sent never contains a raw line break or anything else that is not
-  the JSON of a valid argument.
+  The argument to send with a command, as JSON, from the text `raw` typed for it:
+  `{:ok, json}` or `{:error, message}`. It is decoded, validated and encoded again,
+  so nothing but the JSON of a valid argument is sent, e.g. no raw line break. A
+  command without an argument sends `null`.
   """
   def command_payload(command_datainfo, raw) do
     case command_datainfo do
@@ -818,8 +783,7 @@ defmodule SecantService.NodeControl do
     end
   end
 
-  # Messages for input that is not valid JSON, phrased for the person typing
-  # rather than in terms of JSON. An empty field is not an error while typing.
+  # An empty field is not an error while typing.
   defp parse_errors(raw, datainfo) do
     case parse_error_message(raw, datainfo) do
       nil -> []
@@ -1021,7 +985,6 @@ defmodule SecantService.NodeControl do
     do: {:error, "Value must be a struct (JSON object)"}
 
   def validate_struct(datainfo, value) do
-    # every member that isn't optional is required
     optional_members = Map.get(datainfo, "optional", [])
     required_keys = Map.keys(datainfo["members"]) -- optional_members
 
@@ -1031,7 +994,6 @@ defmodule SecantService.NodeControl do
     end
   end
 
-  # Validates each field that is a member; the first error names its field.
   defp validate_struct_members(members, value) do
     error =
       Enum.find_value(value, fn {k, v} ->
@@ -1046,10 +1008,8 @@ defmodule SecantService.NodeControl do
     error || {:ok, value}
   end
 
-  @doc "Checks a matrix value typed in by a user (see `SecantService.AcquisitionData.Decode.check_matrix/2`)."
   def validate_matrix(datainfo, value), do: Decode.check_matrix(datainfo, value)
 
-  # `{:ok, value}`, or the first error of the results
   defp first_error(results, value) do
     Enum.find(results, {:ok, value}, &match?({:error, _}, &1))
   end

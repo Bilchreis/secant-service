@@ -1,8 +1,7 @@
 defmodule SecantService.SecNodes.SchemataTriggerTest do
   @moduledoc """
-  Where a node's systems are defined is resolved in the background after it
-  is stored, and kept with it: the recorded node shows those links without
-  fetching its repositories again.
+  A node's schemata are resolved in the background after it is stored, and kept with it, so that a recorded node
+  shows the links without fetching its repositories again.
   """
   use SecantServiceWeb.ConnCase, async: false
   use Oban.Testing, repo: SecantService.Repo
@@ -15,7 +14,7 @@ defmodule SecantService.SecNodes.SchemataTriggerTest do
   @ps "---\nkind: System\nname: PowerSupply\nversion: 0\n"
 
   setup do
-    # the cache server's tasks see the stub only when it is shared
+    # cache server tasks need shared Req.Test mode
     Req.Test.set_req_test_to_shared()
     on_exit(fn -> Req.Test.set_req_test_to_private() end)
     :ok
@@ -30,7 +29,7 @@ defmodule SecantService.SecNodes.SchemataTriggerTest do
     end)
   end
 
-  # a URL of its own: the cache outlives the test
+  # unique URL because the cache outlives the test
   defp repo_url,
     do: "https://git.example.org/magnets/-/raw/main/magnets.yaml?t=#{System.unique_integer()}"
 
@@ -64,7 +63,6 @@ defmodule SecantService.SecNodes.SchemataTriggerTest do
     assert %{url: "https://git.example.org/magnets/-/blob/main/ps.yaml#L3"} =
              Schemata.definition(index, "PowerSupply", 0)
 
-    # only the systems the node uses
     assert Map.keys(index.systems) == ["PowerSupply:0"]
   end
 

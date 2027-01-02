@@ -1,14 +1,12 @@
 defmodule SecantServiceWeb.SystemView.History.Source do
   @moduledoc """
-  What a historical system view (`SecantServiceWeb.NodeBrowserLive.System`)
-  shows the history of: a system of one recorded session
-  (`SecantServiceWeb.SystemView.History.Session`), or a run of a system
-  spread over several nodes (`SecantServiceWeb.SystemView.History.Run`).
+  What a historical system view (`SecantServiceWeb.NodeBrowserLive.System`) shows
+  the history of: a system of one recorded session
+  (`SecantServiceWeb.SystemView.History.Session`), or a run of a distributed system
+  (`SecantServiceWeb.SystemView.History.Run`).
 
-  The page keeps the timeline, the chosen time and playback. The source knows
-  the `range` they move in and gives the `view` at a time: its match, pages and
-  values. In a session the view stays the same; in a run it changes with the
-  sessions its nodes had.
+  The page keeps the timeline, the chosen time and playback. The source knows the
+  `range` they move in and gives the `view` at a time.
   """
 
   alias SecantServiceWeb.RecordedSystems
@@ -19,14 +17,19 @@ defmodule SecantServiceWeb.SystemView.History.Source do
   @type t :: struct()
 
   @typedoc """
-  The view at a time. `sys` is the pages' context without values. Without
-  pages, `reason` says why: `{:problems, [text]}`, `{:lacking, lacking}`
-  (`SecantServiceWeb.Systems.lacking/2`) or `:no_view`. `away` are the nodes
-  without a recording at the time, `{name, :off | :later}`. `ids` are the
-  parameters to read, `slots` where their values go. `known` is the page's:
-  the time shown and the readings of `ids` at it. `entry` is what the subsystem
-  menu lists then (`SecantServiceWeb.SystemNav.node_entries/5`), nil without
-  any. A source may keep more.
+  The view at a time.
+
+    * `match` and its `pages` (`SecantServiceWeb.Systems.view_pages/1`), or nil and
+      the `reason`: `{:problems, [text]}`, `{:lacking, lacking}`
+      (`SecantServiceWeb.Systems.lacking/2`) or `:no_view`;
+    * `sys`: the context without values;
+    * `ids`: the parameters to read, and `slots` where their values go;
+    * `away`: the nodes without a recording at the time;
+    * `entry`: what the menu of subsystems lists
+      (`SecantServiceWeb.SystemNav.node_entries/5`);
+    * `known`: put in by the page, the time shown and the readings of `ids` at it.
+
+  A source may keep more.
   """
   @type view :: %{
           optional(atom()) => term(),
@@ -50,9 +53,8 @@ defmodule SecantServiceWeb.SystemView.History.Source do
         }
 
   @typedoc """
-  What is known where there is no history: the row to go `back` to in the list
-  of recorded systems, and what the view lacks
-  (`SecantServiceWeb.Systems.lacking/2`).
+  What is known where there is no history: the row of the list of recorded systems
+  to go `back` to, and what the view lacks (`SecantServiceWeb.Systems.lacking/2`).
   """
   @type unavailable :: %{
           optional(:back) => RecordedSystems.key() | nil,
@@ -64,9 +66,8 @@ defmodule SecantServiceWeb.SystemView.History.Source do
               {:ok, opened()} | {:error, status :: atom(), unavailable()}
 
   @doc """
-  The function that reads the state at a time, run in a task: it holds only
-  what it needs, raises when something cannot be read, and its result goes to
-  `shown/2`.
+  The function that reads the state at a time, for `shown/2`. It runs in a task, so
+  it holds only what it needs, and raises when something cannot be read.
   """
   @callback read(t(), view(), at :: integer()) :: (-> term())
 

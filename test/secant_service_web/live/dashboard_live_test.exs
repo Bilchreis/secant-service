@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.DashboardLiveTest do
-  @moduledoc """
-  The dashboard must follow a node through description changes: show the new
-  module tree, drop removed modules and keep receiving live values.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   alias SecantService.SecNodes
@@ -23,20 +19,17 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     state
   end
 
-  # Waits for the history queries of the page: a reload cancels unfinished
-  # ones, and a query killed mid-flight breaks the shared sandbox connection.
+  # wait for async history queries so reloads don't kill them mid-query on the shared sandbox
   defp open_dashboard(conn, path) do
     {:ok, view, _html} = live(conn, path)
     render_async(view)
     view
   end
 
-  # The view handles messages in order, so a render after the broadcast has
-  # seen everything broadcast before it.
+  # the view handles messages in order, so a render has seen everything broadcast before it
   defp rerender(view), do: render(view) && view
 
-  # The static render runs in the process of the HTTP request (here: the
-  # test), which a keep-alive connection keeps around.
+  # HTTP request process may be reused by keep-alive, so static render must not subscribe
   test "the static render subscribes to nothing", %{conn: conn, node_id: node_id, path: path} do
     connect_and_wait(node_id, @desc_a)
     before = Registry.keys(SecantService.PubSub, self())
@@ -69,7 +62,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     view = open_dashboard(conn, path)
 
-    # value and target of one module, the value of the other
     ids =
       view
       |> render()
@@ -90,14 +82,13 @@ defmodule SecantServiceWeb.DashboardLiveTest do
          Map.new(history, fn {series, p} -> {series, p |> List.last() |> List.last()} end)}
       end
 
-    # each ends with its own reading
     assert drawn == %{
              "temp" => %{"value" => 1.5, "target" => 2.5},
              "press" => %{"value" => 3.5}
            }
 
-    # besides those of the open plot
     queries = queries()
+    # one query for all trends, besides those of the open plot
     assert [_trends] = Enum.filter(queries, &(&1 =~ "time_bucket"))
     refute Enum.any?(queries, &(&1 =~ ~r/count\(.*"readings"/s))
   end
@@ -254,7 +245,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     # shown as the implementation's link, not again as a custom property
     refute has_element?(view, "#inspector dt", "implementation_url")
 
-    # only http(s) URLs become links
     render_patch(view, path <> "&module=press")
     refute has_element?(view, "#implementation-url")
     refute has_element?(view, ~s(a[href^="javascript:"]))
@@ -322,10 +312,8 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       assert has_element?(view, switch)
     end
 
-    # nothing of this group shows without them, so its heading does not either
     assert has_element?(view, ~s(#module-grid section[aria-label="Service"] h2.sc-grouped.sc-adv))
 
-    # the list at the side keeps its groups either way
     assert has_element?(
              view,
              "#module-rail [data-module-group] > div:not([class*=grouped])",
@@ -394,7 +382,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     send_value_update(node_id, "press", "status", [[400, "leak"], %{t: 1_700_000_400.0}])
     eventually(fn -> has_element?(view, "#card-press", ~r/leak/i) end)
 
-    # an alarm stays in view when the connection is lost
     disconnect_node(state)
     eventually(fn -> has_element?(view, "#card-press[data-stale=true]") end)
     refute folded?.()
@@ -421,10 +408,9 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute has_element?(view, "#rail-press")
     assert has_element?(view, "#uuid-#{new.uuid}")
     refute has_element?(view, "#uuid-#{old.uuid}")
-    # The tab of the shown node stays highlighted (compared by node, not uuid)
     assert has_element?(view, "#node-tab-#{escape(topic(node_id))}[aria-current=true]")
 
-    # A status update on a module that only exists in the new description
+    # a status update on a module that only exists in the new description
     refute has_element?(view, "#status-summary", "busy")
     send_value_update(node_id, "flow", "status", [[300, "moving"], %{t: 1_700_000_300.0}])
     eventually(fn -> has_element?(view, "#status-summary", "1 busy") end)
@@ -432,7 +418,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
   test "shows a node whose services come up after the page was opened",
        %{conn: conn, node_id: node_id, path: path} do
-    # Known to the client, but the service side has not caught up yet
+    # known to the client, but the service side has not caught up yet
     raw = raw_description("eq-late", @desc_a)
     seed_node_table(node_id, raw)
     state = node_state(node_id, raw)
@@ -471,7 +457,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     SecantService.PlotCache.flush(node_id)
     assert eventually(fn -> render(view) =~ "41.5" end)
 
-    # and opened with it as the current value
     view = open_dashboard(conn, path <> "&module=temp")
     assert render(view) =~ "41.5"
   end
@@ -503,14 +488,12 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     assert has_element?(view, "#card-temp", "3.75")
 
-    # the inspector follows a change of the selected module
     render_patch(view, path <> "&module=press")
     send_value_update(node_id, "press", "value", [8.5, %{t: 1_700_000_003.0}])
     press_row = "#" <> escape("param-row:dash_parameter:#{topic(node_id)}:press:value")
     assert eventually(fn -> has_element?(view, press_row, "8.5") end)
   end
 
-  # logs the error update
   @tag :capture_log
   test "a value and the error reported after it are shown together, live and on reload",
        %{conn: conn, node_id: {host, port} = node_id, path: path} do
@@ -594,11 +577,10 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, "#node-header")
     # in the form, not a flash: the modal dialog would cover the flash
     assert has_element?(view, "#connect-node-modal-error", "between 1 and 65535")
-    # what was typed stays, so it can be corrected
     assert has_element?(view, ~s(#connect-node-modal-port[value="10800"]))
   end
 
-  # assets/js/card_click.mjs presses it for a click elsewhere on the card
+  # the browser presses it for a click elsewhere on the card
   test "each card has one button that a click on the card presses",
        %{conn: conn, node_id: node_id, path: path} do
     connect_and_wait(node_id, @desc_a)
@@ -606,7 +588,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     for module <- ["temp", "press"] do
       open = "#card-#{module}[data-card] [data-card-open]"
-      # `element/2` raises for more than one
+      # element/2 raises if more than one match exists
       view |> element(open) |> render_click()
       assert assert_patch(view) =~ "&module=#{module}"
       render_async(view)
@@ -618,7 +600,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     connect_and_wait(node_id, @desc_a)
     view = open_dashboard(conn, path)
 
-    # a port nothing listens on
     {:ok, socket} = :gen_tcp.listen(0, ip: {127, 0, 0, 1})
     {:ok, port} = :inet.port(socket)
     :gen_tcp.close(socket)
@@ -845,7 +826,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connecting == nil
     assert socket.assigns.connect_ref == nil
 
-    # its timer then finds nothing to end
     {:noreply, socket} = Index.handle_info({:connect_timeout, ref}, socket)
     assert socket.assigns.connect_error == nil
     assert socket.assigns.flash == %{}
@@ -928,7 +908,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute_received {:DOWN, ^ref, :process, _, _}
   end
 
-  # "127.0.0.1:1234" -> CSS-safe id selector part
   test "a stop and a resume of recording reach the open plot as gaps",
        %{conn: conn, node_id: node_id, path: path} do
     connect_and_wait(node_id, @desc_a)
@@ -1057,7 +1036,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       assert has_element?(view, "#proxy-origin-disconnected")
       refute has_element?(view, "#proxy-origin-link")
 
-      # an ordinary module names no origin
       render_patch(view, path <> "&module=heater")
       refute has_element?(view, "#proxy-origin")
       refute has_element?(view, "#proxy-badge")
@@ -1171,7 +1149,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       view = open_dashboard(conn, path <> "&module=temp")
       html = render(view)
 
-      # Quick command bar sits between Plot and Parameters, and full Commands stays below Parameters
       assert has_element?(view, "#inspector #quick-commands")
       {plot_pos, _} = :binary.match(html, ~s(aria-label="Plot"))
       {quick_pos, _} = :binary.match(html, ~s(id="quick-commands"))
@@ -1181,7 +1158,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       assert quick_pos < params_pos
       assert params_pos < cmds_pos
 
-      # stop first, go second, then remaining commands with description tooltips
       quick_html = view |> element("#inspector #quick-commands") |> render()
       {stop_pos, _} = :binary.match(quick_html, "Stop\n")
       {go_pos, _} = :binary.match(quick_html, "Go\n")
@@ -1193,7 +1169,6 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       assert quick_html =~ ~s(title="Calibrate sensor")
       assert quick_html =~ ~s(title="Stop immediately")
 
-      # Generic module card keeps only stop and go and counts the 2 custom commands
       card_html = view |> element("#card-temp") |> render()
       assert card_html =~ "Stop"
       assert card_html =~ "Go"
@@ -1201,12 +1176,10 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       refute card_html =~ "Reset"
       assert card_html =~ "2 commands"
 
-      # A module with no commands renders no quick command bar
       render_patch(view, path <> "&module=press")
       render_async(view)
       refute has_element?(view, "#inspector #quick-commands")
 
-      # Data browser (non-live history mode) renders no quick command bar
       {:ok, browse_view, _browse_html} =
         live(conn, "/browse/node/#{state.uuid}?module=temp")
 
@@ -1236,7 +1209,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
       old_t = System.system_time(:second) - 120.0
       fresh_t = System.system_time(:second) - 1.0
 
-      # Seed pollinterval = 2 s (threshold 20 s), old read-only value & status, and old writable target
+      # a value is stale after 10 x pollinterval: 20 s here, 300 s below
       send_value_update(node_id, "temp", "pollinterval", [2.0, %{t: fresh_t}])
       send_value_update(node_id, "temp", "value", [25.5, %{t: old_t, e: 0.05}])
       send_value_update(node_id, "temp", "status", [[100, "ok"], %{t: old_t}])
@@ -1255,18 +1228,15 @@ defmodule SecantServiceWeb.DashboardLiveTest do
           has_element?(view, target_id)
       end)
 
-      # Hero exposes inline age and hidden dev details (including e)
       hero_html = view |> element(hero_id) |> render()
       assert hero_html =~ "data-freshness-age"
       assert hero_html =~ "sc-adv"
       assert hero_html =~ "± 0.05"
 
-      # Status indicator is never marked stale, while hover still shows last update time
       status_html = view |> element(status_id) |> render()
       assert status_html =~ ~s(data-readonly="false")
       assert status_html =~ ~s(data-base-title="ok")
 
-      # Writable target is never stale and stays layout-safe (no inline age)
       target_html = view |> element(target_id) |> render()
       assert target_html =~ ~s(data-readonly="false")
       refute target_html =~ "data-freshness-age"

@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.SessionIntervalTest do
-  @moduledoc """
-  The interval of a recorded session: read from the address, kept inside the
-  session, written back, and the session's range cut to it.
-  """
   use ExUnit.Case, async: true
 
   alias SecantServiceWeb.SessionInterval

@@ -32,7 +32,6 @@ test("one cursor line per time axis, on a value axis of its grid", () => {
   assert.deepEqual(single[0].markLine.data, [{ xAxis: 7 }]);
   assert.deepEqual(single[0].data, []);
 
-  // a struct plot: one grid per field, each with its own axes
   const struct = cursorSeries(
     {
       xAxis: [{ gridIndex: 0 }, { gridIndex: 1 }],
@@ -75,13 +74,11 @@ test("a long array's reading at a time: the last at or before it", () => {
   assert.equal(readingIndex(times, 250), 1);
   assert.equal(readingIndex(times, 200), 1);
   assert.equal(readingIndex(times, 999), 2);
-  // before the first reading: none
   assert.equal(readingIndex(times, 50), -1);
   assert.equal(readingIndex([], 50), -1);
 });
 
-// A long-array plot's hook, as far as following the cursor goes: readings at
-// 100, 200 and 300, the one at `drawn` shown, requests recorded.
+// A long-array plot with readings at 100, 200 and 300, the one at `drawn` shown.
 function arrayHook(drawn) {
   const sent = [];
   const hook = {
@@ -145,7 +142,7 @@ test("a request without a reply is given up after 5 s, and the newest wanted goe
     const { hook, sent } = arrayHook(100);
     hook._showReadingAt(250);
     hook._showReadingAt(260);
-    // the read failed: no reply comes
+    // a failed read sends no reply
     mock.timers.tick(5000);
     assert.deepEqual(sent, [250, 260]);
   } finally {
@@ -158,9 +155,9 @@ test("the plot's own slider takes over from the cursor", () => {
   try {
     const { hook, sent } = arrayHook(100);
     hook._showReadingAt(250);
-    // the slider moves to the reading at 200 (its own request)
+    // the slider asks for the reading at 200 itself
     hook._scrubTo(1);
-    // the next cursor move is not held back by the request the slider replaced
+    // not held back by the request the slider replaced
     hook._showReadingAt(260);
     assert.deepEqual(sent, [250, 200, 260]);
   } finally {

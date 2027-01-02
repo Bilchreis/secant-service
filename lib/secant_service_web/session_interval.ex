@@ -1,13 +1,10 @@
 defmodule SecantServiceWeb.SessionInterval do
   @moduledoc """
-  The interval of a recorded session that the history view and a historical
-  system view look at: a start and an end inside the session's range, kept in
-  the address as `from` and `to` (ISO 8601).
+  The part of a recorded session, or of a run, that a page looks at: a start
+  and an end, kept in the address as `from` and `to` (ISO 8601).
 
-  An interval is `{from, to}` in Unix ms with `from < to`, or `nil` for the
-  whole session. A range is `%{start:, end:, gaps:}` as
-  `SecantServiceWeb.SystemView.History.range/3` builds it. The session bar
-  that picks it is `SecantServiceWeb.SessionInterval.Bar`.
+  An interval is `{from, to}` in Unix ms with `from < to`, or nil for the whole
+  range (`t:SecantServiceWeb.SystemView.History.range/0`).
   """
 
   alias SecantServiceWeb.SystemView.History
@@ -16,9 +13,8 @@ defmodule SecantServiceWeb.SessionInterval do
   @type range :: %{start: integer, end: integer, gaps: [[integer]]}
 
   @doc """
-  The interval in `params` (`"from"`, `"to"`), each end clamped into `range`.
-  `nil` (the whole session) when either is missing or unreadable, when `from`
-  is not before `to` after clamping, or when the result covers the whole range.
+  The interval in `params` (`"from"`, `"to"`), clamped into `range`; nil when an
+  end is missing or unreadable, or as for `clamp/2`.
   """
   @spec parse(map, range) :: interval
   def parse(params, range) when is_map(params) do
@@ -30,10 +26,7 @@ defmodule SecantServiceWeb.SessionInterval do
     end
   end
 
-  @doc """
-  `{from, to}` kept inside `range`: each end clamped into it, `nil` when
-  nothing is left or the whole range is.
-  """
+  @doc "An interval clamped into `range`; nil when nothing is left, or all of the range."
   @spec clamp({integer, integer} | nil, range) :: interval
   def clamp(nil, _range), do: nil
 
@@ -48,20 +41,15 @@ defmodule SecantServiceWeb.SessionInterval do
     end
   end
 
-  @doc "The address parameters of an interval: `[from: iso, to: iso]`, or `[]`."
   @spec query(interval) :: keyword
   def query(nil), do: []
   def query({from, to}), do: [from: History.iso(from), to: History.iso(to)]
 
-  @doc "`{start, end}` of the interval, or of the whole range when `nil`."
   @spec bounds(interval, range) :: {integer, integer}
   def bounds(nil, %{start: start, end: stop}), do: {start, stop}
   def bounds({from, to}, _range), do: {from, to}
 
-  @doc """
-  The range over the interval only: its start and end, and the gaps cut to
-  it. The whole range when `nil`.
-  """
+  @doc "The range cut to the interval, with its gaps."
   @spec clip(range, interval) :: range
   def clip(range, nil), do: range
 
@@ -76,7 +64,6 @@ defmodule SecantServiceWeb.SessionInterval do
     %{start: from, end: to, gaps: gaps}
   end
 
-  @doc "Whether `t` lies inside the interval (or anywhere, for `nil`)."
   @spec member?(interval, integer) :: boolean
   def member?(nil, _t), do: true
   def member?({from, to}, t), do: from <= t and t <= to

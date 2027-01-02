@@ -1,8 +1,5 @@
 defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
-  @moduledoc """
-  Detail of one module: the live inspector and the data browser's main
-  panel, and the resizable side panel around it.
-  """
+  @moduledoc "Detail of one module, live or recorded, and the resizable side panel around it."
   use Phoenix.Component
   use SecantServiceWeb, :verified_routes
 
@@ -56,7 +53,6 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         Acquisition.channel_source(module, assigns.node.modules)
       end
 
-    # the controller's acquiring time, on the plot of the channel's value
     activity_source =
       if plot_parameter == nil or plot_parameter.name == "value" do
         Acquisition.activity_source(module, assigns.node.modules)
@@ -144,9 +140,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             {Util.display_name(elem(@acq_controller, 0).name)}
           </button>
         </p>
-        <%!-- the module's roles in SECoP systems, each followed by the
-             systems containing that one, outermost last, to any depth:
-             "flow of x_system [X:0]" / "↳ which is flow_x of setup [Setup:0]" --%>
+        <%!-- e.g. "flow of x_system [X:0]" / "↳ which is flow_x of setup [Setup:0]": the systems
+             containing that of the role follow it, outermost last, to any depth --%>
         <section
           :if={@module_bindings != []}
           id="system-membership"
@@ -398,7 +393,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   attr :parameter, :map, required: true
   attr :plotted, :boolean, default: false
 
-  # Parameter row in the data browser: metadata only, no live value.
+  # in the data browser: metadata only, no live value
   defp history_parameter(assigns) do
     datainfo = assigns.parameter.datainfo
 
@@ -466,18 +461,13 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
     """
   end
 
-  # ---------------------------------------------------------------------------
-  # Resizable side panel
-  # ---------------------------------------------------------------------------
-
   attr :id, :string, required: true
   slot :inner_block, required: true
 
   @doc """
-  Sticky panel on the right that scrolls on its own. Its width lives in the
-  CSS variable `--inspector-w`, set by the ResizablePanel hook on the drag
-  handle and remembered in the browser. The classes here alone limit it: they
-  leave room for a narrow column of cards and, from xl, the module rail.
+  The panel at the right that scrolls on its own. The `ResizablePanel` hook on its handle sets its
+  width, `--inspector-w`. The classes here alone limit it: they leave room for a narrow column of
+  cards and, from xl, the module rail.
   """
   def inspector_panel(assigns) do
     ~H"""
@@ -505,21 +495,18 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
     """
   end
 
-  # value, target and status first, then the rest in description order
   defp sort_parameters(parameters) do
     order = %{"value" => 0, "target" => 1, "status" => 2}
     Enum.sort_by(parameters, fn p -> Map.get(order, p.name, 3) end)
   end
 
-  # stop and go first, then the rest in description order
   defp sort_commands(commands) do
     order = %{"stop" => 0, "go" => 1}
     Enum.sort_by(commands, fn c -> Map.get(order, c.name, 2) end)
   end
 
-  # a matched system role's custom plot replaces the module plot (never a
-  # parameter's own plot), for a module with a `value`: the plot's table and
-  # export use `value`
+  # a matched system role's custom plot replaces the module plot, never a parameter's own; only
+  # for a module with a `value`, which the plot's table and export use
   defp plot_spec(module, nil, matches) do
     if Module.get_parameter(module, "value"),
       do: Systems.plot(Map.get(matches, module.name))
@@ -527,10 +514,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
 
   defp plot_spec(_module, _plot_parameter, _matches), do: nil
 
-  # The connected node a proxy's origin names: its summary when exactly one
-  # has the equipment id, `:none` when none has, `nil` when several have (the
-  # origin can't be told apart) or no node list was given. The list keeps
-  # nodes that lost their connection, which don't count.
+  # The connected node a proxy's origin names: its summary when exactly one has the equipment id,
+  # `:none` when none has, `nil` when several have or no node list was given. The list also has
+  # nodes that lost their connection.
   defp origin_node(%{equipment_id: equipment_id}, %{} = nodes) do
     connected =
       Enum.filter(Map.values(nodes), fn node ->

@@ -1,7 +1,7 @@
 defmodule SecantService.NodeValuesTest do
   @moduledoc """
-  Error reports from the node must be kept next to the value they belong to,
-  and nothing a node sends may take the node services down.
+  Error reports must be kept next to the value they belong to, and nothing a node sends may take its services
+  down.
   """
   use SecantService.NodeCase, async: false
 
@@ -163,7 +163,7 @@ defmodule SecantService.NodeValuesTest do
       send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_400.0}])
       assert_receive {:value_updates, _, %{{"temp", "value"} => _}}
 
-      # same value, newer timestamp within throttle window: stored in ETS, not broadcast
+      # within the throttle window: stored, not broadcast
       send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_401.0}])
       _ = :sys.get_state(pid)
 
@@ -172,7 +172,6 @@ defmodule SecantService.NodeValuesTest do
 
       refute_receive {:value_updates, _, %{{"temp", "value"} => _}}, 100
 
-      # a substantive value change is NOT delayed by the timestamp throttle window
       send_value_update(node_id, "temp", "value", [1.6, %{t: 1_700_000_402.0}])
 
       assert_receive {:value_updates, _,
@@ -186,11 +185,9 @@ defmodule SecantService.NodeValuesTest do
       send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_400.0}])
       assert_receive {:value_updates, _, %{{"temp", "value"} => _}}
 
-      # exact duplicate t is suppressed even with 0 ms throttle
       send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_400.0}])
       refute_receive {:value_updates, _, %{{"temp", "value"} => _}}, 100
 
-      # newer t is forwarded
       send_value_update(node_id, "temp", "value", [1.5, %{t: 1_700_000_401.0}])
 
       assert_receive {:value_updates, _,
@@ -220,9 +217,7 @@ defmodule SecantService.NodeValuesTest do
     end)
   end
 
-  # Runs `send_updates` while NodeValues is suspended, so all the updates are
-  # handled back to back on resume, inside one publish interval. The interval
-  # is longer than the test default, so a slow machine cannot split the batch.
+  # suspend NodeValues and widen publish interval to 200 ms so updates coalesce in one batch
   defp in_one_interval(pid, send_updates) do
     previous = Application.fetch_env!(:secant_service, :values_publish_interval)
     Application.put_env(:secant_service, :values_publish_interval, 200)

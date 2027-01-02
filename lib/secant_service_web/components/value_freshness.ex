@@ -1,17 +1,11 @@
 defmodule SecantServiceWeb.Components.ValueFreshness do
   @moduledoc """
-  Wraps live and historical SECoP value displays with freshness metadata,
-  client-side relative age ticking, stale styling for read-only parameters,
-  hover/focus timestamp and uncertainty details, and the `html[data-advanced]`
-  inline detail seam.
+  Shows with a value how old it is: the time and uncertainty of the reading on hover and with the
+  advanced details, its age, and a mark on a read-only one that is stale.
 
-  The server sends the reading's time, threshold and uncertainty as `data-*`
-  attributes. The age, the stale mark and the tooltip are made from them in the
-  browser alone (`assets/js/value_freshness.mjs`), as they change with its clock.
-
-  All mounted live instances share a single 1-second `setInterval` in the
-  colocated `.ValueFreshness` hook, avoiding per-component timers and server
-  re-renders per tick.
+  The server sends the reading's time, threshold and uncertainty as `data-*` attributes. The rest is
+  made from them in the browser alone (`assets/js/value_freshness.mjs`), as it changes with its
+  clock.
   """
   use Phoenix.Component
 
@@ -20,14 +14,13 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
 
   @hook_name "#{inspect(__MODULE__)}.ValueFreshness"
 
-  @doc "The compiled colocated hook name for widgets that render their own root element."
+  @doc "The name of the hook, for widgets that render their own root element."
   def hook_name, do: @hook_name
 
   @doc """
-  The display fields of a reading for components that keep flat LiveView change
-  tracking (such as `SystemView.Widgets`): `ts_ms`, `ts_source`,
-  `threshold_ms` and `readonly_attr` (live only), `e_text`, `abs_text` (in UTC)
-  and `details?`, whether there is anything to show on hover.
+  The display fields of a reading, for widgets that render their own root element: `ts_ms`,
+  `ts_source`, `threshold_ms` and `readonly_attr` (live only), `e_text`, `abs_text` (in UTC) and
+  `details?`, whether there is anything to show on hover.
   """
   def prepare(opts) do
     %{freshness: %{ts_ms: ts_ms, source: source, e: e}, mode: mode} = opts
@@ -61,9 +54,8 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
   slot :inner_block, required: true
 
   @doc """
-  Renders an HTML wrapper (`<div>` by default, or `<span>` when `inline={true}`)
-  with freshness attributes, optional inline age (`"updated X s ago"`), and
-  optional hidden-by-default `.sc-adv inline-flex` metadata.
+  An HTML wrapper, `<div>` or with `inline` `<span>`. `show_age` adds the age once it is
+  past `threshold_ms`, `show_dev` the metadata shown with the advanced details.
   """
   def freshness_wrap(assigns) do
     assigns = prepare_assigns(assigns)

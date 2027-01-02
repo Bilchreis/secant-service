@@ -1,44 +1,47 @@
 defmodule SecantServiceWeb.SystemView.Runs do
   @moduledoc """
-  The runs of a system spread over several nodes, worked out from when its
-  sessions were recorded (`SecantService.DistributedSystems.recordings/1`),
-  and the sessions that make it up at a time of a run.
+  The runs of a distributed system, worked out from when its sessions were
+  recorded (`SecantService.DistributedSystems.recordings/1`), and the sessions
+  that make it up at a time of a run.
 
-  A run is a stretch in which the nodes were recorded without a pause of an
-  hour or longer. It is not stored, and nothing refers to one but by a time.
+  A run is a stretch in which its nodes were recorded without a common pause of
+  an hour or longer. It is not stored: refer to one by a time.
 
-  Times are Unix milliseconds. Everything here is pure.
+  Times are Unix milliseconds.
   """
 
   alias SecantService.PlotDB.Gaps
 
-  # a longer pause of all nodes ends a run
   @pause_ms :timer.hours(1)
 
-  # The end of a recording is only known to the tracker's heartbeat (10 s),
-  # and nodes that are switched off together end some seconds apart: for this
-  # long after its end a node is not said to be off
+  # For this long after its end a node is not said to be off: the end of a
+  # recording is only known to the tracker's heartbeat (10 s), and nodes that are
+  # switched off together end some seconds apart.
   @end_slack_ms :timer.seconds(15)
 
-  # what is narrower than this part of a track is not drawn
+  # what is narrower than this fraction of a track is not drawn
   @drawn 1000
 
-  @typedoc "A recording with its `start` and `stop`."
+  @typedoc "A recording span with its `start` and `stop`."
   @type span :: map()
 
   @type run :: %{
           start: integer(),
           end: integer(),
-          # by name, each with its spans, oldest first
+          # `{name, spans}`, by name, the spans oldest first
           nodes: [{String.t(), [span()]}]
         }
 
   @typedoc """
-  A session that may make up the system at a time. `rank` is 1 when it was
-  recorded then and part of the system, 2 when it was recorded but became part
-  of it later, 3 when it is the last one its node had before, and 4 when that
-  one became part of it later. For the last two `since` has the sessions of
-  other nodes that were part of the system after that one ended.
+  A session that may make up the system at a time. `rank` is
+
+    * 1: recorded then, and part of the system;
+    * 2: recorded then, but part of it only later;
+    * 3: not recorded then, but the last one its node had before;
+    * 4: as 3, and part of it only later.
+
+  For 3 and 4, `since` has the sessions of other nodes that were part of the
+  system after that one ended.
   """
   @type candidate :: %{
           uuid: String.t(),
@@ -49,7 +52,7 @@ defmodule SecantServiceWeb.SystemView.Runs do
           since: [%{uuid: String.t(), address: String.t()}]
         }
 
-  @doc "The runs in `recordings`, oldest first, with `now` the end of open ones."
+  @doc "The runs in `recordings`, oldest first. `now` is the end of open ones."
   @spec divide([map()], integer()) :: [run()]
   def divide(recordings, now) do
     recordings
@@ -80,8 +83,8 @@ defmodule SecantServiceWeb.SystemView.Runs do
     |> Enum.map(&run/1)
   end
 
-  # Only one node can be at an address, but the recording of one that was
-  # killed is taken to go on for a while: it ends when the next one begins.
+  # Only one node can be at an address, but the recording of one that was killed
+  # is taken to go on for a while. So it ends when the next one begins.
   defp end_with_next(spans) do
     {spans, _next} =
       spans
@@ -105,21 +108,21 @@ defmodule SecantServiceWeb.SystemView.Runs do
 
   @doc """
   The run that the time `t` belongs to: the last that began by then, else the
-  first. Without a time the last. nil without runs.
+  first; without a time the last. nil without runs.
   """
   @spec at([run()], integer() | nil) :: run() | nil
   def at([], _t), do: nil
   def at(runs, nil), do: List.last(runs)
   def at([first | _] = runs, t), do: runs |> Enum.filter(&(&1.start <= t)) |> List.last(first)
 
-  @doc "The timeline of a run (`t:SecantServiceWeb.SystemView.History.range/0`): a gap is when no node was recorded."
+  @doc "The timeline of a run. Its gaps are when no node was recorded."
   def range(run) do
     {gaps, _stop} =
       run.nodes
       |> Enum.flat_map(&elem(&1, 1))
       |> Enum.sort_by(& &1.start)
       |> Enum.reduce({[], run.start}, fn span, {gaps, stop} ->
-        # one that follows at the same address begins a millisecond later
+        # `end_with_next/1` leaves 1 ms before the next one at the same address
         gaps = if span.start > stop + 1, do: [[stop, span.start] | gaps], else: gaps
         {gaps, max(stop, span.stop)}
       end)
@@ -129,8 +132,8 @@ defmodule SecantServiceWeb.SystemView.Runs do
 
   @doc """
   The sessions that may make up the system at `t`, one per node that was
-  recorded by then, those that count more first (`choose/2`), and the names of
-  the nodes that were not recorded yet.
+  recorded by then, in the order in which `choose/2` takes them, and the names of
+  the nodes first recorded later.
   """
   @spec candidates(run(), integer()) :: {[candidate()], [String.t()]}
   def candidates(run, t) do
@@ -190,15 +193,14 @@ defmodule SecantServiceWeb.SystemView.Runs do
   defp order({rank, span}), do: {rank, -span.stop}
 
   @doc """
-  The `candidates` that make up the system, without those whose place another
-  one took. `roles` gives the role paths of a session (its uuid), or nil for
-  one that is gone.
+  The `candidates` that make up the system. `roles` gives the role paths of a
+  session (its uuid), or nil for one that is gone.
 
-  Nodes that were recorded, and part of the system, all count, also when they
-  contradict each other. Any other gives way to one before it that has its
-  address or one of its roles. One that is off also gives way to those that had
-  one of them since, whatever became of them, so that a node that was replaced
-  does not come back when its replacement changes or is replaced itself.
+  Those of rank 1 all count, also when they contradict each other. Any other
+  gives way to one before it that has its address or one of its roles. One that
+  is off also gives way to those that had one of them since, whatever became of
+  them: so a node that was replaced does not come back when its replacement
+  changes or is replaced itself.
   """
   @spec choose([candidate()], (String.t() -> [String.t()] | nil)) :: [candidate()]
   def choose(candidates, roles) do
@@ -244,9 +246,9 @@ defmodule SecantServiceWeb.SystemView.Runs do
 
   @doc """
   One lane per node over `{from, to}`: `%{name:, sessions: [%{uuid:, start:,
-  stop:, later?:, pieces: [{start, stop}]}]}`, cut to that stretch. `later?`
-  says that it is not the node's first session and begins there. Pauses within a session that are
-  too narrow to be seen are left out.
+  stop:, later?:, pieces: [{start, stop}]}]}`, cut to that stretch. `later?` says
+  that the session begins there and is not its node's first. Pauses within a
+  session that are too narrow to be seen are left out.
   """
   def lanes(run, {from, to}) do
     narrow = div(to - from, @drawn)
@@ -288,7 +290,7 @@ defmodule SecantServiceWeb.SystemView.Runs do
     |> Enum.reverse()
   end
 
-  @doc "`range` with the gaps that are wide enough to be seen in it."
+  @doc "`range` without the gaps that are too narrow to be seen."
   def drawn(%{start: start, end: stop} = range) do
     narrow = div(stop - start, @drawn)
     %{range | gaps: Enum.filter(range.gaps, fn [g0, g1] -> g1 - g0 > narrow end)}

@@ -1,7 +1,7 @@
 defmodule SecantServiceWeb.TestSystems.SampleQueue.Mover do
   @moduledoc """
-  Test component of the `SampleQueue` view: counts the clicks on its button,
-  and with each runs `_move` with an argument built from the count.
+  Test component of `SampleQueue`: counts the clicks on its button, and with each runs `_move` with an argument
+  built from the count.
   """
   use Phoenix.LiveComponent
 
@@ -14,8 +14,7 @@ defmodule SecantServiceWeb.TestSystems.SampleQueue.Mover do
   @impl true
   def mount(socket), do: {:ok, assign(socket, :clicks, 0)}
 
-  # `sys` is new on every value update: what the template shows is assigned
-  # piece by piece, so only a piece that changed is sent
+  # assign derived fields individually so LiveView diffs only what changed
   @impl true
   def update(%{id: id, sys: sys}, socket) do
     target = Widgets.command_target(@role, @command)

@@ -1,9 +1,6 @@
 defmodule SecantService.SystemsTest do
-  @moduledoc """
-  Bindings from the `systems` node property (SECoP RFC-104): which modules
-  play which role in which versioned system, and which systems contain those
-  as subsystems.
-  """
+  @moduledoc "Bindings from the `systems` node property (SECoP RFC-104)."
+
   use ExUnit.Case, async: true
 
   alias SecantService.Systems

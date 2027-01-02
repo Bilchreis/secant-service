@@ -1,11 +1,10 @@
 defmodule SecantServiceWeb.SystemView.History do
   @moduledoc """
-  The timeline of a recorded session in a historical system view: its range
-  and recording gaps, the chosen time, playback through recorded time, and
-  stored readings turned into the view's value map.
+  The timeline of a historical system view: its range and gaps, the chosen time,
+  playback through recorded time, and stored readings as the view's values.
 
-  Times are Unix milliseconds. Gaps are half-open pairs `[g0, g1]`: a time
-  `t` is in a gap when `g0 <= t < g1`.
+  Times are Unix milliseconds. Gaps are half-open pairs: `t` is in `[g0, g1]` when
+  `g0 <= t < g1`.
   """
 
   alias SecantService.NodeValues
@@ -17,13 +16,12 @@ defmodule SecantServiceWeb.SystemView.History do
 
   @doc """
   The timeline of a session from its recorded time and gaps
-  (`SecantService.PlotDB.Gaps.from_spans/2`) and the time stamps of the
-  first and last readings of the view's parameters (nil without readings).
+  (`SecantService.PlotDB.Gaps.from_spans/2`), and the time stamps of the first
+  and last readings, which count without recording spans. `:nothing` when there
+  is neither.
 
-  It starts at the first span (at the first reading without spans) and ends
-  at the later of the recorded time's end and the last reading, so a node
-  clock ahead of the server's stays reachable; that stretch after the
-  recorded time is a gap. `:nothing` when there is neither.
+  When the node's clock is ahead of the server's, the last reading is after the
+  recorded time. The range then goes on to it, with that stretch as a gap.
   """
   def range({nil, _gaps}, nil, nil), do: :nothing
   def range({nil, _gaps}, first, last), do: %{start: first || last, end: last || first, gaps: []}
@@ -34,14 +32,11 @@ defmodule SecantServiceWeb.SystemView.History do
     %{start: start, end: stop, gaps: gaps ++ trailing}
   end
 
-  @doc "Whether `t` lies in one of `gaps`."
   def in_gap?(gaps, t), do: Enum.any?(gaps, fn [g0, g1] -> g0 <= t and t < g1 end)
 
   @doc """
-  The time `amount` ms of recorded time after `at0`: the amount is spent
-  outside gaps only, so every gap on the way is skipped, however many one
-  step crosses. Starting inside a gap starts at its end. Never earlier than
-  `at0`; the caller stops at the timeline's end.
+  The time `amount` ms of recorded time after `at0`, with every gap on the way
+  skipped. It can be past the end of the timeline.
   """
   def advance(at0, amount, gaps) do
     gaps = gaps |> Enum.sort() |> Enum.filter(fn [_g0, g1] -> g1 > at0 end)
@@ -49,7 +44,6 @@ defmodule SecantServiceWeb.SystemView.History do
     {t, rest} =
       Enum.reduce_while(gaps, {at0, max(amount, 0)}, fn [g0, g1], {t, rest} ->
         cond do
-          # inside this gap: continue at its end
           t >= g0 -> {:cont, {max(t, g1), rest}}
           t + rest < g0 -> {:halt, {t + rest, 0}}
           true -> {:cont, {g1, rest - (g0 - t)}}
@@ -60,9 +54,8 @@ defmodule SecantServiceWeb.SystemView.History do
   end
 
   @doc """
-  The chosen time for a requested one: an ISO 8601 time, a `DateTime` or
-  Unix ms, quantised to milliseconds and kept within the range. Nothing or
-  something unreadable is the end of the range.
+  The chosen time for a requested one (as for `to_ms/1`), kept within the range;
+  the end of the range for one that is missing or unreadable.
   """
   def clamp(requested, %{start: start, end: stop}) do
     case to_ms(requested) do
@@ -71,7 +64,7 @@ defmodule SecantServiceWeb.SystemView.History do
     end
   end
 
-  @doc "Such a time in Unix ms, or nil."
+  @doc "An ISO 8601 text, a `DateTime` or Unix ms in Unix ms, else nil."
   def to_ms(t) when is_integer(t), do: t
   def to_ms(%DateTime{} = t), do: DateTime.to_unix(t, :millisecond)
 
@@ -85,9 +78,8 @@ defmodule SecantServiceWeb.SystemView.History do
   def to_ms(_t), do: nil
 
   @doc """
-  The time that the `params` of an address name, for finding the run it
-  belongs to: `at`, or without one the end of the interval. nil without
-  either. What cannot be read counts as not there, as in `choice/2`.
+  The time in the `params` of an address, before the range is known: `at`, else
+  the end of the interval, else nil. Whatever cannot be read counts as missing.
   """
   def time(params), do: to_ms(params["at"]) || interval_end(params)
 
@@ -97,8 +89,8 @@ defmodule SecantServiceWeb.SystemView.History do
   end
 
   @doc """
-  The interval and the chosen time in the `params` of an address: without a
-  time an interval puts the cursor at its end, and nil is no choice.
+  `{interval, time}` in the `params` of an address. Without `at`, an interval puts
+  the cursor at its end; nil is no choice.
   """
   def choice(params, range) do
     interval = SessionInterval.parse(params, range)
@@ -117,10 +109,9 @@ defmodule SecantServiceWeb.SystemView.History do
   end
 
   @doc """
-  Reads the last reading of each parameter in `ids` at or before a time:
-  a function of `(ids, ms)`. `known` is `{ms, readings}`, the result for the
-  same ids at another time, if there is one. Tests replace it
-  (`:system_view_history_reader`, which gets the end of that millisecond).
+  The function of `(ids, ms)` that reads the last reading of each parameter at or
+  before a time. `known`, if there is one, is `{ms, readings}`: the result for the
+  same ids at another time. Tests replace it (`:system_view_history_reader`).
   """
   def reader(known \\ nil) do
     known = with {t, readings} <- known, do: {end_of_ms(t), readings}
@@ -143,23 +134,15 @@ defmodule SecantServiceWeb.SystemView.History do
         do: {role, parameter}
   end
 
-  @doc "The ids of the parameters in `slots`."
   def ids(slots), do: slots |> Enum.map(fn {_role, p} -> p.id end) |> Enum.uniq()
 
-  @doc "The `DateTime` that ends the millisecond `ms`, the bound of a state read."
+  @doc "The end of the millisecond `ms`: readings have microseconds."
   def end_of_ms(ms),
     do: ms |> DateTime.from_unix!(:millisecond) |> DateTime.add(999, :microsecond)
 
-  @doc "The ISO 8601 text of `ms` for the address."
   def iso(ms), do: ms |> DateTime.from_unix!(:millisecond) |> DateTime.to_iso8601()
 
-  @doc """
-  The view's value map from stored readings (`%{parameter_id => reading}`):
-  `slots` are `{role_path, %Parameter{}}`, each read into
-  `{role_path, name}` in the shape live values have. A reading that cannot be
-  read back (e.g. a malformed status) gives an error entry instead of
-  raising.
-  """
+  @doc "The view's values from stored readings (`%{parameter_id => reading}`)."
   def values(readings, slots) do
     for {role, parameter} <- slots,
         reading = Map.get(readings, parameter.id),
@@ -168,7 +151,7 @@ defmodule SecantServiceWeb.SystemView.History do
         do: {{role, parameter.name}, processed(reading, parameter)}
   end
 
-  @doc "A stored reading of `parameter` as a processed report, never raising."
+  @doc "A stored reading as a processed report; an error report if it cannot be read back."
   def processed(reading, parameter) do
     t = DateTime.to_unix(reading.timestamp, :microsecond) / 1_000_000
     report = [Storage.raw_value(reading), Map.put(Storage.qualifiers(reading), :t, t)]

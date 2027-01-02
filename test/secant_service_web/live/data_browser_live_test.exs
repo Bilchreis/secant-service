@@ -1,5 +1,4 @@
 defmodule SecantServiceWeb.DataBrowserLiveTest do
-  @moduledoc "The data browser: tabs, descriptions, favourite, trash and restore."
   use SecantServiceWeb.ConnCase, async: true
 
   alias SecantService.SecNodes
@@ -47,7 +46,7 @@ defmodule SecantServiceWeb.DataBrowserLiveTest do
       |> LazyHTML.text()
     end
 
-    # flush against the tags: whitespace-pre-line would show any other newline
+    # whitespace-pre-line renders extra newlines inside the tag
     assert text.(described) == "Cryostat\nsecond line"
     assert text.(undescribed) == "No description available."
   end

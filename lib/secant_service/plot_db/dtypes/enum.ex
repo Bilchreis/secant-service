@@ -10,7 +10,7 @@ defmodule SecantService.PlotDB.DTypes.Enum do
   def supported_type?(%{"type" => "enum"}), do: true
   def supported_type?(_), do: false
 
-  @doc "int (as a string) → `%{name:, color:}` of an enum's members."
+  @doc "The name and colour of an enum's members, by their number as a string."
   def enum_int_to_info(members) do
     Map.new(members, fn {k, v} -> {to_string(v), %{name: k, color: EnumColour.hex(v)}} end)
   end
@@ -18,8 +18,7 @@ defmodule SecantService.PlotDB.DTypes.Enum do
   def enum_series(name, ts_list, val_list, members, y_val \\ 0) do
     info = enum_int_to_info(members)
 
-    # drawn by the chart hook as one band per state, from each reading to the
-    # next (see _enumBand in app.js)
+    # the chart hook draws a band from each reading to the next
     %{
       name: name,
       type: "custom",
@@ -29,8 +28,8 @@ defmodule SecantService.PlotDB.DTypes.Enum do
     }
   end
 
-  # A state is an integer; anything else (a struct field missing from a
-  # reading) is no point. A number that is no member is grey.
+  # Anything but an integer (a field missing from a struct) is no point; a number
+  # that is no member is grey.
   defp points(datapoints, info, y_val) do
     for {v, ts} <- datapoints, is_integer(v) do
       %{name: name, color: color} =
@@ -41,13 +40,13 @@ defmodule SecantService.PlotDB.DTypes.Enum do
   end
 
   @doc """
-  Option for enum state bands. `y_categories` puts value and target on rows
-  of their own (a Drivable).
+  The option of enum bands. `y_categories` gives value and target rows of their
+  own.
   """
   def enum_timeseries_option(series, members, mode, y_categories \\ nil) do
     sorted_members = Enum.sort_by(members, fn {_name, val} -> val end)
 
-    # One ghost line series per enum member — empty data, exists only for the legend.
+    # without data: they only exist for the legend
     legend_series =
       Enum.map(sorted_members, fn {name, val} ->
         color = EnumColour.hex(val)
@@ -62,7 +61,6 @@ defmodule SecantService.PlotDB.DTypes.Enum do
         }
       end)
 
-    # Only show enum-member ghost series in the legend (not "value"/"target" series names).
     legend_names = Enum.map(sorted_members, fn {name, val} -> "#{name} (#{val})" end)
 
     y_axis =
@@ -102,12 +100,12 @@ defmodule SecantService.PlotDB.DTypes.Enum do
           Map.put(base, :_enumSeriesY, series_y)
       end
 
-    # needed to turn later readings (live, or a zoomed window) into points
+    # to turn later readings into points
     info = enum_int_to_info(members)
     base = Map.put(base, :_enumMembers, Map.new(series, &{&1.name, info}))
 
     if mode == :historical do
-      # tools left of the legend, plot below them
+      # the tools left of the legend, the plot below them
       base
       |> Map.update!(:grid, &%{&1 | top: 28})
       |> Builders.history_zoom(toolbox_right: 168, keep_outside: true)
@@ -127,11 +125,6 @@ defmodule SecantService.PlotDB.DTypes.Enum do
     [enum_series(name, ts, vals, members)]
   end
 
-  @doc """
-  Updates of the series `series_name`. Its members are in the option's
-  `_enumMembers`, by series name: the fields of a struct each have their
-  own.
-  """
   @impl true
   def series_updates(option, datapoints, series_name) do
     idx = Enum.find_index(option.series, fn s -> Map.get(s, :name) == series_name end) || 0

@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.SystemViewComponents.OfflineMark do
   @moduledoc """
-  The mark on the frame of a plot whose node is disconnected or, in a
-  historical view, was not recorded at the time shown. The line itself is
-  recorded data and stays as it is.
+  The mark on a plot whose node is disconnected or, in a historical view, was not recorded at the
+  time shown. The line itself is recorded data and stays as it is.
   """
   use Phoenix.Component
 

@@ -4,8 +4,8 @@ defmodule SecantService.PlotDB.Trends do
   for small trend lines (the sparklines of the cards and system views), in
   one query.
 
-  Each time bucket keeps the readings with its lowest and highest value, so a
-  short spike survives, and its last one, which the line goes on from.
+  Each time bucket keeps its lowest and highest reading, so a short spike
+  survives, and its last one, which the line goes on from.
   """
 
   alias Ecto.Adapters.SQL
@@ -13,11 +13,10 @@ defmodule SecantService.PlotDB.Trends do
 
   @doc """
   `%{parameter_id => [[t, value]]}`, oldest first, of the readings between
-  `from` and `to` (Unix ms, both included), at most three per
-  `bucket_ms`.
+  `from` and `to` (Unix ms, both included), at most three per `bucket_ms`.
 
   A parameter in `held` starts with the reading in force at `from`, at that
-  time: a setpoint or a setting is only recorded when it changes.
+  time: a setpoint is only recorded when it changes.
   """
   def load(ids, held, from, to, bucket_ms)
 
@@ -70,10 +69,10 @@ defmodule SecantService.PlotDB.Trends do
     |> Map.new(fn {id, rows} -> {id, points(rows)} end)
   end
 
-  # In the order of the stored times, which are finer than the milliseconds
-  # drawn. Of equal ones, the reading in force at the start comes first and the
-  # last of its bucket last (`rank`); the second branch settles which of several
-  # at one time a held parameter has, the last one stored.
+  # Sorted by the stored times, which are finer than the milliseconds drawn. Of
+  # equal ones, the reading in force at the start comes first and the last of its
+  # bucket last (`rank`). When a held parameter has several readings at one time,
+  # the second branch of the query decides: the one stored last.
   defp points(rows) do
     rows
     |> Enum.flat_map(fn [rank, t_low, low, t_high, high, t_last, last] ->

@@ -1,7 +1,7 @@
 defmodule SecantService.PlotDB.Activity do
   @moduledoc """
   When an AcquisitionController was acquiring, held or idle, for the activity
-  strip of its channels' plots (`assets/js/charts/activity.mjs`).
+  strip on its channels' plots.
 
   The states come from the controller's recorded `status` readings, by the
   rules the acquisition recorder opens and ends cycles with
@@ -14,8 +14,7 @@ defmodule SecantService.PlotDB.Activity do
 
   ## Entries
 
-  A plot gets them as `[t0, t1, state, extra]` (Unix ms), in time order,
-  tiling the known time:
+  A plot gets them as `[t0, t1, state, extra]` (Unix ms), in time order:
 
     * `state` is `"acq"`, `"held"`, `"idle"` or `"run"`;
     * `t1` is nil only when the state lasts to the end of the recorded data
@@ -27,32 +26,13 @@ defmodule SecantService.PlotDB.Activity do
       see `merge_runs/2`) is `[count, total_ms]`, or nil where they are not
       known.
 
-  Time in a recording gap (`SecantService.PlotDB.Gaps`), and before the
-  session's first status reading, is unknown and has no entry: an entry a
-  gap starts in ends there, without an end status.
+  Time in a recording gap, and before the session's first status reading, is
+  unknown and has no entry. Entries cut by a window's edges keep their true start
+  and end.
 
-  Entries cut by a window's edges keep their true start and end, found by
-  searching the readings before and after the window (`last_before/4`,
-  `first_after/4`), each search bounded by recording gaps and, past the
-  current hour, done on the hourly status aggregates.
-
-  ## Reading a window
-
-  At most about #{1000} entries come back per window: entries closer than
-  `window / 1000` are merged into runs. A window up to 12 h reads the status
-  transitions from the raw readings; a longer one reads the per-bucket
-  status codes of `reading_member_states` (`PlotDB.Aggregates.states/4`),
-  carrying the state through buckets without readings, and its runs take
-  their count and total from the recorded cycles, when the controller has
-  any (`cycles?`).
-
-  ## What the plots are sent
-
-  `put/3` sets `option._activity = %{entries, aggregated, controller}` on the
-  first load of a covered plot (number lines, heatmaps, Lines mode,
-  acquisition plots), `reply/3` gives `%{activity: %{entries, aggregated}}`
-  for its windows. Live changes come from `step/2`, applied by
-  `SecantServiceWeb.HistoryDB`.
+  A long window is read from the status aggregates, where held and acquiring
+  can't be told apart: its runs get their count and total from the recorded
+  cycles, if the controller has any (`cycles?`).
   """
 
   import SecantService.StatusCode, only: [activity_class: 1]
@@ -82,16 +62,13 @@ defmodule SecantService.PlotDB.Activity do
   @type entry :: [integer | nil | String.t() | list]
   @type state :: %{state: :unknown | :idle | :acq | :held, since: integer | nil}
 
-  # -- the states ------------------------------------------------------------
-
   @doc "The state nothing is known about."
   def unknown, do: %{state: :unknown, since: nil}
 
   @doc """
   Applies one status reading `{ms, code, text}` to `state`. Returns
-  `{state, closed}`: `closed` is the entry the reading ended (or nil), the
-  new state's entry starts at `since`. A code that isn't an integer changes
-  nothing.
+  `{state, closed}`, `closed` being the entry it ended, or nil. A code that isn't
+  an integer changes nothing.
   """
   def step(%{state: s} = state, {ms, code, text}) do
     case {s, activity_class(code)} do
@@ -112,7 +89,7 @@ defmodule SecantService.PlotDB.Activity do
   def stop(%{state: :unknown}, _ms), do: {unknown(), nil}
   def stop(state, ms), do: {unknown(), entry(state, max(ms, state.since), nil)}
 
-  @doc "The open entry of `state` (ending nil), or nil when unknown."
+  @doc "The entry of `state`, still open, or nil when unknown."
   def open_entry(%{state: :unknown}), do: nil
   def open_entry(state), do: entry(state, nil, nil)
 
@@ -124,10 +101,8 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   @doc """
-  The entries from `init` (the state in force at the first event) and the
-  time-ordered `events`: `{ms, code, text}` status readings and
-  `{:gap, g0}`, the start of a recording gap. The last entry is open
-  (`t1` nil) unless the state became unknown.
+  The entries of time-ordered `events`, from the state `init` on: status readings
+  `{ms, code, text}` and `{:gap, g0}`, the start of a recording gap.
   """
   def intervals(events, init \\ unknown()) do
     {state, acc} =
@@ -148,11 +123,9 @@ defmodule SecantService.PlotDB.Activity do
   defp push(acc, entry), do: [entry | acc]
 
   @doc """
-  Joins the active entries (`acq`, `held`, `run`) separated by idle time
-  shorter than `res_ms` into runs `[t0, t1, "run", [count, total_ms]]`.
-  An acquisition and its holds without idle time between them stay as they
-  are, and so does an open entry. A run whose parts include one with an
-  unknown count has nil.
+  Joins active entries separated by idle time shorter than `res_ms` into runs. An
+  acquisition and its holds without idle time between them stay as they are, and
+  so does an open entry. A run with a part of unknown count has none either.
   """
   def merge_runs(entries, res_ms) do
     entries
@@ -166,7 +139,7 @@ defmodule SecantService.PlotDB.Activity do
       Enum.reduce(entries, {[], nil, nil}, fn [t0, _t1, s, _x] = e, {groups, current, pending} ->
         cond do
           s == "idle" and pending == nil ->
-            # held back: the next active entry may join the current group
+            # waits: the next active entry may join the current group
             {groups, current, e}
 
           s == "idle" ->
@@ -217,8 +190,7 @@ defmodule SecantService.PlotDB.Activity do
     [[t0, t1, "run", run_extra(elems)]]
   end
 
-  # number of acquisitions and their total duration; an acquisition and the
-  # holds it goes on after are one
+  # an acquisition and the holds it goes on after count as one
   defp run_extra(elems) do
     {count, total, known?, _prev} =
       Enum.reduce(elems, {0, 0, true, nil}, fn
@@ -242,9 +214,7 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   @doc """
-  Turns each stretch of contiguous active entries into one run with an
-  unknown count (the aggregate path, where held and acquiring can't be told
-  apart), to be counted from the cycles.
+  Turns each stretch of contiguous active entries into one run of unknown count.
   """
   def as_runs(entries) do
     entries
@@ -256,11 +226,8 @@ defmodule SecantService.PlotDB.Activity do
     |> Enum.reverse()
   end
 
-  # -- the readings ------------------------------------------------------------
-
-  # A status reading's code (a guarded cast: NUL-escaped rows have no
-  # `value`, and a code that isn't a small number is no code) and its class,
-  # in SQL. CASE keeps the cast behind its guards.
+  # A status reading's code, null when it isn't a small number. CASE keeps the cast
+  # behind its guards.
   @code_sql """
   CASE WHEN jsonb_typeof(r.value_json -> 'value' -> 0) = 'number' THEN
     CASE WHEN abs((r.value_json -> 'value' ->> 0)::numeric) < 1000000
@@ -277,7 +244,7 @@ defmodule SecantService.PlotDB.Activity do
   WHERE r.parameter_id = $1 AND r."timestamp" >= $2 AND r."timestamp" < $3
   """
 
-  # the last / first reading of a class in [$2, $3)
+  # the last / first reading of the classes $4 in [$2, $3)
   @last_sql """
   SELECT ms, code, text FROM (#{@readings_sql}) a
   WHERE code IS NOT NULL AND (#{@class_sql}) = ANY($4)
@@ -290,9 +257,9 @@ defmodule SecantService.PlotDB.Activity do
   ORDER BY ts, id LIMIT 1
   """
 
-  # The readings of [$2, $3) whose class differs from the one before them,
-  # with the first reading after each of the gap ends $4 (and the first one)
-  # kept: a resume must not be swallowed by a class that didn't change.
+  # The readings of [$2, $3) whose class differs from the one before, and the first
+  # one after each gap end in $4: a resume must not be swallowed by a class that
+  # didn't change.
   @transitions_sql """
   SELECT ms, code, text FROM (
     SELECT ms, code, text, ts, id, cls,
@@ -307,9 +274,8 @@ defmodule SecantService.PlotDB.Activity do
   ORDER BY ts, id
   """
 
-  # the last / first time a class occurs in whole hours [$2, $3), from the
-  # hourly status aggregates (exact: they keep each code's first and last
-  # reading time)
+  # The last / first time a class occurs in whole hours [$2, $3). Exact: the
+  # aggregates keep each code's first and last reading time.
   @agg_last_sql """
   SELECT floor(extract(epoch FROM max(last_at)) * 1000)::bigint FROM (
     SELECT last_at, state AS code FROM reading_member_states_1h
@@ -328,10 +294,9 @@ defmodule SecantService.PlotDB.Activity do
 
   @doc """
   The last status reading in `[bound, t)` whose class is one of `classes`, as
-  `{ms, code, text}`, or nil. `search` is `{parameter id, watermark}`, the
-  latter being the time up to which the hourly aggregates are filled. Reads
-  at most the current hour and the not yet aggregated time raw; further back
-  it finds the time in the hourly aggregates.
+  `{ms, code, text}`, or nil. `search` is `{parameter id, watermark}`, the latter
+  being the time up to which the hourly aggregates are filled: only what they
+  lack is searched in the readings.
   """
   def last_before({param_id, until}, t, bound, classes) do
     bound = bound || 0
@@ -352,9 +317,8 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   @doc """
-  The first status reading after `t` and before `bound` (nil: no end) whose
-  class is one of `classes`, as `{ms, code, text}`, or nil. `search` as in
-  `last_before/4`.
+  The first status reading after `t` and before `bound` (nil: no end) whose class
+  is one of `classes`, as `last_before/4`.
   """
   def first_after({param_id, until}, t, bound, classes) do
     t = t + 1
@@ -378,8 +342,7 @@ defmodule SecantService.PlotDB.Activity do
 
   defp raw_one(_sql, _param_id, from, to, _classes) when from >= to, do: nil
 
-  # `sql` is always one of this module's constant queries; the values go in
-  # as query parameters
+  # `sql` is one of this module's constant queries
   # sobelow_skip ["SQL.Query"]
   defp raw_one(sql, param_id, from, to, classes) do
     case Repo.query!(sql, [param_id, naive(from), naive(to), classes]).rows do
@@ -388,8 +351,7 @@ defmodule SecantService.PlotDB.Activity do
     end
   end
 
-  # `sql` is always one of this module's constant queries; the values go in
-  # as query parameters
+  # `sql` is one of this module's constant queries
   # sobelow_skip ["SQL.Query"]
   defp agg_one(sql, param_id, from, to, classes, bound) do
     case Repo.query!(sql, [param_id, naive(from), naive(to), classes, naive(bound)]).rows do
@@ -398,7 +360,10 @@ defmodule SecantService.PlotDB.Activity do
     end
   end
 
-  @doc "The status transitions of `param_id` in `[from, to)`, keeping the first after each of `resumes`."
+  @doc """
+  The status readings of `param_id` in `[from, to)` whose class changed, and the
+  first after each of `resumes`, the ends of recording gaps.
+  """
   def transitions(param_id, from, to, resumes \\ []) do
     thresholds = Enum.map([0 | Enum.sort(resumes)], &naive/1)
 
@@ -406,12 +371,9 @@ defmodule SecantService.PlotDB.Activity do
     |> Enum.map(fn [ms, code, text] -> {ms, code, text} end)
   end
 
-  # -- the state at a time -------------------------------------------------------
-
   @doc """
-  The state in force at `t`, from the readings before it and after `bound`
-  (the end of the last recording gap before `t`), with its true start in
-  `since`.
+  The state in force at `t`, with its true start, from the readings after `bound`
+  (the end of the last recording gap before `t`).
   """
   def state_at(search, t, bound) do
     case last_before(search, t, bound, @classes) do
@@ -479,7 +441,7 @@ defmodule SecantService.PlotDB.Activity do
     %{state: :idle, since: since}
   end
 
-  # the first reading after `after_ms`, before `t`: there always is one
+  # there always is one before `t`
   defp first_ms(search, after_ms, t, classes) do
     case first_after(search, after_ms, t + 1, classes) do
       {ms, _, _} -> ms
@@ -488,9 +450,9 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   @doc """
-  The true end of the open `entry` that is still in force at `t`: the first
-  reading after `t`, before `bound` (the next recording gap's start), that
-  ends its state. Without one it ends at `bound`, or stays open (ongoing).
+  Ends the open `entry` in force at `t` at the first reading after `t` that ends
+  its state, else at `bound` (the start of the next recording gap). Without
+  either it stays open.
   """
   def close_at(search, [t0, nil, s, nil] = entry, t, bound) do
     classes =
@@ -516,16 +478,13 @@ defmodule SecantService.PlotDB.Activity do
 
   def close_at(_search, entry, _t, _bound), do: entry
 
-  # -- a window ------------------------------------------------------------------
-
   @doc """
-  The entries of `source` (`SecantService.Acquisition.activity_source/2`)
-  for the window `[from, to]` (Unix ms; nil `from`: the session's start, nil
-  `to`: now), as `%{entries: [...], aggregated: boolean}`.
+  The entries of `source` (`SecantService.Acquisition.activity_source/2`) for the
+  window `[from, to]` (Unix ms; nil: from the plot's start, to now), as
+  `%{entries: [...], aggregated: boolean}`.
 
-  With `live: true` the status readings the node's writer has received but
-  not stored yet (`SecantService.NodeDBWriter.pending/2`) count too, so a
-  plot opened right after `go` sees the BUSY reading.
+  With `live: true` the readings that wait to be stored count too, so a plot
+  opened right after `go` sees the BUSY reading.
   """
   def window(%{status_parameter: param} = source, from, to, opts \\ []) do
     from = from || Builders.plot_start_ms(param)
@@ -533,7 +492,7 @@ defmodule SecantService.PlotDB.Activity do
     gaps = gaps(param.id)
     res = max(div(to - from, @max_entries), 1)
 
-    # read once: every search before and after the window needs it
+    # read once, for all searches
     search = {param.id, watermark()}
     init = state_at(search, from, bound_before(gaps, from))
     gap_events = for [g0 | _] <- gaps, g0 > from and g0 <= to, do: {:gap, g0}
@@ -564,7 +523,6 @@ defmodule SecantService.PlotDB.Activity do
     %{entries: entries, aggregated: aggregated?}
   end
 
-  # the readings not stored yet, after the stored ones
   defp pending(_source, _from, _readings, false), do: []
 
   defp pending(%{sec_node_id: node, status_parameter: param}, from, readings, true) do
@@ -575,7 +533,7 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   @doc false
-  # writer rows (`Reading.Storage.to_row/4`) as status readings after `after_ms`
+  # rows of the node's writer as status readings after `after_ms`
   def pending_events(rows, after_ms) do
     for row <- rows,
         [code, text | _] <- [Storage.raw_value(struct(Reading, row))],
@@ -594,10 +552,8 @@ defmodule SecantService.PlotDB.Activity do
     last ++ [close_at(search, rest_last, to, bound)]
   end
 
-  # The window's status codes from the aggregates at a round bucket width of
-  # at least `res`: each code's first and last time in a bucket is a
-  # reading, which keeps the state in buckets without readings as it was.
-  # The tail after the last materialized bucket is read raw.
+  # The status codes from the aggregates, and the tail that is not materialized
+  # yet from the readings. A bucket without readings leaves the state as it was.
   defp bucketed(param, from, to, resumes, res) do
     width = History.bucket_width(to - from, @max_entries) |> max(res) |> round_minutes()
 
@@ -610,9 +566,8 @@ defmodule SecantService.PlotDB.Activity do
           |> Enum.flat_map(fn {_bucket, codes} -> bucket_events(codes) end)
           |> Enum.filter(fn {ms, _, _} -> ms >= from and ms <= to end)
 
-        # the buckets given are the whole ones that end by the watermark (and
-        # by `to`); a bucket without readings isn't given, so the covered
-        # time ends at the last whole bucket, not at the last bucket given
+        # a bucket without readings isn't given, so the covered time ends at the
+        # last whole bucket, not at the last one given
         tail_from =
           case until do
             nil -> from
@@ -627,11 +582,9 @@ defmodule SecantService.PlotDB.Activity do
     end
   end
 
-  # A bucket's codes as readings at their first and last time. A bucket that
-  # was acquiring at some point counts as acquiring from its first to its
-  # last busy reading: the other codes in between are left out, so single
-  # shots close together join into a run instead of leaving an idle stretch
-  # per bucket.
+  # A bucket's codes as readings at their first and last time. Codes between its
+  # first and last busy reading are left out, so that single shots close together
+  # join into a run instead of leaving an idle stretch per bucket.
   defp bucket_events(codes) do
     busy = for %{state: c} = b <- codes, activity_class(c) in ["run", "prep"], do: b
 
@@ -654,8 +607,6 @@ defmodule SecantService.PlotDB.Activity do
   defp round_minutes(ms) when rem(ms, 60_000) == 0, do: ms
   defp round_minutes(ms), do: (div(ms, 60_000) + 1) * 60_000
 
-  # count and total of each run from the recorded cycles, if the controller
-  # has any
   defp count_runs(
          entries,
          %{cycles?: true, sec_node_id: node, controller: controller},
@@ -685,8 +636,6 @@ defmodule SecantService.PlotDB.Activity do
 
   defp count_runs(entries, _source, _from, _to, _res), do: entries
 
-  # -- gaps ------------------------------------------------------------------------
-
   defp gaps(param_id) do
     case Gaps.for_param(param_id, nil, nil) do
       {:spans, gaps} -> gaps
@@ -694,7 +643,7 @@ defmodule SecantService.PlotDB.Activity do
     end
   end
 
-  # the end of the last gap that starts by `t` (`t` itself inside a gap)
+  # the end of the last gap that starts by `t`, or `t` inside one
   defp bound_before(gaps, t) do
     gaps
     |> Enum.filter(fn [g0 | _] -> g0 <= t end)
@@ -702,7 +651,7 @@ defmodule SecantService.PlotDB.Activity do
     |> Enum.max(fn -> 0 end)
   end
 
-  # the start of the first gap that ends after `t` (`t` itself inside one)
+  # the start of the first gap that ends after `t`, or `t` inside one
   defp bound_after(gaps, t) do
     gaps
     |> Enum.filter(fn [_g0, g1 | _] -> g1 == nil or g1 > t end)
@@ -710,12 +659,9 @@ defmodule SecantService.PlotDB.Activity do
     |> Enum.min(fn -> nil end)
   end
 
-  # -- what the plots are sent ----------------------------------------------------
-
   @doc """
   Puts the activity of `source` on a covered plot's first load, as
-  `option._activity`. `window` is `{mode, from_ms, to_ms}` of the load. Other
-  plots, and a nil source, are returned as they are.
+  `option._activity`. `window` is `{mode, from_ms, to_ms}` of the load.
   """
   def put(plot, nil, _window), do: plot
 
@@ -736,10 +682,7 @@ defmodule SecantService.PlotDB.Activity do
 
   def put(plot, _source, _window), do: plot
 
-  @doc """
-  What a plot's first load in `mode` covers: a historical plot all of its
-  session, a live one its default range up to now (as its gaps).
-  """
+  @doc "The window of a plot's first load in `mode`, for `put/3`."
   def load_window(:historical), do: {:historical, nil, nil}
 
   def load_window(mode) do
@@ -748,9 +691,8 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   @doc """
-  The activity for a reply of a plot that has it, else `%{}`:
-  `%{activity: %{entries, aggregated, from, to}}`, `from` and `to` the
-  window it covers as asked (nil: from the plot's start, up to now).
+  The activity of the window `{from, to}` for a plot that has the strip, as
+  `%{activity: %{entries, aggregated, from, to}}`, else `%{}`.
   """
   def reply(plot, source, window)
   def reply(_plot, nil, _window), do: %{}
@@ -770,8 +712,7 @@ defmodule SecantService.PlotDB.Activity do
 
   def reply(_plot, _source, _window), do: %{}
 
-  # The strip is an addition to a plot: its failure leaves the plot without
-  # it, it does not fail the plot's load or reply.
+  # the plot has to load without its strip when that fails
   defp safely(fun) do
     {:ok, fun.()}
   rescue
@@ -781,14 +722,12 @@ defmodule SecantService.PlotDB.Activity do
   end
 
   @doc """
-  Whether a plot shows the strip: number lines, heatmaps and their Lines
-  mode (they carry `_gaps`), and acquisition plots.
+  Whether a plot shows the strip: number lines and heatmaps (they carry `_gaps`),
+  and acquisition plots.
   """
   def covered?(%{plot_type: :acquisition}), do: true
   def covered?(%{option: %{_gaps: _}}), do: true
   def covered?(_plot), do: false
-
-  # -- helpers -------------------------------------------------------------------
 
   defp watermark do
     case Aggregates.materialized_until("reading_member_states_1h") do

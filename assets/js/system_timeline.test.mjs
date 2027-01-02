@@ -1,4 +1,3 @@
-// node --test assets/js/system_timeline.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
@@ -11,7 +10,6 @@ test("position and time map onto each other", () => {
   assert.equal(timeAt(0.5, 100, 200), 150);
   assert.equal(timeAt(2, 100, 200), 200);
   assert.equal(timeAtPointer(60, 10, 100, 0, 1000), 500);
-  // an empty range is all end
   assert.equal(fractionAt(5, 100, 100), 1);
 });
 
@@ -23,6 +21,5 @@ test("keyboard steps", () => {
   assert.equal(keyStep("Home", 500, 0, 2000), 0);
   assert.equal(keyStep("End", 500, 0, 2000), 2000);
   assert.equal(keyStep("a", 500, 0, 2000), null);
-  // a tiny range still moves
   assert.equal(keyStep("ArrowRight", 0, 0, 10), 1);
 });

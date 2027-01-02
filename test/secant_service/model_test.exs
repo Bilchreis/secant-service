@@ -1,5 +1,4 @@
 defmodule SecantService.ModelTest do
-  @moduledoc "The dashboard's node list: what it keeps of a node, and which node it opens on."
   use SecantService.NodeCase, async: false
 
   alias SecantService.Model
@@ -12,7 +11,6 @@ defmodule SecantService.ModelTest do
     :ok
   end
 
-  # with services, unless the node never got that far
   defp connect do
     node_id = unique_node_id()
     state = connect_node(node_id, raw_description("eq", @modules))
@@ -28,7 +26,7 @@ defmodule SecantService.ModelTest do
     state
   end
 
-  # only the nodes of this test, whatever else runs
+  # isolate from nodes left in global registries
   defp default(states) do
     model = Model.get_initial_model()
     nodes = Map.take(model.active_nodes, Enum.map(states, & &1.node_id))

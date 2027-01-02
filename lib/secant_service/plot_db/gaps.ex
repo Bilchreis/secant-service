@@ -1,30 +1,21 @@
 defmodule SecantService.PlotDB.Gaps do
   @moduledoc """
-  Gaps of a session: time in which it was not recorded, from its recording
-  spans (`SecantService.SecNodes.RecordingSpan`). Number-line plots and
-  numeric array plots (not setpoints) get them as intervals `[g0, g1]` or
-  `[g0, g1, reason]` (Unix milliseconds; `g1` nil when no span follows), and
-  the chart hook breaks the lines and ends the heatmap rows there, and marks
-  them with a region that names the reason (`assets/js/charts/gaps.mjs`).
+  Recording gaps of a session, from its recording spans
+  (`SecantService.SecNodes.RecordingSpan`), as intervals `[g0, g1]` or
+  `[g0, g1, reason]` (Unix milliseconds; `g1` nil when no span follows).
 
-    * A gap is time after the session's first span that no span covers,
-      including the time after its last span. Time before the first span is
-      no gap.
-    * An open span that is no longer alive (`RecordingSpan.alive?/2`) ends at
-      its `alive_until`: its tracker is gone (a server kill, a power loss). One
-      that is alive ends now.
-    * A gap's reason is the `end_reason` of the span whose end starts it, as
-      a string: why recording stopped. A stale open span gives
-      `"interrupted"`, as the tracker closes such a span once it finds it.
-      Without a reason the gap has two elements.
-    * Sessions without any span (recorded before spans existed) get
-      `:no_spans`; their number plots break `value` lines by the spacing of
-      the readings instead, using the module's poll interval
-      (`pollinterval_ms/1`). Array plots get no such fallback.
+    * A gap is time after the session's first span that no span covers, also the time after
+      its last one.
+    * An open span that is no longer alive (`RecordingSpan.alive?/2`) ends at its
+      `alive_until`, one that is alive ends now.
+    * The reason is the `end_reason` of the span before the gap, as a string, and
+      `"interrupted"` for an open one that is not alive. Without one the gap has two elements.
+    * Sessions without any span (recorded before spans existed) get `:no_spans`. Their number
+      plots break the `value` lines by the spacing of the readings instead
+      (`pollinterval_ms/1`); array plots don't.
 
-  The plots send gaps with every load (`put/3`, `reply/4`), all of them:
-  the hook decides which it can draw at the current zoom, and a short gap
-  that closes an open one it knew must reach it.
+  A plot is sent all its gaps, however short: the browser decides which to draw at the
+  current zoom, and a short one may close a gap it knew as open.
   """
 
   import Ecto.Query
@@ -38,8 +29,7 @@ defmodule SecantService.PlotDB.Gaps do
 
   @doc """
   The gaps of the session of parameter `param_id` that overlap
-  `from_ms..to_ms` (nil: unbounded), as `{:spans, [[g0, g1]]}`, or
-  `:no_spans`. One query, over the session's spans.
+  `from_ms..to_ms` (nil: unbounded).
   """
   @spec for_param(integer, integer | nil, integer | nil) :: {:spans, [gap]} | :no_spans
   def for_param(param_id, from_ms, to_ms) do
@@ -57,14 +47,11 @@ defmodule SecantService.PlotDB.Gaps do
   end
 
   @doc """
-  The recorded time and the gaps of a session from its `spans`
-  (`RecordingSpan` records or `{started_at, alive_until, ended_at,
-  end_reason}`, oldest first), with `now` in Unix ms for spans still open:
-  `{{first_start_ms, last_end_ms}, [[g0, g1]]}`, or `{nil, []}` without
-  spans. The last end follows the rules above (an open span alive recently
-  ends `now`, a stale one at its `alive_until`). Only the closed gaps between
-  spans are given, as pairs without a reason; the time after the last span
-  is left to the caller.
+  The recorded time of a session and the gaps between its `spans`
+  (`RecordingSpan` records or `{started_at, alive_until, ended_at, end_reason}`,
+  oldest first): `{{first_start_ms, last_end_ms}, [[g0, g1]]}`, or `{nil, []}`
+  without spans. An open span ends at `now` (Unix ms), or where it is stale. The
+  time after the last span is left to the caller.
   """
   def from_spans(spans, now) do
     tuples =
@@ -92,16 +79,15 @@ defmodule SecantService.PlotDB.Gaps do
   end
 
   @doc """
-  When `span` (a map as in `from_spans/2`) was recorded, `{from_ms, to_ms}`,
-  an open one until `now` or, once stale, until it was last alive.
+  When `span` (a map) was recorded, `{from_ms, to_ms}`; an open one ends as in
+  `from_spans/2`.
   """
   @spec interval(map, integer) :: {integer, integer}
   def interval(%{started_at: s, alive_until: a, ended_at: e}, now),
     do: {ms(s), elem(span_end(ms(a), ms(e), now, nil), 0)}
 
   @doc false
-  # The gaps between `spans` (`{started_at, alive_until, ended_at,
-  # end_reason}`, oldest first) that overlap the window.
+  # `spans` as tuples, see `from_spans/2`
   def gaps([], _now, _from, _to), do: :no_spans
 
   def gaps(spans, now, from_ms, to_ms) do
@@ -111,7 +97,7 @@ defmodule SecantService.PlotDB.Gaps do
         {ms(started), stop, reason}
       end)
 
-    # the reason travels with the span that ends the covered time so far
+    # the reason is that of the span that ends the covered time so far
     {gaps, last_end, last_reason} =
       Enum.reduce(intervals, {[], nil, nil}, fn {start, stop, reason},
                                                 {gaps, prev_end, prev_reason} ->
@@ -148,9 +134,8 @@ defmodule SecantService.PlotDB.Gaps do
     do: (is_nil(to_ms) or g0 <= to_ms) and (is_nil(from_ms) or is_nil(g1) or g1 >= from_ms)
 
   @doc """
-  The poll interval (ms) of the module of parameter `param_id`: the last
-  reading of the session of its parameter named `pollinterval`, which SECoP
-  gives in seconds. nil without one.
+  The poll interval (ms) of the module of parameter `param_id`: the last stored
+  reading of its `pollinterval`, which SECoP gives in seconds. nil without one.
   """
   def pollinterval_ms(param_id) do
     from(r in "readings",
@@ -170,13 +155,11 @@ defmodule SecantService.PlotDB.Gaps do
     end
   end
 
-  # -- what the plots are sent ---------------------------------------------------
-
   @doc """
-  Puts the gaps of a number-line plot's first load on its option, as
-  `_gaps: %{gaps: [[g0, g1]], fallback: %{series index => pollinterval_ms}}`.
-  `fallback` lists the `value` lines of a historical plot of a session
-  without spans. `window` is `{mode, from_ms, to_ms}` of the load.
+  Puts the gaps of a plot's first load on its option, as
+  `_gaps: %{gaps: [gap], fallback: %{series index => pollinterval_ms}}`.
+  `fallback` has the `value` lines of a historical plot of a session without
+  spans. `window` is `{mode, from_ms, to_ms}` of the load.
   """
   def put(%{option: option, lines: _} = plot, plot_lines, {mode, from_ms, to_ms}) do
     [%{param: first} | _] = plot_lines
@@ -199,9 +182,8 @@ defmodule SecantService.PlotDB.Gaps do
   def put(plot, _plot_lines, _window), do: plot
 
   @doc """
-  The gaps for a reply of a plot that has them (a zoomed window, a reloaded
-  overview, a widened live range): `%{gaps: [[g0, g1]]}`, with `fallback`
-  too when asked (`fallback?: true`, the overview). Empty for other plots.
+  The gaps for a reply to a plot that has them: `%{gaps: [gap]}`, with
+  `fallback` as in `put/3` when asked (`fallback?: true`). Empty for other plots.
   """
   def reply(plot, plot_lines, window, opts \\ [])
 
@@ -221,9 +203,8 @@ defmodule SecantService.PlotDB.Gaps do
 
   def reply(_plot, _plot_lines, _window, _opts), do: %{}
 
-  # series index => poll interval of the `value` number lines (by parameter
-  # name: a parameter plotted on its own is always series "value"); arrays
-  # get none
+  # by the parameter's name: the series of a parameter plotted on its own is
+  # always "value"
   defp fallback(option, plot_lines) do
     for %{param: %{name: "value"} = param, series: series} <- plot_lines,
         Scalar.supported_type?(param.datainfo),

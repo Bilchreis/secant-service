@@ -112,7 +112,6 @@ defmodule SecantService.RowQueueTest do
     assert %{written: [], refused: [], error: %DBConnection.ConnectionError{}} = done
     assert [%{id: :a}, %{id: :b}] = RowQueue.rows(queue)
 
-    # a later one goes on with it
     assert {%{written: [_, _]}, queue} = RowQueue.drain(queue, writer(), deadline(1_000))
     assert RowQueue.rows(queue) == []
   end

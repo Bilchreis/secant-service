@@ -1,8 +1,5 @@
 defmodule SecantService.FinaliserJobs do
-  @moduledoc """
-  The jobs of `SecantService.AcquisitionRecorder.Finaliser` in tests, where
-  Oban runs none by itself.
-  """
+  @moduledoc "Helpers for `AcquisitionRecorder.Finaliser` Oban jobs in tests (where Oban does not auto-run)."
 
   import Ecto.Query, only: [from: 2]
 
@@ -21,12 +18,12 @@ defmodule SecantService.FinaliserJobs do
     :ok
   end
 
-  # other tests leave tasks behind that never end
+  # filter to Finaliser tasks; other tests may leave long-lived tasks under TaskSupervisor
   defp handover?(pid) do
     with {:dictionary, dictionary} <- Process.info(pid, :dictionary) do
       case dictionary[:"$initial_call"] do
         {module, _name, _arity} -> module == Finaliser
-        # it has just been started
+        # task just started; retry until $initial_call is populated
         nil -> handover?(pid)
       end
     end

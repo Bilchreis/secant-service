@@ -1,9 +1,5 @@
 defmodule SecantServiceWeb.TestSystems.XYPlots.View do
-  @moduledoc """
-  Test view body of the `XYPlots` system: one x–y plot per case. Exact
-  pairing with a series and a segment, two members of one struct, as-of
-  against a setpoint, a log axis, an absent role and a path to a string.
-  """
+  @moduledoc "Test view body for `XYPlots` covering pairing, log scale, absent role, and invalid path."
   use Phoenix.Component
 
   import SecantServiceWeb.SystemView.Widgets

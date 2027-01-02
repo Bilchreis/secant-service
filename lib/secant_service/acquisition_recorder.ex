@@ -1,27 +1,18 @@
 defmodule SecantService.AcquisitionRecorder do
   @moduledoc """
-  Supervises acquisition recording for one node session, splitting controllers
-  by protocol:
+  Supervises the recording of acquisitions of one session:
 
-    * `SecantService.AcquisitionRecorder.EndOfCycle` — one process for all
-      controllers fetched at cycle end via `get_data` / `_get_data` (only
-      started when the node has at least one such controller).
-    * `SecantService.AcquisitionRecorder.Incremental` — one ID-driven process
-      per controller whose channels all support `_get_data_since`.
+    * one `SecantService.AcquisitionRecorder.Incremental` for each controller
+      whose channels all support `_get_data_since`;
+    * one `SecantService.AcquisitionRecorder.EndOfCycle` for all others.
 
-  Chunk joining and cleanup run outside `SecantService.NodeServices` in
-  `SecantService.AcquisitionRecorder.Finaliser`, so large database joins
-  never block live polling and orphaned chunks after service restarts or
-  session archiving are finalised automatically.
+  Returns `:ignore` for a node without recordable channels.
 
-  Each of these processes runs under a `SecantService.BackoffSupervisor`. So one
-  that crashes at every start stops neither the recorders of the other
-  controllers nor the recording of the node's values. While it is down it is not
-  registered as ready or polling, so the finaliser leaves the unfinished cycles
-  of its controllers to the next one.
-
-  Last child of `SecantService.NodeServices`; returns `:ignore` for nodes
-  without recordable channels.
+  Each runs under a `SecantService.BackoffSupervisor`, so one that crashes at
+  every start stops neither the others nor the recording of the node's values.
+  While it is down it is not registered, so the
+  `SecantService.AcquisitionRecorder.Finaliser` leaves its unfinished cycles to
+  the next one.
   """
   use Supervisor
 
@@ -69,7 +60,7 @@ defmodule SecantService.AcquisitionRecorder do
 
         incremental_children =
           Enum.map(incremental, fn {mod, channels} ->
-            # an acquisition it has missed while it was down is fetched
+            # restarted, it asks for what it missed while it was down
             kept_running(node_db, mod.name,
               child: {Incremental, {node_db, mod.name, channels, false}},
               restart_as: {Incremental, {node_db, mod.name, channels, true}}

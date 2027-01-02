@@ -1,9 +1,8 @@
 defmodule SecantServiceWeb.SystemsLive.Forget do
   @moduledoc """
-  An `on_mount` hook for the pages that list the nodes of distributed systems
-  with `SecantServiceWeb.SystemViewComponents.SystemNav.contributors/1`: it
-  handles the buttons there that forget a node or a system
-  (`SecantServiceWeb.DistributedSystems`).
+  The `on_mount` hook that handles the buttons of
+  `SecantServiceWeb.SystemViewComponents.SystemNav.contributors/1`, which forget a node or a
+  system.
   """
   import Phoenix.LiveView
 
@@ -28,7 +27,6 @@ defmodule SecantServiceWeb.SystemsLive.Forget do
 
   defp handle_event(_event, _params, socket), do: {:cont, socket}
 
-  # the pages follow the change by themselves
   defp handle_async({:forget, _name}, {:ok, :ok}, socket), do: {:halt, socket}
 
   defp handle_async({:forget, name}, result, socket) do

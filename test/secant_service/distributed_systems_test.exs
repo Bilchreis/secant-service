@@ -1,5 +1,4 @@
 defmodule SecantService.DistributedSystemsTest do
-  @moduledoc "The record of systems spread over several nodes, and of their sessions."
   use SecantService.DataCase, async: true
 
   import SecantService.Generators
@@ -130,7 +129,7 @@ defmodule SecantService.DistributedSystemsTest do
       node = generate(sec_node(equipment_id: "blank", port: 7))
       record(node, @t0, @t1)
       :ok = DistributedSystems.remember("hotel", known([{"a", []}], %{node.uuid => @t0}))
-      # refused by the resource, but not by the database
+      # bypasses Ash validation to produce a blank equipment_id in the DB
       Repo.update_all(SecNodes.SecNode, set: [equipment_id: ""])
 
       assert {:ok, [%{name: "localhost:7"}], 1} = DistributedSystems.recordings("hotel")
@@ -194,7 +193,6 @@ defmodule SecantService.DistributedSystemsTest do
 
       :ok = DistributedSystems.remember("hotel", known([{"a", []}, {"b", []}]))
       assert sessions() == %{a.uuid => a.inserted_at}
-      # which nodes belong to it stays as it is
       assert {:ok, %{"hotel" => %{nodes: nodes}}, _} = DistributedSystems.load()
       assert Map.keys(nodes) == ["a", "b"]
     end
@@ -205,7 +203,6 @@ defmodule SecantService.DistributedSystemsTest do
       :ok = DistributedSystems.remember("hotel", known([{"a", []}, {"b", []}]))
       assert sessions() == %{}
 
-      # until it is forgotten
       :ok = DistributedSystems.forget("hotel")
       :ok = DistributedSystems.remember("hotel", known([{"a", []}]))
       assert Map.keys(sessions()) == [rival.uuid]

@@ -1,11 +1,8 @@
 defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   @moduledoc """
-  Navigation of the live system view (`SecantServiceWeb.SystemNav` builds its
-  entries and tabs): a rail with the top-level systems of all nodes, one tab
-  per equipment id and system, with the dashboard's list to choose a node, and
-  a menu for the subsystems of the system on screen. All link to live views with `navigate`. Also the nodes and
-  problems of a system spread over several nodes
-  (`SecantServiceWeb.DistributedSystems`), on its view and the Systems page.
+  Navigation between live system views, from the entries and tabs of `SecantServiceWeb.SystemNav`:
+  the rail of systems and the menu of subsystems. Also the nodes and problems of a distributed
+  system (`SecantServiceWeb.DistributedSystems`).
   """
   use Phoenix.Component
 
@@ -28,15 +25,13 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   attr :address, :string, default: nil, doc: "address of the node on screen"
 
   @doc """
-  The rail at the left of a live view: one tab per equipment id and top-level
-  system, grouped by equipment id (`SystemNav.groups/1`). A tab shows the node
-  on screen or else its primary one, and opens the primary one; with several
-  nodes a list below it opens the system on each of them. A distributed system
-  has a tab of its own.
+  The rail: one tab per equipment id and top-level system, grouped by equipment id
+  (`SystemNav.groups/1`). A tab shows the node on screen or else its primary one, and opens the
+  primary one; with several nodes a list below it opens the system on each of them. A distributed
+  system has a tab of its own.
 
-  It is rendered once for its three forms, which are up to CSS (`.sv-rail`):
-  open, collapsed to a strip of drawings, and on phones a popover that
-  `rail_button/1` opens.
+  It is rendered once for its three forms, which are up to CSS (`.sv-rail`): open, collapsed to a
+  strip of drawings, and on phones a popover that `rail_button/1` opens.
   """
   def system_rail(assigns) do
     assigns =
@@ -233,9 +228,9 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
 
   attr :path, :any,
     default: nil,
-    doc: "gives the address to open for a local name, that of the live view without it"
+    doc: "gives the address to open for a local name; the live view unless given"
 
-  attr :nodes, :integer, default: nil, doc: "of a system spread over several nodes, how many"
+  attr :nodes, :integer, default: nil, doc: "how many nodes a distributed system has"
 
   @doc "The subsystem menu: shown when a system other than the one on screen has a view."
   def subsystem_menu(assigns) do
@@ -295,10 +290,9 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
   attr :listed, :map, required: true, doc: "one of `DistributedSystems.list/0`"
 
   @doc """
-  The nodes a distributed system is assembled from, each leading to its
-  dashboard, and those that are missing. One that is not connected can be
-  forgotten, and the system when no two are; the page needs
-  `SecantServiceWeb.SystemsLive.Forget` for that.
+  The nodes a distributed system is assembled from, linked to their dashboards, and those that are
+  missing, with buttons to forget a node or the system. The page needs the `on_mount` hook
+  `SecantServiceWeb.SystemsLive.Forget`.
   """
   def contributors(assigns) do
     ~H"""
@@ -509,10 +503,7 @@ defmodule SecantServiceWeb.SystemViewComponents.SystemNav do
     """
   end
 
-  @doc """
-  The name to show for a system: of a subsystem of a distributed system, which
-  is named by its path, the last role.
-  """
+  @doc "The name to show for a system: the last role of a path into a distributed system."
   def label(address, local_name) do
     if address == DistributedSystems.address(),
       do: local_name |> String.split(".") |> List.last(),

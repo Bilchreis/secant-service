@@ -1,11 +1,4 @@
 defmodule SecantServiceWeb.SystemViewXYLiveTest do
-  @moduledoc """
-  The x–y plot widget in a live system view: the plots of each case and
-  "No plot" where a quantity does not resolve, the recorded points of the
-  current segment, and the live reports the page forwards to each plot
-  (exact pairs across batches, a segment change, as-of against a
-  setpoint's target, two members of one struct).
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   import SecantServiceWeb.SystemViewFixtures
@@ -155,7 +148,6 @@ defmodule SecantServiceWeb.SystemViewXYLiveTest do
       {"xy_y", "value", [[10.0, %{t: t}]]}
     ])
 
-    # the first segment reading starts a segment
     assert_push_event(view, "xy-reset-" <> ^main, %{})
 
     assert_push_event(view, "xy-add-" <> ^main, %{
@@ -166,11 +158,9 @@ defmodule SecantServiceWeb.SystemViewXYLiveTest do
     batch(view, [{"xy_y", "value", [[20.0, %{t: t + 1}]]}])
     assert_push_event(view, "xy-add-" <> ^main, %{series: [%{points: [[0.2, 20.0]]}]})
 
-    # a new run
     batch(view, [{"xy_segment", "value", [[6, %{t: t + 2}]]}])
     assert_push_event(view, "xy-reset-" <> ^main, %{})
 
-    # the struct's plot got none of these reports
     %{proxy: {ref, _topic, _}} = view
     add = "xy-add-" <> loop
     refute_receive {^ref, {:push_event, ^add, _}}

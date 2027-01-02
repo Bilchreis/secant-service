@@ -1,11 +1,7 @@
 defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   @moduledoc """
-  Long 1-D numeric arrays (spectra and the like, longer than the time ×
-  index heatmap can carry): only the latest reading, drawn as value over
-  array index. Each new reading replaces the line.
-
-  Readings with more than `@max_points` elements are reduced to the min and
-  max of equal chunks, so narrow peaks survive.
+  Plots the latest reading of a long numeric array (a spectrum and the like) as
+  value over array index, thinned so that narrow peaks survive.
   """
 
   import SecantService.Util, only: [from_ms: 1, is_unix_ms: 1]
@@ -18,12 +14,11 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
 
   @max_points 4000
 
-  @doc "Most points a latest-reading plot draws of one reading."
+  @doc "The most points drawn of one reading."
   def max_points, do: @max_points
-  # how many readings the time slider can step through (the most recent ones)
+  # how many readings the time slider can step through
   @max_times 20_000
 
-  @doc "Numeric 1-D arrays are the only ones this plot handles."
   def numeric_array?(%Parameter{datainfo: datainfo}), do: ArrayHeatmap.supported_type?(datainfo)
   def numeric_array?(_), do: false
 
@@ -31,8 +26,8 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   def fetch_latest(param), do: latest(param, %{})
 
   @doc """
-  Reading of `param` at `ms` (or the last one before it) as `{list, ms}`, or
-  nil. Timestamps are stored in microseconds; the browser only has ms.
+  The reading of `param` in force at `ms`, as `{list, ms}`, or nil. Readings are
+  stored in microseconds; the browser only has milliseconds.
   """
   def fetch_at(param, ms) when is_unix_ms(ms),
     do: latest(param, %{end_timestamp: ms |> from_ms() |> DateTime.add(999, :microsecond)})
@@ -57,7 +52,7 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
     end
   end
 
-  @doc "Times (ms, ascending) of the most recent `@max_times` readings, for the slider."
+  @doc "Times (ms, ascending) of the most recent readings, for the slider."
   def reading_times(param) do
     param.id
     |> SecNodes.readings(%{order: :desc}, query: [limit: @max_times, select: [:timestamp]])
@@ -70,12 +65,12 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
     end
   end
 
-  @doc "Snapshot payload for the browser: one reading, reduced for drawing."
+  @doc "What the browser gets to draw one reading."
   def snapshot({arr, ts}) do
     arr |> info(ts, nil) |> Map.delete(:unit) |> Map.put(:data, points(arr))
   end
 
-  # the latest reading may be live and not yet written to the database
+  # the latest reading may be live and not stored yet
   defp with_latest(times, nil), do: times
   defp with_latest([], ts), do: [ts]
 
@@ -83,7 +78,7 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
     if List.last(times) < ts, do: times ++ [ts], else: times
   end
 
-  @doc "Plot map for `param`, starting from its latest reading (or nothing yet)."
+  @doc "The plot of `param`, starting from its latest reading `{list, ms}` or nil."
   def plot(param, latest) do
     {arr, ts} = latest || {[], nil}
 
@@ -138,7 +133,7 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
     }
   end
 
-  @doc "Live update: the newest reading of a batch replaces the line."
+  @doc "The newest reading of a batch replaces the line."
   def trace_updates(%{_array_param: name}, datapoints, name) do
     case List.last(datapoints) do
       {arr, ts} when is_list(arr) ->
@@ -156,10 +151,7 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
     %{t: ts, n: n, shown: min(n, @max_points), unit: unit}
   end
 
-  @doc """
-  `[[index, value], ...]`; above `@max_points` elements the min and max of
-  each of `@max_points / 2` chunks, in index order.
-  """
+  @doc "`[[index, value], ...]`, thinned to at most `max_points/0`."
   def points(arr) do
     arr
     |> Enum.with_index()

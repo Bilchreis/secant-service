@@ -1,17 +1,12 @@
 defmodule SecantService.PlotDB.History.Channels do
   @moduledoc """
-  The values a plot draws from a parameter's readings, as a list of channels.
-
-  `SecantService.PlotDB.History` thins out long recordings by keeping, per
-  time bucket, the readings that matter for each channel: its lowest and
-  highest value, or the first reading of each state. Any plottable type
-  breaks down into channels:
+  What the plots draw of a parameter's readings, as a list of channels, for which
+  `SecantService.PlotDB.History` keeps the readings that matter:
 
     * `double`, `int`, `scaled`: one `:number` channel
     * `enum`: one `:state` channel
-    * numeric `array`: one `:number_array` channel, one value per element
-    * `struct`: the channels of its plottable fields, read from the JSON
-      value, nested structs included
+    * numeric `array`: one `:number_array` channel
+    * `struct`: the channels of its fields, nested structs included
 
   How a channel picks its readings is its *picker*, chosen by the SECoP type
   of its values (for an array, of its elements) and can be set in the config:
@@ -19,14 +14,13 @@ defmodule SecantService.PlotDB.History.Channels do
       config :secant_service, SecantService.PlotDB.History,
         pickers: %{"double" => :extremes, "enum" => :each_state}
 
-    * `:extremes`: the readings with the lowest and highest value
-    * `:each_state`: the first reading of each value that occurs
-    * `:first_last`: nothing beyond the first and last reading, which every
-      bucket keeps anyway
+    * `:extremes`: those with the lowest and highest value
+    * `:each_state`: the first of each value (an enum parameter of its own keeps
+      more, see `SecantService.PlotDB.History`)
+    * `:first_last`: no others
 
-  Arrays with more than `wide_array/0` elements are picked by the lowest and
-  highest value of the whole array, not of every element, so that a wide
-  array keeps a few readings per bucket instead of a few per element.
+  The extremes of an array are those of each element, or of the whole array when
+  it is wider than `wide_array/0`.
   """
 
   import SecantService.Util, only: [is_number_type: 1]
@@ -42,13 +36,11 @@ defmodule SecantService.PlotDB.History.Channels do
 
   @pickers [:extremes, :each_state, :first_last]
 
-  # arrays wider than this are picked as a whole, not per element
   @wide_array 16
-  # elements assumed for an array whose datainfo has no maxlen
+  # assumed for an array whose datainfo has no length
   @default_array_len 16
-  # longest declared array length a plot draws rows or lines for
   @max_declared_len 1_000
-  # values assumed for an int picked by :each_state
+  # assumed for a type without members that is picked by :each_state
   @default_states 8
 
   @type picker :: :extremes | :each_state | :first_last
@@ -75,12 +67,10 @@ defmodule SecantService.PlotDB.History.Channels do
   def from_datainfo(_datainfo), do: []
 
   @doc """
-  The length an array's datainfo declares (`maxlen`, else `minlen`), or nil.
-  The datainfo comes from the node, so only a positive integer counts. With
-  `max:`, a longer declared length is ignored too: use that where the length
-  decides how much is drawn (one row or line per element), so a bogus huge
-  one can't make the browser build that many; the readings' own length still
-  counts there.
+  The length an array's datainfo declares (`maxlen`, else `minlen`), or nil. It
+  comes from the node, so only a positive integer counts, and with `max:` none
+  above that: where the length decides how many rows or lines are drawn, a bogus
+  huge one must not make the browser build that many.
   """
   def declared_length(datainfo, opts \\ []) do
     max = Keyword.get(opts, :max)
@@ -97,13 +87,13 @@ defmodule SecantService.PlotDB.History.Channels do
   @doc "Arrays wider than this are picked as a whole, not per element."
   def wide_array, do: @wide_array
 
-  @doc "How many values a reading adds to the chart: one per element of each channel."
+  @doc "How many values a reading adds to the chart."
   def points_per_reading(channels),
     do: channels |> Enum.map(& &1.elements) |> Enum.sum() |> max(1)
 
   @doc """
-  The most readings one bucket can keep: its first and last, plus what each
-  channel's picker adds.
+  About how many readings a bucket keeps, for the value budget. An enum parameter
+  can keep two per state.
   """
   def picks_per_bucket(channels), do: 2 + (channels |> Enum.map(&picks/1) |> Enum.sum())
 
@@ -113,8 +103,6 @@ defmodule SecantService.PlotDB.History.Channels do
 
   defp groups(%__MODULE__{per_element?: true, elements: n}), do: n
   defp groups(_channel), do: 1
-
-  # -- breaking a datainfo down ------------------------------------------------
 
   defp channels(%{"type" => type} = datainfo, source) when is_number_type(type) do
     [channel(:number, type, source, datainfo)]

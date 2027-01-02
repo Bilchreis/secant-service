@@ -1,5 +1,4 @@
 defmodule SecantServiceWeb.NodeGroupComponentsTest do
-  @moduledoc "The list of a group's nodes: headings, order and what is said about each."
   use ExUnit.Case, async: true
 
   import Phoenix.Component
@@ -42,7 +41,6 @@ defmodule SecantServiceWeb.NodeGroupComponentsTest do
 
     assert d |> LazyHTML.query("li") |> LazyHTML.attribute("data-address") == ["h:2", "h:1"]
     assert text(d, "h3") =~ ~r/Online 1.*Disconnected 1/
-    # the slots
     assert d |> LazyHTML.query("li a") |> LazyHTML.attribute("href") == ["/h:2", "/h:1"]
     assert d |> LazyHTML.query("li button") |> Enum.count() == 1
   end

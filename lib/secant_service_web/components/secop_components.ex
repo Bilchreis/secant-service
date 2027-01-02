@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.SECoPComponents do
   @moduledoc """
-  Small building blocks shared by the live dashboard and the data browser:
-  status colours, the SECoP conformance badge, property lists and the
-  connect-node form.
+  Small SECoP building blocks: status colours, the conformance badge, property
+  lists, source links and the connect-node form.
   """
   use Phoenix.Component
 
@@ -22,7 +21,6 @@ defmodule SecantServiceWeb.SECoPComponents do
     end
   end
 
-  @doc "Text class for a SECoP status range."
   def status_to_text(status) do
     case status do
       :disabled -> "text-st-off"
@@ -34,7 +32,6 @@ defmodule SecantServiceWeb.SECoPComponents do
     end
   end
 
-  @doc "Dot class for a node connection state."
   def node_state_dot(state, active) do
     case {state, active} do
       {:initialized, true} -> "bg-st-idle-fill"
@@ -55,7 +52,6 @@ defmodule SecantServiceWeb.SECoPComponents do
     end
   end
 
-  @doc "The connection state of a node in a word or two."
   def node_state_word(:initialized, true), do: "Live"
   def node_state_word(:initialized, _), do: "Paused, not recording"
   def node_state_word(:disconnected, _), do: "Offline"
@@ -84,8 +80,8 @@ defmodule SecantServiceWeb.SECoPComponents do
   attr :check_result, :map, required: true
   attr :id, :string, default: "secop-check"
 
-  @doc "SECoP conformance-check badge with the full result list in a dropdown."
-  # A node stored moments ago: its check runs in the background
+  @doc "The result of the SECoP conformance check, with the full list in a dropdown."
+  # nil: the check of a node stored moments ago runs in the background
   def check_badge(%{check_result: nil} = assigns) do
     ~H"""
     <span
@@ -168,7 +164,6 @@ defmodule SecantServiceWeb.SECoPComponents do
   attr :value_class, :any, default: nil
   slot :inner_block, required: true
 
-  @doc "One key/value row of a property list (`<dl>`)."
   def property(assigns) do
     ~H"""
     <div class={["flex justify-between gap-4 border-t border-line py-1.5 first:border-t-0", @class]}>
@@ -178,10 +173,7 @@ defmodule SecantServiceWeb.SECoPComponents do
     """
   end
 
-  @doc """
-  Renders custom (`_`-prefixed) properties as property rows; an http(s) URL
-  is a link. `except` names properties shown elsewhere.
-  """
+  @doc "Custom (`_`-prefixed) properties as property rows; an http(s) URL is a link."
   attr :properties, :map, default: %{}
   attr :except, :list, default: [], doc: "property names (atoms) to leave out"
 
@@ -211,13 +203,12 @@ defmodule SecantServiceWeb.SECoPComponents do
   end
 
   @doc """
-  The source links in the custom property `name` of a node or module, as
-  nodebook declares them (`_cfg_url`, `_implementation_url`): a
-  `{"url": _, "state": _}` object, a list of them (a node started with
-  several cfg files), or, from nodebook before the state, a bare URL. Each
-  becomes `%{url: _, state: _}` with the state `"clean"`, `"dirty"`,
-  `"unpushed"` or nil when unknown. Only http(s) URLs are kept. Stored
-  properties have string keys, live ones atom keys.
+  The source links in the custom property `name` of a node or module, as nodebook
+  declares them (`_cfg_url`, `_implementation_url`): a `{"url": _, "state": _}`
+  object, a list of them (a node started with several cfg files), or a bare URL from
+  older nodebook versions. The state is `"clean"`, `"dirty"`, `"unpushed"` or nil when
+  unknown. Only http(s) URLs are kept. Stored properties have string keys, live ones
+  atom keys.
   """
   @spec source_links(map(), atom()) :: [%{url: String.t(), state: String.t() | nil}]
   def source_links(%{custom_properties: %{} = properties}, name) when is_atom(name) do
@@ -281,8 +272,8 @@ defmodule SecantServiceWeb.SECoPComponents do
   slot :inner_block, required: true
 
   @doc """
-  A link that opens a page outside the app in a new tab: led by the GitHub or
-  GitLab logo for a file there, else followed by an arrow.
+  A link that opens in a new tab: led by the GitHub or GitLab logo for a file there,
+  else followed by an arrow.
   """
   def external_link(assigns) do
     assigns = assign(assigns, :forge, forge(assigns.href))
@@ -318,7 +309,7 @@ defmodule SecantServiceWeb.SECoPComponents do
 
   attr :forge, :atom, required: true
 
-  # the marks of simple-icons (CC0); GitLab's in its orange, GitHub's in the text colour
+  # the marks of simple-icons (CC0)
   defp forge_logo(%{forge: :github} = assigns) do
     ~H"""
     <svg
@@ -350,10 +341,8 @@ defmodule SecantServiceWeb.SECoPComponents do
   attr :compact, :boolean, default: false, doc: "an icon with a tooltip instead of the word"
 
   @doc """
-  Marks a proxy module (one with `SecantService.SecNodes.Module.origin/1`);
-  renders nothing for others. `compact` shows an icon with the origin in a
-  tooltip, for card headers where the module name needs the room. The
-  tooltip wraps at `--tip-max` (default 20rem), which a card that clips its
+  Marks a proxy module (`SecantService.SecNodes.Module.origin/1`); renders nothing for
+  others. The tooltip wraps at `--tip-max` (default 20rem), which a card that clips its
   overflow sets to the room it has.
   """
   def proxy_badge(assigns) do
@@ -386,7 +375,7 @@ defmodule SecantServiceWeb.SECoPComponents do
   defp proxy_tip(origin), do: "Proxy of " <> origin.module <> " on " <> origin.equipment_id
 
   attr :id, :string, default: "connect-node", doc: "prefix for the ids, unique per instance"
-  attr :in_modal, :boolean, default: false, doc: "whether rendered inside a modal dialog"
+  attr :in_modal, :boolean, default: false
   attr :on_cancel, JS, default: %JS{}
   attr :error, :string, default: nil, doc: "why the last attempt failed"
   attr :connecting, :string, default: nil, doc: "the address being connected to"

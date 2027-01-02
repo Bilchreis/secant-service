@@ -1,21 +1,13 @@
 defmodule SecantService.PlotDB.TimePlot do
   @moduledoc """
   The plot of a parameter or module over time, built from its lines (see
-  `SecantService.PlotDB.lines/1`): the value, and for a Drivable or
-  Calibratable its setpoint and extra lines.
+  `SecantService.PlotDB.lines/1`). The value's type picks the drawing: numbers as
+  lines, enums as bands, short numeric arrays as a heatmap, structs as one row per
+  field.
 
-  The value's type picks the drawing: numbers as lines, enums as state
-  bands, short numeric arrays as a time × index heatmap (long ones as their
-  latest reading, see `ArrayLatest`), structs as one row per field.
-
-  The plot map carries `lines`, `%{parameter name => %{series:, dtype:}}`,
-  so live readings and zoomed windows of a parameter find the series they
-  belong to (see `SecantService.PlotDB.trace_updates/3`).
-
-  Number-line plots and numeric array plots (not setpoints) also carry the
-  gaps of their session (`_gaps` on the option, see
-  `SecantService.PlotDB.Gaps`), where the chart breaks its lines and ends
-  its heatmap rows.
+  The plot map carries `lines`, `%{parameter name => %{series:, dtype:}}`, so that
+  later readings of a parameter find their series. Number lines and heatmaps that
+  are no setpoints also carry the recording gaps of their session.
   """
 
   alias SecantService.PlotDB.Bands
@@ -35,8 +27,7 @@ defmodule SecantService.PlotDB.TimePlot do
   @doc "The longest array whose elements are plotted over time: every window reads it whole."
   def max_array_len, do: @max_array_len
 
-  # the height a plot on panels is laid out for until `fit_height/2` knows
-  # the real one
+  # until `fit_height/2` knows the real one
   @panel_height 340
 
   @doc "The plot of `lines` (value first), or `:not_plottable`."
@@ -54,7 +45,7 @@ defmodule SecantService.PlotDB.TimePlot do
     {vals, ts, resolution} = fetch(value, mode)
     array_len = ArrayHeatmap.max_len(vals)
 
-    # a long reading inside the window: plot the latest reading instead
+    # one long reading inside the window is enough
     if array_len > @max_array_len do
       ArrayLatest.plot(value.param, ArrayLatest.fetch_latest(value.param))
     else
@@ -116,8 +107,8 @@ defmodule SecantService.PlotDB.TimePlot do
 
     series =
       for {line, {vals, ts, _res}} <- fetched do
-        # every setpoint holds its readings (see fetch/2); a module's
-        # target is also drawn dashed and muted
+        # every setpoint holds its readings; only a module's target is also drawn
+        # as one
         Scalar.scalar_line_series(line.series, ts, vals,
           held: line.setpoint?,
           setpoint: line.series == "target"
@@ -134,25 +125,18 @@ defmodule SecantService.PlotDB.TimePlot do
   end
 
   @doc """
-  A custom lines plot (`SecantService.PlotDB.LinesPlot`) of resolved trace
-  entries (`SecantService.PlotDB.Traces.resolve/2`): one window per distinct
-  parameter, each trace's numbers extracted from it, drawn as number lines on
-  one or two y-axes, or on panels stacked vertically (`panels`), with
-  recording gaps and, in the data browser, bands on whole number parameters.
+  A custom lines plot (`SecantService.PlotDB.LinesPlot`) of the entries of
+  `SecantService.PlotDB.Traces.resolve/2`.
 
-  Stacked traces (`stack`) are filled areas on top of each other. ECharts
-  stacks the points of a time plot by their position, so a stacked trace
-  keeps a point for every reading, without a number where it has none, and
-  is never thinned out by sampling; the traces of one stack read the same
-  parameter, so their points line up.
+  Besides `option` the plot carries
 
-  Besides `option` the plot carries `lines` (by series name, as plots do),
-  `resolved` (one line per distinct parameter, `%{param:, series:,
-  setpoint?:, hidden?:, stacked?:}`, which the window handlers fetch and gaps
-  and bands read) and `traces` (parameter name → its trace entries, which
-  live readings fan out to, see `SecantService.PlotDB.trace_updates/3`).
-  A plot on panels carries `_panels` on its option, the number of panels,
-  for `fit_height/2`.
+    * `lines`, by series name;
+    * `resolved`, one line per distinct parameter, `%{param:, series:, setpoint?:,
+      hidden?:, stacked?:}`: what is fetched, and what gaps and bands read;
+    * `traces`, the entries by parameter name, which later readings fan out to.
+
+  ECharts stacks points by their position, so a stacked trace has a point for
+  every reading, without a number where it has none, and is never sampled.
   """
   def build_lines(entries, %{axes: axes} = spec, mode) do
     panels = panels(entries, spec)
@@ -210,13 +194,11 @@ defmodule SecantService.PlotDB.TimePlot do
     |> Gaps.put(fetch_lines, gap_window(mode))
   end
 
-  # on panels a trace's axis is its panel's only one
   defp put_effective_axis(entry, nil), do: entry
   defp put_effective_axis(entry, _panels), do: %{entry | axis: 0}
 
-  # ECharts stacks the points of a time plot by their position: the traces
-  # of one stack line up only when they read the same parameter. A stack
-  # (per panel and axis) over several parameters is drawn as plain lines.
+  # Only traces of one parameter have their points in line, so a stack over several
+  # is drawn as plain lines.
   defp drop_mixed_stacks(entries) do
     mixed =
       entries
@@ -236,10 +218,8 @@ defmodule SecantService.PlotDB.TimePlot do
 
   defp stacked?(entry), do: Map.get(entry, :stack) != nil
 
-  # a reading without a number where the trace reads gives no point (not a
-  # break): a transient error reading doesn't cut the line. A stacked trace
-  # keeps it, without a number, so its points stay in line with the others
-  # of its stack.
+  # A reading without a number at the trace's path gives no point, so a passing
+  # error doesn't break the line. A stacked trace keeps it.
   defp extract_points(ts, vals, entry) do
     keep_nil? = stacked?(entry)
 
@@ -260,9 +240,8 @@ defmodule SecantService.PlotDB.TimePlot do
   defp put_axis(series, 1), do: Map.put(series, :yAxisIndex, 1)
   defp put_axis(series, _axis), do: series
 
-  # a filled area on the ones before it in its stack (stacks are per panel
-  # and axis); never sampled, which would drop different points from each
-  # trace, and not in large mode, which draws no areas reliably
+  # never sampled, which would drop different points from each trace, and not in
+  # large mode, which draws no areas reliably
   defp put_stack(series, %{stack: stack} = entry) when is_binary(stack) do
     series
     |> Map.delete(:sampling)
@@ -284,8 +263,7 @@ defmodule SecantService.PlotDB.TimePlot do
     Map.merge(series, %{xAxisIndex: i, yAxisIndex: i})
   end
 
-  # An axis with a stack includes 0 (`scale` would cut off the lowest
-  # area); a least or greatest value the spec sets still wins.
+  # an axis with a stack includes 0: `scale` would cut off the lowest area
   defp stacked_from_zero(%{yAxis: axis} = option, entries, index) when is_map(axis),
     do: %{option | yAxis: from_zero(axis, entries, &(&1.axis == index))}
 
@@ -295,8 +273,7 @@ defmodule SecantService.PlotDB.TimePlot do
       else: axis
   end
 
-  # The panels drawn, in order: `{panel index, its spec}` for each panel
-  # with a trace, or nil for a plot on one panel.
+  # `{panel index, its spec}` of each panel with a trace, or nil without panels
   defp panels(entries, spec) do
     specs = panel_specs(spec)
 
@@ -322,8 +299,6 @@ defmodule SecantService.PlotDB.TimePlot do
   defp panel_positions(panels),
     do: panels |> Enum.with_index() |> Map.new(fn {{panel, _}, i} -> {panel, i} end)
 
-  # an axis's label: the plot's name and unit for it, else the unit of its
-  # first trace
   defp axis_unit(entries, axes, index) do
     spec = Enum.at(axes || [], index) || %{}
     axis_label(spec, Enum.find_value(entries, &(&1.axis == index && &1.unit)))
@@ -343,8 +318,7 @@ defmodule SecantService.PlotDB.TimePlot do
   defp text(value) when is_binary(value) and value != "", do: value
   defp text(_value), do: nil
 
-  # One grid, time axis and y-axis per panel, the time axes zoomed and moved
-  # together; only the lowest panel labels its time axis.
+  # only the lowest panel labels its time axis
   defp put_panels(option, entries, panels, mode) do
     n = length(panels)
 
@@ -382,9 +356,8 @@ defmodule SecantService.PlotDB.TimePlot do
     if mode == :historical, do: Builders.history_zoom(option, x_axes: n), else: option
   end
 
-  # Every panel's time axis spans the readings of all of them: ECharts would
-  # fit each to its own, and zoom them apart. A live plot's axes have their
-  # range already (the chart keeps "all" in line itself).
+  # ECharts would fit each time axis to its own readings, and zoom them apart. A
+  # live plot's axes have their range already.
   defp shared_extent(axis, series, :historical) do
     times =
       Enum.flat_map(series, fn s ->
@@ -406,8 +379,8 @@ defmodule SecantService.PlotDB.TimePlot do
   defp put_limit(axis, key, value) when is_number(value), do: Map.put(axis, key, value)
   defp put_limit(axis, _key, _value), do: axis
 
-  # Panels in pixels: the legend and the first axis name above the first
-  # panel, an axis name between panels, the time axis under the last.
+  # In pixels: `top` holds the legend and the first axis name, `gap` an axis name,
+  # `bottom` the time axis.
   defp panel_grids(n, height) do
     {top, gap, bottom} = {44, 32, 40}
     row = max((height - top - bottom - (n - 1) * gap) / n, 24)
@@ -417,14 +390,13 @@ defmodule SecantService.PlotDB.TimePlot do
     end
   end
 
-  @doc "The least height of a chart of `plot`: room for each of its panels."
+  @doc "The least height of a chart of `plot`, in pixels: room for each of its panels."
   def min_height(%{option: %{_panels: n}}) when is_integer(n), do: 90 * n + 80
   def min_height(_plot), do: 0
 
   @doc """
-  Lays a plot on panels out for a chart `height` pixels high, so the axis
-  names and the time axis keep their room on short and tall charts alike.
-  Other plots are returned as they are.
+  Lays a plot on panels out for a chart `height` pixels high, so that the axis
+  names and the time axis keep their room. Other plots are returned as they are.
   """
   def fit_height(%{option: %{_panels: n} = option} = plot, height)
       when is_integer(n) and is_number(height) do
@@ -448,8 +420,8 @@ defmodule SecantService.PlotDB.TimePlot do
 
       right = from_zero(right, entries, &(&1.axis == 1))
 
-      # the right axis's name sits in the top right corner, where the zoom
-      # tools are: the plot starts lower, so both axis names clear them
+      # the right axis's name sits in the top right corner, where the zoom tools
+      # are: the plot starts lower, so that both axis names clear them
       option
       |> Map.update!(:yAxis, &[&1, right])
       |> Map.update!(:grid, &(&1 |> Map.put(:right, 64) |> Map.put(:top, 64)))
@@ -469,18 +441,15 @@ defmodule SecantService.PlotDB.TimePlot do
     |> put_loaded(fetch_lines, Enum.map(fetched, fn {_line, {_v, _t, res}} -> res end))
   end
 
-  # what the load of the lines found out, for the chart and later zooms
   defp put_loaded(plot, lines, resolutions) do
     plot |> Builders.put_resolution(resolutions) |> Builders.put_starts(lines, resolutions)
   end
 
-  # a numeric array gets its session's gaps, unless it is a setpoint (held
-  # from before the window, see `fetch/2`)
+  # a setpoint is held from before the window, so gaps don't apply
   defp array_gaps(plot, %{setpoint?: true}, _mode), do: plot
   defp array_gaps(plot, value, mode), do: Gaps.put(plot, [value], gap_window(mode))
 
-  # what the first load covers, for its gaps (`SecantService.PlotDB.Gaps`):
-  # a historical plot all of its session, a live one its range
+  # what the first load covers
   defp gap_window(:historical), do: {:historical, nil, nil}
 
   defp gap_window(mode) do
@@ -499,8 +468,6 @@ defmodule SecantService.PlotDB.TimePlot do
 
   defp setpoint(lines), do: Enum.find(lines, & &1.setpoint?)
 
-  # A setpoint is only recorded when it changes: its readings are held from
-  # before the window (see `Builders.fetch_held_param_window/2`).
   defp fetch(%{setpoint?: true, param: param}, mode),
     do: Builders.fetch_held_param_window(param, mode)
 

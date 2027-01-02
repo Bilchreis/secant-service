@@ -14,36 +14,30 @@ defmodule SecantService.PlotDB.DTypes.Scalar do
   def supported_type?(_), do: false
 
   @doc """
-  A line of `[ts, value]` points. With `held: true` each reading holds until
-  the next one (a setpoint, only recorded when it changes); with
-  `setpoint: true` it is also drawn as a module's target (see
-  `target_style/2`).
+  A line of `[ts, value]` points. With `held: true` each reading holds until the
+  next one; with `setpoint: true` it is also drawn as a module's target.
   """
   def scalar_line_series(name, ts_list, val_list, opts \\ []) do
     %{
       name: name,
       type: "line",
       data: Enum.zip_with(ts_list, val_list, &[&1, &2]),
-      # a plain line; the marker only shows on the hovered reading
       symbol: "circle",
       symbolSize: @markersize,
       showSymbol: false,
       large: true,
       largeThreshold: 2000,
-      # thin out long recordings to what the chart can show
       sampling: "lttb"
     }
     |> held_style(Keyword.get(opts, :held, false) or Keyword.get(opts, :setpoint, false))
     |> target_style(Keyword.get(opts, :setpoint, false))
   end
 
-  # A step line; the hook holds `_held` series' last reading to the end of
-  # the chart (to now on a live one).
+  # the hook holds the last reading of `_held` series to the end of the chart
   defp held_style(series, true), do: Map.merge(series, %{step: "end", _held: true})
   defp held_style(series, false), do: series
 
-  # The target looks like on the dashboard cards: a dashed held line, no
-  # markers. The hook gives `_target` series the page's muted colour.
+  # as on the dashboard cards; the hook gives `_target` series the muted colour
   defp target_style(series, true) do
     Map.merge(series, %{
       showSymbol: false,
@@ -57,13 +51,13 @@ defmodule SecantService.PlotDB.DTypes.Scalar do
   def timeseries_option(series, unit, mode, legend_selected \\ %{}) do
     base = %{
       backgroundColor: "transparent",
-      # legend on top so it never covers the data in the narrow inspector
+      # on top, so that it never covers the data in the narrow inspector
       legend: %{type: "scroll", orient: "horizontal", left: 0, right: 64, top: 0},
-      # top leaves room for the legend and the unit above the y axis
+      # room for the legend and the unit above the y-axis
       grid: %{top: 44, bottom: 40, left: 60, right: 24},
       tooltip: %{trigger: "axis"},
       xAxis: %{type: "time"},
-      # scale: don't force 0 into the range, so drift around a setpoint is visible
+      # scale: don't force 0 into the range, so that drift around a setpoint shows
       yAxis: %{
         type: "value",
         name: unit || "",

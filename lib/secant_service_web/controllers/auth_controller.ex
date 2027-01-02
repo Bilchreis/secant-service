@@ -15,7 +15,6 @@ defmodule SecantServiceWeb.AuthController do
     conn
     |> delete_session(:return_to)
     |> store_in_session(user)
-    # If your resource has a different name, update the assign name here (i.e :current_admin)
     |> assign(:current_user, user)
     |> put_flash(:info, message)
     |> redirect(to: return_to)
@@ -41,8 +40,7 @@ defmodule SecantServiceWeb.AuthController do
 
     conn
     |> put_flash(:error, message)
-    # The AshAuthentication sign-in page isn't mounted in the router yet,
-    # so this can't be a verified ~p route.
+    # no verified ~p route: the router does not mount the sign-in page yet
     |> redirect(to: "/sign-in")
   end
 

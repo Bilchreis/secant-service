@@ -1,32 +1,18 @@
-/* See the Tailwind configuration guide for advanced usage
-   https://tailwindcss.com/docs/configuration */
-
 @import "tailwindcss" source(none);
 @source "../../deps/ash_authentication_phoenix";
 @source "../css";
 @source "../js";
 @source "../../lib/secant_service_web";
 
-/* A Tailwind plugin that makes "hero-#{ICON}" classes available.
-   The heroicons installation itself is managed by your mix.exs */
 @plugin "../vendor/heroicons";
 
-/* daisyUI Tailwind Plugin. You can update this file by fetching the latest version with:
-   curl -sLO https://github.com/saadeghi/daisyui/releases/latest/download/daisyui.js
-   Make sure to look at the daisyUI changelog: https://daisyui.com/docs/changelog/ */
+/* Vendored from https://github.com/saadeghi/daisyui/releases/latest/download/daisyui.js */
 @plugin "../vendor/daisyui" {
   themes: false;
 }
 
-/* ---------------------------------------------------------------------------
-   The secant look: an instrument panel. See guides/design.md.
-
-   A dark spine that never moves, calm surfaces with panels on them, HZB blue
-   (#00589c) as the one accent, and colour otherwise only for a status. Petrol
-   and blue-grey in the light theme, neutral greys in the dark one. A clear dark outline says what is one widget.
-   Fonts are vendored in priv/static/fonts (SIL OFL 1.1) so the UI works on
-   beamline networks without internet access.
-   --------------------------------------------------------------------------- */
+/* The look and what each colour is for: guides/design.md. Fonts are vendored in
+   priv/static/fonts (SIL OFL 1.1), as beamline networks have no internet access. */
 
 @font-face {
   font-family: "Inter Tight";
@@ -142,16 +128,10 @@
   --noise: 0;
 }
 
-/* Extra semantic colours on top of daisyUI's set:
-   line  – hairlines inside a widget  muted – secondary text
-   edge  – the outline of a widget    logo-* – the mark, never of the theme
-   ink   – accent colour for text     st-*  – SECoP status ranges
-   st-*-fill – the same status as a dot, bar or shape. On white a colour
-   dark enough to read as text looks dull as a fill, so the light theme
-   gives fills a brighter shade; in the dark theme both are the same.
-   static: every variable is emitted, used here or not. System views loaded
-   from SECANT_SYSTEMS_DIR refer to them (fill="var(--color-st-idle-fill)"),
-   and Tailwind cannot see those files. */
+/* Semantic colours on top of daisyUI's. st-*-fill is a status as a dot, bar or
+   shape: on white a colour dark enough for text looks dull as a fill.
+   static: every variable is emitted, as Tailwind cannot see the system views
+   loaded from SECANT_SYSTEMS_DIR that use them. */
 @theme inline static {
   --font-sans: "Inter Tight", ui-sans-serif, system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
@@ -237,13 +217,11 @@
   }
 }
 
-/* Add variants based on LiveView classes */
 @custom-variant phx-click-loading (.phx-click-loading&, .phx-click-loading &);
 @custom-variant phx-submit-loading (.phx-submit-loading&, .phx-submit-loading &);
 @custom-variant phx-change-loading (.phx-change-loading&, .phx-change-loading &);
 
-/* Use the data attribute for dark mode; with no data-theme set
-   ("system" mode), follow the OS preference like daisyUI does */
+/* without data-theme ("system") follow the OS, like daisyUI */
 @custom-variant dark {
   &:where([data-theme=dark], [data-theme=dark] *) {
     @slot;
@@ -255,13 +233,11 @@
   }
 }
 
-/* Make LiveView wrapper divs transparent for layout */
+/* LiveView's wrapper divs take no part in the layout */
 [data-phx-session], [data-phx-teleported-src] { display: contents }
 
-/* This file is for your main application CSS */
-
-/* a border without a colour of its own is a hairline, not the text's colour:
-   that also goes for system views loaded from SECANT_SYSTEMS_DIR */
+/* a border without a colour of its own is a hairline, not the text's colour,
+   also in system views loaded from SECANT_SYSTEMS_DIR */
 @layer base {
   *,
   ::before,
@@ -271,7 +247,6 @@
   }
 }
 
-/* ---- The shell: the spine beside the stage, a bar above it on phones ---- */
 .sc-shell {
   min-height: 100dvh;
 }
@@ -285,7 +260,6 @@
   padding: 0.375rem 0.5rem;
   background: var(--color-spine);
   color: var(--color-spine-content);
-  /* it is dark in both themes */
   --sc-logo-deep: #0078c8;
   --sc-logo-line: #ededed;
 }
@@ -307,7 +281,6 @@
     background-color 0.15s,
     color 0.15s;
 }
-/* the bar of a small phone: closer together, and in two rows if need be */
 @media (width < 24.5rem) {
   .sc-spine {
     flex-wrap: wrap;
@@ -330,7 +303,6 @@
   color: #fff;
   font-weight: 700;
 }
-/* what is on */
 .sc-spine-link[aria-current="page"]::before {
   content: "";
   position: absolute;
@@ -342,15 +314,13 @@
   border-radius: 999px;
   background: var(--color-accent);
 }
-/* the live state of all equipment (SecantServiceWeb.PulseLive), rendered by the
-   root layout so that it stays while pages change */
 .sc-pulse-dock {
   position: fixed;
   z-index: 41;
   right: 0.75rem;
   bottom: 0.75rem;
 }
-/* what it said last may no longer be so: the page has lost the service */
+/* the page has lost the service: what it said last may no longer be true */
 .sc-pulse-dock :is(.phx-client-error, .phx-server-error) {
   .sc-pulse-text,
   .sc-pulse-nodes {
@@ -365,11 +335,10 @@
   }
 }
 @media (max-width: 47.99rem) {
-  /* so that it covers nothing at the end of the page */
   .sc-stage {
     padding-bottom: 3.5rem;
   }
-  /* only a dot to see, but still words to hear */
+/* only a dot to see, but still words for a screen reader */
   .sc-pulse-dock [data-level="steady"] .sc-pulse-text {
     position: absolute;
     width: 1px;
@@ -378,7 +347,6 @@
     clip-path: inset(50%);
     white-space: nowrap;
   }
-  /* no gap beside the dot for the words nobody sees */
   .sc-pulse-dock :not(.phx-client-error, .phx-server-error) > [data-level="steady"] [role="status"] {
     position: absolute;
   }
@@ -426,27 +394,19 @@
   }
 }
 
-/* The switch between what everyone needs and what only developers and sample
-   environment staff do: `data-advanced` on <html>, set by the root layout and
-   the spine's switch. `sc-adv` is shown with it, `sc-plain` without it. Plain
-   CSS, so that system views loaded from SECANT_SYSTEMS_DIR can use them. */
+/* Plain CSS, not Tailwind variants, so that system views loaded from
+   SECANT_SYSTEMS_DIR can use them. */
 html:not([data-advanced="on"]) .sc-adv,
 html[data-advanced="on"] .sc-plain {
   display: none !important;
 }
 
-/* The module cards of the dashboard under a heading for each group, or in one
-   compact grid where the cards name their group: `data-module-groups` on
-   <html>, chosen in the node's header. `sc-grouped` is shown with headings,
-   `sc-ungrouped` without them. */
 html[data-module-groups="off"] .sc-grouped,
 html:not([data-module-groups="off"]) .sc-ungrouped {
   display: none !important;
 }
 
-/* ---- The common pieces ---- */
-/* a panel: what belongs together. In a layer, so that a utility beside it
-   (the border of what is selected, the tint of a warning) wins. */
+/* in a layer, so that a utility beside it (a border, a tint) wins */
 @layer components {
   .sc-panel,
   .sv-panel {
@@ -455,19 +415,16 @@ html:not([data-module-groups="off"]) .sc-ungrouped {
     background-color: var(--color-base-100);
     box-shadow: var(--sc-shadow);
   }
-  /* the page around widgets is none itself */
   .sc-panel-soft {
     border-color: var(--color-line);
   }
 }
-/* the title of a page or of what it is about */
 .sc-title {
   font-size: 1.5rem;
   font-weight: 700;
   line-height: 1.2;
   letter-spacing: -0.01em;
 }
-/* the heading of a group of things */
 .sc-label {
   color: var(--color-muted);
   font-size: 0.8125rem;
@@ -477,7 +434,6 @@ html:not([data-module-groups="off"]) .sc-ungrouped {
 .table :where(thead, tfoot) {
   color: var(--color-muted);
 }
-/* a small fact beside a name */
 .sc-chip {
   display: inline-flex;
   align-items: center;
@@ -501,7 +457,6 @@ button.sc-chip:hover {
   background: var(--color-base-200);
   color: var(--color-base-content);
 }
-/* a status: a tint of its colour, and always a word */
 .sc-status {
   display: inline-flex;
   align-items: center;
@@ -514,7 +469,6 @@ button.sc-chip:hover {
   font-weight: 600;
   white-space: nowrap;
 }
-/* the second kind of button: there, but not asking for attention */
 .sc-btn {
   border-color: var(--color-line);
   background: var(--color-base-100);
@@ -525,7 +479,6 @@ button.sc-chip:hover {
   border-color: color-mix(in oklab, var(--color-primary) 45%, var(--color-line));
   background: var(--color-base-200);
 }
-/* one of a few: tabs, ranges, filters */
 .sc-seg {
   display: inline-flex;
   flex-wrap: wrap;
@@ -558,7 +511,6 @@ button.sc-chip:hover {
   font-weight: 700;
   box-shadow: 0 1px 2px rgb(6 40 61 / 0.14);
 }
-/* filled by a script, or not at all */
 .sc-seg:not(:has(*)) {
   display: none;
 }
@@ -567,7 +519,6 @@ button.sc-chip:hover {
   padding: 0 0.5rem;
   font-size: 0.75rem;
 }
-/* nothing to show, and what to do about it */
 .sc-empty {
   display: flex;
   flex-direction: column;
@@ -578,7 +529,6 @@ button.sc-chip:hover {
   border-radius: var(--radius-box);
   text-align: center;
 }
-/* the live line of the pulse: still when all is well for whoever asks for that */
 @keyframes sc-beat {
   0%,
   100% {
@@ -603,14 +553,13 @@ button.sc-chip:hover {
   .loading {
     animation: none !important;
   }
-  /* it times how long "Accepted" stays; the change itself is one step */
+  /* the animation times how long "Accepted" stays; the change itself is one step */
   .sv-float-feedback .sv-accepted {
     animation: sv-fade 4s step-end forwards !important;
   }
 }
 
-/* The equipment column of the dashboard. There a group's list of nodes opens
-   in the column, below its entry, rather than over the page. */
+/* A group's list of nodes opens in the column, below its entry, not over the page. */
 @media (min-width: 80rem) {
   .sc-equipment .dropdown {
     display: contents;
@@ -639,13 +588,10 @@ button.sc-chip:hover {
   }
 }
 
-/* Width of the module inspector on the live dashboard. Set by the
-   ResizablePanel hook on <html> (outside the LiveView DOM, so patches keep it). */
 :root {
   --inspector-w: 440px;
 }
 
-/* Command buttons flash briefly after the node answers. */
 .cmd-btn[mod-highlight="running"] {
   opacity: 0.6;
 }
@@ -658,7 +604,6 @@ button.sc-chip:hover {
   color: var(--color-error);
 }
 
-/* a card opens its module wherever it has no other use (card_click.mjs) */
 [data-card] {
   cursor: pointer;
   :is(form, dialog) {
@@ -666,8 +611,7 @@ button.sc-chip:hover {
   }
 }
 
-/* Compact form fields: <.input> wraps its control in a .fieldset with a
-   bottom margin, which breaks single-line rows. */
+/* <.input> wraps its control in a .fieldset whose bottom margin breaks single-line rows */
 .form-row .fieldset {
   margin: 0;
   padding: 0;
@@ -675,16 +619,15 @@ button.sc-chip:hover {
   min-width: 0;
 }
 
-/* Over a recording gap the chart's own readout describes the gap; the axis
-   tooltip (inline styles, hence !important) stays hidden there. Hidden, not
-   undisplayed: ECharts measures it to place it once the pointer moves on. */
+/* Over a recording gap the chart's own readout replaces the axis tooltip. Hidden,
+   not undisplayed: ECharts measures it to place it once the pointer moves on.
+   !important beats its inline styles. */
 .gap-hover .sc-chart-tooltip {
   visibility: hidden !important;
 }
 
-/* The page of a system view (SystemsLive.Show, NodeBrowserLive.System): the
-   rail of systems beside the header and the view's body. What the user chose
-   is on <html>: data-sv-scale and data-sv-rail (assets/js/system_page.js). */
+/* The page of a system view. data-sv-* on <html> and the --sv-* sizes are set by
+   assets/js/system_page.js. */
 html:has(.sv-page) {
   scrollbar-gutter: stable;
 }
@@ -700,7 +643,7 @@ main:has(> .sv-page) {
 .sv-page-history {
   --sv-bars: var(--sv-bars-h, 15rem);
 }
-/* tabs are a row more; until the script has measured, so that nothing jumps */
+/* tabs are a row more: a guess until the script has measured, so that nothing jumps */
 .sv-page:has(.sv-tabs) {
   --sv-bars: var(--sv-bars-h, 4.5rem);
 }
@@ -716,9 +659,8 @@ main:has(> .sv-page) {
   min-width: 0;
 }
 
-/* A drawing: the frame has the class sv-fit and states the width of its view
-   box as --sv-drawing-w; the <svg> is its child. !important is for the inline
-   styles that size the <svg> where there is no fitting. */
+/* The frame of a drawing; the <svg> is its child, --sv-drawing-w the width of its
+   view box. !important beats the inline size the <svg> has for other places. */
 .sv-fit {
   min-width: 0;
   overflow-x: auto;
@@ -728,20 +670,17 @@ main:has(> .sv-page) {
   width: 100%;
   margin-inline: auto;
 }
-/* Fitted: what the bars leave of the window, less the page's paddings and gap
-   (3 × 8 px) and the frame's padding and border (26 px). The <svg> keeps its
-   ratio by itself. */
+/* the height that the bars leave, less 3.25rem for the page's paddings and gap
+   and the frame's padding and border */
 [data-sv-scale="fit"] .sv-fit > svg {
   min-width: 0 !important;
   max-height: max(320px, calc(100dvh - var(--app-bar-h, 3.25rem) - var(--sv-bars, 2.75rem) - 3.25rem));
 }
-/* natural size: a pixel per unit of the view box */
 [data-sv-scale="full"] .sv-fit[style*="--sv-drawing-w"] > svg {
   width: var(--sv-drawing-w) !important;
   min-width: 0 !important;
   max-width: none !important;
 }
-/* the frame of the drawing is enough of a frame */
 .sv-body:has(.sv-fit) {
   /* further out by what its clipping would take of the outlines at its edges */
   --sv-outline: 1px;
@@ -752,7 +691,7 @@ main:has(> .sv-page) {
   background: none;
   box-shadow: none;
 }
-/* nothing to choose: no drawing on the page on screen, and all of it fits */
+/* nothing to choose: no drawing on the page, and all of it fits */
 html:not([data-sv-tall]) .sv-page:not(:has(.sv-body:not([hidden]) .sv-fit)) .sv-scale,
 [data-no-fullscreen] .sv-fullscreen {
   display: none;
@@ -761,11 +700,9 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   display: none;
 }
 
-/* The pages of a view and their tabs, in the header. A page takes what the
-   bars leave, as a fitted drawing with its frame does. One that is higher is
-   shown smaller (assets/js/fit_page.mjs sets --sv-shrink and --sv-shrink-gap,
-   the height that saves, on <html>), at 100 % it scrolls by itself. On phones
-   the document scrolls. */
+/* A page takes the height the bars leave. A higher one is shown smaller by
+   --sv-shrink (--sv-shrink-gap is the height that saves), or scrolls by itself
+   at 100 %. On phones the document scrolls. */
 @media (min-width: 48rem) {
   .sv-body {
     max-height: calc(
@@ -773,7 +710,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
     );
     overflow-y: auto;
   }
-  /* plots take the height that is left; those in a drawing have their place */
   .sv-page-content {
     --plot-grow: var(--sv-grow, 1);
   }
@@ -783,7 +719,7 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   [data-sv-fitted] .sv-body {
     overflow: clip;
   }
-  /* laid out as much wider as it is shown smaller, so panels move side by side */
+  /* laid out wider by as much as it is shown smaller, so panels move side by side */
   [data-sv-shrunk] .sv-page-content {
     width: calc(100% / var(--sv-shrink));
     margin-bottom: var(--sv-shrink-gap, 0);
@@ -791,12 +727,10 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
     transform-origin: 0 0;
   }
 }
-/* Panels in columns of at least --sv-grid-min. While there is height for it
-   the page takes fewer and wider ones (--sv-col, assets/js/fit_page.mjs).
-   Those of a row end at the same height: a panel (.sv-panel with its content
-   in .sv-panel-body) that has less in it stays empty at the bottom, so that
-   its plots are as high as those beside it and can be compared. Of several on
-   top of each other (.sv-stack) the last one takes the rest. */
+/* Columns are at least --sv-grid-min wide; --sv-col makes them fewer and wider
+   while there is height for it. The panels of a row end at the same height: one
+   with less in it stays empty at the bottom, so that its plots are as high as
+   those beside it and can be compared. */
 .sv-grid {
   display: grid;
   gap: 0.75rem;
@@ -810,7 +744,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
 [data-sv-columns="3"] .sv-grid > :last-child:nth-child(3n + 4) {
   grid-column: 1 / -1;
 }
-/* a choice in the colour of its member, also while it is disabled */
 .sv-coloured > select,
 .sv-coloured > select:disabled {
   background-color: transparent;
@@ -852,7 +785,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
 .sv-panel-actions > :not([data-mode]) {
   flex: none;
 }
-/* a status */
 .sv-panel-actions > [data-mode] {
   min-width: 0;
 }
@@ -862,7 +794,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
 .sv-stack > :last-child {
   flex-grow: 1;
 }
-/* content that can grow and scrolls by itself (SystemView.Layout.sv_scroll) */
 .sv-scroll {
   max-height: var(--sv-scroll-h, 24rem);
   overflow: auto;
@@ -872,8 +803,8 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
 .sv-scroll:not(.sv-scroll-divided) :focus-visible {
   outline-offset: -2px;
 }
-/* a cell of a table that scrolls sideways which stays in view at its right,
-   e.g. that of the stop buttons */
+/* a cell that stays in view at the right of a table that scrolls sideways, as
+   those of the stop buttons must */
 @media (min-width: 48rem) {
   .sv-keep {
     position: sticky;
@@ -881,7 +812,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
     background: var(--color-base-100);
   }
 }
-/* between lines, with room for the outlines of its fields */
 .sv-scroll-divided {
   margin-inline: -0.25rem;
   padding: 0.5rem 0.25rem;
@@ -923,7 +853,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   box-shadow: 0 1px 2px rgb(6 40 61 / 0.14);
 }
 
-/* The rail of systems. On phones it is a popover over the page. */
 .sv-rail {
   flex-direction: column;
   gap: 0.25rem;
@@ -964,9 +893,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   padding: 0.25rem 0.5rem;
   border-radius: 0.5rem;
 }
-/* The small drawing that stands for a system (SystemNav.thumbnail/1): outlines
-   in the text's colour, .sv-thumb-fill for what it is about, .sv-thumb-soft
-   for what surrounds it. Without a drawing, a few letters. */
 .sv-thumb {
   position: relative;
   display: flex;
@@ -1001,7 +927,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
 .sv-thumb-soft {
   fill: color-mix(in oklab, var(--color-accent) 22%, transparent);
 }
-/* which of several that look the same */
 .sv-rail-mark {
   position: absolute;
   right: -0.125rem;
@@ -1012,7 +937,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   color: var(--color-base-content);
   font: 600 0.625rem/1.3 var(--font-mono);
 }
-/* whether it is connected */
 .sv-thumb-dot {
   position: absolute;
   top: 0;
@@ -1022,7 +946,7 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   border-radius: 999px;
   outline: 2px solid var(--color-base-100);
 }
-/* room for the button that lists the nodes, in the corner of the tab */
+/* room for the button that lists the nodes */
 .sv-rail-tab-several {
   padding-right: 3.25rem;
 }
@@ -1102,9 +1026,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   }
 }
 
-/* System views (SecantServiceWeb.SystemView.Widgets.sv_svg_state): shapes
-   with class sv-shape inside a state group are filled by the group's state,
-   so a view body loaded from SECANT_SYSTEMS_DIR needs no classes of its own. */
 .sv-svg-state .sv-shape {
   fill: var(--color-base-300);
   stroke: var(--color-line);
@@ -1133,8 +1054,7 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   stroke: var(--color-primary);
   stroke-width: 2;
 }
-/* a group drawn with sv-shape shows its focus on its shapes; any other
-   keeps the browser's focus ring */
+/* drawn with sv-shape the focus shows on the shapes, else the browser's ring */
 .sv-svg-state[role="button"]:focus-visible:has(.sv-shape) {
   outline: none;
 }
@@ -1149,10 +1069,8 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   stroke: var(--color-st-error);
   stroke-width: 2.5;
 }
-/* System views: inside an element with class sv-float-feedback, a widget's
-   feedback (an invalid draft, "Accepted: …", the node's error) floats under
-   its field instead of taking a line of its own, so it moves nothing below,
-   and an accepted write fades out. */
+/* A widget's feedback floats under its field instead of taking a line, so that
+   it moves nothing below. */
 .sv-float-feedback :is(form, span):has(> .sv-feedback) {
   position: relative;
 }
@@ -1171,8 +1089,8 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* in a table, which cuts off what leaves it where it scrolls sideways: above
-   the field in the last row, and to the right of a coloured choice */
+/* a table that scrolls sideways cuts off what leaves it: above the field in the
+   last row, and to the right of a coloured choice */
 .sv-float-feedback tr:last-child .sv-feedback {
   top: auto;
   bottom: calc(100% + 2px);
@@ -1200,8 +1118,6 @@ html:fullscreen:has(.sv-page) :is(#app-top-bar, .sc-pulse-dock) {
   }
 }
 
-/* Live value freshness: stale read-only readings use semantic theme tokens,
-   never hard-coded colours. */
 [data-value-stale="true"] {
   color: var(--color-muted);
   opacity: 0.65;
@@ -1211,9 +1127,7 @@ svg text[data-value-stale="true"] {
   opacity: 0.65;
 }
 
-/* System views: the last value of a node that is disconnected (`data-offline`,
-   see SecantServiceWeb.SystemView.Widgets). Hatched, not only dimmed: a stale
-   or secondary value is dimmed too. */
+/* Hatched, not only dimmed: a stale or secondary value is dimmed too. */
 [data-offline] {
   color: var(--color-muted);
   opacity: 0.85;
@@ -1244,11 +1158,9 @@ svg text[data-offline] {
   stroke-dasharray: 3 2;
 }
 
-/* System views: a part of the system that is not there (`data-part`, see
-   SecantServiceWeb.SystemView.Widgets.part_state/2). `absent`: optional, so
-   only hinted at. `missing`: it belongs there, so it is outlined and marked.
-   Inside a part marked as a whole (sv_part, sv_form) nothing has a mark of
-   its own. */
+/* `absent` parts are optional, so only hinted at; `missing` ones belong there, so
+   they are outlined and marked. Inside a part marked as a whole nothing has a
+   mark of its own. */
 [data-part="absent"] {
   color: var(--color-muted);
   filter: grayscale(1);
@@ -1283,7 +1195,7 @@ svg [data-part="missing"] {
 svg text[data-part="missing"] {
   fill: var(--color-warning);
 }
-/* the shapes of a drawing, but not its text, and not the mark itself */
+/* the shapes of a drawing, but neither its text nor the mark itself */
 svg
   g[data-part="missing"]
   :is(path, line, polyline, polygon, rect, circle, ellipse):not(.sv-part-mark *) {
@@ -1311,7 +1223,6 @@ svg g.sv-part-mark path {
   color: inherit;
 }
 
-/* Keyboard-accessible freshness details on focus without shifting layout. */
 .sc-freshness-focusable {
   position: relative;
 }

@@ -1,6 +1,5 @@
 defmodule SecantService.PlotDB.GapsTest do
-  # inserts readings: hypertable chunk creation deadlocks with other tests
-  # inserting readings concurrently
+  # async: false because hypertable chunk creation deadlocks across concurrent tests
   use SecantService.DataCase, async: false
 
   alias SecantService.PlotDB
@@ -27,8 +26,7 @@ defmodule SecantService.PlotDB.GapsTest do
   end
 
   describe "gaps/4" do
-    # spans as {started, alive, ended} or {started, alive, ended, reason},
-    # in seconds from @start
+    # spans as {started, alive, ended} or {started, alive, ended, reason}, in seconds from @start
     defp gaps(spans, now, from \\ nil, to \\ nil) do
       spans
       |> Enum.map(fn
@@ -41,7 +39,6 @@ defmodule SecantService.PlotDB.GapsTest do
     test "the time between spans, and after the last one" do
       assert gaps([{0, 3590, 3590}, {4320, 4320, nil}], 4321) == {:spans, [[ms(3590), ms(4320)]]}
 
-      # the session ended
       assert gaps([{0, 100, 100}], 200) == {:spans, [[ms(100), nil]]}
     end
 
@@ -102,7 +99,6 @@ defmodule SecantService.PlotDB.GapsTest do
 
       assert {g0, g1, g2} == {ms(100), ms(200), ms(300)}
 
-      # another session's spans don't count
       {_other, other_param} = node_with_parameter()
       assert Gaps.for_param(other_param.id, nil, nil) == :no_spans
     end
@@ -162,7 +158,6 @@ defmodule SecantService.PlotDB.GapsTest do
 
       assert plot.option._gaps == %{gaps: [], fallback: %{index => 2_000}}
 
-      # live plots get no fallback
       assert PlotDB.init(module, :live).option._gaps == %{gaps: [], fallback: %{}}
     end
 

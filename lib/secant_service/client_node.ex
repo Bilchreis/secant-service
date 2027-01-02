@@ -4,9 +4,8 @@ defmodule SecantService.ClientNode do
   session of it.
 
   They get a node's values by its address. When its description changes, the
-  client reports a new uuid and the values of the new description come at once,
-  while the services of the old session still run. Those values are not theirs
-  (`other_session?/2`).
+  values of the new session arrive while the services of the old one still run,
+  which has to drop them (`other_session?/2`).
   """
 
   @get_state_timeout 5_000

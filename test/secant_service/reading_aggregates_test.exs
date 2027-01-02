@@ -1,9 +1,5 @@
 defmodule SecantService.ReadingAggregatesTest do
-  @moduledoc """
-  The continuous aggregates over `readings`, checked against the scenarios
-  of the `reading-aggregates` spec. They refresh views, so they run outside
-  the sandbox (see `SecantService.AggregateHelpers`).
-  """
+  @moduledoc "The continuous aggregates over `readings`, against the `reading-aggregates` spec; outside the sandbox."
   use ExUnit.Case, async: false
 
   import SecantService.AggregateHelpers
@@ -24,7 +20,7 @@ defmodule SecantService.ReadingAggregatesTest do
   defp array(member, maxlen \\ 100),
     do: %{"type" => "array", "members" => member, "minlen" => 0, "maxlen" => maxlen}
 
-  # The number rows of a parameter, keyed by idx.
+  # the number rows of a parameter, keyed by idx
   defp numbers(parameter) do
     for row <- rows("reading_numbers_1m", parameter), into: %{} do
       {row["idx"],
@@ -212,7 +208,7 @@ defmodule SecantService.ReadingAggregatesTest do
     end
   end
 
-  # The state rows of a parameter, keyed by {idx, state}.
+  # the state rows of a parameter, keyed by {idx, state}
   defp states(parameter) do
     for row <- rows("reading_states_1m", parameter), into: %{} do
       {{row["idx"], row["state"]},
@@ -220,8 +216,7 @@ defmodule SecantService.ReadingAggregatesTest do
     end
   end
 
-  # Member rows, keyed by {member, idx} for numbers and {member, idx, state}
-  # for states.
+  # member rows, keyed by {member, idx} for numbers and {member, idx, state} for states
   defp member_numbers(parameter) do
     for row <- rows("reading_member_numbers_1m", parameter), into: %{} do
       {{row["member"], row["idx"]}, %{min: row["lo"], max: row["hi"], count: row["count"]}}
@@ -293,8 +288,8 @@ defmodule SecantService.ReadingAggregatesTest do
   @hour ~U[2026-01-05 10:00:00.000000Z]
   defp at_minute(m, s \\ 0), do: DateTime.add(@hour, m * 60 + s, :second)
 
-  # The 1-minute rows of a view rolled up to hours in Elixir: the lowest of
-  # the minima, the earliest on a tie, and so on.
+  # The 1-minute rows of a view rolled up to hours: the lowest of the minima,
+  # the earliest on a tie, and so on.
   defp hourly_from_minutes(rows, keys) do
     rows
     |> Enum.group_by(fn row ->
@@ -352,7 +347,7 @@ defmodule SecantService.ReadingAggregatesTest do
         enum = parameter!(@enum)
         struct = parameter!(@struct)
 
-        # rounded, so that minutes of an hour share their extremes
+        # rounded values create tied extremes across minutes within an hour
         insert!(
           double,
           for(m <- 0..119, do: {Float.round(:math.sin(m / 7) * 10), at_minute(m, 7)})

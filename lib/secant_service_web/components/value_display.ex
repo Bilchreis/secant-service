@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.Components.ValueDisplay do
   @moduledoc """
-  How a parameter value looks, chosen from its datainfo only: scalars, enums
-  as badges, structs field by field, arrays as a list, a spectrum or a
-  summary depending on type and length.
+  How a parameter value looks, chosen from its datainfo only: scalars, enums as badges, structs
+  field by field, arrays as a list, a spectrum or a summary.
   """
   use Phoenix.Component
 
@@ -66,7 +65,6 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
   attr :datainfo, :map, required: true
   attr :size, :atom, default: :md
 
-  @doc "Enum value as a coloured badge: member name and code."
   def enum_badge(assigns) do
     ~H"""
     <span
@@ -99,8 +97,6 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
   defp struct_value(assigns) do
     assigns = assign(assigns, :members, assigns.datainfo["members"] || %{})
 
-    # field names right-aligned in one column, values (enums as coloured
-    # badges) in the other; long names and enum values wrap
     ~H"""
     <dl class={[
       "grid grid-cols-[minmax(0,max-content)_minmax(7rem,1fr)] items-center gap-x-2 font-mono",
@@ -164,7 +160,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
     <%= cond do %>
       <% @as_spectrum -> %>
         <div class="flex flex-col gap-1">
-          <%!-- drawn by the ArraySpark hook; the points attribute updates with each reading --%>
+          <%!-- the points attribute updates with each reading --%>
           <div
             id={"spark-arr:" <> @id}
             phx-hook="ArraySpark"
@@ -215,8 +211,7 @@ defmodule SecantServiceWeb.Components.ValueDisplay do
     """
   end
 
-  # When points cover indices 0..count-1 without gaps, encode a flat JSON array
-  # `[v0, v1, ...]` instead of `[[0, v0], [1, v1], ...]` to halve attribute size.
+  # without gaps, `[v0, v1, ...]` instead of `[[0, v0], [1, v1], ...]` halves the size
   defp encode_spectrum_points(points, count) when length(points) == count do
     if contiguous_indices?(points, 0) do
       points |> Enum.map(&Enum.at(&1, 1)) |> Jason.encode!()

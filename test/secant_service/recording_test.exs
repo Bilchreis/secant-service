@@ -1,8 +1,7 @@
 defmodule SecantService.RecordingTest do
   @moduledoc """
-  The recording group as it runs in production: with the nodes of the active
-  sessions and a NodeManager that syncs at once. The nodes are real ones of the
-  client, at addresses where nothing listens.
+  The recording group as in production: with the nodes of the active sessions and a NodeManager that syncs at
+  once. The nodes are real ones of the client, at addresses where nothing listens.
   """
   use ExUnit.Case, async: false
 
@@ -42,15 +41,12 @@ defmodule SecantService.RecordingTest do
     {:ok, owner: owner, app: Process.whereis(SecantService.Supervisor)}
   end
 
-  # the service starts, as far as connecting and recording is concerned
   defp restart_runtime do
     :ok = Supervisor.terminate_child(SecantService.Supervisor, SecantService.NodeRuntime)
     {:ok, _} = Supervisor.restart_child(SecantService.Supervisor, SecantService.NodeRuntime)
   end
 
-  # The group is up, and nothing it started is still busy with the database: a
-  # process that is stopped during a query would end the connection that all
-  # share here.
+  # wait until idle so stopping a process mid-query doesn't drop the shared sandbox connection
   defp recording do
     group = eventually(fn -> Process.whereis(NodeSupervisor) && Process.whereis(Recording) end)
 
@@ -70,7 +66,6 @@ defmodule SecantService.RecordingTest do
         do: :sys.get_state(pid)
   end
 
-  # another group than `old`, after it has ended
   defp next_group(old) do
     eventually(fn -> Process.whereis(Recording) not in [nil, old] end)
     recording()
@@ -148,7 +143,6 @@ defmodule SecantService.RecordingTest do
 
       idle()
 
-      # nothing changes with the next syncs either
       eventually(fn -> NodeManager.sync_nodes!() == :ok end)
       assert Enum.all?(sessions, &(continued?(&1) and state(&1) == :active))
       assert Process.whereis(SecantService.Supervisor) == app
@@ -177,7 +171,6 @@ defmodule SecantService.RecordingTest do
       eventually(fn -> continued?(new) and state(old) != :active end)
       eventually(fn -> state(unknown) != :active end)
       assert state(new) == :active
-      # it is connected all the same
       assert client_pid(unknown)
     end
 
@@ -199,14 +192,13 @@ defmodule SecantService.RecordingTest do
         capture_log(fn ->
           restart_runtime()
           control = Process.whereis(RecordingControl)
-          # several comparisons
+          # several comparisons, but the failure is logged once
           for _ <- 1..3, do: send(control, :compare)
           assert %{status: :failing} = :sys.get_state(control)
           assert Process.whereis(Recording) == nil
           assert client_pid(session) == nil
         end)
 
-      # said once
       assert [_, _] = String.split(log, "Recording could not be started")
 
       Sandbox.mode(Repo, {:shared, owner})
@@ -283,7 +275,7 @@ defmodule SecantService.RecordingTest do
   end
 
   describe "discovery" do
-    # Only what would be started: a scan would reach real nodes
+    # inspect child specs only; starting discovery would scan real nodes on the network
     defp child_ids do
       {:ok, {_flags, children}} = Recording.init([])
       Enum.map(children, & &1.id)

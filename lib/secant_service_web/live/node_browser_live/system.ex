@@ -1,54 +1,32 @@
 defmodule SecantServiceWeb.NodeBrowserLive.System do
   @moduledoc """
-  The historical view of a SECoP system: the matched view's body, read-only,
-  as it was at a chosen time, with a timeline to scrub and play back.
-
-  It shows a system of one recorded session, or a run of a system spread over
-  several nodes. What differs between the two is in their
-  `SecantServiceWeb.SystemView.History.Source`: what the timeline spans, how
-  the state at a time is read, and the addresses.
+  The historical view of a SECoP system: the matched view's body, read-only, as it was at a chosen
+  time, with a timeline to scrub and play back. It shows a system of one recorded session, or a
+  run of a distributed system; what differs is in their
+  `SecantServiceWeb.SystemView.History.Source`.
 
   ## State at a time
 
-  Each parameter the view reads shows its last reading at or before the
-  chosen time (`SecantService.SecNodes.latest_readings/2`), one query per
-  time. The page keeps `wanted` (the time asked for), `shown` (the time of
-  the state on screen) and `reading` (the time being read, or nil): only one
-  read runs at a time, every finished read is shown, and the next read is
-  always for the newest `wanted`. A slow database lowers the frame rate while
-  scrubbing or playing, but the view keeps moving and ends at the last time
-  asked for. A failed read starts nothing unless `wanted` has moved on, so a
-  broken database causes no retry loop. A read gives the view together with
-  its values, so what is on screen is always of one time.
-
-  The subsystem menu is built from what was recorded then too, and leads to
-  the other systems at the time on screen. A run can have times without a view, when its nodes did not fit together or
-  a required one was not there. The page then says why in place of the body.
+  Each parameter the view reads shows its last reading at or before the chosen time. The page
+  keeps `wanted` (the time asked for), `shown` (the time of the state on screen) and `reading`
+  (the time being read, or nil). One read runs at a time, every finished read is shown, and the
+  next is for the newest `wanted`: a slow database lowers the frame rate, but the view keeps
+  moving and ends at the last time asked for. A failed read starts nothing unless `wanted` has
+  moved on, so a broken database causes no retry loop. A read gives the view together with its
+  values, as a run can have times without a view; the page then says why.
 
   ## Playback
 
-  At 1×, 10×, 60× or 600×, a tick every 250 ms moves the time to
-  `History.advance(at0, speed × elapsed, gaps)` on the monotonic clock: it
-  walks recorded time only, skipping gaps, and never moves back. Scrubbing
-  while playing continues from the new time. The chosen time is kept in the
-  address (`?at=`) when scrubbing or playback stops.
+  At 1×, 10×, 60× or 600×, a tick every 250 ms moves the time to `History.advance(at0, speed ×
+  elapsed, gaps)` on the monotonic clock, which walks recorded time only and skips gaps.
 
-  ## Lanes
+  ## Address
 
-  The nodes of a run can be shown as lanes over the timeline, worked out only
-  while they are. That is kept in the address (`?nodes=open`), since another
-  run is opened as a page of its own. During playback the address follows once
-  that stops.
+  It has the time (`at`), the interval (`from`, `to`) and `nodes=open` while the nodes of a run
+  are shown as lanes. It follows once a gesture or playback ends.
 
-  ## Back to live
-
-  While the node of the session is connected (in this or a later session), or
-  any node of the distributed system, the header links to the live view,
-  following the changes of that.
-
-  The reader, the clock and the tick interval can be replaced for tests
-  (`:system_view_history_reader`, `:system_view_spans_reader`,
-  `:system_view_clock`, `:system_view_tick_ms`).
+  Replaceable for tests: `:system_view_history_reader`, `:system_view_spans_reader`,
+  `:system_view_clock`, `:system_view_tick_ms`.
   """
   use SecantServiceWeb, :live_view
 
@@ -103,8 +81,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     {:ok, open(socket, params)}
   end
 
-  # what names the page: the parts of its address that belong to its route,
-  # and none that a query adds
+  # what names the page: the parts of the address that belong to its route, none that a query adds
   defp page(:show, params), do: Map.take(params, ["uuid", "local_name"])
   defp page(:distributed, params), do: Map.take(params, ["path"])
 
@@ -113,7 +90,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
     case source.open(params) do
       {:ok, %{source: source} = opened} ->
-        # followed first, so that no change falls in between
+        # before it is read, so that no change falls in between
         if connected?(socket), do: source.__struct__.follow(source)
 
         socket
@@ -131,7 +108,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     end
   end
 
-  # the view at the time `t`, with its values
   defp show(socket, t, view, readings) do
     values = History.values(readings, view.slots)
     # the next read starts from what this one found
@@ -144,8 +120,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     |> assign(:sys, view.sys && %{view.sys | values: values, at: t})
   end
 
-  # The browser's back and forward can bring the address of another run, or of
-  # another system's history: opened anew, as from a link.
+  # The browser's back and forward can bring the address of another run, or of another system's
+  # history: opened anew, as from a link.
   @impl true
   def handle_params(params, _uri, socket) do
     page = page(socket.assigns.live_action, params)
@@ -165,11 +141,9 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   defp covers?(_assigns, _params), do: true
 
-  # Playback is ahead of the address, which follows when it stops: only a tab
-  # is chosen meanwhile.
+  # playback is ahead of the address: only a tab is chosen meanwhile
   defp choose(%{assigns: %{playing: %{}}} = socket, _params), do: socket
 
-  # the interval first, then the time inside it
   defp choose(%{assigns: %{status: :ok}} = socket, params) do
     %{range: range, wanted: wanted} = socket.assigns
     {interval, t} = History.choice(params, range)
@@ -189,7 +163,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp lay_lanes(%{assigns: %{source: source, range: range, interval: interval}}),
     do: source.__struct__.lanes(source, range, interval)
 
-  # the interval, and the track laid out for it
+  # with the track laid out for it
   defp put_interval(%{assigns: %{track: _, interval: interval}} = socket, interval), do: socket
 
   defp put_interval(socket, interval) do
@@ -213,8 +187,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp page_path(%{"uuid" => uuid, "local_name" => name}, query),
     do: ~p"/browse/node/#{uuid}/systems/#{name}?#{query}"
 
-  ## Reading states
-
   defp request(socket, t) do
     socket = assign(socket, :wanted, t)
     if socket.assigns.reading == nil, do: start_read(socket, t), else: socket
@@ -233,7 +205,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     %{reading: t, source: source, view: view} = socket.assigns
     {view, readings} = source.__struct__.shown(view, result)
 
-    # the view's plots mark the shown time and follow it (`sv_plot`)
+    # the view's plots mark the shown time and follow it
     socket =
       socket
       |> show(t, view, readings)
@@ -272,10 +244,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     if wanted != done, do: start_read(socket, wanted), else: socket
   end
 
-  ## Timeline and playback
-
-  # a page without a timeline (no view, nothing recorded) takes no timeline
-  # events, whatever a browser sends
+  # without a timeline (no view, nothing recorded) no events, whatever a browser sends
   @impl true
   def handle_event(_event, _params, %{assigns: %{status: status}} = socket) when status != :ok,
     do: {:noreply, socket}
@@ -291,8 +260,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     {:noreply, if(socket.assigns.playing, do: socket, else: patch_at(socket))}
   end
 
-  # the session bar moved the interval: the cursor comes along when it is
-  # left outside, and the address follows once the gesture ends
+  # the cursor comes along when it is left outside, and the address follows once the gesture ends
   def handle_event(event, %{"from" => from, "to" => to}, socket)
       when event in ["interval", "interval_end"] and is_integer(from) and is_integer(to) do
     socket = put_interval(socket, SessionInterval.clamp({from, to}, socket.assigns.range))
@@ -309,8 +277,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   def handle_event("play", _params, socket) do
     %{range: range, wanted: wanted} = socket.assigns
     at0 = if wanted >= range.end, do: shown_range(socket).start, else: wanted
-    # a new token per play: ticks of an earlier play still on their way are
-    # ignored, so pausing and playing again runs one chain of ticks
+    # a new token per play: ticks of an earlier play still on their way are ignored, so that
+    # pausing and playing again runs one chain of ticks
     token = make_ref()
 
     socket =
@@ -374,9 +342,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   # a tick of a play that was paused or replaced
   def handle_info({:tick, _token}, socket), do: {:noreply, socket}
 
-  # new system definitions: re-mount in place, at the current time
-  # until then the pages come from the new code too: a closure of the old
-  # one fails once a second load purges it
+  # New system definitions: re-mount in place. Until then the pages come from the new code too, as
+  # a closure of the old one fails once a second load purges it.
   def handle_info({:system_definitions, _generation}, %{assigns: %{status: :ok}} = socket) do
     %{match: match} = socket.assigns
 
@@ -391,7 +358,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     {:noreply, push_navigate(socket, to: page_path(page, Pages.query(wanted)), replace: true)}
   end
 
-  # a node connected or disconnected: the link to the live view follows
   def handle_info(message, %{assigns: %{source: %module{} = source, live: live}} = socket),
     do: {:noreply, assign(socket, :live, module.live(source, message, live))}
 
@@ -405,14 +371,13 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     page_path(page, query)
   end
 
-  # what the address of the view has besides its page
   defp state_query(wanted, interval, lanes),
     do: [at: History.iso(wanted)] ++ SessionInterval.query(interval) ++ lanes_query(lanes)
 
   defp live_path(live, nil), do: live
   defp live_path(live, page), do: live <> "?" <> URI.encode_query(page: page)
 
-  # the assembled history of a system, with the page if it is the one on screen
+  # with the page if it is the system on screen
   defp distributed_path(root, params, shown, page) do
     page = if root == params["local_name"], do: page
     SystemNav.history_path(root, [at: History.iso(shown)] ++ Pages.query(page))
@@ -421,29 +386,28 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
   defp lanes_query(nil), do: []
   defp lanes_query(_lanes), do: [nodes: "open"]
 
-  # The same for the time on screen. The interval can be ahead of that, while
-  # a read is on its way: it would move the time.
+  # The interval can be ahead of the time on screen while a read is on its way: it would move the
+  # time.
   defp shown_query(shown, interval, lanes) do
     interval = if SessionInterval.member?(interval, shown), do: interval
     state_query(shown, interval, lanes)
   end
 
-  # Of the tabs: the time asked for, unless it plays, where that runs ahead of
-  # what was on screen when a tab was chosen.
+  # the tabs ask for the wanted time, unless it plays, where that runs ahead of what was on screen
+  # when a tab was chosen
   defp tabs_query(nil, _shown, wanted, interval, lanes), do: state_query(wanted, interval, lanes)
 
   defp tabs_query(_playing, shown, _wanted, interval, lanes),
     do: shown_query(shown, interval, lanes)
 
-  # the history of another system at the time on screen
+  # another system at the time on screen
   defp subsystem_path(page, shown, interval, lanes) do
     query = shown_query(shown, interval, lanes)
     key = if page["path"], do: "path", else: "local_name"
     fn name -> page |> Map.put(key, name) |> page_path(query) end
   end
 
-  # playback carried the time past the interval: the interval moves to start
-  # there, keeping its width, inside the session
+  # playback carried the time past the interval, which moves on to start there, inside the session
   defp follow(%{assigns: %{interval: {from, to}, range: range}} = socket, t) when t > to do
     start = min(t, range.end - (to - from))
     put_interval(socket, {start, start + (to - from)})
@@ -451,7 +415,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
 
   defp follow(socket, _t), do: socket
 
-  # the part of the range that the detail track shows
   defp shown_range(%{assigns: %{interval: interval, range: range}}),
     do: History.bounds(interval, range)
 
@@ -464,8 +427,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       end)
 
   defp tick_ms, do: Application.get_env(:secant_service, :system_view_tick_ms, 250)
-
-  ## Rendering
 
   @impl true
   def render(assigns) do
@@ -492,8 +453,6 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
       <%= if @status == :ok do %>
         <div class="sv-page sv-page-history" id="system-history">
           <div class="sv-column">
-            <%!-- the header and the timeline, kept in view below the top bar
-                however far the body scrolls --%>
             <div
               id="history-controls"
               phx-hook="ViewBars"
@@ -657,8 +616,8 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   Plots end with the recording they are of.
                 </p>
               </section>
-              <%!-- they come and go with the time: below the timeline, which
-                    must not move while it is dragged --%>
+              <%!-- they come and go with the time: below the timeline, which must not move while it is
+                    dragged --%>
               <div class="hidden flex-wrap items-center gap-x-3 gap-y-1 has-[*]:flex">
                 <Nav.missing_parts :if={@sys} sys={@sys} />
                 <.away nodes={@away} />

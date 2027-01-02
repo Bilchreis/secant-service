@@ -1,9 +1,7 @@
 defmodule SecantService.E2E.ServiceRestartTest do
   @moduledoc """
-  End to end: the service restarts while a real SEC node (the frappy demo
-  cryostat), connected by hand, is recorded. Everything that connects to nodes
-  and records them is stopped and started as in production, with the known nodes
-  and the first sync of the NodeManager.
+  End to end: `NodeRuntime` restarts as in production, with the known nodes and the first sync, while a frappy
+  node connected by hand is recorded.
   """
   use ExUnit.Case, async: false
 
@@ -74,7 +72,7 @@ defmodule SecantService.E2E.ServiceRestartTest do
     assert [%{ended_at: ^stopped}, %{ended_at: nil, started_at: started}] = spans(ctx.uuid)
     assert DateTime.after?(started, stopped)
 
-    # The node sends all its values again when it is activated
+    # SECoP activate re-sends all values; verify no duplicate timestamps
     for parameter <- SecNodes.parameters_of_node!(ctx.uuid) do
       times = parameter.id |> SecNodes.readings!() |> Enum.map(& &1.timestamp)
       assert times == Enum.uniq(times), "#{parameter.name} has a reading twice"

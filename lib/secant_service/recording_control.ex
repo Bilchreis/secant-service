@@ -1,20 +1,12 @@
 defmodule SecantService.RecordingControl do
   @moduledoc """
-  Starts the recording group (`SecantService.Recording`) and starts it again
-  when it has ended.
-
+  Starts the recording group (`SecantService.Recording`), and starts it again when it has ended.
   It compares what should run with what runs, at its start and then every 2 s.
-  The group is started only once the active sessions could be read: without them
-  the first sync of the NodeManager would archive every session.
-  So with the database away recording waits, while the pages are served, and
-  the application goes on.
 
-  The group is a temporary child of a DynamicSupervisor
-  (`SecantService.NodeRuntime`), so it outlives a crash of this process, and a
-  group that gives up takes nothing else with it.
+  The group needs the active sessions: without them the first sync of the NodeManager would
+  archive every session. So while the database is away recording waits, and the pages are served.
 
-  The application starts this process last, after the web server. So a service
-  that can't serve its pages ends before it has connected to a node.
+  The group is not a child of this process, so it outlives a crash of it.
   """
   use GenServer
   require Logger
@@ -28,7 +20,7 @@ defmodule SecantService.RecordingControl do
 
   @impl true
   def init(_opts) do
-    # `status`: what the last comparison found, to log only what is new
+    # `status` is what the last comparison found, to log only what is new
     {:ok, %{status: :starting}, {:continue, :compare}}
   end
 
@@ -77,7 +69,6 @@ defmodule SecantService.RecordingControl do
       :ok
     end
   catch
-    # the supervisor has ended in between: again with the next comparison
     :exit, reason -> {:error, reason}
   end
 

@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.DistributedHistoryLiveTest do
-  @moduledoc """
-  The history of a system spread over several nodes: its runs, the sessions it
-  is assembled from at a time, times without a view, the lanes, and the ways
-  there.
-  """
   use SecantServiceWeb.ConnCase, async: false
 
   alias SecantService.DistributedSystems
@@ -13,7 +8,7 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
   alias SecantServiceWeb.TestSystems.{PowerSupply, VectorMagnet}
 
   @root "magnet"
-  # Tuesday; `{1, "18:00"}` is a day later
+  # times are `"18:00"` on this day, `{1, "18:00"}` a day later
   @day ~U[2026-03-03 00:00:00.000000Z]
   @status %{
     "type" => "tuple",
@@ -28,7 +23,7 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
 
   setup do
     put_env(:systems, [PowerSupply, VectorMagnet])
-    # ticks only when a test sends one
+    # manual ticks only
     put_env(:system_view_tick_ms, 3_600_000)
     :ok = DistributedSystems.remember(@root, known(%{}))
   end
@@ -102,8 +97,8 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
     node
   end
 
-  # Tuesday from 18:00 to 19:00: `a` provides the current all the time, `b` the
-  # voltage until 18:20 and, changed, from 18:25 also the power
+  # 18:00 to 19:00: `a` provides the current all the time, `b` the voltage
+  # until 18:20 and, changed, from 18:25 also the power
   defp measurement do
     %{
       a: session("a", 1, ["current"], 10.0, [{"18:00", "19:00"}]),
@@ -179,7 +174,6 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
       refute has_element?(view, "#sv-current [data-offline]")
       assert has_element?(view, ~s([data-away="b"]), "not recorded")
 
-      # and after it came back with a changed description
       scrub(view, "18:30")
       assert has_element?(view, "#sv-voltage", "30.0")
       assert has_element?(view, "#sv-power-part")
@@ -255,11 +249,10 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
   describe "reading" do
     test "a state within the same sessions takes one query, and no description" do
       measurement()
-      # a body without trends, which read for themselves
+      # @root's view has no trends, which issue their own queries
       view = open([at: "18:10"], @root)
       {_, queries} = count_queries(fn -> scrub(view, "18:15") end)
       assert queries == 1
-      # what a node being off changes needs no other
       {_, queries} = count_queries(fn -> scrub(view, "18:22") end)
       assert queries == 1
       assert has_element?(view, ~s([data-away="b"]))
@@ -353,7 +346,6 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
       view = open([], "nothing")
       assert has_element?(view, "#system-unavailable", "no distributed system nothing")
 
-      # whatever a browser sends
       assert render_hook(view, "play", %{}) =~ "system-unavailable"
     end
   end
@@ -461,7 +453,6 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
       render_async(view, 2_000)
       assert has_element?(view, "#view-page-voltage:not([hidden])")
 
-      # an older run, with the whole of it as the interval
       render_click(view, "play")
       view |> element("#view-tab-current") |> render_click()
       assert has_element?(view, "#view-page-current:not([hidden])")
@@ -625,7 +616,6 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
       assert has_element?(view, button <> "[aria-expanded=false]", "2 nodes")
       refute has_element?(view, "#history-lanes")
       assert assigns(view).lanes == nil
-      # what does not need them
       assert has_element?(view, "[data-away=b]", "not recorded")
       assert has_element?(view, "#history-plots-note")
 
@@ -763,7 +753,6 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
       %{a: a} = measurement()
       back = "#back-to-systems[href='/browse/systems?system=#{@root}']"
       for path <- ["magnet", "magnet.X"], do: assert(has_element?(open([], path), back))
-      # the part of a session is listed there too
       {:ok, view, _html} = live(build_conn(), "/browse/node/#{a.uuid}/systems/axis")
       assert has_element?(view, back)
       assert has_element?(view, "#back-to-session")
@@ -815,7 +804,6 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
                ~s([data-open-distributed="#{@root}"][href="#{history_path([at: "18:10"], @root)}"])
              )
 
-      # with the nodes that belong to it
       assert has_element?(view, "[data-open-distributed] [data-nodes='2']")
 
       # the page goes along to the same system, not to the one it is a part of
@@ -827,7 +815,6 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
         assert has_element?(view, ~s([data-open-distributed][href="#{to}"]))
       end
 
-      # a session's history marks no role, also in a gap
       refute has_element?(view, "[data-offline]")
     end
 

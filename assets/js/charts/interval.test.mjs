@@ -1,4 +1,3 @@
-// node --test assets/js/charts/interval.test.mjs
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SessionIntervalPlot, covers, parseHost, plotBounds, reportedWindow, sameInterval, zoomAction } from "./interval.mjs";
@@ -42,8 +41,7 @@ test("the plot's axis spans the session, and readings beyond it", () => {
   assert.ok(!covers(null, [0, 1]));
 });
 
-// A hook with a fake chart, in a fake page: the plot's host (with the
-// session's start and end) and the window.
+// A hook with a fake chart in a fake page.
 function plot({ host = "", windowFetch = true, session = [0, 1000] } = {}) {
   globalThis.window = new EventTarget();
   const actions = [];
@@ -57,7 +55,6 @@ function plot({ host = "", windowFetch = true, session = [0, 1000] } = {}) {
     _cursorOn() {
       return false;
     },
-    // draws the option again, its axis to the host's session
     _rebuild() {
       this._rebuilds++;
       this._withInterval({ xAxis: { type: "time" } });
@@ -145,7 +142,7 @@ test("an interval beyond the plot's readings is shown as asked", async () => {
   hook._initInterval();
   assert.deepEqual(actions, [{ type: "dataZoom", startValue: 900, endValue: 1000 }]);
   assert.equal(hook._rebuilds, 0);
-  // a pan reports the window shown, exact on a session-wide axis
+  // exact, as the axis is the session's
   hook._visible = [850, 950];
   hook._noteInterval();
   await settle();

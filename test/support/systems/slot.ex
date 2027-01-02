@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.TestSystems.Slot do
   @moduledoc """
-  Test system definition: a slot whose view requires the role `queue`,
-  expects a role of a subsystem and has an optional one. `sensor` is named
-  as expected and as optional, and `queue` at every level.
+  Test system: a slot whose view requires the role `queue`, expects a role of a subsystem and has an optional
+  one. `sensor` is named as expected and as optional, and `queue` at every level.
   """
   @behaviour SecantServiceWeb.SystemDefinition
   use Phoenix.Component

@@ -1,11 +1,10 @@
 defmodule SecantServiceWeb.Components.AcquisitionGoal do
   @moduledoc """
-  Progress of an acquisition channel towards its `goal`, the value that ends
-  the acquisition cycle when reached. A disabled goal (`goal_enable` false)
-  stays visible but greyed out. Values that are not plain numbers show the
-  goal as text without a bar.
+  Progress of an acquisition channel towards its `goal`, the value that ends the acquisition
+  cycle when reached. A disabled goal (`goal_enable` false) is greyed out. Values that are not
+  plain numbers show the goal as text without a bar.
 
-  The dashboard routes updates of `value`, `goal` and `goal_enable` here as
+  The page passes on updates of `value`, `goal` and `goal_enable` as
   `%{param: name, value_update: data_report}`.
   """
   use Phoenix.LiveComponent
@@ -16,7 +15,6 @@ defmodule SecantServiceWeb.Components.AcquisitionGoal do
 
   @params ["value", "goal", "goal_enable"]
 
-  @doc "Component id for a channel module; the dashboard routes updates to it."
   def id(node_id_str, module_name), do: "acq_goal:" <> node_id_str <> ":" <> module_name
 
   @impl true

@@ -1,9 +1,5 @@
 defmodule SecantService.PlotDB.XYSnapshotTest do
-  @moduledoc """
-  A load's statements share one snapshot: outside the tests' sandbox, which
-  holds every connection in a transaction of its own and so runs them
-  without one.
-  """
+  @moduledoc "Tests `XY.snapshot/2` outside the sandbox (sandbox transactions hide repeatable-read isolation)."
   use ExUnit.Case, async: false
 
   alias Ecto.Adapters.SQL
@@ -20,7 +16,7 @@ defmodule SecantService.PlotDB.XYSnapshotTest do
     assert XY.snapshot(show, false) == [["repeatable read"]]
   end
 
-  # no readings: the parameters do not exist, and nothing is written
+  # nonexistent negative IDs ensure nothing is written outside the sandbox
   test "takes a load's statements" do
     {:ok, x} = Quantity.new(%{id: -1, datainfo: %{"type" => "double"}}, nil, :number)
     {:ok, y} = Quantity.new(%{id: -2, datainfo: %{"type" => "double"}}, nil, :number)

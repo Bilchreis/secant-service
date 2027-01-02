@@ -1,11 +1,8 @@
 defmodule SecantServiceWeb.NodeGroupComponents do
   @moduledoc """
-  The dropdown listing the nodes of a group (`SecantService.NodeGroups`), used
-  by the dashboard's node list, the system tabs and the Systems page.
-
-  What an entry does is up to the caller: the `:item` slot gets the member and
-  renders the link or button around `member_label/1`, the `:action` slot what
-  comes beside it.
+  The dropdown listing the nodes of a group (`SecantService.NodeGroups`). What an entry does is
+  up to the caller: the `:item` slot gets the member and renders the link or button around
+  `member_label/1`, the `:action` slot what comes beside it.
   """
   use Phoenix.Component
 
@@ -28,11 +25,9 @@ defmodule SecantServiceWeb.NodeGroupComponents do
   slot :footer
 
   @doc """
-  The button with the number of nodes, and the dropdown it opens.
-
-  The dropdown takes the width of its nearest positioned ancestor, so it never
-  reaches beyond the page: the group itself (`sm:relative`, with a width that
-  fits an entry), and on phones the whole row of groups (`relative`).
+  The button with the number of nodes, and the dropdown it opens. That takes the width of its
+  nearest positioned ancestor, so that it never reaches beyond the page: the group itself
+  (`sm:relative`), and on phones the whole row of groups (`relative`).
   """
   def member_dropdown(assigns) do
     ~H"""
@@ -139,7 +134,6 @@ defmodule SecantServiceWeb.NodeGroupComponents do
   attr :id, :string, required: true, doc: "id of the time, unique on the page"
   attr :member, :map, required: true
 
-  @doc "The connection state of a node in words."
   def member_status(assigns) do
     assigns = assign(assigns, :status, status(assigns.member))
 
@@ -167,8 +161,8 @@ defmodule SecantServiceWeb.NodeGroupComponents do
     """
   end
 
-  # a client that is initialized with another session is about to restart
-  # the services: neither connected nor disconnected
+  # a client initialized with another session is about to restart the services: neither
+  # connected nor disconnected
   defp dot(%{online?: false, state: :initialized}), do: node_state_dot(:connecting, true)
   defp dot(%{online?: true} = member), do: node_state_dot(:initialized, member[:active] != false)
   defp dot(member), do: node_state_dot(member[:state], true)

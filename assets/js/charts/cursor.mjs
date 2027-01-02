@@ -1,4 +1,5 @@
-// Time cursor & follow-window helpers for historical system-view plots.
+// The time cursor of historical system views on their plots, and the window of a plot
+// that follows it.
 
 import { scopeVisualMap } from "./layout.mjs";
 
@@ -14,7 +15,6 @@ export function followWindow(at, width, full) {
   return [from, from + width];
 }
 
-// Clamps time axes to session bounds so the cursor stays in range.
 export function boundAxes(option, bounds) {
   if (!bounds) return option;
   const [min, max] = bounds;
@@ -77,9 +77,8 @@ export const Cursor = {
     });
   },
 
-  // Moves to the time last heard of. A plot off screen does so once it is
-  // scrolled into view: a page of plots would otherwise spend most of each
-  // step on those that nobody sees.
+  // A plot off screen moves once it is scrolled into view: a page of plots would
+  // otherwise spend most of each step on those that nobody sees.
   _catchUpCursor() {
     const at = this._cursorLate;
     if (at == null) return;
@@ -133,10 +132,9 @@ export const Cursor = {
     else this._showReadingAt(at);
   },
 
-  // The reading of a long-array plot at or before `at`, loaded from the
-  // server (the slider lists only the newest readings); the slider shows it
-  // when it is one of them. Whether there is none at that time ("before the
-  // first reading") is known from the reply (./array_latest.js).
+  // Shows the reading of a long-array plot at or before `at`, loaded from the server,
+  // as the slider lists only the newest ones. That there is none at that time is known
+  // only from the reply.
   _showReadingAt(at) {
     if (!Number.isInteger(at)) return;
     const times = this._arrayTimes || [];
@@ -145,8 +143,8 @@ export const Cursor = {
     this._renderScrub();
     // a slider request still waiting for its debounce is outdated
     clearTimeout(this._scrubTimer);
-    // the reading drawn is already the one at that time: a reply still on its
-    // way is for another time and must not replace it
+    // already drawn: a reply still on its way is for another time and must not
+    // replace it
     if (idx >= 0 && this._arrayLatest && this._arrayLatest.t === times[idx]) {
       this._cursorWant = null;
       this._wantT = null;
@@ -165,10 +163,9 @@ export const Cursor = {
     this._requestReading();
   },
 
-  // One request in flight per plot: when its reply arrives, the newest time
-  // wanted meanwhile goes out (playback moves faster than a long array
-  // loads). A request unanswered after 5 s (a failed read sends no reply) is
-  // given up, and the newest wanted time goes out then.
+  // One request in flight per plot, as playback moves faster than a long array loads;
+  // the newest time wanted meanwhile goes out with its reply. A failed read sends none,
+  // so a request is given up after 5 s.
   _requestReading() {
     if (this._cursorSent != null) return;
     const at = this._cursorWant;
@@ -180,7 +177,7 @@ export const Cursor = {
     this.pushEventTo(this.el, "fetch-array-reading", { t: at });
   },
 
-  // the reply to the request for `requested` arrived, or its time ran out
+  // also when its time ran out
   _readingArrived(requested) {
     if (this._cursorSent !== requested) return;
     this._cursorSent = null;
@@ -189,7 +186,6 @@ export const Cursor = {
     else this._requestReading();
   },
 
-  // the plot's own slider takes over from the cursor
   _releaseCursorReading() {
     this._cursorWant = null;
     this._cursorSent = null;
@@ -199,16 +195,15 @@ export const Cursor = {
   _moveCursor(at) {
     if (!Number.isFinite(at)) return;
     this._cursorAt = at;
-    // the chart is not drawn yet: it starts here
+    // not drawn yet: it starts here
     if (!this._chart || !this._lastOption) return;
     const count = Array.isArray(this._lastOption.xAxis) ? this._lastOption.xAxis.length : 1;
     this._chart.setOption({ series: cursorPatch(count, at) });
     this._follow(at);
   },
 
-  // Centres the window on `at`, keeping its width, and loads the detail of
-  // the new window at once when it is not loaded yet: during playback the
-  // window moves more often than the wait after a zoom lets a fetch go out.
+  // Centres the window on `at`, keeping its width. The detail is fetched at once: during
+  // playback the window moves more often than the wait after a zoom lets a fetch go out.
   _follow(at) {
     const win = followWindow(at, this._followWidth, this._cursorBounds() || this._overviewExtent());
     if (!win) return;
@@ -219,13 +214,13 @@ export const Cursor = {
       this._ownZoom = false;
     }
     clearTimeout(this._windowTimer);
-    // while a fetch is in flight, the next waits for the cursor to rest; a
-    // failed one is retried by the "retry" link or a zoom, not by following
+    // while a fetch is in flight, the next waits for the cursor to rest; a failed one is
+    // retried by the "retry" link or a zoom, not by following
     if (this._detailState === "loading") this._scheduleWindowFetch();
     else if (this._detailState !== "failed") this._fetchWindow();
   },
 
-  // puts the line back at the chosen time (after the reset tool)
+  // the reset tool has put the line back to where it was drawn
   _restoreCursor() {
     if (!this._cursorOn() || this._cursorAt == null) return;
     queueMicrotask(() => {
@@ -235,8 +230,7 @@ export const Cursor = {
     });
   },
 
-  // A zoom by the user (wheel, slider, box zoom, reset): its width is the
-  // width that follows the cursor from now on
+  // the width of the user's zoom follows the cursor from now on
   _noteZoom() {
     if (this._ownZoom || !this._cursorOn()) return;
     queueMicrotask(() => {

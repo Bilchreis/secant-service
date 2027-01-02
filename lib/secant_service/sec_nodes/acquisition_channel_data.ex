@@ -1,20 +1,12 @@
 defmodule SecantService.SecNodes.AcquisitionChannelData do
   @moduledoc """
-  The full data of one channel in one `SecantService.SecNodes.AcquisitionCycle`,
-  as its `get_data` returned it (see `SecantService.AcquisitionData.Decode`):
-  the samples in `data`, in `elementtype` with `len` per dimension, the
-  result datainfo as described (`datainfo`) and the unit.
+  The full data of one channel in one `SecantService.SecNodes.AcquisitionCycle`: the samples in
+  `data`, in `elementtype` with `len` per dimension (`SecantService.AcquisitionData.Decode`).
 
-  `data` is compressed as `encoding` says: `Decode.decode/3` gives the
-  samples back. Rows of earlier versions are `:raw`. Postgres is told not to
-  compress it again (`STORAGE EXTERNAL`).
+  One-dimensional channels also keep a thinned copy for plots, `thin`: every `thin_stride`-th
+  sample from 0, at most 20 000, as `"<f8"`. At stride 1 it is nil, and plots read `data`.
 
-  One-dimensional channels also keep a thinned copy for plots, `thin`
-  (`"<f8"`, every `thin_stride`-th sample from 0, at most about 20 000). At
-  stride 1 it would hold every sample, so it is nil and plots read `data`.
-
-  `data` and `thin` are not selected unless asked for (`Ash.Query.load/2`),
-  so listing cycles never reads samples.
+  `data` and `thin` are not selected unless asked for (`Ash.Query.load/2`).
   """
   use Ash.Resource,
     domain: SecantService.SecNodes,
@@ -30,6 +22,7 @@ defmodule SecantService.SecNodes.AcquisitionChannelData do
       end
     end
 
+    # `data` is compressed already, see `encoding`
     custom_statements do
       statement :data_storage_external do
         up "ALTER TABLE acquisition_channel_data ALTER COLUMN data SET STORAGE EXTERNAL"
@@ -111,7 +104,7 @@ defmodule SecantService.SecNodes.AcquisitionChannelData do
     end
 
     attribute :encoding, :atom do
-      description "How `data` is compressed."
+      description "How `data` is compressed. Rows of earlier versions are `:raw`."
       constraints one_of: [:raw, :shuffle_zstd]
       allow_nil? false
       default :raw

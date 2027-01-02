@@ -50,7 +50,6 @@ defmodule SecantService.SecNodes.RecordingSpanTest do
     assert {:error, _} =
              SecNodes.record_span(span(node, %{started_at: at(60), alive_until: at(60)}))
 
-    # a closed one next to it is fine
     assert {:ok, _} =
              SecNodes.record_span(span(node, %{ended_at: at(1), end_reason: :stopped}))
   end

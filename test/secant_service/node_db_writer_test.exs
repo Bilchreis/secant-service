@@ -1,8 +1,7 @@
 defmodule SecantService.NodeDBWriterTest do
   @moduledoc """
-  The writer keeps a faithful record: every value with a new timestamp is
-  stored, only exact repeats (same timestamp, value and qualifiers) are
-  skipped, also across a restart of the writer.
+  The writer stores every value with a new timestamp and skips only exact repeats (same timestamp, value and
+  qualifiers), also across its restart.
   """
   use SecantService.NodeCase, async: false
 
@@ -58,7 +57,7 @@ defmodule SecantService.NodeDBWriterTest do
            ]
   end
 
-  # above about 1e302 s not even the conversion to µs works
+  # 1.0e308 overflows float-to-µs conversion
   @tag :capture_log
   test "a value with an impossible timestamp is stored as of now, and stops nothing",
        %{node_id: node_id, uuid: uuid, temp: temp} do
@@ -93,8 +92,7 @@ defmodule SecantService.NodeDBWriterTest do
 
   test "a writer restart does not store a steady value's older reading again",
        %{node_id: node_id, uuid: uuid, temp: temp} do
-    # NodeValues ignores unchanged values, so it keeps 5.0@100 while the
-    # node goes on reporting 5.0 with new timestamps
+    # NodeValues deduplicates equal values, keeping 5.0@100 across later timestamps
     for t <- [100, 101, 102] do
       send_value_update(node_id, "temp", "value", [5.0, %{t: 1_700_000_000.0 + t}])
     end
@@ -215,8 +213,8 @@ defmodule SecantService.NodeDBWriterTest do
       :ok
     end
 
-    # An insert that can't reach the database while `down?` returns true,
-    # recording the time of each attempt.
+    # An insert that can't reach the database while `down?` returns true; it
+    # records the time of each attempt.
     defp outage(down?) do
       test_pid = self()
 
@@ -236,7 +234,6 @@ defmodule SecantService.NodeDBWriterTest do
       |> Enum.map(&{DateTime.to_unix(&1.timestamp), Storage.raw_value(&1)})
     end
 
-    # logs the failed writes
     @tag :capture_log
     test "readings the database could not take are retried, in the order they came",
          %{node_id: node_id, uuid: uuid, temp: temp} do
@@ -262,7 +259,6 @@ defmodule SecantService.NodeDBWriterTest do
              ]
     end
 
-    # logs the failed writes
     @tag :capture_log
     test "retries back off", %{node_id: node_id, uuid: uuid} do
       outage(fn -> true end)
@@ -283,7 +279,6 @@ defmodule SecantService.NodeDBWriterTest do
       assert List.last(gaps) >= 70
     end
 
-    # restarts the writer of the node with a buffer of `max_weight`
     defp small_buffer(node_id, max_weight) do
       Application.put_env(:secant_service, :writer_max_buffered_weight, max_weight)
       NodeSupervisor.stop_node_services(node_id)
@@ -296,7 +291,7 @@ defmodule SecantService.NodeDBWriterTest do
     test "a full buffer is written at once, also when one reading alone fills it",
          %{node_id: node_id, temp: temp} do
       uuid = small_buffer(node_id, 130)
-      # not a double, so it is stored as sent; weighs 1000
+      # stored as sent, as it is not a double; weighs 1000, over the buffer's 130
       big = Enum.to_list(1..1_000)
 
       send_value_update(node_id, "temp", "value", [2.0, %{t: 1_700_000_102.0}])
@@ -323,7 +318,6 @@ defmodule SecantService.NodeDBWriterTest do
       assert Enum.map(stored(temp), &elem(&1, 1)) == [1.0, 2.0, big, 4.0, 5.0, 6.0]
     end
 
-    # logs the failed writes and the overflow
     @tag :capture_log
     test "a full buffer drops the oldest readings; a resend of one is stored",
          %{node_id: node_id, temp: temp} do
@@ -378,7 +372,6 @@ defmodule SecantService.NodeDBWriterTest do
       assert Enum.max(sizes) <= 1_000
     end
 
-    # logs the dropped readings
     @tag :capture_log
     test "only the readings the database rejects are dropped", %{temp: temp} do
       gone = %{temp | id: -1}
@@ -396,7 +389,6 @@ defmodule SecantService.NodeDBWriterTest do
                [1.0, 1.0, 3.0, 4.0]
     end
 
-    # logs the dropped reading
     @tag :capture_log
     test "an outage while splitting a batch keeps the rest for the retry", %{temp: temp} do
       gone = %{temp | id: -1}
@@ -416,7 +408,6 @@ defmodule SecantService.NodeDBWriterTest do
       assert {:retry, [^ok3, ^ok4], [_rejected]} = NodeDBWriter.insert([ok1, bad, ok3, ok4])
     end
 
-    # logs the dropped reading
     @tag :capture_log
     test "a reading the code can't write is dropped, not retried forever", %{temp: temp} do
       [ok, broken] =
@@ -454,7 +445,6 @@ defmodule SecantService.NodeDBWriterTest do
       end)
     end
 
-    # logs the dropped reading and the deleted parameter
     @tag :capture_log
     test "a parameter deleted while recording is no longer written",
          %{node_id: node_id, uuid: uuid, temp: temp} do
@@ -482,7 +472,6 @@ defmodule SecantService.NodeDBWriterTest do
       assert [1.0] = temp |> stored() |> tl() |> Enum.map(&elem(&1, 1))
       flush_messages()
 
-      # the status reading is no longer sent
       write.(2)
       assert_received {:attempt, [id]}
       assert id == temp.id
@@ -490,7 +479,6 @@ defmodule SecantService.NodeDBWriterTest do
       assert [1.0, 2.0] = temp |> stored() |> tl() |> Enum.map(&elem(&1, 1))
     end
 
-    # logs the dropped readings and the deleted parameter
     @tag :capture_log
     test "the buffered readings of a deleted parameter are dropped, and counted",
          %{node_id: node_id, uuid: uuid, temp: temp} do
@@ -561,15 +549,13 @@ defmodule SecantService.NodeDBWriterTest do
       assert [1.0, 2.0, 3.0] = temp |> stored() |> tl() |> Enum.map(&elem(&1, 1))
     end
 
-    # logs the crash
     @tag :capture_log
     test "a write that crashes while splitting a batch resends only what it had not stored",
          %{node_id: node_id, uuid: uuid, temp: temp} do
       crashed = :counters.new(1, [])
       bad? = &(DateTime.to_unix(&1.timestamp) == 1_700_000_002)
 
-      # [1, 2, 3, 4] fails, so does [1, 2]; [1] is stored, then the write
-      # crashes on [2]. The retry must not store 1 again.
+      # bisect fails [1..4] and [1,2], stores [1], then crashes on [2]
       Application.put_env(:secant_service, :insert_readings, fn rows ->
         cond do
           :counters.get(crashed, 1) > 0 ->

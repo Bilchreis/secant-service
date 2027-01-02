@@ -1,8 +1,6 @@
 defmodule SecantService.E2E.NodeReconnectTest do
-  @moduledoc """
-  End to end: a real SEC node (the frappy demo cryostat) goes away and comes
-  back, and the service and dashboard have to follow.
-  """
+  @moduledoc "End to end: a real SEC node (the frappy demo cryostat) goes away and comes back."
+
   use SecantServiceWeb.ConnCase, node: true, async: false
 
   alias SecantService.FrappyServer
@@ -16,7 +14,6 @@ defmodule SecantService.E2E.NodeReconnectTest do
   @moduletag timeout: 180_000
 
   @host ~c"127.0.0.1"
-  # The socket retries a lost connection every 100 ms
   @reconnect_timeout 60_000
 
   setup %{tmp_dir: tmp_dir} do
@@ -24,8 +21,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
     node_id = {@host, tcp_port}
 
     frappy = FrappyServer.start(tmp_dir, tcp_port, equipment_id: "cryo_before")
-    # Tracks the running frappy across restarts; not linked, so it is still
-    # there when on_exit runs after the test process died
+    # unlinked so on_exit can still stop frappy after the test process exits
     {:ok, agent} = Agent.start(fn -> frappy end)
 
     on_exit(fn -> stop_client(node_id) end)
@@ -73,7 +69,6 @@ defmodule SecantService.E2E.NodeReconnectTest do
 
     wait_for_values(ctx.node_id)
 
-    # the open dashboard switches over to the new node
     FrappyServer.wait_until(10_000, "the dashboard to show the new node", fn ->
       has_element?(view, "#uuid-#{new_uuid}")
     end)
@@ -133,8 +128,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
     refute NodeSupervisor.services_running?(node_id)
     refute Ash.get!(SecNode, ctx.uuid).state == :active
 
-    # nothing connects to the address any more, though it answers again: the
-    # client tried every 100 ms before
+    # 1 s exceeds the 100 ms reconnect backoff, proving retries stopped
     {:ok, listener} = :gen_tcp.listen(ctx.tcp_port, ip: {127, 0, 0, 1}, reuseaddr: true)
     assert {:error, :timeout} = :gen_tcp.accept(listener, 1_000)
     :gen_tcp.close(listener)
@@ -160,7 +154,7 @@ defmodule SecantService.E2E.NodeReconnectTest do
     dead_port = FrappyServer.free_tcp_port()
     dead_id = {@host, dead_port}
 
-    # like discovery: not manual, so the client keeps retrying
+    # omitting manual: true matches discovered nodes so the client keeps retrying
     {:ok, _pid} =
       SecantClient.NodeSupervisor.start_child(%{
         host: @host,
@@ -176,11 +170,9 @@ defmodule SecantService.E2E.NodeReconnectTest do
     refute NodeSupervisor.services_running?(dead_id)
     assert [] = SecNode |> Ash.Query.filter(port == ^dead_port) |> Ash.read!()
 
-    # the dashboard opens on the node that has data
     {:ok, view, _html} = live(ctx.conn, "/dashboard")
     assert has_element?(view, "#uuid-#{ctx.uuid}")
 
-    # the dead node's tab shows a notice and keeps the other tabs reachable
     {:ok, view, _html} = live(ctx.conn, "/dashboard?node=127.0.0.1:#{dead_port}")
     assert has_element?(view, "#node-unavailable")
     assert has_element?(view, ~s(#handshake-step-discover[data-status="done"]))
@@ -243,6 +235,6 @@ defmodule SecantService.E2E.NodeReconnectTest do
     state
   end
 
-  # so that the client does not remember it either
+  # stops the client side too so it forgets the node
   defp stop_client(node_id), do: SecantClient.NodeServices.stop(node_id)
 end

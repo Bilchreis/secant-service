@@ -1,9 +1,8 @@
 defmodule SecantService.HeldRecordedSystems do
   @moduledoc """
-  `SecantService.RecordedSystems` for tests: a `read/0` that tells the test, as
-  `{:reading, pid}`, and ends once that is sent `:go`, or fails on `:fail`.
-  With `:held_descriptions` set, `descriptions/1` does the same with
-  `{:describing, pid}`.
+  Test double for `SecantService.RecordedSystems`: `read/0` blocks on `:go`/`:fail`
+  after sending `{:reading, pid}` (and `descriptions/1` with `{:describing, pid}`
+  when `:held_descriptions` is set).
   """
   alias SecantService.RecordedSystems
 

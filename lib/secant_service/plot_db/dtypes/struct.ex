@@ -1,7 +1,7 @@
 defmodule SecantService.PlotDB.DTypes.Struct do
   @moduledoc """
-  Plots a struct as one panel per plottable member, each drawn by the module
-  for its type.
+  Plots a struct as one panel per plottable member, above each other, each drawn
+  by the module for its type.
   """
 
   @behaviour SecantService.PlotDB.DTypePlot
@@ -36,7 +36,6 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     field_series_indices = Map.get(option, :_fieldSeriesIndices, %{})
     fields = Map.keys(field_dtype_map)
 
-    # Single pass over datapoints: build all per-field lists simultaneously.
     field_datapoints_map =
       Enum.reduce(datapoints, Map.new(fields, &{&1, []}), fn {struct_val, ts}, acc ->
         Enum.reduce(fields, acc, fn field, acc ->
@@ -56,7 +55,7 @@ defmodule SecantService.PlotDB.DTypes.Struct do
       updates = dtype_mod.series_updates(option, field_datapoints, field_series_name)
 
       if dtype_mod == ArrayHeatmap do
-        # by series name: a drivable's value and target each have a heatmap
+        # by name: a drivable's value and target each have a heatmap
         base_idx = Map.get(field_series_indices, field_series_name, 0)
         Enum.map(updates, fn u -> %{u | seriesIndex: base_idx + Map.get(u, :seriesIndex, 0)} end)
       else
@@ -69,9 +68,9 @@ defmodule SecantService.PlotDB.DTypes.Struct do
   def min_height(fields), do: fields * 80
 
   @doc """
-  Re-fit a struct plot's sub-grids, titles and colour scales to the real chart
-  height in pixels, so title bands, gaps and the time axis keep their size on
-  short (dashboard) and tall (history page) charts alike.
+  Fits a struct plot's panels, titles and colour scales to the chart height in
+  pixels, so that titles, gaps and the time axis keep their size. Other plots are
+  returned as they are.
   """
   def fit_height(%{option: %{_structFields: fields, grid: grids} = opt} = plot, height)
       when is_map(fields) and is_list(grids) and is_number(height) do
@@ -84,7 +83,6 @@ defmodule SecantService.PlotDB.DTypes.Struct do
       grids
       |> Enum.with_index()
       |> Enum.map(fn {g, i} ->
-        # labels sit outside the grid (shared gutter), in the reserved band below
         h = l.row
         %{g | top: pct.(row_top.(i)), height: pct.(h)}
       end)
@@ -102,7 +100,7 @@ defmodule SecantService.PlotDB.DTypes.Struct do
           vms =
             Enum.map(vms, fn vm ->
               i = Map.get(vm, :_row, 0)
-              # bar plus its end handles fill the sub-grid
+              # the bar and its end handles fill the panel
               Map.merge(vm, %{top: pct.(row_top.(i)), itemHeight: max(round(l.row_px - 12), 16)})
             end)
 
@@ -117,9 +115,7 @@ defmodule SecantService.PlotDB.DTypes.Struct do
 
   def fit_height(plot, _height), do: plot
 
-  # Sub-grid layout in percent of the chart height, from fixed pixel sizes:
-  # a title band above every grid, a gap between grids, room for the time
-  # axis under the last one and, if needed, a legend row at the bottom.
+  # In percent of the chart height, from fixed pixel sizes.
   defp layout(n, height, has_legend) do
     h = height * 1.0
     band = 24
@@ -141,11 +137,9 @@ defmodule SecantService.PlotDB.DTypes.Struct do
   end
 
   @doc """
-  Build a complete multi-grid ECharts option for a struct-typed parameter.
-
-  One grid row per plottable field, stacked vertically. The option includes
-  `_structFields` — an ordered list of `{field_name, dtype_module}` pairs used
-  by `series_updates/3` to decompose live struct updates back to per-field series.
+  The option of a struct parameter, with the setpoint in `opts[:target]` as
+  `{timestamps, values}`. `_structFields` maps the fields drawn to the modules
+  that plot them, for `series_updates/3`.
   """
   def build_struct_option(param_name, ts, vals, datainfo, mode, opts \\ []) do
     target = Keyword.get(opts, :target)
@@ -153,7 +147,6 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     n = max(length(fields), 1)
     last_idx = n - 1
 
-    # scalar sub-fields get a legend; it takes its own band under the x axis
     has_legend =
       Enum.any?(fields, fn {_field, di} ->
         di["type"] != "enum" and DTypePlot.for_datainfo(di) != ArrayHeatmap
@@ -174,8 +167,8 @@ defmodule SecantService.PlotDB.DTypes.Struct do
         unit = Map.get(sub_datainfo, "unit")
         text = if unit && unit != "", do: "#{field} (#{unit})", else: field
 
-        # an array with a setpoint: value and target share each heatmap
-        # cell; as lines (`_linesText`), the target is dashed
+        # with a setpoint, value and target share each heatmap cell; `_linesText`
+        # is the title when they are drawn as lines
         {text, lines_text} =
           if target && DTypePlot.for_datainfo(sub_datainfo) == ArrayHeatmap,
             do: {"#{text}  ·  upper half value, lower half target", "#{text}  ·  target dashed"},
@@ -439,8 +432,8 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     {indexed, legend_names, sci}
   end
 
-  # the chart palette's slots (see `_themed` in echarts_chart.js), given here so
-  # that the heatmap series, coloured by their visualMap, take none
+  # slots of the chart palette, given here so that the heatmap series, coloured by their
+  # visualMap, take none
   defp colorize_field_series(indexed, _dtype_mod, false, legend_names, sci) do
     colored =
       indexed
@@ -453,12 +446,7 @@ defmodule SecantService.PlotDB.DTypes.Struct do
   defp maybe_put(map, _key, value) when value in [nil, false], do: map
   defp maybe_put(map, key, value), do: Map.put(map, key, value)
 
-  # ---------------------------------------------------------------------------
-
-  # The heatmap series of an array field, named like the other series so
-  # updates find them, with their element count for the lines view. With a
-  # setpoint, value and target share each cell: value in the upper half,
-  # target in the lower one (see `_arrayHeat` in app.js).
+  # Named like the other series, so that updates find them.
   defp array_series(value, [], value_name, _target_name, len),
     do: Enum.map(value, &Map.merge(&1, %{name: value_name, _arrayLen: len}))
 
@@ -475,8 +463,7 @@ defmodule SecantService.PlotDB.DTypes.Struct do
       )
   end
 
-  # colour scale of a heatmap row: the range of its values (ECharts would
-  # otherwise assume 0 … 100)
+  # ECharts would assume 0 … 100
   defp heat_range(series) do
     values = for %{data: data} <- series, [_, _, v] <- data, is_number(v), do: v
 
@@ -490,8 +477,7 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     end
   end
 
-  # The fields drawn, by name: numbers, enums and numeric arrays. A nested
-  # struct is not drawn (its fields would need rows of their own).
+  # A nested struct is not drawn: its fields would need panels of their own.
   defp plottable_fields(datainfo) do
     members = datainfo["members"] || %{}
 

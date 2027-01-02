@@ -1,7 +1,7 @@
 defmodule SecantService.NodeRuntimeTest do
   @moduledoc """
-  A registry or the client's PubSub dying must restart the node connections
-  and recording, never the application.
+  A registry or the client's PubSub dying must restart the node connections and recording, never the
+  application.
   """
   use ExUnit.Case, async: false
 
@@ -50,10 +50,7 @@ defmodule SecantService.NodeRuntimeTest do
     helpers
   end
 
-  # Every test gets a node runtime of its own. The restarts an earlier test
-  # caused count towards the runtime's limit (3 in 5 s) for a few seconds
-  # more, and one restart too many restarts the whole runtime, not just the
-  # children a test expects.
+  # fresh NodeRuntime per test so prior tests' restarts don't trip its 3-in-5s limit
   setup do
     settled()
     restart_runtime()
@@ -66,17 +63,15 @@ defmodule SecantService.NodeRuntimeTest do
     settled()
   end
 
-  # A supervisor that is killed leaves its children behind for a moment,
-  # still holding their names. Whether the restart in place succeeds or the
-  # whole node runtime starts over is a race; the application must win both.
-  # (Three of them: each may cost the application one of its three restarts.)
+  # The children of a killed supervisor hold their names for a moment. Whether the restart in place succeeds or
+  # the whole node runtime starts over is a race; the application must win both. Only three cases, as each may
+  # cost the application one of its three restarts.
   for name <- [Registry.NodeValues, :secant_client_pubsub, SecantClient.Supervisor] do
     test "killing #{inspect(name)} does not stop the application", %{app: app} do
       helpers = web_helpers()
       kill(unquote(name))
       settled()
 
-      # what serves the pages goes on, subscribed again once
       assert web_helpers() == helpers
 
       assert pid(SecantService.Supervisor) == app
@@ -90,14 +85,12 @@ defmodule SecantService.NodeRuntimeTest do
     before = pid(Registry.NodeDBWriter)
     after_it = [pid(Registry.NodeServices), pid(SecantService.NodeSupervisor)]
 
-    # the way a supervisor ends when its children crash too often: it stops
-    # them first
+    # the way a supervisor ends when its children crash too often: it stops them first
     Supervisor.stop(Registry.NodeValues, :shutdown)
     settled()
 
     assert pid(Registry.NodeServices) not in after_it
     assert pid(SecantService.NodeSupervisor) not in after_it
-    # what comes before it is left alone: the nodes stay connected
     assert pid(SecantClient.Supervisor) == client
     assert pid(Registry.NodeDBWriter) == before
     assert pid(SecantService.NodeRuntime) == rt
@@ -109,7 +102,7 @@ defmodule SecantService.NodeRuntimeTest do
     assert :ets.info(table, :owner) == rt
     :ets.insert(table, {"a span"})
 
-    # not killed: that would be the fourth restart (see above)
+    # restart cleanly rather than kill to avoid hitting the app's 4th restart
     restart_runtime()
 
     assert :ets.info(table, :owner) == pid(SecantService.NodeRuntime)

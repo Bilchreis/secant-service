@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.Systems.LoadTest do
-  @moduledoc """
-  One load from start to commit or rollback: generations and broadcasts,
-  retiring removed modules a generation late, the time limit, and one load at
-  a time.
-  """
   use ExUnit.Case, async: false
 
   import ExUnit.CaptureIO
@@ -95,7 +90,6 @@ defmodule SecantServiceWeb.Systems.LoadTest do
     refute Code.get_compiler_option(:ignore_module_conflict)
     assert changed.f() == :old
 
-    # later changes are still picked up
     File.rm!(Path.join(dir, "hung.ex"))
     %{definition: definition} = definition(dir)
     assert {:ok, %{definitions: [^definition]}} = load(dir)

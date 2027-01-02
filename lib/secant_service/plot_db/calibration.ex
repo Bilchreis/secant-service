@@ -10,7 +10,7 @@ defmodule SecantService.PlotDB.Calibration do
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Module
 
-  @doc "Builds the calibration plot map for `module`, or `PlotDB.not_plottable/0`."
+  @doc "The plot of `module`, not plottable without coefficients of both directions."
   def build(%Module{} = module) do
     %{sec_node: %{node_id: node_id}} = SecNodes.get_module!(module.id)
 

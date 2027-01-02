@@ -1,11 +1,9 @@
 defmodule SecantServiceWeb.Systems.CompileOrderTest do
-  @moduledoc "Which files of a definitions directory are compiled before which."
   use ExUnit.Case, async: true
 
   alias SecantServiceWeb.Systems.CompileOrder
 
-  # `[{file, modules, source}]`; the modules' names are given, as `Build`
-  # reads them
+  # `[{file, modules, source}]`; the modules' names are given, as `Build` reads them
   defp groups(files) do
     CompileOrder.groups(
       for {file, modules, source} <- files, do: {file, Code.string_to_quoted!(source), modules}

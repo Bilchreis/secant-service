@@ -1,32 +1,24 @@
 defmodule SecantService.BackoffSupervisor do
   @moduledoc """
-  Keeps one child process running, however often it crashes, and never passes a
-  crash on.
-
-  Under a `Supervisor`, a child that crashes at every start uses up the restarts
-  of that supervisor and takes its siblings down with it. With this process in
-  between, the supervisor does not notice: the child is started again at once
-  the first time, and then after pauses that double. A child that ran for
-  `:stable_after` starts over.
+  Keeps one child process running, however often it crashes, and never passes a crash
+  on: under a plain `Supervisor` it would use up the restarts and take its siblings
+  down.
 
       children = [
         {SecantService.BackoffSupervisor, child: {MyWorker, arg}}
       ]
 
-  Only for a child whose siblings can do without it: they are not told that it
-  is down. What a worker can expect to fail, like a connection, it should retry
-  itself.
+  Only for a child whose siblings can do without it: they are not told that it is down.
 
   ## Options
 
-    * `:child` - the child, as in `Supervisor.start_link/2`. Its `:restart` is
-      ignored: it is always started again. Required
-    * `:restart_as` - what to start instead when it is started again, by default
-      the same
+    * `:child` - as in `Supervisor.start_link/2`, but always started again. Required
+    * `:restart_as` - what to start instead when it is started again, by default the same
     * `:label` - what the log calls the child, by default its id
-    * `:min_pause` - the first pause, in ms. Default 2 s
-    * `:max_pause` - the longest pause. Default 1 min
-    * `:stable_after` - default 1 min
+    * `:min_pause` - in ms, default 2 s. The first restart is at once, the second after
+      this pause, which then doubles
+    * `:max_pause` - default 1 min
+    * `:stable_after` - a child that ran this long starts over, default 1 min
   """
   use GenServer
   require Logger
@@ -40,7 +32,7 @@ defmodule SecantService.BackoffSupervisor do
     %{
       id: spec(opts[:child]).id,
       start: {__MODULE__, :start_link, [opts]},
-      # the child's own limit applies, see terminate/2
+      # terminate/2 applies the child's own limit
       shutdown: :infinity
     }
   end
@@ -62,7 +54,7 @@ defmodule SecantService.BackoffSupervisor do
       stable_after: Keyword.get(opts, :stable_after, :timer.minutes(1)),
       pid: nil,
       started_at: nil,
-      # before the last start, nil if there was no restart yet
+      # before the last start, nil before the first restart
       pause: nil
     }
 
@@ -89,7 +81,7 @@ defmodule SecantService.BackoffSupervisor do
 
   def handle_info(_message, state), do: {:noreply, state}
 
-  # As a supervisor ends its children
+  # as a supervisor ends its children
   @impl true
   def terminate(_reason, %{pid: nil}), do: :ok
 

@@ -1,9 +1,4 @@
 defmodule SecantService.PlotDB.StoredReadingsTest do
-  @moduledoc """
-  The plot helpers that read stored readings: the array plot's latest
-  reading, reading at a time and slider times, and the live plot's held
-  setpoint and "any data" check.
-  """
   use SecantService.DataCase, async: false
 
   alias SecantService.PlotDB.Builders
@@ -44,7 +39,6 @@ defmodule SecantService.PlotDB.StoredReadingsTest do
       insert(parameter, [[1.0, 2.0], [3.0, 4.0], [5.0, 6.0]])
 
       assert ArrayLatest.fetch_latest(parameter) == {[5.0, 6.0], ms(2)}
-      # at a reading, and between two: the one at or before
       assert ArrayLatest.fetch_at(parameter, ms(1)) == {[3.0, 4.0], ms(1)}
       assert ArrayLatest.fetch_at(parameter, ms(1) + 500) == {[3.0, 4.0], ms(1)}
       assert ArrayLatest.fetch_at(parameter, ms(0) - 1) == nil

@@ -1,7 +1,5 @@
 defmodule SecantService.Accounts.User.Senders.SendNewUserConfirmationEmail do
-  @moduledoc """
-  Sends an email for a new user to confirm their email address.
-  """
+  @moduledoc "Sends the email with which a new user confirms their address."
 
   use AshAuthentication.Sender
   use SecantServiceWeb, :verified_routes
@@ -13,7 +11,7 @@ defmodule SecantService.Accounts.User.Senders.SendNewUserConfirmationEmail do
   @impl true
   def send(user, token, _) do
     new()
-    # a placeholder address until a mailer is configured (see config/runtime.exs)
+    # a placeholder until a mailer is configured
     |> from({"noreply", "noreply@example.com"})
     |> to(to_string(user.email))
     |> subject("Confirm your email address")
@@ -22,8 +20,7 @@ defmodule SecantService.Accounts.User.Senders.SendNewUserConfirmationEmail do
   end
 
   defp body(params) do
-    # The AshAuthentication confirm_new_user page isn't mounted in the router yet,
-    # so this can't be a verified ~p route.
+    # this page isn't in the router yet, so it can't be a verified route
     url = SecantServiceWeb.Endpoint.url() <> "/confirm_new_user/#{params[:token]}"
 
     """

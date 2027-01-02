@@ -1,9 +1,7 @@
 defmodule SecantService.SecNodes do
   @moduledoc """
-  Domain for managing SECoP nodes and their metadata.
-
-  This module is the interface to the data: the web layer and the node
-  processes call these functions rather than `Ash.*` directly.
+  The recorded sessions of SEC nodes: what they described, their readings, recording spans and
+  acquisition cycles. The web layer and the node processes call these functions, not `Ash.*`.
   """
 
   use Ash.Domain,
@@ -25,12 +23,10 @@ defmodule SecantService.SecNodes do
     end
 
     resource SecantService.SecNodes.Reading do
-      # A parameter's readings, oldest first unless `order: :desc`. Readings
-      # are many and can be large arrays: select the columns you need
+      # Readings are many and can be large arrays: select the columns you need
       # (`query: [select: ...]`), and don't load relationships on them.
       define :readings, action: :for_parameter, args: [:parameter_id]
 
-      # The newest reading (at or before `end_timestamp`), or nil
       define :latest_reading,
         action: :latest_for_parameter,
         args: [:parameter_id],
@@ -39,18 +35,14 @@ defmodule SecantService.SecNodes do
     end
 
     resource SecantService.SecNodes.RecordingSpan do
-      # writes a span whole, by id; see SecantService.RecordingTracker
       define :record_span, action: :record
       define :open_span, action: :open_for_session, args: [:sec_node_id], not_found_error?: false
-      # every span of a session, oldest first (the system views' timeline)
       define :spans_of_session, action: :for_session, args: [:sec_node_id]
     end
 
     resource SecantService.SecNodes.AcquisitionCycle do
-      # writes a cycle whole, by id; see SecantService.AcquisitionRecorder
       define :record_acquisition_cycle, action: :record
       define :get_acquisition_cycle, action: :read, get_by: [:id]
-      # the session page: newest first, paginated
       define :acquisition_cycles_of_session, action: :for_session, args: [:sec_node_id]
       define :unfinished_acquisition_cycles, action: :unfinished_for_session, args: [:sec_node_id]
 
@@ -68,7 +60,6 @@ defmodule SecantService.SecNodes do
     end
 
     resource SecantService.SecNodes.AcquisitionChannelChunk do
-      # the parts of a running cycle's data; see SecantService.AcquisitionRecorder
       define :store_acquisition_chunk, action: :store
       define :acquisition_chunks, action: :for_cycle, args: [:cycle_id]
     end
@@ -83,27 +74,22 @@ defmodule SecantService.SecNodes do
     end
 
     resource SecantService.SecNodes.SecNode do
-      # a session with everything it described, as the node services and
-      # the node pages use it
       define :get_sec_node,
         action: :read,
         get_by: [:uuid],
         default_options: [load: [:node_id, modules: [:parameters, :commands]]]
 
-      # only what the background jobs fill in (the SECoP check, where the
-      # systems are defined), for a process that already holds the node
+      # what the background jobs fill in, for a process that already holds the node
       define :get_sec_node_background_results,
         action: :read,
         get_by: [:uuid],
         default_options: [query: [select: [:uuid, :check_result, :schemata]]]
 
-      # the sessions among `uuids`, as `get_sec_node` gives one
       define :get_sec_nodes,
         action: :among,
         args: [:uuids],
         default_options: [load: [:node_id, modules: [:parameters, :commands]]]
 
-      # the node's describe message, for a listed session
       define :get_sec_node_description,
         action: :read,
         get_by: [:uuid],
@@ -127,18 +113,14 @@ defmodule SecantService.SecNodes do
   end
 
   @doc """
-  One page of the data browser: nodes of a tab (`:all`, `:active`,
-  `:archived`, `:trashed`, `:favourite`), sorted, filtered and paginated by
-  the AshPagify `params`.
+  One page of the data browser for the AshPagify `params`: the sessions of a tab (`:all`,
+  `:active`, `:archived`, `:trashed`, `:favourite`).
   """
   def browse_sec_nodes(state_filter, params, opts \\ []) do
     AshPagify.validate_and_run(SecNode, params, [action: :node_only] ++ opts, state_filter)
   end
 
-  @doc """
-  One page of a parameter's stored readings for the history table, sorted
-  and paginated by the AshPagify `params`.
-  """
+  @doc "One page of a parameter's stored readings for the AshPagify `params`."
   def browse_readings(parameter, params, opts \\ []) do
     select = Enum.uniq([:id, :timestamp, Reading.Storage.column(parameter), :value_json])
     opts = Keyword.put_new(opts, :query, select: select)
@@ -149,8 +131,8 @@ defmodule SecantService.SecNodes do
   end
 
   @doc """
-  What this server holds, for the landing page: sessions recording now, the
-  modules of those sessions, and all sessions not in the trash.
+  The number of sessions recording now, of the modules of those, and of all sessions not in the
+  trash.
   """
   def overview_counts do
     %{
@@ -163,13 +145,10 @@ defmodule SecantService.SecNodes do
     }
   end
 
-  @doc "Schedule the cleanup trigger now (old sessions move to the trash in the background)."
+  @doc "Moves old sessions to the trash now, in the background."
   def schedule_cleanup, do: AshOban.schedule(SecNode, :cleanup_old_nodes)
 
-  @doc """
-  The stored channels of an acquisition cycle, without their samples (load
-  `:data` for them).
-  """
+  @doc "The stored channels of an acquisition cycle, without their samples (load `:data` for them)."
   def stored_acquisition_channels(cycle_id) do
     SecantService.SecNodes.AcquisitionChannelData
     |> Ash.Query.filter(cycle_id == ^cycle_id)
@@ -177,8 +156,8 @@ defmodule SecantService.SecNodes do
   end
 
   @doc """
-  Deletes the chunks of an acquisition cycle whose samples are in its channel
-  data. In one statement, so that no plot finds a part of them.
+  Deletes the chunks of an acquisition cycle whose samples are in its channel data. In one
+  statement, so that no plot finds only a part of them.
   """
   def delete_stored_acquisition_chunks(cycle_id) do
     SecantService.Repo.delete_all(
@@ -193,10 +172,7 @@ defmodule SecantService.SecNodes do
     :ok
   end
 
-  @doc """
-  Whether a cycle for `(sec_node_id, controller, acquisition)` already exists
-  in this session (in any state).
-  """
+  @doc "Whether the session has a cycle of this acquisition, in any state."
   def acquisition_recorded?(sec_node_id, controller, acquisition) do
     SecantService.SecNodes.AcquisitionCycle
     |> Ash.Query.for_read(:by_acquisition, %{
@@ -215,8 +191,8 @@ defmodule SecantService.SecNodes do
   end
 
   @doc """
-  Whether `(sec_node_id, controller)` has any acquisition cycle with stored
-  samples (either `sample_count > 0`, chunks, or finalised channel data).
+  Whether the session has samples of the controller stored: counted in a cycle, in chunks, or in
+  channel data.
   """
   def controller_has_acquisition_data?(sec_node_id, controller)
       when is_binary(sec_node_id) and is_binary(controller) do
@@ -249,12 +225,11 @@ defmodule SecantService.SecNodes do
   def controller_has_acquisition_data?(_sec_node_id, _controller), do: false
 
   @doc """
-  Cycles that need chunk finalisation or chunk cleanup: any cycle that still
-  has rows in `acquisition_channel_chunks`, plus any `:pending` incremental
-  cycle (`acquisition` is not nil).
+  The cycles whose chunks have to be joined or deleted: those that have chunks, and the
+  `:pending` ones with an `acquisition`.
 
-  Returns `{:ok, [%{id, sec_node_id, session_state, controller, state}]}`;
-  `session_state` is the state of the cycle's session.
+  `{:ok, [%{id, sec_node_id, session_state, controller, state}]}`, with the state of the cycle's
+  session, or `{:error, reason}`.
   """
   def cycles_needing_finalisation do
     has_chunks =
@@ -286,37 +261,25 @@ defmodule SecantService.SecNodes do
     :exit, reason -> {:error, {:exit, reason}}
   end
 
-  @doc "Queue schema resolution for a stored node now."
   def run_resolve_schemata(%SecNode{} = node), do: AshOban.run_trigger(node, :resolve_schemata)
 
-  @doc "Returns the `started_at` timestamp of the session owning `parameter`."
+  @doc "When the session of `parameter` began."
   def parameter_session_started_at(%SecantService.SecNodes.Parameter{} = parameter) do
     Ash.load!(parameter, :session_started_at).session_started_at
   end
 
-  # how far back a state at a time is looked for first: about one chunk
+  # about one chunk of the readings
   @recent_days 1
 
   @doc """
-  The newest stored reading of each of the given parameters, as
-  `%{parameter_id => reading}`; ties on the timestamp go to the last one
-  stored.
+  The newest stored reading of each parameter, as `%{parameter_id => reading}`. Of several with
+  the same timestamp it is the last one stored.
 
-  With `at: datetime` (option), the newest reading at or before that time,
-  however old: parameter ids belong to one session, and a node stamps a rarely
-  changing parameter with the time of its last change, which can lie before the
-  session started. The day before `at` is read first, since a query without a
-  lower bound is planned over every chunk, which takes longer than running it.
-  A second query looks for the parameters without a reading in that day.
+  With `at: datetime` it is the newest at or before that time. It can lie before the session
+  started: a node sends the time of the last change.
 
-  `known: {datetime, readings}` gives the result for the same parameters at
-  another time, and saves that second query where it settles what the reading
-  is, as between the steps of a timeline.
-
-  Each is one query, a `LIMIT 1` per parameter (lateral join), so Postgres walks the
-  primary key `(parameter_id, timestamp, id)` backwards and TimescaleDB decompresses
-  only that parameter's segment, however long the history is. Plain Ecto on
-  the resource's schema, because Ash queries can't express a lateral join.
+  `known: {datetime, readings}`, the result for the same parameters at another time, saves a
+  query where it settles what the reading is, as between the steps of a timeline.
   """
   def latest_readings(parameter_ids, opts \\ [])
 
@@ -327,6 +290,8 @@ defmodule SecantService.SecNodes do
       nil ->
         parameter_ids |> latest_readings_query() |> run_lateral()
 
+      # The day before `at` comes first: without a lower bound the query is planned over every
+      # chunk, which takes longer than running it.
       at ->
         since = DateTime.add(at, -@recent_days, :day)
         recent = parameter_ids |> latest_readings_query(at: at, since: since) |> run_lateral()
@@ -342,8 +307,8 @@ defmodule SecantService.SecNodes do
     end
   end
 
-  # Of parameters `ids` without a reading in `since..at`: the readings that the
-  # result at another time settles, and the ids that it does not.
+  # Of parameters `ids` without a reading in `since..at`: the readings that the result at
+  # another time settles, and the ids that it does not.
   defp held(ids, _at, _since, nil), do: {%{}, ids}
 
   defp held(ids, at, since, {known_at, known}) do
@@ -370,7 +335,6 @@ defmodule SecantService.SecNodes do
   defp not_after?(reading, at), do: DateTime.compare(reading.timestamp, at) != :gt
 
   @doc false
-  # the queries of `latest_readings/2`, for EXPLAIN in the performance test
   def latest_readings_query(parameter_ids, opts \\ []) do
     newest =
       case Keyword.get(opts, :at) do
@@ -398,11 +362,7 @@ defmodule SecantService.SecNodes do
     lateral(parameter_ids, newest)
   end
 
-  @doc """
-  The oldest stored reading of each of the given parameters, as
-  `%{parameter_id => reading}`, the counterpart of `latest_readings/1` (one
-  query, a `LIMIT 1` per parameter on the primary key).
-  """
+  @doc "The oldest stored reading of each parameter, as `latest_readings/1`."
   def first_readings([]), do: %{}
 
   def first_readings(parameter_ids), do: parameter_ids |> first_readings_query() |> run_lateral()
@@ -419,6 +379,8 @@ defmodule SecantService.SecNodes do
     lateral(parameter_ids, oldest)
   end
 
+  # A `LIMIT 1` per parameter, so Postgres walks the primary key and TimescaleDB decompresses only
+  # that parameter's segment, however long the history is. Ash queries have no lateral join.
   defp lateral(parameter_ids, per_parameter) do
     from(p in fragment("SELECT unnest(?::bigint[]) AS id", ^parameter_ids),
       as: :param,
@@ -432,12 +394,8 @@ defmodule SecantService.SecNodes do
     do: query |> SecantService.Repo.all() |> Map.new(&{&1.parameter_id, &1})
 
   @doc """
-  Inserts readings (rows from `Reading.Storage.to_row/4`) in one statement.
-  Returns the `Ash.BulkResult`.
-
-  Authorization and notifications are off: this is the node services
-  recording what the node reported, and readings have no notifiers. One
-  batch per call: about 20% less time per row than the defaults.
+  Inserts readings (rows from `Reading.Storage.to_row/4`) in one statement. Returns the
+  `Ash.BulkResult`. Without authorization: it is the service that records.
   """
   def insert_readings(rows) do
     Ash.bulk_create(rows, Reading, :create,
@@ -446,10 +404,9 @@ defmodule SecantService.SecNodes do
       return_records?: false,
       authorize?: false,
       notify?: false,
-      # all or nothing per call: a write killed midway leaves no rows behind,
-      # so NodeDBWriter can send the rows again
+      # all or nothing, so that the rows of a write killed midway can be sent again
       transaction: :batch,
-      # Kernel. because the domain defines its own max/…
+      # Kernel., because the domain defines its own `max`
       batch_size: Kernel.max(length(rows), 1)
     )
   end

@@ -1,11 +1,8 @@
 defmodule SecantService.SecNodes.LatestReadingsBenchTest do
   @moduledoc """
-  The state query of the historical system views on a weeks-long session in
-  compressed chunks: 21 one-day chunks, 25 parameters with a reading every
-  10 s (about 4.5 M rows) and 5 that last changed on day 1. The state at a
-  time on day 20 must take under 100 ms, touch under 2 000 shared buffers and
-  decompress under 30 000 rows (design.md, *Query count*); so must the
-  mount's queries.
+  Benchmarks historical state queries on 21 one-day compressed chunks: 25 parameters with a reading
+  every 10 s (about 4.5 M rows) and 5 that last changed on day 1.
+  Targets: < 100 ms, < 2 000 shared buffers, < 30 000 decompressed rows.
 
   Run with `mix test bench/latest_readings_bench.exs`.
   """
@@ -30,7 +27,6 @@ defmodule SecantService.SecNodes.LatestReadingsBenchTest do
     {busy, sparse} = Enum.split(params, 25)
     busy_ids = Enum.map(busy, & &1.id)
 
-    # 25 parameters, a reading every 10 s for 21 days
     Repo.query!(
       """
       INSERT INTO readings (parameter_id, timestamp, value_float)
@@ -41,7 +37,6 @@ defmodule SecantService.SecNodes.LatestReadingsBenchTest do
       timeout: :infinity
     )
 
-    # 5 parameters that changed on day 1 only
     for p <- sparse do
       Repo.query!(
         "INSERT INTO readings (parameter_id, timestamp, value_float) VALUES ($1, $2, 1.0)",
@@ -96,7 +91,7 @@ defmodule SecantService.SecNodes.LatestReadingsBenchTest do
   test "the state on day 20 of a compressed three-week session", %{ids: ids} do
     at = DateTime.add(@start, 19 * @day + 12 * 3_600)
 
-    # warm the catalog caches once, then measure
+    # warm catalog caches before measuring
     SecNodes.latest_readings(ids, at: at)
     plan = report("state at day 20", explain(SecNodes.latest_readings_query(ids, at: at)))
     assert_criteria(plan)

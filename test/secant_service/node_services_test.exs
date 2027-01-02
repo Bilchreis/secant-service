@@ -1,8 +1,6 @@
 defmodule SecantService.NodeServicesTest do
-  @moduledoc """
-  How far a crash of one process of a node's services reaches. For the
-  acquisition recorder see `SecantService.AcquisitionRecorderServicesTest`.
-  """
+  @moduledoc "How far a crash of one process of a node's services reaches."
+
   use SecantService.NodeCase, async: false
 
   require Ash.Query
@@ -51,7 +49,7 @@ defmodule SecantService.NodeServicesTest do
     [span] = eventually(fn -> with [] <- Ash.read!(spans), do: nil end)
     before = recording.()
 
-    # one crash more than a supervisor allows, each with a value after it
+    # 4 crashes exceeds supervisor max_restarts (3)
     for i <- 1..4 do
       pid = plot_cache(node_id)
       ref = Process.monitor(pid)
@@ -60,9 +58,8 @@ defmodule SecantService.NodeServicesTest do
       send_value_update(node_id, "temp", "value", [i * 1.0, %{t: 1_700_000_000.0 + i}])
     end
 
-    # it publishes again
     plot_cache(node_id)
-    # it is registered before it has subscribed to the values
+    # sync barrier: PlotCache registers before subscribing to value updates
     :ok = PlotCache.flush(node_id)
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
     send_value_update(node_id, "temp", "value", [5.0, %{t: 1_700_000_005.0}])
@@ -75,9 +72,8 @@ defmodule SecantService.NodeServicesTest do
 
     %{id: temp} = uuid |> SecNodes.parameters_of_node!() |> Enum.find(&(&1.name == "value"))
 
-    # with the value the node had at the start
     eventually(fn ->
-      # not taken while another write is running
+      # flush inside retry loop since flushes are ignored while a write is in flight
       send(child(node_id, NodeDBWriter), :flush_parameter_batch)
 
       temp |> SecNodes.readings!() |> Enum.map(&Storage.raw_value/1) |> Enum.sort() ==

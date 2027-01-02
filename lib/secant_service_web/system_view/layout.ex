@@ -1,11 +1,9 @@
 defmodule SecantServiceWeb.SystemView.Layout do
   @moduledoc """
   The layout of the bodies of system views (`SecantServiceWeb.SystemView`):
-  panels, the grid they are in, and content that scrolls by itself.
-
-  The service fits a page to the window and fills it (see *Fitting the window*
-  in the system views guide). It can do that with what these components lay
-  out, so a definition needs no class or style of its own for it:
+  panels, the grid they are in, and content that scrolls by itself. With these
+  the service fits a page to the window and fills it, see "Fitting the window" in
+  the [System views](system-views.md) guide.
 
       <.sv_grid>
         <.sv_panel title="Heating">
@@ -16,9 +14,6 @@ defmodule SecantServiceWeb.SystemView.Layout do
           <.sv_scroll label="Concentrations">…</.sv_scroll>
         </.sv_panel>
       </.sv_grid>
-
-  They know nothing of roles and values; those are for
-  `SecantServiceWeb.SystemView.Widgets`.
   """
   use Phoenix.Component
 
@@ -29,15 +24,12 @@ defmodule SecantServiceWeb.SystemView.Layout do
   slot :actions, doc: "beside the title, e.g. a status and a stop button"
   slot :inner_block, required: true
 
-  @doc """
-  A titled panel. Those of a row of `sv_grid/1` are equally high, and one with
-  less in it is empty at the bottom.
-  """
+  @doc "A titled panel. Those of a row of `sv_grid/1` are equally high."
   def sv_panel(assigns) do
     ~H"""
     <section class={["sv-panel p-3 min-w-0", @class]} {@rest}>
-      <%!-- one line however narrow, so that the panels of a row start alike: what
-           the title leaves is for the actions, whose status is cut off first --%>
+      <%!-- one line however narrow, so that the panels of a row start alike; the
+           status in the actions is cut off first --%>
       <div class="sv-panel-head">
         <div class="sv-panel-title">
           <h3 class="truncate text-[15px] leading-6 font-bold" title={@title}>{@title}</h3>
@@ -105,8 +97,8 @@ defmodule SecantServiceWeb.SystemView.Layout do
 
   @doc """
   Content that can grow, such as a queue, a table or a form a node describes:
-  above `height` it scrolls by itself. Without it, each entry makes the whole
-  page smaller. Keep buttons that must stay in sight outside of it.
+  above `height` it scrolls by itself, instead of making the whole page smaller.
+  Keep buttons that must stay in sight outside of it.
   """
   def sv_scroll(assigns) do
     ~H"""

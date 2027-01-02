@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.SystemCardTest do
-  @moduledoc """
-  Modules bound to a role of a configured SECoP system get the role's custom
-  card on the dashboard, inside the shared card chrome; every other module
-  keeps the generic card. The module panel names the module's systems.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   alias SecantServiceWeb.DashboardLive.Index
@@ -91,7 +86,6 @@ defmodule SecantServiceWeb.SystemCardTest do
        ctx do
     view = open(ctx)
 
-    # matched custom cards
     assert has_element?(
              view,
              ~s(#card-magcur_x[data-system="PowerSupply:0"][data-role="current"] #sys-body-magcur_x)
@@ -113,12 +107,12 @@ defmodule SecantServiceWeb.SystemCardTest do
       refute has_element?(view, "#sys-body-#{name}")
     end
 
-    # role with a plot and no card keeps generic card without badge
+    # a role with a plot and no card keeps the generic card without badge
     assert has_element?(view, "#card-mfc")
     refute has_element?(view, "#card-mfc[data-system]")
     refute has_element?(view, "#card-mfc-system")
 
-    # acquisition channel stays in its controller's card
+    # an acquisition channel stays in its controller's card
     assert has_element?(view, "#acq-ctrl #acq-channel-ch")
     refute has_element?(view, "#card-ch")
   end
@@ -185,7 +179,6 @@ defmodule SecantServiceWeb.SystemCardTest do
       send_value_update(ctx.node_id, "magcur_x", "control_active", [true, %{t: @t}])
       eventually(fn -> render(view) && has_element?(view, shown, "true") end)
 
-      # a new page shows the current value on its first render
       {:ok, fresh, _html} = live(ctx.conn, ctx.path)
       render_async(fresh, 2_000)
       assert has_element?(fresh, shown, "true")
@@ -213,8 +206,6 @@ defmodule SecantServiceWeb.SystemCardTest do
       assert option_series(option) == ~w(value target voltage_limit power_limit)
       assert option.legend.selected == %{"power_limit" => false}
       assert [_left, %{position: "right"}] = option.yAxis
-
-      # and a reading of one of them extends it
 
       send_value_update(ctx.node_id, "magcur_x", "voltage_limit", [12.0, %{t: @t}])
       # the broadcast is in the cache's mailbox before this call
@@ -285,7 +276,7 @@ defmodule SecantServiceWeb.SystemCardTest do
       end
     end)
 
-    # a URL of its own: the cache outlives the test
+    # unique URL because the schemata cache outlives the test
     url = "https://git.example.org/magnets/-/raw/main/magnets.yaml?t=#{System.unique_integer()}"
     raw = ctx.node_id |> description() |> Map.put(:schemata, [url])
     view = open(ctx, raw)
@@ -306,10 +297,8 @@ defmodule SecantServiceWeb.SystemCardTest do
 
     view |> element("#rail-magcur_x") |> render_click()
     assert has_element?(view, "#system-membership-mag5t_x a[href$='ps.yaml#L3']", "PowerSupply:0")
-    # in no repository: no link
     refute has_element?(view, "#system-membership-mag5t_x a", "VectorMagnet:0")
 
-    # a fresh mount shows stored links immediately
     {:ok, fresh, _html} = live(ctx.conn, ctx.path)
     refute has_element?(fresh, "#schemata-loading")
     assert has_element?(fresh, "#system-tree-mag5t_x a[href$='ps.yaml#L3']")
@@ -322,13 +311,11 @@ defmodule SecantServiceWeb.SystemCardTest do
       assert view |> element("#system-view-link-mag5t_x") |> render() =~
                ~s(href="/systems/#{URI.encode_www_form(topic(ctx.node_id))}/mag5t_x")
 
-      # the folded line names the top level systems without linking them
       refute has_element?(view, "#node-systems-tree summary a")
 
       # no view: a version the definition does not handle
       refute has_element?(view, "#system-view-link-old_ps")
 
-      # no top level system has a view, so the header has no button to one
       refute has_element?(view, "#open-system-view")
       refute has_element?(view, "#system-views-menu")
     end
@@ -351,7 +338,6 @@ defmodule SecantServiceWeb.SystemCardTest do
       {:ok, fresh, _html} = live(ctx.conn, path)
       assert has_element?(fresh, "#system-view-link-panel1")
 
-      # the one top level system with a view opens from the header's button
       assert fresh |> element("#open-system-view") |> render() =~
                ~s(href="/systems/#{URI.encode_www_form(topic(ctx.node_id))}/panel1")
 
@@ -364,7 +350,6 @@ defmodule SecantServiceWeb.SystemCardTest do
       systems = %{
         panel1: %{system: "Panel:0", modules: %{main: "magcur_x"}},
         panel2: %{system: "Panel:0", modules: %{main: "magvolt_x"}},
-        # no view: a version the definition does not handle
         panel3: %{system: "Panel:1", modules: %{main: "magres_x"}}
       }
 
@@ -378,7 +363,6 @@ defmodule SecantServiceWeb.SystemCardTest do
                  ~s(href="/systems/#{address}/#{name}")
       end
 
-      # listed, but not a link
       assert has_element?(
                view,
                "#system-views-menu span#open-system-view-panel3[aria-disabled=true]"

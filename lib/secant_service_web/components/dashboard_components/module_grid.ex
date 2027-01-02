@@ -1,9 +1,5 @@
 defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
-  @moduledoc """
-  Card grid of the live dashboard: one card per module, acquisition cards
-  for acquisition modules, and a system role's custom card for a module
-  matched to one (see `SecantServiceWeb.Systems`).
-  """
+  @moduledoc "The cards of the live dashboard: one per module, or per acquisition."
   use Phoenix.Component
 
   alias SecantService.Acquisition
@@ -299,9 +295,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   end
 
   @doc """
-  Chooses between a heading for each group of module cards and one compact grid.
-  Kept per browser and applied in CSS alone, like the Advanced switch. Nothing
-  for a node whose cards are all in one group.
+  Chooses between a heading for each group of module cards and one compact grid, kept per browser.
+  Nothing for a node whose cards are all in one group.
   """
   attr :node, :map, required: true
   attr :multiple_groups, :boolean, default: nil
@@ -346,7 +341,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   attr :count, :integer, required: true
   attr :folded, :integer, required: true, doc: "how many of them only Advanced shows"
 
-  # over the cards of a group; gone with them when only Advanced shows them
+  # gone with the cards below it when only Advanced shows them
   defp group_heading(assigns) do
     ~H"""
     <h2 class={[
@@ -378,9 +373,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
 
   attr :ctrl, :map, required: true
 
-  # An AcquisitionController with its channels (its `acquisition_channels`
-  # property) as tiles. The channel tiles reuse the component ids of a plain
-  # module card, so the dashboard's value routing reaches them unchanged.
+  # An AcquisitionController with its channels as tiles. These have the component ids of a plain
+  # module card, so that the dashboard's live values reach them.
   defp acquisition_card(assigns) do
     ~H"""
     <article
@@ -485,8 +479,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     """
   end
 
-  # One channel: role, own status (channels can be busy on their own, e.g. a
-  # detector still counting), value, progress towards its goal and trend.
+  # channels can be busy on their own, e.g. a detector still counting, so each has its own status
   defp acquisition_channel_tile(assigns) do
     ~H"""
     <div
@@ -635,9 +628,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   attr :status, :atom, default: nil
   attr :headed, :boolean, default: false
 
-  # A module matched to a system role with a custom card: the shared chrome
-  # around the role's body (see `SecantServiceWeb.SystemRole`). The card
-  # chooses which commands it shows, so the parameters button counts all.
+  # The role chooses which commands its card shows, so the parameters button counts all.
   defp system_card(assigns) do
     %{binding: binding} = assigns.match
 
@@ -683,7 +674,6 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     """
   end
 
-  # Renders a role's card body, a function component held in an assign.
   defp role_body(assigns) do
     {body, assigns} = Map.pop(assigns, :body)
     body.(assigns)
@@ -700,8 +690,6 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   slot :inner_block
   slot :actions
 
-  # The chrome every module card shares: selection border, status tint and
-  # edge, the stale look, the header and the parameters button.
   defp card_shell(assigns) do
     ~H"""
     <article
@@ -766,7 +754,6 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   attr :module, :map, required: true
   attr :other_commands, :integer, required: true
 
-  # what the button to the module's panel says
   defp more(assigns) do
     ~H"""
     <span class="sc-plain">Details</span>
@@ -783,7 +770,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   defp count(1, what), do: "1 " <> what
   defp count(n, what), do: "#{n} #{what}s"
 
-  # warn and error tint the whole card; busy only gets the edge
+  # busy only gets the edge
   defp card_tint(:error), do: "bg-st-error/8"
   defp card_tint(:warning), do: "bg-st-warn/8"
   defp card_tint(_), do: "bg-base-100"

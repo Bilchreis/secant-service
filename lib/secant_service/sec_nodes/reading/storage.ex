@@ -1,19 +1,15 @@
 defmodule SecantService.SecNodes.Reading.Storage do
   @moduledoc """
-  Where a value goes in a `SecantService.SecNodes.Reading`, and how it comes
-  back out.
+  Where a value goes in a `SecantService.SecNodes.Reading`, and how it comes back out.
 
-  The parameter's datainfo picks the column. A value that does not fit the
-  declared type (a node sending a float for an `int`, say) is not dropped or
-  coerced: it is kept as it was sent in `value_json`. Reading a value back
-  therefore never needs the datainfo; it is whichever column is set.
+  The parameter's datainfo picks the column. A value that does not fit the declared type
+  (a float for an `int`, say) is kept as it was sent, in `value_json`. So reading a value
+  back never needs the datainfo; it is whichever column is set.
 
-  Postgres text and jsonb cannot hold a NUL character. A value containing
-  one is stored as its JSON text instead (`%{"type" => ..., "json" => text}`
-  in `value_json`), which escapes it as `\\u0000`; qualifiers containing one
-  as `%{"$json" => text}`. No SECoP name can be `$json`, but nothing stops a
-  node from sending it: such qualifiers are stored as text as well, so they
-  can't be mistaken for one. `raw_value/1` and `qualifiers/1` decode them.
+  Postgres text and jsonb can't hold a NUL character. A value with one is stored as its
+  JSON text (`%{"type" => ..., "json" => text}` in `value_json`), and qualifiers as
+  `%{"$json" => text}`. Qualifiers that have the key `$json` themselves are stored as text
+  as well, so that they can't be mistaken for that.
   """
 
   import SecantService.Util, only: [is_node_time: 1, from_node_time: 1]
@@ -23,14 +19,13 @@ defmodule SecantService.SecNodes.Reading.Storage do
   require Logger
 
   @int_types ["int", "scaled", "enum"]
-  # columns that can hold a string, so a NUL character
+  # can hold a string, so a NUL character
   @string_columns [:value_text, :value_text_array, :value_json]
   @text_qualifiers "$json"
   @int64 Bitwise.bsl(1, 63)
-  # largest integer that still converts to a float
+  # the largest integer that still converts to a float
   @max_float_int trunc(1.797_693_134_862_315_7e308)
 
-  @doc "The column for values of a parameter (or a datainfo)."
   def column(%Parameter{datainfo: datainfo}), do: column(datainfo)
   def column(%{"type" => "double"}), do: :value_float
   def column(%{"type" => type}) when type in @int_types, do: :value_int
@@ -50,8 +45,9 @@ defmodule SecantService.SecNodes.Reading.Storage do
   def column(_datainfo), do: :value_json
 
   @doc """
-  The row to insert for a value the node sent, or nil for a nil value.
-  `timestamp` is the node's `t` (Unix seconds) or a `DateTime`.
+  The row to insert for a value the node sent, nil for a nil value. `timestamp` is the
+  node's `t` (Unix seconds) or a `DateTime`; the current time is used for one that is not
+  possible.
   """
   def to_row(nil, _parameter, _timestamp, _qualifiers), do: nil
 
@@ -78,8 +74,8 @@ defmodule SecantService.SecNodes.Reading.Storage do
   end
 
   @doc """
-  The qualifiers of a reading (or of a row from `to_row/4`), as the node sent
-  them but with string names and without `t`. Empty when there were none.
+  The qualifiers of a reading, or of a row from `to_row/4`, as the node sent them, but
+  with string names and without `t`.
   """
   def qualifiers(%{qualifiers: nil}), do: %{}
 
@@ -89,9 +85,8 @@ defmodule SecantService.SecNodes.Reading.Storage do
   def qualifiers(%{qualifiers: qualifiers}), do: qualifiers
 
   @doc """
-  What makes two readings the same reading: timestamp, column, value and
-  qualifiers, as `{timestamp, column, value, qualifiers}`. Works on a row from
-  `to_row/4` and on a stored `Reading`; compare two with `same?/2`.
+  What makes two readings the same one, for `same?/2`: `{timestamp, column, value,
+  qualifiers}`. Of a stored `Reading`, or a row from `to_row/4`.
   """
   def fingerprint(%Reading{} = reading) do
     {column, value} =
@@ -109,22 +104,19 @@ defmodule SecantService.SecNodes.Reading.Storage do
     {timestamp, column, column && Map.fetch!(row, column), qualifiers(row)}
   end
 
-  @doc """
-  Whether two fingerprints are the same reading. JSON values are compared
-  after a JSON round trip (the client decodes struct keys as atoms, the
-  database returns strings), and only when the timestamps already match.
-  """
+  @doc "Whether two fingerprints are the same reading."
   def same?({ts, column, a, a_qualifiers}, {ts, column, b, b_qualifiers}),
     do: same_value?(column, a, b) and a_qualifiers == b_qualifiers
 
   def same?(_a, _b), do: false
 
+  # the client decodes struct keys as atoms, the database returns strings
   defp same_value?(:value_json, a, b), do: a == b or normalise(a) == normalise(b)
   defp same_value?(_column, a, b), do: a == b
 
   defp normalise(value), do: value |> Jason.encode!() |> Jason.decode!()
 
-  @doc "`{values, timestamps_ms}` of a list of readings, for the plots."
+  @doc "`{values, timestamps_ms}` of a list of readings."
   def value_timestamp_lists(readings) do
     {Enum.map(readings, &raw_value/1),
      Enum.map(readings, &DateTime.to_unix(&1.timestamp, :millisecond))}
@@ -154,8 +146,6 @@ defmodule SecantService.SecNodes.Reading.Storage do
     end
   end
 
-  # -- writing -----------------------------------------------------------------
-
   defp place(raw, datainfo) do
     column = column(datainfo)
 
@@ -173,11 +163,10 @@ defmodule SecantService.SecNodes.Reading.Storage do
     end
   end
 
-  # whether a NUL character is in any string of the value
   defp nul?(v) when is_binary(v), do: :binary.match(v, <<0>>) != :nomatch
   defp nul?(v) when is_list(v), do: Enum.any?(v, &nul?/1)
 
-  # a list, because the node's names may include `__struct__`
+  # as a list, because the node's names may include `__struct__`
   defp nul?(v) when is_map(v),
     do: v |> Map.to_list() |> Enum.any?(fn {k, v} -> nul?(k) or nul?(v) end)
 
@@ -193,7 +182,7 @@ defmodule SecantService.SecNodes.Reading.Storage do
   defp fits?(:value_text_array, v), do: is_list(v) and Enum.all?(v, &is_binary/1)
   defp fits?(:value_json, _v), do: true
 
-  # what a float8 / bigint column can hold; anything else goes to value_json
+  # what a float8 or bigint column can hold
   defp float?(v), do: is_float(v) or (is_integer(v) and abs(v) <= @max_float_int)
   defp int64?(v), do: is_integer(v) and v >= -@int64 and v < @int64
 
@@ -202,7 +191,6 @@ defmodule SecantService.SecNodes.Reading.Storage do
   defp cast(:value_json, v), do: %{"value" => v}
   defp cast(_column, v), do: v
 
-  # nil when there is nothing but t, which most nodes send
   defp stored_qualifiers(qualifiers) when is_map(qualifiers) do
     qualifiers = qualifiers |> string_names() |> Map.delete("t")
 
@@ -220,8 +208,8 @@ defmodule SecantService.SecNodes.Reading.Storage do
 
   defp stored_qualifiers(qualifiers), do: %{"unexpected" => inspect(qualifiers)}
 
-  # The client decodes names that exist as atoms to atoms, `__struct__` for
-  # one, so the map may look like a struct: it is only read as a list.
+  # The client decodes names that exist as atoms to atoms, `__struct__` for one: the map
+  # may look like a struct, so it is only read as a list.
   defp string_names(map) when is_map(map),
     do: map |> Map.to_list() |> Map.new(fn {k, v} -> {name(k), string_names(v)} end)
 
@@ -242,8 +230,6 @@ defmodule SecantService.SecNodes.Reading.Storage do
     DateTime.utc_now()
   end
 
-  # -- reading -----------------------------------------------------------------
-
   defp value_of(reading, column) do
     case Map.get(reading, column) do
       nil -> nil
@@ -253,7 +239,7 @@ defmodule SecantService.SecNodes.Reading.Storage do
     end
   end
 
-  # Restrict node-supplied fmtstr to a single bounded float format specifier
+  # the node chooses the fmtstr: only a single float format with a bounded width gets through
   @safe_float_fmt ~r/\A%[+-]?0?\d{0,2}(\.\d{0,2})?[fFeEgG]\z/
 
   defp format_float(datainfo, value) do

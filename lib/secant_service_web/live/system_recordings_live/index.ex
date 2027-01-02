@@ -1,25 +1,17 @@
 defmodule SecantServiceWeb.SystemRecordingsLive.Index do
   @moduledoc """
-  The recordings by system: one row per system that was recorded, whether or
-  not it is running now, opening to its recordings
-  (`SecantServiceWeb.RecordedSystems`). The other list of the Recordings page is
-  `SecantServiceWeb.DataBrowserLive.Index`.
+  The recordings by system: one row per system that was recorded, whether or not it is running
+  now, opening to its recordings (`SecantServiceWeb.RecordedSystems`). The open row is in the
+  address.
 
-  The open row is in the address, one at a time.
+  The list is read off the page process, one read at a time: when node services start or stop,
+  when the distributed systems change, and every 15 seconds, since spans and contributions are
+  stored after the events that cause them. What happens during a read is collected into one more.
 
-  ## Reading
+  Which systems have a view is matched afterwards, only for what is on screen, and kept by session
+  until system definitions are loaded, as a stored description does not change.
 
-  The list is read off the page process, one read at a time: when node
-  services start or stop, when the distributed systems change, and every 15
-  seconds, since spans and contributions are stored after the events that cause
-  them. What happens during a read is collected into one more.
-
-  Which systems have a view is matched afterwards, only for the rows and the
-  recordings on screen, and kept by session until system definitions are
-  loaded: a stored description does not change.
-
-  The reader and the interval can be replaced for tests
-  (`:recorded_systems_reader`, `:recorded_systems_read_ms`).
+  Replaceable for tests: `:recorded_systems_reader`, `:recorded_systems_read_ms`.
   """
   use SecantServiceWeb, :live_view
 
@@ -103,8 +95,6 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
      |> match_views()}
   end
 
-  ## Reading the list
-
   # `read` is :none, :running, or :again with changes since the read began
   defp read(%{assigns: %{read: :none}} = socket) do
     reader = reader()
@@ -182,8 +172,6 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
 
   defp reveal(socket), do: socket
 
-  ## Matching views
-
   defp match_views(%{assigns: %{systems: nil}} = socket), do: socket
 
   defp match_views(socket) do
@@ -197,8 +185,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
     end
   end
 
-  # one that still runs is dropped: this one asks for all of its sessions that
-  # are still shown
+  # one that still runs is dropped: this one asks for all of its sessions that are still shown
   defp start_matching(socket, uuids) do
     reader = reader()
 
@@ -210,8 +197,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
     end)
   end
 
-  # the sessions whose views are shown: the last of each row, and those listed
-  # under the open one
+  # the last session of each row, and those listed under the open one
   defp shown_sessions(%{assigns: assigns}) do
     for %{key: {{:node, _}, _}} = system <- Enum.take(assigns.systems, assigns.limit),
         count = if(system.key == assigns.open, do: assigns.recordings_limit, else: 1),
@@ -219,8 +205,6 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
         uniq: true,
         do: recording.uuid
   end
-
-  ## Events
 
   @impl true
   def handle_info({:system_definitions, _generation}, socket) do
@@ -268,10 +252,7 @@ defmodule SecantServiceWeb.SystemRecordingsLive.Index do
     assign(socket, :viewable, viewable)
   end
 
-  ## Rendering
-
-  # Whether a system can be seen: true, false, or nil when that is not known
-  # (yet), or when nothing of it was recorded
+  # nil when that is not known (yet), or when nothing of the system was recorded
   defp view?(%{recordings: []}, _viewable, _views, _contributed), do: nil
 
   defp view?(%{key: {:distributed, root}}, viewable, _views, _contributed),

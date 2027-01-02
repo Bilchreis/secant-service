@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.SystemViewPartsTest do
   @moduledoc """
-  What the widgets of a system view show of a role that is there, there with
-  the last values of a disconnected node, missing, or not there: rendered
-  from a hand-built context, live and historical.
+  What the widgets show of a role that is there, disconnected (last values), missing, or absent, rendered from a
+  hand-built context.
   """
   use ExUnit.Case, async: true
 
@@ -129,7 +128,6 @@ defmodule SecantServiceWeb.SystemViewPartsTest do
       assert Widgets.part_state(sys(), "sensor") == :missing
       assert Widgets.part_state(sys(), "pump") == :missing
       assert Widgets.part_state(sys(), "extra") == :absent
-      # one the view does not declare at all
       assert Widgets.part_state(sys(), "nothing") == :absent
     end
 
@@ -386,7 +384,7 @@ defmodule SecantServiceWeb.SystemViewPartsTest do
 
         d = part(sys(), "control", unquote(svg))
         assert attrs(d, "#{unquote(tag)}.sv-part", "data-part") == ["missing"]
-        # its own mark; the one inside is hidden by the stylesheet
+        # inner mark stays in the DOM and is hidden by CSS
         assert count(d, ".sv-part > .sv-part-mark") == 1
         assert count(d, ".sv-part [data-part] .sv-part-mark") == 1
         assert text(d) =~ "drawn"

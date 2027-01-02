@@ -1,20 +1,11 @@
 defmodule SecantService.NodeGroups do
   @moduledoc """
-  Groups nodes that share an equipment id, for the dashboard's node list, the
-  tabs of the system views and the Systems page. Everything here is pure.
+  Groups nodes that share an equipment id.
 
-  A member is any map with
-
-    * `:address`: the node's `"host:port"`
-    * `:equipment_id`: `nil` until the node was described
-    * `:online?`: its connection is initialized (also while paused)
-    * `:disconnected_at`: when its connection was lost, `nil` if it was not or
-      never was connected
-
-  Members are listed online first, in address order, then offline, the last
-  to disconnect first, and those that were never connected at the end. The
-  first of them is the group's primary node, unless the node on screen is an
-  online member: then it is that one.
+  Members are listed online first, in address order, then offline, the last to
+  disconnect first, and those that were never connected at the end. The first is the
+  group's primary node, unless the node on screen is an online member: then it is
+  that one.
   """
   alias SecantService.Topics
   alias SecantService.Util
@@ -26,6 +17,10 @@ defmodule SecantService.NodeGroups do
           optional(atom()) => term()
         }
 
+  @typedoc """
+  A node. `:online?` is also true while it is paused. `:disconnected_at` is nil if
+  its connection was not lost, or there never was one.
+  """
   @type member :: %{
           :address => String.t(),
           :equipment_id => String.t() | nil,
@@ -43,9 +38,8 @@ defmodule SecantService.NodeGroups do
         }
 
   @doc """
-  The groups of `members` by `key_fun`, in no particular order. `shown` is the
-  member at `current` (the address on screen), or the primary one when that
-  node is not in the group.
+  The groups of `members` by `key_fun`, in no particular order. `shown` is the member
+  at `current` (the address on screen), or the primary one if that is not in the group.
   """
   @spec group([member()], String.t() | nil, (member() -> term())) :: [t()]
   def group(members, current, key_fun \\ &key/1) do
@@ -77,7 +71,7 @@ defmodule SecantService.NodeGroups do
   @spec sort_name(identity()) :: String.t()
   def sort_name(member), do: name(member.equipment_id, member.address)
 
-  @doc "What a node is called: its equipment id prettified, or its address without one."
+  @doc "What a node is called: its equipment id as a display name, or its address."
   @spec display_name(identity()) :: String.t()
   def display_name(member) do
     case key(member) do
@@ -86,18 +80,16 @@ defmodule SecantService.NodeGroups do
     end
   end
 
-  @doc "The members in the order of the dropdown."
   @spec sort_members([member()]) :: [member()]
   def sort_members(members), do: Enum.sort_by(members, &rank/1)
 
-  @doc "The member a group opens: the one on screen while online, else the first in order."
   @spec primary([member(), ...], String.t() | nil) :: member()
   def primary(members, current) do
     Enum.find(members, &(&1.online? and &1.address == current)) ||
       members |> sort_members() |> hd()
   end
 
-  @doc "The dashboard's node summaries (`SecantService.Model.node_summary/1`) as members."
+  @doc "Members from `SecantService.Model.node_summary/1` maps."
   @spec from_nodes(%{optional(term()) => map()}) :: [member()]
   def from_nodes(nodes) do
     for {_node_id, node} <- nodes do
@@ -124,7 +116,7 @@ defmodule SecantService.NodeGroups do
 
   defp rank(member), do: {2, 0, address(member)}
 
-  # ports compared as numbers
+  # a tuple, so that ports are compared as numbers
   defp address(%{address: address}) do
     case Topics.parse_node_address(address) do
       {:ok, {host, port}} -> {to_string(host), port}

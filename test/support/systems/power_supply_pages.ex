@@ -1,8 +1,7 @@
 defmodule SecantServiceWeb.TestSystems.PowerSupplyPages do
   @moduledoc """
-  Test system definition: a `PowerSupply` whose view has pages. The page of
-  the current keeps a count in a component; that of the voltage names a role
-  that is optional, that of the power one that is expected.
+  Test system: a `PowerSupply` whose view has pages. The page of the current keeps a count in a component; that
+  of the voltage names an optional role, that of the power an expected one.
   """
   @behaviour SecantServiceWeb.SystemDefinition
   use Phoenix.Component

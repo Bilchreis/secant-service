@@ -53,7 +53,6 @@ test("at 100 % it is only said to be too high", () => {
 
 test("a scale is kept while a larger one gains little, and left when it does not fit", () => {
   assert.equal(bestScale(fixed(1000), 800, true, 0.78).scale, 0.78);
-  // with a line to spare
   assert.equal(bestScale(fixed(1000), 800, true, 0.7).scale, 0.77);
   assert.equal(bestScale(fixed(1000), 800, true, 0.82).scale, 0.8);
 });
@@ -64,7 +63,7 @@ test("a larger scale is found above some that do not fit", () => {
   assert.equal(bestScale(height, 800).scale, 0.89);
 });
 
-// `count` panels of 300 px with a plot of 200 px in it, in rows, `most` side by side
+// `count` panels of 300 px, 200 px of it a plot, at most `most` side by side
 const panels = (count, most) => ({ columns, scale, grow }) =>
   Math.ceil(count / Math.min(columns ?? Infinity, Math.floor(most / scale))) * (100 + 200 * grow) * scale;
 
@@ -78,7 +77,7 @@ test("plots take the height that is left, up to a limit", () => {
   // two rows of 100 + 200 × 1.5
   assert.equal(bestLayout(panels(4, 5), 800).grow, 1.5);
   assert.equal(bestLayout(panels(4, 5), 5000).grow, 3);
-  // beside a panel that is higher anyway, too, and whatever that does
+  // beside a panel that is higher anyway, whatever that does
   let was = null;
   for (const height of [690, 710, 690, 710]) {
     was = bestLayout(({ grow }) => Math.max(height, 100 + 200 * grow), 800, true, was);
@@ -148,7 +147,6 @@ test("a value that takes a line more and less does not move the page", () => {
   });
   assert.deepEqual(columns.slice(1), Array(4).fill(3));
 
-  // with room for more than a line it goes back
   was = bestLayout(({ columns }) => (columns === 2 ? 560 : 400), 600, true, was);
   assert.equal(was.columns, 2);
 });

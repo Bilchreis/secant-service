@@ -1,11 +1,9 @@
 defmodule SecantService.PlotDB.AggregatesTest do
   @moduledoc """
-  Reading the continuous aggregates for a window. These refresh views, so
-  they run outside the sandbox (see `SecantService.AggregateHelpers`).
+  Reading the continuous aggregates for a window, outside the sandbox as the tests refresh views.
 
-  A view's watermark never moves back, and the test database keeps it from
-  run to run, so each test uses its own time range and checks windows
-  against the `materialized_until` the call returns.
+  A view's watermark never moves back and outlives the test run, so each test uses its own time range and
+  checks windows against the `materialized_until` the call returns.
   """
   use ExUnit.Case, async: false
 
@@ -21,8 +19,7 @@ defmodule SecantService.PlotDB.AggregatesTest do
 
   defp ms(%DateTime{} = t), do: DateTime.to_unix(t, :millisecond)
 
-  # The buckets computed in Elixir from the raw readings, as `numbers/4`
-  # returns them for a scalar.
+  # the buckets as `numbers/4` returns them for a scalar, computed from the raw readings
   defp expected_buckets(readings, start, width_ms) do
     readings
     |> Enum.group_by(fn {_v, t} -> div(ms(t) - ms(start), width_ms) end)
@@ -71,8 +68,7 @@ defmodule SecantService.PlotDB.AggregatesTest do
       p = parameter!(@double)
       readings = seed(p, start, 864, 300, &(:math.sin(&1 / 9) * 100))
       to = DateTime.add(start, 72, :hour)
-      # a reading at `to`, outside the window, so the watermark passes the
-      # window's last bucket however empty the test database is
+      # reading at `to` pushes watermark past the window's last bucket
       insert!(p, [{0.0, to}])
       refresh_numbers()
 
@@ -228,8 +224,7 @@ defmodule SecantService.PlotDB.AggregatesTest do
 
   test "materialized_until is the newest materialized bucket's end, and no bucket past it is returned" do
     unboxed(fn ->
-      # after every bucket materialized so far, so this test's refresh moves
-      # the watermark (it never moves back, and the test database keeps it)
+      # after every bucket materialized so far, so that this test's refresh moves the watermark
       start = fresh_start()
       p = parameter!(@double)
       seed(p, start, 22, 60, &(&1 * 1.0))

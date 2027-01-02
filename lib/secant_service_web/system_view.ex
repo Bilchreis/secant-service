@@ -1,87 +1,8 @@
 defmodule SecantServiceWeb.SystemView do
   @moduledoc """
   The view of a whole SECoP system (RFC-104), as a system definition gives it
-  for one schema version (`c:SecantServiceWeb.SystemDefinition.view/1`).
-
-  A view declares what it reads and runs, and gives a body:
-
-    * `required`: `%{role_path => [parameter]}`, the roles the view needs and
-      the parameters each must have. A system matches the view only when
-      every required role resolves to a module with all of them.
-    * `expected`: `%{role_path => [parameter]}`, what belongs to a complete
-      system but the view works without. Read when the role resolves and the
-      module has the parameter; an absent role is marked as missing.
-    * `optional`: as `expected`, for what a system may well not have: an absent
-      role is drawn faintly.
-    * `commands`: `%{role_path => [command]}`, the commands the body may run.
-    * `body`: a 1-arity function component. Its only assign is `sys`, a
-      `SecantServiceWeb.SystemView.Context`; build it from the widgets in
-      `SecantServiceWeb.SystemView.Widgets` and lay it out with
-      `SecantServiceWeb.SystemView.Layout`.
-    * `pages`: instead of a body, a list of pages that the header has tabs
-      for, one of them on screen.
-
-  ## Pages
-
-  A page is a map with
-
-    * `key`: its name in the address, of lower case letters, digits, `-` and
-      `_`, unique in the view;
-    * `title`: the text of its tab;
-    * `body`: as the `body` of a view;
-    * `roles` (optional): what the page is about, a list of roles or role paths
-      of subsystems. Its tab is marked while the `status` of one of them, or of
-      a role under it, is a warning or an error. A page is left out while the
-      system has none of them, unless one is missing or the page is the first.
-
-  The declarations are those of the view as a whole. All pages are rendered,
-  also those not on screen, so a page keeps what was typed or edited in it.
-
-      pages: [
-        %{key: "overview", title: "Overview", body: &overview/1},
-        %{key: "reactor", title: "Reactor", roles: ["heating"], body: &reactor/1}
-      ]
-
-  ## Role paths
-
-  A role path is a role of the system (`"current"`) or a path of roles into
-  its subsystems, joined with `.`: `"X.current"` is role `current` of the
-  subsystem in role `X`.
-
-  A role path named at several levels has the strictest of them.
-
-  ## What the declarations bound
-
-  The declared parameters are everything the view reads: only their live
-  readings re-render the view, and the historical view reads only them at
-  each chosen time. Parameters and commands are also everything the page may
-  write or run: the server refuses any other target, whatever the browser
-  sends.
-
-  Don't declare long arrays (a spectrum with thousands of elements): the
-  historical view reads every declared parameter whole at every chosen time.
-  Show them with `sv_plot`, which loads its plot's own parameters.
-
-  ## Updates
-
-  A value update re-renders the body, and each widget sends only what
-  changed for it, a few bytes however large the view. An expression in the
-  body that reads `@sys` itself (rather than passing it to a widget) is
-  re-sent on every update; keep those few.
-
-  ## State
-
-  A body keeps no state. A view that needs some renders a LiveView component
-  from the definitions directory, passes it `sys`, and runs commands from it
-  with `run_command/4`; see "Views with state" in the
-  [System views](system-views.md) guide.
-
-  ## Time stamps
-
-  Recorded values carry the node's time stamps, while the recording gaps on
-  the historical timeline use the server's clock. On a node whose clock is
-  off, gap marks can be off by that skew; the values shown at a time are
-  always the node's own last readings at or before it.
+  for one schema version (`c:SecantServiceWeb.SystemDefinition.view/1`). The
+  [System views](system-views.md) guide shows how to write one.
 
       def view(0) do
         %SecantServiceWeb.SystemView{
@@ -91,11 +12,54 @@ defmodule SecantServiceWeb.SystemView do
           body: &body/1
         }
       end
+
+    * `required`: `%{role_path => [parameter]}`. A system matches the view only
+      when each of these roles resolves to a module with all its parameters.
+    * `expected`: as `required`, for what belongs to a complete system but the
+      view works without. An absent role is marked as missing.
+    * `optional`: as `expected`, for what a system may well not have. An absent
+      role is drawn faintly.
+    * `commands`: `%{role_path => [command]}`, the commands the body may run.
+    * `body`: a function component with the one assign `sys`, a
+      `SecantServiceWeb.SystemView.Context`. Build it from
+      `SecantServiceWeb.SystemView.Widgets` and
+      `SecantServiceWeb.SystemView.Layout`.
+    * `pages`: instead of a body, a list of pages with a tab each, of which one
+      is on screen.
+
+  A role path is a role of the system (`"current"`) or a path of roles into its
+  subsystems: `"X.current"` is role `current` of the subsystem in role `X`. One
+  named at several levels has the strictest of them.
+
+  Only declared parameters are read and written, and only declared commands run;
+  the server refuses anything else. Don't declare long arrays: the historical
+  view reads every declared parameter whole at every chosen time. Show them with
+  `sv_plot`, which loads its own.
+
+  ## Pages
+
+  A page is a map with
+
+    * `key`: its name in the address, of lower case letters, digits, `-` and
+      `_`, unique in the view;
+    * `title`: the text of its tab;
+    * `body`: as the `body` of a view;
+    * `roles` (optional): the roles, or role paths of subsystems, that the page
+      is about. Its tab is marked while the `status` of one of them, or of a role
+      under it, is a warning or an error. The page is left out while the system
+      has none of them, unless one is missing or the page is the first.
+
+  All pages are rendered, so one that is not on screen keeps what was typed.
+
+  ## Time stamps
+
+  Recorded values carry the node's time stamps, but gaps the server's clock. If
+  the node's clock is off, the gaps are marked off by as much.
   """
 
   alias SecantServiceWeb.SystemView.Context
 
-  # either `body` or `pages`, which `SecantServiceWeb.Systems.Build` checks
+  # `SecantServiceWeb.Systems.Build` checks that it is either `body` or `pages`
   defstruct required: %{}, expected: %{}, optional: %{}, commands: %{}, body: nil, pages: []
 
   @type role_path :: String.t()
@@ -120,18 +84,16 @@ defmodule SecantServiceWeb.SystemView do
   def split_role_path(role_path) when is_binary(role_path), do: String.split(role_path, ".")
 
   @doc """
-  The role path of `role` under the subsystem role path `at`; `at` nil is
-  the system itself (`role_path("mfc_1", "flow")` → `"mfc_1.flow"`). Every
-  widget takes `at` and does this itself, so a subsystem's panel can pass
-  its `at` on as it is.
+  The role path of `role` under the subsystem role path `at`, nil for the
+  system itself: `role_path("mfc_1", "flow")` → `"mfc_1.flow"`. Widgets that take
+  `at` do this themselves.
   """
   def role_path(at, role) when at in [nil, ""], do: role
   def role_path(at, role) when is_binary(at) and is_binary(role), do: at <> "." <> role
 
   @doc """
-  Declarations (a view, or a map with `required`, `expected`, `optional` and
-  `commands`) with every role path moved under the subsystem role path `at`,
-  for a system that shows a subsystem with that subsystem's own panel.
+  The declarations (a view, or a map with `required`, `expected`, `optional` and
+  `commands`) with every role path moved under the subsystem role path `at`.
   """
   def at(declarations, nil), do: declarations
 
@@ -144,17 +106,14 @@ defmodule SecantServiceWeb.SystemView do
   end
 
   @doc """
-  Declarations for a part that a system may well not have: everything
-  required or expected becomes optional, so the system matches without it
-  and an absent part is drawn faintly.
+  The declarations with everything required or expected made optional, for a
+  part that a system may well not have.
   """
   def optional(declarations), do: weaken(declarations, [:required, :expected], :optional)
 
   @doc """
-  Declarations for a part that belongs to a complete system but that the
-  view works without: everything required becomes expected, so the system
-  matches without it and an absent part is marked as missing. What is
-  optional stays so.
+  The declarations with everything required made expected, for a part that
+  belongs to a complete system but that the view works without.
   """
   def expected(declarations), do: weaken(declarations, [:required], :expected)
 
@@ -169,10 +128,7 @@ defmodule SecantServiceWeb.SystemView do
     |> Map.put(to, names)
   end
 
-  @doc """
-  Merges declarations into one map with `required`, `expected`, `optional`
-  and `commands`, joining the names declared for a role path.
-  """
+  @doc "Merges a list of declarations into one, joining the names of a role path."
   def merge(list) do
     none = %{required: %{}, expected: %{}, optional: %{}, commands: %{}}
 
@@ -183,10 +139,7 @@ defmodule SecantServiceWeb.SystemView do
     end)
   end
 
-  @doc """
-  How strictly the declarations name `role_path`: `:required`, `:expected`
-  or `:optional`, which a role only named for its commands is as well.
-  """
+  @doc "The strictest level that names `role_path`; `:optional` if only `commands` does."
   def level(declarations, role_path) do
     Enum.find([:required, :expected], :optional, fn level ->
       declarations |> Map.get(level, %{}) |> is_map_key(role_path)
@@ -194,32 +147,28 @@ defmodule SecantServiceWeb.SystemView do
   end
 
   @doc false
-  # every role read without being required, with its parameters
   def unrequired(view), do: merge_names(view.expected, view.optional)
 
   defp merge_names(a, b), do: Map.merge(a, b, fn _path, x, y -> Enum.uniq(x ++ y) end)
 
   @doc """
-  Runs `command` of the role path `role` from a LiveView component that the
-  view's body renders, as if an `sv_command` widget had been pressed. `arg`
-  is the argument as JSON text, nil for a command without one. Call it in
-  the component's `handle_event/3`, with the `sys` the body passed on.
+  Runs `command` of the role path `role` from a LiveView component in the body,
+  as `sv_command` does, with `arg` as JSON text, or nil for a command without an
+  argument. Call it in the component's `handle_event/3`, with the `sys` the body
+  passed on.
 
-  The page runs the command only if the view declares it for the role, the
-  node is connected and the argument fits the command's datainfo, and only
-  one run of a command at a time. Nothing is returned about that: the
-  outcome is in the next `sys`, where the widget's is. `sys.writes` has the
-  run's state under `Widgets.command_target(role, command)`, and
-  `sys.drafts` the error of an argument that was not valid.
-
-  In a historical view nothing is run.
+  Always `:ok`: the outcome is in a later `sys`, under
+  `SecantServiceWeb.SystemView.Widgets.command_target/2`. `writes` has the state
+  of the run, `drafts` the error of an argument that was not valid. Only one run
+  of a command goes at a time, except for `stop`. In a historical view nothing
+  is run.
   """
   @spec run_command(Context.t(), role_path(), String.t(), String.t() | nil) :: :ok
   def run_command(sys, role, command, arg \\ nil)
 
   def run_command(%Context{mode: :live} = sys, role, command, arg)
       when is_binary(role) and is_binary(command) and (is_nil(arg) or is_binary(arg)) do
-    # the page may show another session of the node by the time it reads this
+    # by the time the page reads this it may show another session of the node
     send(self(), {:sv_command, role, command, arg, Context.session(sys, role)})
     :ok
   end
@@ -229,10 +178,8 @@ defmodule SecantServiceWeb.SystemView do
       do: :ok
 
   @doc """
-  The assigns a page calls a view body with: the context `sys`, and the
-  change tracking of the page's component that renders the body, so a value
-  update re-sends only the widgets whose values changed. Pages re-mount when
-  the definitions reload, so a changed body always renders in full.
+  The assigns a page calls a body with: `sys`, and whether it changed, so that
+  an update re-sends only the widgets whose values did.
   """
   def body_assigns(%{sys: sys} = assigns) do
     changed =

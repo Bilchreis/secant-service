@@ -1,26 +1,12 @@
 defmodule SecantService.DescribeMessageTransformer do
   alias SecantService.Util
 
-  @moduledoc """
-  Transforms SecantClient.NodeStatem state into database-ready format for Ash resources.
-  Pure transformation logic with no database interaction.
-  """
+  @moduledoc "Turns a description that `secant_client` received into what a `SecNode` stores."
 
   @doc """
-  Transforms a SecantClient.NodeStatem state into the format expected by SecNode Ash resource.
-
-  ## Parameters
-  - `statem_state` - The state map from SecantClient.NodeStatem containing:
-    - `:host` - Host address
-    - `:port` - Port number
-    - `:equipment_id` - Equipment identifier
-    - `:description` - Parsed description map
-    - `:raw_description` - Raw JSON description string
-    - `:uuid` - Optional UUID (will be generated if not provided)
-    - Other metadata fields
-
-  ## Returns
-  Map ready for Ash.Changeset.for_create/2
+  The input of the `:upsert` action of `SecantService.SecNodes.SecNode`, with
+  modules, parameters and commands, from the state of a `SecantClient.NodeStatem`.
+  Without a `:uuid` in the state it gets a new one.
   """
   def transform(statem_state) do
     description = statem_state[:description] || %{}
@@ -115,7 +101,7 @@ defmodule SecantService.DescribeMessageTransformer do
     end)
   end
 
-  # Extract custom properties (fields not part of standard SECoP spec)
+  # custom: whatever is no standard SECoP property
   defp extract_custom_properties(properties) when is_map(properties) do
     standard_keys = [:description, :equipment_id, :firmware, :implementor, :timeout]
 

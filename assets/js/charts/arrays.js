@@ -1,6 +1,5 @@
-// Array plots: a time × index heatmap, or one line per element ("lines"
-// mode), also for the array fields of a struct.
-// Methods of the EChartsChart hook (see ./echarts_chart.js).
+// Array plots and the array fields of a struct: a time × index heatmap, or one line
+// per element (Lines mode). Methods of the EChartsChart hook.
 
 import {
   ARRAY_MODE_KEY,
@@ -13,14 +12,12 @@ import { indexText, indexTick } from "./labels.mjs";
 import { formatTime } from "../time.mjs";
 
 export const Arrays = {
-  // the array is wider than the chart has room for
   _growsArray(arrayLen) {
     if (this._arrayLen == null || arrayLen == null || arrayLen <= this._arrayLen) return false;
     this._arrayLen = arrayLen;
     return true;
   },
 
-  // index axis and colour scale of a heatmap, after its data changed
   _heatPatch() {
     const patch = { yAxis: { max: Math.max(this._arrayLen, 1) - 0.5 } };
     if (this._visualMapMin !== null && this._visualMapMax !== null) {
@@ -30,10 +27,9 @@ export const Arrays = {
     return patch;
   },
 
-  // 1-D arrays as a time × index heatmap. Each reading's row of cells holds
-  // until the next reading (and, on live charts, until now). Thousands of
-  // cells are painted onto one canvas image instead of one shape per cell;
-  // colours still come from the visualMap, so its range handles filter them.
+  // Each reading's row of cells holds until the next reading and, on live charts,
+  // until now. Thousands of cells are painted onto one canvas image instead of one
+  // shape per cell; colours still come from the visualMap, so its handles work.
   _arrayHeat(series, live, seriesIndex) {
     const canvas = document.createElement("canvas");
     return {
@@ -49,16 +45,12 @@ export const Arrays = {
         ctx.setTransform(dpr, 0, 0, dpr, -cs.x * dpr, -cs.y * dpr);
         ctx.clearRect(cs.x, cs.y, cs.width, cs.height);
 
-        // readings: [first item, timestamp] in time order; the last one
-        // holds until now (live) or for one typical interval (./gaps.mjs)
         const { starts, times, held } = this._heatRows((j) => api.value(0, j), n, live);
         const g = times.length;
-        // rows end at recording gaps (./gaps.mjs)
         const ends = this._heatRowEnds(times, held);
 
         const rowH = Math.abs(api.size([0, 1])[1]) || 1;
-        // value and target of a drivable's array share each row: value in
-        // the upper half, target in the lower one
+        // value and target of a drivable's array share each row: the value above
         const half = series._heatHalf;
         const cellH = half ? rowH / 2 : rowH;
         const cellTop = half === "lower" ? 0 : -rowH / 2;
@@ -114,12 +106,10 @@ export const Arrays = {
     return this._arrayLen != null;
   },
 
-  // The option to draw: the server's heatmap option, or for "lines" one line
-  // per array element built from the same buffered points.
   _composeBase(option) {
-    // which buffer each drawn series shows; null = one series per buffer
+    // which buffer (and element) each drawn series shows; null = one per buffer
     this._seriesMap = null;
-    // a system plot's labelled array index (e.g. "m/z 28" per element)
+    // e.g. "m/z 28" per element
     this._indexLabels = option._indexLabels || null;
     if (this._arrayLatest) {
       const labels = this._indexLabels;
@@ -140,7 +130,7 @@ export const Arrays = {
           },
         },
         yAxis: { ...option.yAxis, axisLabel: { formatter: formatAxisNumber } },
-        // the index axis's labels are canvas text: raw
+        // canvas text: raw
         ...(labels ? { xAxis: { ...option.xAxis, axisLabel: { formatter: (v) => indexTick(labels, v) } } } : {}),
         tooltip: {
           ...option.tooltip,
@@ -203,10 +193,8 @@ export const Arrays = {
     };
   },
 
-  // A struct plot's array fields, as heatmap rows or, in "lines" mode, one
-  // line per element on the same row (a drivable's target dashed). The
-  // buffered data stays one series per field; `_seriesMap` says which
-  // buffer and element each drawn series shows.
+  // Heatmap rows, or in Lines mode one line per element on the same row. The
+  // buffers stay one per field.
   _composeStruct(option) {
     const lines = this._arrayMode === "lines";
     const series = [];
@@ -241,7 +229,7 @@ export const Arrays = {
     const filled = series.map((s, j) => ({ ...s, data: data[j] }));
     if (!lines) return { ...option, series: filled };
     const { visualMap, ...rest } = option;
-    // titles that describe the heatmap halves have a lines version
+    // titles that describe the heatmap halves have a version for lines
     const title = Array.isArray(option.title)
       ? option.title.map((t) => (t && t._linesText ? { ...t, text: t._linesText } : t))
       : option.title;
@@ -268,7 +256,6 @@ export const Arrays = {
     return s && s._arrayLen != null ? s._arrayLen : this._arrayLen || 0;
   },
 
-  // [[ts, index, value], ...] → one [[ts, value], ...] list per index
   _splitArray(flat, count) {
     const n = count != null ? count : this._arrayLen || 0;
     const out = Array.from({ length: n }, () => []);
@@ -286,9 +273,7 @@ export const Arrays = {
     const unit = this._arrayUnit ? ` ${esc(this._arrayUnit)}` : "";
     const fmt = (v) => (typeof v === "number" ? formatAxisNumber(v) : esc(v));
     const val = (p) => fmt(p.value[1]);
-    // pointer on a line: only that element
-    // the element's name: a system plot's index label, by the element the
-    // line draws (series keep their "[i]" names)
+    // series keep their "[i]" names
     const name = (p) => {
       const m = this._seriesMap && this._seriesMap[p.seriesIndex];
       return m && m.elem != null && this._indexLabels ? indexText(this._indexLabels, m.elem) : p.seriesName;
@@ -343,7 +328,7 @@ export const Arrays = {
     });
   },
 
-  // heatmap points are [t, index, value]
+  // points are [t, index, value]
   _trackHeatRange(data) {
     for (const p of data) {
       const v = p[2];

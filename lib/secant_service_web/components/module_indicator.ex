@@ -1,5 +1,5 @@
 defmodule SecantServiceWeb.Components.ModuleIndicator do
-  @moduledoc "Shows a module's name and its status, updated with live values."
+  @moduledoc "A module's name and live status."
 
   use Phoenix.LiveComponent
 
@@ -62,14 +62,13 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     {:ok, assign(socket, :status_value, processed_value_update)}
   end
 
-  # Live values are only trustworthy while the node is connected and sending
-  # updates; otherwise every status shows how stale it is instead.
+  # a status is only trustworthy while the node is connected and sending updates
   defp offline_parts(:paused), do: {"bg-st-off", "text-muted", "paused"}
   defp offline_parts(_), do: {"bg-st-off", "text-muted", "offline"}
 
   defp status_parts(nil), do: {"bg-st-off", "text-muted", nil, nil}
 
-  # The node could not read the status itself (error_update on "status").
+  # the node could not read the status itself (error_update on "status")
   defp status_parts(%{error_report: [error_cls, error_msg | _]}),
     do:
       {"bg-st-error", "text-st-error", "unreadable",
@@ -134,7 +133,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   attr :has_status, :boolean, default: true
   attr :freshness, :map, required: true
 
-  # Row in the module rail: dot, name, status code.
   defp rail_row(assigns) do
     {dot, text, code, string} = status_parts(assigns.status_value)
 
@@ -179,7 +177,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   attr :has_status, :boolean, default: true
   attr :freshness, :map, required: true
 
-  # Status chip for cards and the inspector: dot + code, then the status text.
   defp status_chip(assigns) do
     {dot, text, code, string} = status_parts(assigns.status_value)
 

@@ -1,9 +1,5 @@
 defmodule SecantService.NodeFixtures do
-  @moduledoc """
-  Builds SEC node states shaped like the ones `secant_client` produces and
-  drives the node lifecycle (connect, description change, restart, removal)
-  the way `secant_client` signals it to the service.
-  """
+  @moduledoc "Builds fake `secant_client` node states and drives node lifecycle events in tests."
   import ExUnit.Callbacks, only: [start_supervised!: 1, stop_supervised: 1]
   import ExUnit.Assertions
 
@@ -20,17 +16,14 @@ defmodule SecantService.NodeFixtures do
     ]
   }
 
-  @doc "A unique node_id per test, so tests never share client tables or registry keys."
+  @doc "A node id of its own for each test, so that tests never share client tables or registry keys."
   def unique_node_id do
     {~c"127.0.0.1", 20_000 + System.unique_integer([:positive, :monotonic])}
   end
 
   @doc """
-  A raw SECoP describe message (atom keys, like the parser decodes it).
-
-  `modules` maps module names to parameter names, e.g.
-  `%{"temp" => ["value", "status", "target"]}`. "status" gets a SECoP status
-  datainfo, every other parameter is a double.
+  A raw SECoP describe message (atom keys, as the parser decodes it). `modules` maps module names to parameter
+  names, e.g. `%{"temp" => ["value", "status"]}`; "status" gets a status datainfo, all others are doubles.
   """
   def raw_description(equipment_id, modules) do
     %{
@@ -56,13 +49,10 @@ defmodule SecantService.NodeFixtures do
     }
   end
 
-  @doc """
-  Sets the node-level `systems` property (SECoP RFC-104) of a raw
-  description, e.g. `%{mag5t_x: %{system: "PowerSupply:0", modules: %{current: "magcur_x"}}}`.
-  """
+  @doc ~S|Sets the `systems` property (RFC-104), e.g. `%{psu: %{system: "PowerSupply:0", modules: %{current: "cur"}}}`.|
   def put_systems(raw_description, systems), do: Map.put(raw_description, :systems, systems)
 
-  @doc "The state a `SecantClient.NodeStatem` holds after a successful handshake."
+  @doc "Builds a `SecantClient.NodeStatem` state map for an initialized node."
   def node_state(node_id, raw_description, uuid \\ Ecto.UUID.generate()) do
     {host, port} = node_id
 
@@ -90,8 +80,8 @@ defmodule SecantService.NodeFixtures do
   def topic({host, port}), do: "#{host}:#{port}"
 
   @doc """
-  A node appears in secant_client: its value table is filled, a (fake) state
-  machine is registered and `:new_node` is broadcast. Returns the node state.
+  A node appears in the client: fills its value table, starts a `FakeNodeStatem`, and broadcasts `:new_node`.
+  Returns the node state.
   """
   def connect_node(node_id, raw_description, opts \\ []) do
     seed_node_table(node_id, raw_description)
@@ -101,10 +91,7 @@ defmodule SecantService.NodeFixtures do
     state
   end
 
-  @doc """
-  The node reconnects with a new description: secant_client issues a new uuid
-  and broadcasts `:description_change`. Returns the new node state.
-  """
+  @doc "The node reconnects with a new description and uuid: broadcasts `:description_change`. Returns the state."
   def change_description(node_id, raw_description, uuid \\ Ecto.UUID.generate()) do
     seed_node_table(node_id, raw_description)
     state = node_state(node_id, raw_description, uuid)
@@ -113,29 +100,19 @@ defmodule SecantService.NodeFixtures do
     state
   end
 
-  @doc """
-  The node (its state as `connect_node/3` returned it) loses its connection at
-  `at`: the state machine says so and broadcasts the `:state_change`. Returns
-  the new state.
-  """
+  @doc "Marks `state` `:disconnected` at `at` and broadcasts `:state_change`. Returns the new state."
   def disconnect_node(state, at \\ DateTime.utc_now()),
     do: update_node(%{state | state: :disconnected, disconnected_at: at})
 
-  @doc "The state machine of a node has a new state and broadcasts it."
   def update_node(%{node_id: node_id} = state) do
     FakeNodeStatem.put_state(node_id, state)
     broadcast("state_change", {:state_change, topic(node_id), state})
     state
   end
 
-  @doc "The state machine is gone from secant_client."
   def remove_node(node_id), do: stop_supervised({FakeNodeStatem, node_id})
 
-  @doc """
-  Fill the client's value table the way the parser does on value updates.
-  The table belongs to the calling process, like it belongs to the state
-  machine in production.
-  """
+  @doc "Seeds the client ETS table (owned by the calling process) with initial data reports."
   def seed_node_table(node_id, raw_description) do
     {:ok, table} = SecantClient.NodeTable.start(node_id)
 
@@ -150,7 +127,6 @@ defmodule SecantService.NodeFixtures do
 
   def broadcast(topic, message), do: Phoenix.PubSub.broadcast(@client_pubsub, topic, message)
 
-  @doc "Broadcast a value update like the parser does for an `update` message."
   def send_value_update({host, port}, module, param, data_report) do
     Phoenix.PubSub.broadcast(
       @client_pubsub,
@@ -160,7 +136,7 @@ defmodule SecantService.NodeFixtures do
   end
 
   @doc """
-  Wait until the writer of the session has stored the values known at its start.
+  Waits until the writer of the session has stored the values known at its start.
   It runs one write at a time, and ignores a flush meanwhile.
   """
   def initial_written(uuid) do
@@ -171,12 +147,9 @@ defmodule SecantService.NodeFixtures do
   end
 
   @doc """
-  Wait until the NodeManager has handled everything broadcast so far. PubSub
-  delivers locally before `broadcast/3` returns, so a call queued after the
-  broadcast is answered only once those messages are processed.
-
-  A test that ends with a node closed needs it too: pages drop the node before
-  its session is archived, and the shared connection goes with the NodeManager.
+  Waits until the NodeManager has handled everything broadcast so far: PubSub delivers locally before
+  `broadcast/3` returns. A test that ends with a node closed needs it too, as pages drop the node before its
+  session is archived, which must end before the sandbox does.
   """
   def flush_node_manager, do: :sys.get_state(NodeManager)
 
@@ -196,7 +169,7 @@ defmodule SecantService.NodeFixtures do
 
   def sorted(modules), do: Map.new(modules, fn {m, params} -> {m, Enum.sort(params)} end)
 
-  @doc "Retry `fun` until it returns truthy (for work done in unlinked tasks)."
+  @doc "Polls `fun` until truthy (for work in unlinked tasks)."
   def eventually(fun, timeout \\ 2_000) do
     deadline = System.monotonic_time(:millisecond) + timeout
     do_eventually(fun, deadline)

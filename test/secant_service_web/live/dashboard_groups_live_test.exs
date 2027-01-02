@@ -1,8 +1,4 @@
 defmodule SecantServiceWeb.DashboardGroupsLiveTest do
-  @moduledoc """
-  The dashboard's node list: one button per equipment id, choosing, hiding and
-  closing its nodes, and how pages follow a closed node.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   alias SecantService.NodeGroups
@@ -35,7 +31,7 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
     state
   end
 
-  # Waits for the history queries of the page (see DashboardLiveTest)
+  # waits for the history queries of the page
   defp open(conn, state \\ nil) do
     query = if state, do: "?node=#{state.pubsub_topic}", else: ""
     {:ok, view, _html} = live(conn, "/dashboard" <> query)
@@ -76,12 +72,10 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       refute has_element?(view, button(old))
       refute has_element?(view, button(other) <> " ~ .dropdown")
 
-      # from another group
       click(view, button(online))
       assert on_screen?(view, online)
       assert has_element?(view, button(online) <> "[aria-current=true]")
 
-      # an older one, from the dropdown
       assert addresses(view, group("lab") <> " li") ==
                Enum.map([online, old, older], & &1.pubsub_topic)
 
@@ -91,7 +85,6 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert has_element?(view, button(older) <> " [data-online-hint]", "1 online")
       assert has_element?(view, entry(older) <> "[aria-current=true]", "01.01.2026 12:01")
 
-      # and back with the group's button, from a stale one of the group
       click(view, button(older))
       assert on_screen?(view, online)
     end
@@ -176,7 +169,6 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert has_element?(view, "#handshake-error", "InternalError: still starting.")
       assert has_element?(view, "#handshake-error", "asked again until it answers")
 
-      # an error without words is none
       for error <- [%{class: "", text: "."}, nil] do
         fail_handshake(state, error)
         assert has_element?(view, "#handshake-error", "sends no description")
@@ -246,7 +238,6 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
 
       refute has_element?(view, "#close-disconnected-btn")
       refute has_element?(view, "[phx-click=ask_close]")
-      # a forged event asks nothing
       render_hook(view, "ask_close", %{"node" => state.pubsub_topic})
       refute has_element?(view, "#close-nodes-request")
     end
@@ -507,13 +498,11 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       eventually(fn -> has_element?(view, "#connect-node-empty-form") end)
       refute on_screen?(view, old)
 
-      # a node that connects then is shown
       new = start("lab")
       eventually(fn -> on_screen?(view, new) end)
       render_async(view)
     end
 
-    # logs the services going down
     @tag :capture_log
     test "a crash of the services keeps the node in the list", %{conn: conn} do
       state = start("lab")

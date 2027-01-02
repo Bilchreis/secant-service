@@ -2,80 +2,17 @@ defmodule SecantService.SecNodes.Reading do
   @moduledoc """
   One value a SEC node reported for a parameter, as it was sent.
 
-  All readings live in one TimescaleDB hypertable, `readings`. Each row sets
-  exactly one `value_*` column, chosen from the parameter's datainfo by
-  `SecantService.SecNodes.Reading.Storage`; the other columns are null, which
-  compressed chunks store almost for free. Numeric arrays are typed columns:
-  they decode several times faster than JSON and spectra take a third less
-  space.
+  Each row sets exactly one `value_*` column, chosen from the parameter's datainfo by
+  `SecantService.SecNodes.Reading.Storage`. Compressed, the null columns cost almost nothing.
+  Numeric arrays have typed columns: they decode several times faster than JSON, and spectra take
+  a third less space.
 
-  The hypertable and its compression are custom statements below, so the
-  migration generator and the snapshots know about them. They follow the
-  pattern in ash_postgres#169, with the current columnstore API:
+  All readings are in one TimescaleDB hypertable. Plots of long times read its summaries, see
+  `SecantService.SecNodes.Reading.AggregateViews`.
 
-  - One-day chunks, compressed 2 hours after they end. Recording fills
-    gigabytes a day uncompressed, so that is not left for later. Readings
-    that arrive after that go into the compressed chunk.
-  - Compressed batches are segmented by `parameter_id`, so each parameter's
-    readings are stored together; that is what plots filter on, and the
-    `value_*` columns a parameter does not use compress to almost nothing.
-  - `id` is in the ordering because it is part of the primary key, and
-    TimescaleDB needs unique-key columns there to check uniqueness in
-    compressed data.
-  - The primary key, `(parameter_id, timestamp, id)`, is the only index. It
-    starts with what every query filters on, and with the segment column,
-    which makes the uniqueness check for late readings cheap.
-
-  Changing `segmentby` or `orderby` later needs a hand-edited migration: the
-  generator would run the old `down` first, and compression can't be turned
-  off while compressed chunks exist. The policy statement regenerates
-  cleanly.
-
-  ## Aggregates
-
-  Continuous aggregates keep per-bucket summaries of the readings that plots
-  draw. Their SQL is in `SecantService.SecNodes.Reading.AggregateViews`, and
-  `SecantService.PlotDB.Aggregates` reads them. Each view exists at a
-  1-minute tier over `readings` and a 1-hour tier rolled up from it:
-
-  - `reading_numbers_*`: `double`, `int` and `scaled` parameters and arrays
-    of them, per element (`idx` 1.., a scalar is `idx` 1), plus the length of
-    every aggregated array as `idx` 0. Stores min, max, first and last, each
-    with its time (`lo` and `lo_us`, ...), and sum and count for the mean.
-  - `reading_states_*`: `enum` and `bool` parameters and arrays of them, one
-    row per state that occurs, with its first and last time and its count.
-  - `reading_member_numbers_*` and `reading_member_states_*`: the same for
-    the direct members of structs (keyed by name) and tuples (by position),
-    unpacked by the SQL function `reading_member_values`.
-
-  Elements are aggregated only for arrays whose datainfo declares a `maxlen`
-  of at most 100, as many as a plot draws. Longer arrays have just their
-  length: a spectrum of 3600 points would add 3601 rows a minute.
-
-  The times are epoch microseconds, compared as float8, exact up to
-  2106-02-07. Strings, nested members, whole structs and values kept in
-  `value_json` because they did not fit their type are not aggregated.
-
-  The 1-minute views have 1-day chunks, compressed 6 hours after they end.
-  `reading_numbers_1h` has 10-day chunks, compressed a day after they end; the
-  other 1-hour views are too small to gain from it. A late reading makes the
-  refresh rewrite its buckets in a compressed chunk, which grows until the
-  policy compresses it again.
-
-  Policies refresh the 1-minute views every minute and the 1-hour views every
-  15 minutes, over the whole range, oldest first, so late readings and
-  deletes reach every bucket. A view's watermark (`materialized_until` in the
-  reader) is only a high-water mark: buckets before it are not guaranteed to
-  be current until the next refresh has covered them.
-
-  A continuous aggregate's query can't be altered, and `CREATE OR REPLACE` on
-  `reading_member_values` doesn't re-materialize buckets already built with
-  it. Changing a view or the function therefore needs a hand-written
-  migration that drops and recreates the views. The policies then backfill
-  them. A manual `refresh_continuous_aggregate` runs in 10-bucket batches,
-  newest first, unless its `options` say otherwise; batched like the policies
-  (`%{buckets_per_batch: 360, refresh_newest_first: false}`), the bench's
-  `reading_states_1m` refreshed in 1 s instead of 30 s.
+  Changing `segmentby` or `orderby` needs a hand-edited migration: the generator would run the old
+  `down` first, and compression can't be turned off while compressed chunks exist. The policy
+  statement regenerates cleanly.
   """
   use Ash.Resource,
     domain: SecantService.SecNodes,
@@ -112,7 +49,7 @@ defmodule SecantService.SecNodes.Reading do
     end
 
     custom_statements do
-      # Dropping the table drops the hypertable, so there is nothing to undo.
+      # dropping the table drops the hypertable, so there is nothing to undo
       statement :readings_hypertable do
         up """
         SELECT create_hypertable(
@@ -125,6 +62,8 @@ defmodule SecantService.SecNodes.Reading do
         down "SELECT 1"
       end
 
+      # Segmented by what plots filter on. To check uniqueness in compressed data, TimescaleDB
+      # needs the other columns of the primary key in the ordering.
       statement :readings_columnstore do
         up """
         ALTER TABLE readings SET (
@@ -137,6 +76,7 @@ defmodule SecantService.SecNodes.Reading do
         down "ALTER TABLE readings SET (timescaledb.enable_columnstore = false)"
       end
 
+      # Recording fills gigabytes a day uncompressed. Later readings go into the compressed chunk.
       statement :readings_columnstore_policy do
         up """
         CALL add_columnstore_policy(
@@ -174,9 +114,7 @@ defmodule SecantService.SecNodes.Reading do
     end
   end
 
-  # The domain (`SecantService.SecNodes`) is the public interface. This one
-  # exists only because AshPagify calls `Reading.for_parameter(args, opts)`
-  # for the history table.
+  # only because AshPagify calls `Reading.for_parameter(args, opts)`
   code_interface do
     define :for_parameter, action: :for_parameter
   end
@@ -214,15 +152,13 @@ defmodule SecantService.SecNodes.Reading do
         where present(:end_timestamp)
       end
 
-      # id second: readings with the same timestamp keep the order they were
-      # stored in, which also keeps offset pagination stable
+      # by id as well: readings with the same timestamp keep the order they were stored in, and
+      # offset pagination is stable
       prepare build(sort: [{:timestamp, arg(:order)}, {:id, arg(:order)}])
     end
 
-    # The newest reading of a parameter, optionally at or before
-    # `end_timestamp`. The limit is part of the action: a `get?` interface
-    # reads with `Ash.read_one`, which adds none, and without it the read
-    # would decompress the parameter's whole history.
+    # The limit is part of the action, as a `get?` interface adds none: without it the read would
+    # decompress the parameter's whole history.
     read :latest_for_parameter do
       argument :parameter_id, :integer, allow_nil?: false
       argument :end_timestamp, :utc_datetime_usec
@@ -238,12 +174,10 @@ defmodule SecantService.SecNodes.Reading do
   end
 
   attributes do
-    # Ash needs a primary key, and TimescaleDB needs the time column in every
-    # unique index of a hypertable. The key deliberately does not make
-    # (parameter_id, timestamp) unique: a node may send two different values
-    # with the same timestamp, and both are kept. Exact repeats are skipped
-    # by NodeDBWriter instead. The key's columns are in the order of these
-    # attributes.
+    # The primary key, in the order of these attributes, is the only index: it starts with what
+    # every query filters on, which is also the segment column, so the uniqueness check for late
+    # readings is cheap. TimescaleDB needs the time column in it. (parameter_id, timestamp) is not
+    # unique: a node may send two different values with the same timestamp, and both are kept.
     attribute :parameter_id, :integer do
       primary_key? true
       allow_nil? false
@@ -266,7 +200,7 @@ defmodule SecantService.SecNodes.Reading do
     attribute :value_float, :float, public?: true
     attribute :value_int, :integer, public?: true
     attribute :value_bool, :boolean, public?: true
-    # strings exactly as sent: empty strings and whitespace are kept
+    # strings exactly as sent
     attribute :value_text, :string, public?: true, constraints: [allow_empty?: true, trim?: false]
     attribute :value_float_array, {:array, :float}, public?: true
     attribute :value_int_array, {:array, :integer}, public?: true
@@ -278,9 +212,8 @@ defmodule SecantService.SecNodes.Reading do
 
     attribute :value_json, :map, public?: true
 
-    # The qualifiers the node sent, except "t" (that is `timestamp`): "e" and
-    # any custom ones ("_..."). Nil when there were none; read them with
-    # `Storage.qualifiers/1`.
+    # as sent, except "t" (that is `timestamp`), nil when there were none; read with
+    # `Storage.qualifiers/1`
     attribute :qualifiers, :map, public?: true
   end
 

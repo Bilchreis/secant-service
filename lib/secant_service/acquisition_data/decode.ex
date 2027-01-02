@@ -1,22 +1,14 @@
 defmodule SecantService.AcquisitionData.Decode do
   @moduledoc """
-  Turns what an acquisition channel's `get_data` returns into the stored
-  form: raw samples in a binary, with their SECoP element type and the
-  length of each dimension. Reading them back needs only those two.
+  The stored form of acquisition samples: a binary, its SECoP element type
+  and the length of each dimension, the first varying fastest.
 
-    * A `matrix` (`{"len": [...], "blob": base64}`) is kept as the node sent
-      it, in its `elementtype`; the first dimension varies fastest.
-    * An array of `double` becomes `"<f8"`, an array of `int` `"<i8"`, with
-      one dimension. So the switch of a node from arrays to matrices changes
-      nothing for readers.
+  A `matrix` is kept as the node sent it. An array of `double` becomes
+  `"<f8"`, an array of `int` `"<i8"`, with one dimension, so readers need not
+  know which of them a node sends.
 
-  Element types are SECoP's: `<` or `>` for the byte order, `i`, `u` or `f`,
-  and the size in bytes (1, 2, 4 or 8; floats 2, 4 or 8).
-
-  In the database the samples are compressed without loss (`encode/1`,
-  `decode/3`): their bytes are regrouped by position within the element (all
-  first bytes, then all second bytes, ...), which puts the slowly changing
-  sign and exponent bytes next to each other, and then compressed with zstd.
+  Element types are `<` or `>` for the byte order, `i`, `u` or `f`, and the
+  size in bytes (1, 2, 4 or 8; floats 2, 4 or 8).
   """
 
   import Bitwise, only: [bsl: 2]
@@ -27,12 +19,11 @@ defmodule SecantService.AcquisitionData.Decode do
 
   @type stored :: %{elementtype: String.t(), len: [non_neg_integer()], data: binary()}
 
-  @doc "Most points a thinned copy holds."
   def thin_points, do: @thin_points
 
   @doc """
-  The stored form of a `get_data` result `value`, for a channel of `kind`
-  (`:matrix` or `{:array, :f8 | :i8}`) whose result datainfo is `datainfo`.
+  The stored form of a `get_data` result, for a channel of `kind` whose result
+  datainfo is `datainfo`.
   """
   @spec normalise(:matrix | {:array, :f8 | :i8}, map(), term()) ::
           {:ok, stored()} | {:error, String.t()}
@@ -71,10 +62,10 @@ defmodule SecantService.AcquisitionData.Decode do
   defp name(:i8), do: "an integer"
 
   @doc """
-  Checks the shape of a matrix value against its datainfo: a map with a
-  `len` list, one entry per dimension, none over its `maxlen`, and a base64
-  `blob`. Returns the value. The blob's size is not checked here (a value
-  typed in by a user carries no element type); `normalise/3` does.
+  Checks a matrix value against its datainfo: a `len` list with one entry per
+  dimension, none over its `maxlen`, and a base64 `blob`. Returns the value.
+  The blob's size is only checked by `normalise/3`, as a value typed in by a
+  user carries no element type.
   """
   def check_matrix(datainfo, value) when is_map(value) do
     case check_matrix_and_decode(datainfo, value) do
@@ -86,9 +77,8 @@ defmodule SecantService.AcquisitionData.Decode do
   def check_matrix(_datainfo, _value), do: {:error, "Matrix must be a JSON object"}
 
   @doc """
-  `value` with every map key a string. The client decodes a reply's keys
-  that already exist as atoms into atoms (`SecantClient.Parser`), so which
-  keys of a struct or matrix arrive as atoms depends on the running system.
+  `value` with every map key a string. The client turns keys into atoms that
+  exist already, so which ones arrive as atoms depends on the running system.
   """
   def string_keys(%{} = map) when not is_struct(map),
     do: Map.new(map, fn {key, value} -> {to_string(key), string_keys(value)} end)
@@ -156,7 +146,7 @@ defmodule SecantService.AcquisitionData.Decode do
       else: {:error, "Matrix blob holds #{byte_size(data)} bytes, expected #{expected}"}
   end
 
-  @doc "The size in bytes of a SECoP element type, e.g. 4 for `\"<f4\"`."
+  @doc "The size in bytes of a SECoP element type: 4 for `\"<f4\"`."
   def element_size(<<order, type, size>>)
       when order in [?<, ?>] and type in [?i, ?u, ?f] and size in [?1, ?2, ?4, ?8] and
              not (type == ?f and size == ?1),
@@ -165,8 +155,10 @@ defmodule SecantService.AcquisitionData.Decode do
   def element_size(elementtype), do: {:error, "unknown element type #{inspect(elementtype)}"}
 
   @doc """
-  The samples as stored in the database, `{encoding, binary}`: compressed
-  (`:shuffle_zstd`), or as they are (`:raw`) when that is not smaller.
+  The samples for the database, `{encoding, binary}`: `:shuffle_zstd`, or
+  `:raw` when that is not smaller. Shuffling puts all first bytes of the
+  elements together, then all second ones, and so on: the slowly changing
+  sign and exponent bytes end up side by side and compress well.
   """
   @spec encode(stored()) :: {:raw | :shuffle_zstd, binary()}
   def encode(%{elementtype: elementtype, data: data}) do
@@ -180,7 +172,6 @@ defmodule SecantService.AcquisitionData.Decode do
       else: {:raw, data}
   end
 
-  @doc "The samples `encode/1` was given."
   @spec decode(:raw | :shuffle_zstd, String.t(), binary()) :: binary()
   def decode(:raw, _elementtype, data), do: data
 
@@ -200,8 +191,7 @@ defmodule SecantService.AcquisitionData.Decode do
 
   defp unshuffle(data, 1), do: data
 
-  # One function per element size: walking the parts side by side as binaries
-  # is ten times faster than zipping lists of bytes.
+  # One function per element size: ten times faster than zipping lists of bytes.
   defp unshuffle(data, size) do
     n = div(byte_size(data), size)
 
@@ -236,9 +226,8 @@ defmodule SecantService.AcquisitionData.Decode do
   defp zip(<<>>, <<>>, <<>>, <<>>, <<>>, <<>>, <<>>, <<>>, acc), do: acc
 
   @doc """
-  Whether the node's buffer was full: the number of samples reached the
-  declared `maxlen` (a number for an array; for a matrix, its last entry,
-  the sample dimension). The node may have dropped samples then.
+  Whether the node's buffer was full, so that it may have dropped samples: as
+  many samples as the declared `maxlen` (its last entry for a matrix).
   """
   def truncated?([_ | _] = len, %{"type" => "matrix", "maxlen" => [_ | _] = maxlen}),
     do: List.last(len) >= List.last(maxlen)
@@ -247,14 +236,12 @@ defmodule SecantService.AcquisitionData.Decode do
   def truncated?(_len, _datainfo), do: false
 
   @doc """
-  Joins the chunks of one channel (maps with `start`, `count`,
-  `elementtype`, `len` and `data`) into the stored form of its samples from
-  index 0. Overlapping chunks give each index once. Joining stops at the
-  first gap, or at a chunk whose element type or inner dimensions differ.
-  nil when no chunk starts at 0.
+  The samples of one channel in stored form, joined from index 0 from its
+  `chunks` (maps with `start`, `count`, `elementtype`, `len` and `data`), which
+  may overlap. Stops at the first gap, or where the element type or the inner
+  dimensions change. nil when no chunk starts at 0.
 
-  With `first`, samples from index 0 in the stored form, the chunks only add
-  what comes after them.
+  With `first`, samples from index 0 in stored form, the chunks continue those.
   """
   def join(chunks, first \\ nil) do
     first = first && Map.merge(first, %{start: 0, count: List.last(first.len)})
@@ -293,7 +280,7 @@ defmodule SecantService.AcquisitionData.Decode do
     end
   end
 
-  @doc "The first `n` samples of stored data (along its last dimension); nil stays nil."
+  @doc "The first `n` samples of stored data, along its last dimension."
   def take(nil, _n), do: nil
 
   def take(%{len: len, elementtype: type, data: data} = stored, n) do
@@ -305,8 +292,7 @@ defmodule SecantService.AcquisitionData.Decode do
   end
 
   @doc """
-  The end of the samples `join/1` would join from `chunks` (which need no
-  `data`): the index after the last one, 0 when none starts at 0.
+  How many samples `join/1` would join from `chunks`, which need no `data`.
   """
   def joined_end(chunks) do
     chunks
@@ -317,11 +303,9 @@ defmodule SecantService.AcquisitionData.Decode do
   end
 
   @doc """
-  The thinned copy of one-dimensional data, as `{stride, binary}`: every
-  `stride`-th sample from index 0, as `"<f8"`. The stride is given, or else
-  the smallest that keeps at most #{@thin_points} points (`thin_stride/1`).
-  Channels thinned with the same stride keep the same indices. nil for more
-  than one dimension.
+  The thinned copy of one-dimensional data, `{stride, binary}`: every
+  `stride`-th sample (default `thin_stride/1`) from index 0, as `"<f8"`. nil for more dimensions.
+  Channels line up by index only when thinned with the same stride.
   """
   def thin(stored, stride \\ nil)
 
@@ -342,13 +326,13 @@ defmodule SecantService.AcquisitionData.Decode do
   @doc "The smallest stride that thins `n` samples to at most #{@thin_points} points."
   def thin_stride(n), do: max(1, div(n + @thin_points - 1, @thin_points))
 
-  # NaN and infinities don't decode as floats: they become nil, so indices hold
+  # NaN and infinities are nil in Elixir; written as NaN, the indices hold
   defp f8(x) when is_number(x), do: <<x * 1.0::float-little-64>>
   defp f8(nil), do: <<0, 0, 0, 0, 0, 0, 0xF8, 0x7F>>
 
   @doc """
-  The samples of a stored binary as numbers, in storage order. A float that
-  is NaN or infinite comes back as nil, so the indices still line up.
+  The samples of a stored binary as numbers, in storage order. NaN and
+  infinities are nil, so the indices still line up.
   """
   def to_numbers(elementtype, data) do
     {:ok, size} = element_size(elementtype)

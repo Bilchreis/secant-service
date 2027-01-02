@@ -1,8 +1,5 @@
 defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
-  @moduledoc """
-  Node list of the live dashboard and the connection handshake of a node that
-  is not ready yet.
-  """
+  @moduledoc "Node list of the live dashboard, and the handshake of a node that is not ready yet."
   use Phoenix.Component
 
   alias Phoenix.LiveView.JS
@@ -21,9 +18,8 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   attr :current_node_id, :any, default: nil, doc: "node_id of the node shown on the page"
 
   @doc """
-  One button per equipment id (`SecantService.NodeGroups`), opening the
-  group's primary node. A group of several nodes has a dropdown to open or
-  close each of them.
+  One button per equipment id (`SecantService.NodeGroups`), opening the group's primary node. A
+  group of several nodes has a dropdown to open or close each of them.
   """
   def node_tabs(assigns) do
     current = assigns.current_node_id && Topics.node_address(assigns.current_node_id)
@@ -148,7 +144,6 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
         <span class="flex min-w-0 flex-col leading-tight">
           <span class="truncate font-semibold">{@name}</span>
           <span class="sc-adv truncate font-mono text-xs text-muted">{@group.shown.address}</span>
-          <%!-- one that is fine needs no word --%>
           <span
             :if={@group.shown.state != :initialized or @group.shown.active == false}
             class="sc-plain truncate text-xs text-muted"
@@ -236,10 +231,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   attr :node, :map, default: nil
   slot :action
 
-  @doc """
-  Shown instead of the node view while the selected node has no data: how far
-  the handshake with the node got and where it hangs.
-  """
+  @doc "How far the handshake with the selected node got and where it hangs, while it has no data."
   def node_unavailable(assigns) do
     assigns = assign(assigns, :steps, handshake_steps(assigns.node))
 
@@ -318,11 +310,9 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   ]
 
   @doc """
-  The steps from finding a node to showing its data, each with a status:
-  `:done`, `:current` (in progress), `:failed` (it hangs here) or `:pending`.
-
-  `node` is the client's state of the node. A node that was not entered by hand
-  has a leading `:discover` step.
+  The steps from finding a node to showing its data, each with a status: `:done`, `:current` (in
+  progress), `:failed` (it hangs here) or `:pending`. A node that was not entered by hand has a
+  leading `:discover` step.
   """
   def handshake_steps(node) do
     {at, status, note} = handshake_position(node)
@@ -346,8 +336,6 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
     discover_step(node) ++ steps
   end
 
-  # Nodes that were not entered by hand start one step earlier: discovery found
-  # them, or they were known when the service started
   defp discover_step(%{manual: false}) do
     [
       %{

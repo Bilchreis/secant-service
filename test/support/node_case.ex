@@ -1,11 +1,7 @@
 defmodule SecantService.NodeCase do
   @moduledoc """
-  Case for tests of the node lifecycle: DB sandbox in shared mode (node
-  services run in their own processes), a NodeManager started for the test and
-  all node services torn down afterwards.
-
-  Tests using it must be `async: false`: node services, the NodeManager and
-  the client registries are global.
+  Case for node lifecycle tests (`async: false` required: node services,
+  `NodeManager`, and client registries are global).
   """
   use ExUnit.CaseTemplate
 
@@ -29,14 +25,10 @@ defmodule SecantService.NodeCase do
     pid = Sandbox.start_owner!(SecantService.Repo, shared: not tags[:async])
     on_exit(fn -> Sandbox.stop_owner(pid) end)
 
-    # the jobs of a session that has just ended
+    # LIFO on_exit: reset DistributedSystems, stop node services, drain finaliser
+    # handovers, then stop the sandbox owner
     on_exit(&FinaliserJobs.stored/0)
-
-    # Registered after the sandbox, so it runs before the sandbox is stopped
     on_exit(&stop_all_node_services/0)
-
-    # what it remembers is read from the database of this test, and what it is
-    # storing ends before the sandbox does
     on_exit(fn -> restart_distributed_systems(nil) end)
     restart_distributed_systems(SecantService.DistributedSystems)
     start_supervised!({SecantService.NodeManager, periodic_sync: false})

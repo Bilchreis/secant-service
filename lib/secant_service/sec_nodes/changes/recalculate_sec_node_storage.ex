@@ -1,8 +1,7 @@
 defmodule SecantService.SecNodes.Changes.RecalculateSecNodeStorage do
   @moduledoc """
-  Recounts the stored datapoints and disk size of every parameter of a sec
-  node. Used by `:finish_archiving` and `:refresh_storage`; the work runs when
-  the action runs, not while the changeset is built.
+  Recounts the stored readings and the disk size of every parameter of a session. A
+  failure is only logged.
   """
 
   use Ash.Resource.Change

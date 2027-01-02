@@ -1,7 +1,7 @@
 defmodule SecantService.PlotDB.Builders do
   @moduledoc """
-  Helpers shared by the plot builders: finding parameters and fetching their
-  readings for a time window.
+  Helpers of the plot builders: a parameter's readings for a time window, the
+  live range and the zoom.
   """
 
   import Ecto.Query
@@ -15,43 +15,25 @@ defmodule SecantService.PlotDB.Builders do
 
   @unthinned %{aggregated: false, bucket_ms: nil}
 
-  # ---------------------------------------------------------------------------
-  # Parameter helpers
-  # ---------------------------------------------------------------------------
-
   def find_param(module, name) do
     Enum.find(module.parameters, &(&1.name == name))
   end
 
-  # ---------------------------------------------------------------------------
-  # Data fetching
-  # ---------------------------------------------------------------------------
-
   @doc """
   The readings a plot of `param` starts with, as `{values, timestamps,
-  resolution}`. The resolution says whether they were thinned out (see
-  `History.resolution/4`); a plot passes it on with `put_resolution/2`, so
-  the chart need not ask the database again. Of a historical plot it also has
-  where the plot starts (`start_ms`), which the plot keeps for its zooms
-  (`put_starts/3`).
+  resolution}`: of the live range, or, for `:historical`, of the whole session,
+  thinned out by `SecantService.PlotDB.History`. The resolution says how far
+  (`put_resolution/2`) and, for `:historical`, where the plot starts
+  (`start_ms`, for `put_starts/3`).
 
-  Historical: the whole recording from the session start on, thinned out in
-  the database (see `History`) for every type the plots draw. The chart asks
-  for more detail when it is zoomed in.
-
-  Readings carry the node's timestamp, which for a parameter that has not
-  changed in a while (a setpoint, a configuration value) is the time of its
-  last change, often days before the recording began. Such a reading would
-  stretch the time axis back to then and squeeze the recording against its
-  right edge, so it is pinned to where the plot starts instead (see
-  `plot_start_ms/1`).
+  A historical plot holds the last reading from before its start there: with its own time,
+  often days earlier, it would squeeze the recording against the right edge.
   """
   def fetch_param_window(param, mode, opts \\ [])
 
   def fetch_param_window(param, :historical, opts) do
     from_ms = plot_start_ms(param)
 
-    # only thinnable parameters are plotted (see `SecantService.PlotDB.lines/1`)
     window = History.window(param, from_ms, nil, Keyword.take(opts, [:envelope]))
     {values, timestamps} = hold_from(param, from_ms, window.values, window.timestamps)
     resolution = Map.take(window, [:aggregated, :bucket_ms, :envelope])
@@ -64,9 +46,8 @@ defmodule SecantService.PlotDB.Builders do
   end
 
   @doc """
-  Puts the resolution of the readings a historical plot was built from on
-  its chart (`_windowFetch`, see `history_zoom/2`): thinned out if any of
-  them is, with the widest bucket. Other plots are returned as they are.
+  Puts on a historical plot how far its readings are thinned out (`_windowFetch`): the widest
+  bucket of all. Other plots are returned as they are.
   """
   def put_resolution(%{option: %{_windowFetch: _}} = plot, resolutions) do
     resolution =
@@ -110,10 +91,9 @@ defmodule SecantService.PlotDB.Builders do
   end
 
   @doc """
-  Like `fetch_param_window/2`, for a setpoint (`target`). A setpoint is only
-  recorded when it changes, so a live window often holds no reading of it at
-  all. The last reading before the window is added, pinned to the window
-  start, so the plot shows the setpoint in force since then.
+  Like `fetch_param_window/2`, for a setpoint. It is only recorded when it
+  changes, so a live window also gets the last reading from before it, pinned
+  to its start.
   """
   def fetch_held_param_window(param, :live) do
     {from_ms, _to_ms, _buttons, _active} = default_live_range_ms()
@@ -125,12 +105,11 @@ defmodule SecantService.PlotDB.Builders do
   def fetch_held_param_window(param, mode), do: fetch_param_window(param, mode)
 
   @doc """
-  Puts the last reading before `from_ms` in front of `values`/`timestamps`,
-  at `from_ms`. Unchanged when there is no window start or earlier reading.
+  Puts the last reading before `from_ms`, if there is one, in front of
+  `values`/`timestamps`, at `from_ms`.
 
-  A window start inside a recording gap is pinned too, on purpose: the chart
-  hook draws nothing of a setpoint inside a gap and uses the pinned value
-  where the line resumes, at the gap's end (`assets/js/charts/gaps.mjs`).
+  Also when `from_ms` lies inside a recording gap: the chart hook draws nothing
+  of a setpoint there, but needs the value where the line resumes.
   """
   def hold_from(_param, nil, values, timestamps), do: {values, timestamps}
 
@@ -155,15 +134,14 @@ defmodule SecantService.PlotDB.Builders do
   end
 
   @doc """
-  True if a parameter has at least one stored value, regardless of time range.
-  Used to distinguish "empty because the live window has no recent data" from
-  "empty because nothing has ever been recorded" without re-fetching full history.
+  Whether anything was ever recorded of a parameter, to tell it from a live
+  range without readings.
   """
   def any_data?(param) do
     case SecNodes.latest_reading(param.id) do
       {:ok, nil} -> false
       {:ok, _record} -> true
-      # Transient DB error: assume data exists rather than trigger a spurious device read.
+      # a passing database error: rather assume there is data
       {:error, _} -> true
     end
   end
@@ -185,13 +163,13 @@ defmodule SecantService.PlotDB.Builders do
   defp maybe_put(map, key, value), do: Map.put(map, key, value)
 
   @doc """
-  Where the historical plot of `param` begins (Unix milliseconds): when its
-  session started.
+  Where the historical plot of `param` begins (Unix milliseconds): at the start
+  of its session.
 
-  Only a parameter's first reading can carry a stale timestamp (the node's
-  time of its last change, sent on activation). If its second reading also
-  lies before the session start, the node's clock runs behind the server's,
-  and the plot begins at that reading instead, so no recorded data is hidden.
+  Only a parameter's first reading can carry an older time (that of its last
+  change, sent on activation). If the second does too, the node's clock runs
+  behind the server's, and the plot begins at that reading, so that it hides no
+  recorded data.
   """
   def plot_start_ms(param) do
     started = SecNodes.parameter_session_started_at(param)
@@ -203,8 +181,7 @@ defmodule SecantService.PlotDB.Builders do
     end
   end
 
-  # the second distinct timestamp, if it is before `started`: a reading may be
-  # stored twice
+  # distinct timestamps: a reading may be stored twice
   defp second_reading_ms(param, started) do
     query =
       from r in "readings",
@@ -220,8 +197,7 @@ defmodule SecantService.PlotDB.Builders do
     end
   end
 
-  # Nothing recorded yet for a live plot: start from the value the node
-  # services already hold. Never reads from the device.
+  # the value the node services hold; never reads from the device
   defp current_value(param) do
     parameter = SecNodes.get_parameter!(param.id)
 
@@ -239,16 +215,14 @@ defmodule SecantService.PlotDB.Builders do
   end
 
   @doc """
-  Zoom for a historical plot: mouse-wheel / drag zoom on its time axes, a
-  box-zoom tool and a reset. `_windowFetch` makes the chart ask for the
-  readings of the window it is zoomed to (see `History`); the plot replaces
-  it with the resolution of its first load (`put_resolution/2`).
+  Zoom for a historical plot: mouse-wheel and drag zoom on its time axes, a
+  box-zoom tool and a reset. `_windowFetch` makes the chart ask for the readings
+  of the window it is zoomed to.
 
-  Options: `x_axes:` the number of time axes zoomed together (the grids of a
-  struct plot), `toolbox_right:` where the tools sit, in pixels from the
-  right edge, and `keep_outside: true` for plots whose readings hold until
-  the next one (heatmaps, enum bands): ECharts then keeps the readings
-  outside the zoomed window, so the one before it still reaches into it.
+  Options: `x_axes:` the number of time axes zoomed together, `toolbox_right:`
+  the tools' distance from the right edge in pixels, and `keep_outside: true`
+  for plots whose readings hold until the next one (heatmaps, enum bands):
+  ECharts then keeps the reading before the window, which reaches into it.
   """
   def history_zoom(option, opts \\ []) do
     axes =
@@ -272,17 +246,10 @@ defmodule SecantService.PlotDB.Builders do
     })
   end
 
-  # ---------------------------------------------------------------------------
-  # Range helpers — shared by all dtype option assemblers
-  # ---------------------------------------------------------------------------
-
   @doc """
-  Resolve the configured default range button against the current time.
-  Shared by the mode-aware fetch above and the dtype option builders' initial
-  x-axis window, so they can never disagree. If the configured default points
-  at the "all" button, `compute_range/2` yields {nil, nil} and callers that
-  fetch data will fall back to an unbounded fetch — that mirrors :historical
-  behavior and is intentional.
+  The range of the configured default range button, `{from_ms, to_ms, buttons,
+  active index}`. Both ends are nil for the "all" button: everything is fetched,
+  as for a historical plot.
   """
   def default_live_range_ms do
     config = Application.fetch_env!(:secant_service, :plot_db)

@@ -1,18 +1,8 @@
 defmodule SecantServiceWeb.LiveTrends do
   @moduledoc """
-  Loads the last minutes of the live trends of a page
-  (`SecantServiceWeb.Components.Sparkline`) together.
-
-  A dashboard has a trend on every card. Each asks its page for its readings
-  (`request/2`), and the page reads those of all trends of one render in one
-  query, instead of several per card. Once the browser hooks mount, they
-  announce themselves in one `"live-trends-ready"` event and receive their
-  histories back in one `"live-trends-init"` push event instead of one
-  roundtrip per card. A LiveView with live trends has this module as an
-  `on_mount` hook.
-
-  The trends of a recorded time are loaded by
-  `SecantServiceWeb.SystemView.History.Trends`.
+  Loads the last minutes of all live trends of a page
+  (`SecantServiceWeb.Components.Sparkline`) in one query per render, and sends them to the browser
+  in one event. A LiveView with live trends has this module as an `on_mount` hook.
   """
 
   import Phoenix.LiveView
@@ -22,14 +12,15 @@ defmodule SecantServiceWeb.LiveTrends do
 
   require Logger
 
-  # as wide as what the browser draws on a card can tell apart
+  # no finer than what can be told apart at the width of a card
   @bucket_ms 5_000
-  # drop unclaimed loaded entries from abandoned views after this long
+  # how long a history waits for a trend that never gets ready
   @cache_ttl_ms 30_000
 
   @doc """
-  Asks the page for the readings of the trend `id`: `params` as
-  `%{series:, id:, held:}`, see `SecantService.PlotDB.Trends.load/5`.
+  Asks the page for the readings of the trend `id`: `params` is a list of
+  `%{series:, id:, held:}`, see `SecantService.PlotDB.Trends.load/5`. They go to the browser
+  once the trend has said there that it is ready.
   """
   def request(id, params) do
     ref = make_ref()
@@ -38,9 +29,8 @@ defmodule SecantServiceWeb.LiveTrends do
   end
 
   @doc """
-  Notifies the page that a single `Sparkline` component announced `"spark-ready"`
-  directly (used by tests or unbatched callers), so its history goes out as
-  `"spark-init-<id>"`.
+  Says that the trend `id` is ready by itself (`"spark-ready"`), not in a
+  `"live-trends-ready"` event: its history goes out as `"spark-init-<id>"`.
   """
   def single_ready(id, ref) do
     send(self(), {__MODULE__, :single_ready, id, ref})
@@ -268,8 +258,7 @@ defmodule SecantServiceWeb.LiveTrends do
     end)
   end
 
-  # For a step-end line, interior points of a flat run (prev.v == cur.v == next.v)
-  # neither change the drawn path nor the held hover value at any timestamp.
+  # each point holds until the next, so those inside a flat run change nothing
   defp compress_step_runs([first | rest]), do: [first | do_compress_step(rest, first)]
   defp compress_step_runs([]), do: []
 

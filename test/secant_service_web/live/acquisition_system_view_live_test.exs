@@ -1,9 +1,4 @@
 defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
-  @moduledoc """
-  End-to-end LiveView tests for acquisition-backed `sv_plot` and `sv_xy_plot`
-  in both live (`SystemsLive.Show`) and historical (`NodeBrowserLive.System`)
-  system views.
-  """
   use SecantServiceWeb.ConnCase, async: false, node: true
 
   alias SecantService.AcquisitionData.Decode
@@ -234,7 +229,7 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
         )
       )
 
-    # Reduced parameter readings at 10:00:00 (distinct values from acquisition buffer)
+    # `value` readings at 10:00:00, distinct from the samples of the acquisition
     t0 = at("2026-03-02T10:00:00Z")
 
     rows = [
@@ -245,7 +240,6 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
 
     %Ash.BulkResult{status: :success} = SecNodes.insert_readings(rows)
 
-    # Acquisition cycle 10:00:00 .. 10:00:40
     store_done_cycle(node, t0, DateTime.add(t0, 40), %{
       "t" => [0.0, 10.0, 20.0, 30.0, 40.0],
       "u" => [0.1, 0.2, 0.3, 0.4, 0.5],
@@ -289,18 +283,14 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       xy_id = Widgets.xy_plot_id(sv, "u", "i")
       cross_id = Widgets.xy_plot_id(sv, "u", "other")
 
-      # sv_plot and same-controller sv_xy_plot both default to Acquisition
       assert has_element?(view, ~s([id="#{plot_id}-source-acquisition"][aria-pressed="true"]))
       assert has_element?(view, ~s([id="#{xy_id}-source-acquisition"][aria-pressed="true"]))
-      # cross-controller sv_xy_plot has no toggle
       refute has_element?(view, ~s([id="data-source-#{cross_id}"]))
 
-      # Initial xy-data has index-paired acquisition points from chunks
       data = xy_ready(view, xy_id)
       assert data.keep == false
       assert points(data) == [[0.1, 1.0], [0.2, 2.0]]
 
-      # More chunks arrive and broadcast fires -> both sv_plot and sv_xy_plot update live
       store_chunk(open.id, "t", 2, [2.0], now_s - 5.0)
       store_chunk(open.id, "u", 2, [0.3], now_s - 5.0)
       store_chunk(open.id, "i", 2, [3.0], now_s - 5.0)
@@ -326,7 +316,6 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       assert refreshed.keep == true
       assert points(refreshed) == [[0.1, 1.0], [0.2, 2.0], [0.3, 3.0]]
 
-      # Toggle sv_xy_plot to Value -> switches to parameter readings and takes live reports
       view |> element(~s([id="#{xy_id}-source-value"])) |> render_click()
       render_async(view, 2_000)
 
@@ -466,7 +455,7 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
 
       plot_id = Widgets.plot_id(uuid, "u")
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)
-      # the node's first status may have been read before the plot loaded
+      # initial status may already be in DB before the plot loads
       assert %{entries: entries, controller: "queue"} = option._activity
       assert Enum.all?(entries, &match?([_, nil, "idle", nil], &1))
 
@@ -504,15 +493,13 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       assert has_element?(view, ~s([id="#{xy_id}-source-acquisition"][aria-pressed="true"]))
       refute has_element?(view, ~s([id="data-source-#{cross_id}"]))
 
-      # the channel's plot carries its controller's activity strip
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: option}, 2_000)
       assert %{controller: "queue", entries: _} = option._activity
 
-      # At 10:00:25, only samples at t=0, 10, 20 are shown
       data = xy_ready(view, xy_id)
       assert shown(data, ms("2026-03-02T10:00:25Z")) == [[0.1, 1.0], [0.2, 2.0], [0.3, 3.0]]
 
-      # Scrubbing to 10:00:45 includes all 5 samples, which the browser has
+      # a move within the cycle loads nothing: the browser has all 5 samples
       t45 = ms("2026-03-02T10:00:45Z")
       render_hook(view, "scrub", %{"at" => t45})
       assert_push_event(view, "sv-cursor", %{at: ^t45}, 2_000)
@@ -523,7 +510,6 @@ defmodule SecantServiceWeb.AcquisitionSystemViewLiveTest do
       %{proxy: {ref, _topic, _}} = view
       refute_receive {^ref, {:push_event, ^event, _}}
 
-      # Toggling sv_xy_plot to Value shows the reduced parameter reading (9.9, 8.8)
       view |> element(~s([id="#{xy_id}-source-value"])) |> render_click()
       render_async(view, 2_000)
 

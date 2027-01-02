@@ -1,9 +1,8 @@
 defmodule SecantService.RecordedSystems do
   @moduledoc """
-  What the list of recorded systems (`SecantServiceWeb.RecordedSystems`) is
-  made of: which systems the stored sessions declare, when these were recorded,
-  and what the service remembers of the distributed ones. Only reads, always
-  with the same number of queries, and nothing from the trash.
+  What the list of recorded systems is made of: which systems the stored sessions declare, when
+  these were recorded, and what the service remembers of the distributed ones. Without sessions
+  in the trash, and with the same number of queries however many there are.
   """
   import Ecto.Query
 
@@ -12,8 +11,8 @@ defmodule SecantService.RecordedSystems do
   alias SecantService.SecNodes.{Command, Module, Parameter, RecordingSpan, SecNode}
 
   @typedoc """
-  A session with when its first recording span began and its whole last one,
-  nil without any. The rest as in `SecantService.SecNodes.RecordingSpan`.
+  A session, with the begin of its first recording span (`began_at`) and the times of its last
+  one, nil without any.
   """
   @type session :: %{
           uuid: Ecto.UUID.t(),
@@ -25,15 +24,15 @@ defmodule SecantService.RecordedSystems do
         }
 
   @typedoc """
-  The sessions of the node `name` (its equipment id, or its address without
-  one) that have the same `systems` property.
+  The sessions of the node `name` (its equipment id, or its address without one) that have the
+  same `systems` property.
   """
   @type declaration :: %{name: String.t(), systems: map(), sessions: [session()]}
 
   @typedoc """
-  A span of a session that contributed to the distributed system `root`, as
-  `t:SecantService.DistributedSystems.recording/0`. A session without spans
-  has one entry, whose times are nil.
+  A recording span of a session that contributed to the distributed system `root`, as
+  `t:SecantService.DistributedSystems.recording/0`. A session without spans has one entry, whose
+  times are nil.
   """
   @type contribution :: %{required(:root) => String.t(), optional(atom()) => term()}
 
@@ -94,7 +93,7 @@ defmodule SecantService.RecordedSystems do
           ended_at: r.ended_at
         }
 
-    # sent once per property, which hundreds of sessions can share
+    # a property is sent once: hundreds of sessions can share it
     from(s in subquery(sessions),
       group_by: [s.name, s.systems],
       select: %{
@@ -173,10 +172,8 @@ defmodule SecantService.RecordedSystems do
   end
 
   @doc """
-  The sessions `uuids` by uuid, with what it takes to match their systems to
-  views (`SecantServiceWeb.Systems.views/1`): the custom properties and the
-  names of the modules, of their parameters and of their commands. One that is
-  gone is left out.
+  The sessions `uuids` by uuid, as far as they are still there, with what it takes to match their
+  systems to views: the custom properties, and the names of modules, parameters and commands.
   """
   @spec descriptions([Ecto.UUID.t()]) :: {:ok, %{Ecto.UUID.t() => map()}} | {:error, term()}
   def descriptions([]), do: {:ok, %{}}
@@ -214,7 +211,6 @@ defmodule SecantService.RecordedSystems do
     end)
   end
 
-  # `[%{name:}]` of the parameters or commands, by the id of their module
   defp names(resource, uuids) do
     from(p in resource,
       join: m in Module,

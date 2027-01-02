@@ -1,20 +1,19 @@
-// The chosen time of a historical system view, for the charts that hold more
-// than they show and move along it by themselves.
+// The chosen time of a historical system view, for charts that hold more than they show
+// and move along it by themselves.
 //
-// The server names the time of each state it shows (`sv-cursor`). While the
-// timeline is dragged, the pointer is ahead of that: the timeline says where
-// it is (`moveCursor`), and the server's times are left out until it is let
-// go, or the charts would jump back and forth between the two.
+// The server names the time of each state it shows (`sv-cursor`). While the timeline is
+// dragged, its pointer (`moveCursor`) is ahead of that, and the server's times are left
+// out, or the charts would jump back and forth between the two.
 
 const EVENT = "sv:scrub";
 
-// `at`: where the pointer is; `done`: it was let go there
+// `done`: the pointer was let go at `at`
 export function moveCursor(at, done = false) {
   window.dispatchEvent(new CustomEvent(EVENT, { detail: { at, done } }));
 }
 
-// Calls `move(at)` with each new time, at most once per frame. Returns the
-// function that ends it.
+// Calls `move(at)` with each new time, at most once per frame. Returns the function that
+// ends it.
 export function followCursor(hook, move) {
   let scrubbing = false;
   let next = null;
@@ -42,8 +41,7 @@ export function followCursor(hook, move) {
   };
 }
 
-// The number of leading entries of `items` (in time order) that are not later
-// than `t`; `timeOf` gives the time of one.
+// How many leading entries of `items` (in time order) are not later than `t`.
 export function countUntil(items, t, timeOf) {
   let lo = 0;
   let hi = items.length;
@@ -55,10 +53,9 @@ export function countUntil(items, t, timeOf) {
   return lo;
 }
 
-// The points of a recorded x–y plot at the time `at`: `[key, series, first,
-// end]` of each series that has any, its points being `[x, y, ms since the
-// origin]`. The run may be thinned, and `exact` holds the points loaded for one
-// time in it.
+// The points of a recorded x–y plot at the time `at`: `[key, series, first, end]` of each
+// series that has any, its points being `[x, y, ms since the origin]`. The run may be
+// thinned; `exact` holds all points for one time in it.
 export function cutAt({ all, exact, origin, window }, at) {
   const time = (p) => p[2];
   const shown = [];
@@ -72,8 +69,8 @@ export function cutAt({ all, exact, origin, window }, at) {
 
 const pointTime = (p) => p[0];
 
-// The part of `points` ([[t, value]]) in from..to. With `held`, it starts with
-// the value in force at `from`.
+// The part of `points` ([[t, value]]) in from..to. With `held`, it starts with the value
+// in force at `from`.
 export function windowOf(points, from, to, held) {
   const first = countUntil(points, from - 1, pointTime);
   const part = points.slice(first, countUntil(points, to, pointTime));

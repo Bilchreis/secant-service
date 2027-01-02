@@ -1,28 +1,10 @@
 defmodule SecantService.PlotDB.XY do
   @moduledoc """
-  Stored readings of several quantities aligned in time, for plots of one
-  quantity against another (the `sv_xy_plot` widget of system views).
+  Stored readings of several quantities (`SecantService.PlotDB.XY.Quantity`)
+  aligned in time, for plots of one against another, and a state quantity's runs
+  of equal values.
 
-  `aligned/2` returns rows `[t, v1, …, vn]` (t in Unix microseconds) for a
-  list of quantities (`SecantService.PlotDB.XY.Quantity`), the first of
-  them the lead, paired in one of two ways:
-
-    * `:exact`: a reading of each other quantity with the lead reading's
-      timestamp, as a node stamps quantities it measured together, or as
-      two members of one stored value always are;
-    * `{:asof, ms}`: for each lead reading, each other quantity's latest
-      reading at or before it, no more than `ms` older.
-
-  A lead reading without a partner is left out. The database thins the
-  rows to at most `max` (keeping every n-th, the first and the last), so a
-  load costs what is drawn, not what is stored.
-
-  `segment_start/2`, `segment_end/3`, `changes/3` and `latest/2` read a state
-  quantity's runs of equal values: where the latest one began and ends, and
-  where it changed in a span.
-
-  Queries are SQL with positional parameters; only column names come from
-  code, never from the node or the view.
+  Times are Unix microseconds.
   """
 
   alias Ecto.Adapters.SQL
@@ -30,34 +12,41 @@ defmodule SecantService.PlotDB.XY do
   alias SecantService.Repo
 
   @default_max 20_000
-  # how far back the start of a run is looked for first (µs): two chunks
+  # how far back the start of a run is looked for first: two chunks of readings
   @recent_us 2 * 86_400_000_000
-  # a load of a long run may take seconds (the pool's default is 15 s)
+  # loading a long run may take longer than the pool's default of 15 s
   @timeout 60_000
 
   @doc "The rows an x–y plot is given at most, unless it asks for another number."
   def default_max, do: @default_max
 
   @doc """
-  Rows `[t_us, v1, …, vn]` of `quantities`, in time order, for the span
-  `(from, to]` (Unix microseconds).
+  Rows `[t, v1, …, vn]` of `quantities` in `(from, to]`, in time order. The
+  first quantity leads: each of its readings is paired with one of every other,
+  and left out without a partner.
 
-  Options: `from:`, `to:` (required), `pair:` (`:exact`, the default, or
-  `{:asof, ms}`), `max:` (rows, #{@default_max} unless given) and
-  `positive:` (the indices into `quantities` whose values must be above
-  zero, for log axes).
+  Options:
+
+    * `from:`, `to:` (required);
+    * `pair:`: `:exact` (the default), readings with the same timestamp, as a
+      node stamps what it measured together and members of one value always
+      have; or `{:asof, ms}`, the latest reading at or before the leading one,
+      at most `ms` older;
+    * `max:`: the most rows (default #{@default_max}). The database thins them,
+      keeping every n-th, the first and the last;
+    * `positive:`: the indices into `quantities` whose values must be above
+      zero, for log axes.
   """
-  # The SQL interpolates only fixed fragments: table aliases, a column atom
-  # from Storage.column/1 and $n placeholders; every value is a parameter.
+  # Only fixed fragments are interpolated: aliases, column names from
+  # Storage.column/1 and $n placeholders. Every value is a parameter.
   # sobelow_skip ["SQL.Query"]
   def aligned([%Quantity{} | _] = quantities, opts) do
     {sql, params} = aligned_query(quantities, opts)
 
-    # A run's parameters are new to the planner's statistics until the table
-    # is analysed again; it then takes them for a row or two and joins in a
-    # nested loop, which is quadratic (5 s for 8 000 pairs). Both pairings
-    # are linear as merge joins and ordered scans, whatever the statistics.
-    # the deadline of the transaction's connection is the one that counts
+    # A run's parameters are new to the planner's statistics until the table is
+    # analysed again: it expects a row or two and joins in a nested loop, which
+    # is quadratic (5 s for 8 000 pairs).
+    # The timeout of the transaction is the one that counts.
     {:ok, rows} =
       Repo.transaction(
         fn ->
@@ -75,14 +64,13 @@ defmodule SecantService.PlotDB.XY do
   def aligned_query(quantities, opts) do
     from = Keyword.fetch!(opts, :from)
     to = Keyword.fetch!(opts, :to)
-    # the stride needs room for the first and the last row
     max = opts |> Keyword.get(:max, @default_max) |> max(2)
     positive = MapSet.new(Keyword.get(opts, :positive, []))
 
     {sql, params} =
       case {Keyword.get(opts, :pair, :exact), one_parameter?(quantities)} do
         {:exact, _} -> exact_sql(quantities, positive)
-        # members of one reading: as-of is the same as exact
+        # members of one reading have the same timestamp
         {{:asof, _ms}, true} -> exact_sql(quantities, positive)
         {{:asof, ms}, false} when is_integer(ms) and ms >= 0 -> asof_sql(quantities, positive, ms)
       end
@@ -92,7 +80,6 @@ defmodule SecantService.PlotDB.XY do
 
   defp one_parameter?([lead | rest]), do: Enum.all?(rest, &(&1.parameter_id == lead.parameter_id))
 
-  # Joins lead readings on equal timestamps with each other parameter and applies stride.
   defp exact_sql([lead | _] = quantities, positive) do
     aliases = aliases(quantities)
 
@@ -130,8 +117,9 @@ defmodule SecantService.PlotDB.XY do
     {sql, params}
   end
 
-  # Thins the lead first, then merges time-ordered scans with running max `[t, value]`
-  # arrays to avoid per-row chunk decompression on compressed chunks.
+  # Thins the lead first, then merges time-ordered scans, carrying the latest
+  # reading of the others along as a running max of `[t, value]`. A lookup per
+  # row would decompress chunks over and over.
   defp asof_sql([lead | _] = quantities, positive, ms) do
     indexed = Enum.with_index(quantities)
     {own, others} = Enum.split_with(indexed, fn {q, _} -> q.parameter_id == lead.parameter_id end)
@@ -143,11 +131,10 @@ defmodule SecantService.PlotDB.XY do
       end)
 
     tolerance = length(params) + 1
-    # in seconds: the running arrays hold epoch seconds (float8, exact to
-    # the microsecond), which compare far faster than numeric
+    # in seconds, as the running arrays are float8: exact to the microsecond,
+    # and compared far faster than numeric
     params = params ++ [ms / 1000]
 
-    # the lead's branch: its values, no arrays
     lead_columns =
       Enum.map(own_exprs, fn {i, sql} -> "#{sql} AS v#{i}" end) ++
         Enum.map(others, fn {_, i} -> "NULL::float8[] AS a#{i}" end)
@@ -229,31 +216,25 @@ defmodule SecantService.PlotDB.XY do
     {sql, params}
   end
 
-  # -- runs of a state -------------------------------------------------------
-
   @doc """
   The run of equal values of `quantity` that is in force at `to`, as
-  `{start_us, value}`: it starts at the first reading after the last one
-  with another value, or at the first reading of all when there is none.
-  nil when nothing was read up to `to`. Repeated equal readings do not
-  start a run, and empty values (`""`, null) are left out: a queue's
-  current item that is empty while idle keeps the last item's run.
+  `{start, value}`. nil when nothing was read up to `to`. Empty values (`""`,
+  null) neither start nor end a run: a queue's current item that is empty
+  while idle keeps the last item's run.
   """
-  # Fixed fragments and placeholders only (see aligned/2).
   # sobelow_skip ["SQL.Query"]
   def segment_start(%Quantity{} = q, to) do
-    # a statement without a lower bound is planned over every chunk, which
-    # takes longer than running it; a run that began in the last days needs none
+    # without a lower bound the statement is planned over every chunk, which
+    # takes longer than running it
     {sql, params} = segment_start_query(q, to, to - @recent_us)
 
     case SQL.query!(Repo, sql, params).rows do
-      # no start: two values share the time stamp of the newest reading
+      # no start: two values share the timestamp of the newest reading
       [[start, value, true]] when is_integer(start) -> segment(q, start, value)
       _ -> segment_start_anywhere(q, to)
     end
   end
 
-  # Fixed fragments and placeholders only (see aligned/2).
   # sobelow_skip ["SQL.Query"]
   defp segment_start_anywhere(q, to) do
     {sql, params} = segment_start_query(q, to)
@@ -267,8 +248,8 @@ defmodule SecantService.PlotDB.XY do
   defp segment(q, start, value), do: {start, Quantity.state(q, Jason.decode!(value))}
 
   @doc false
-  # The statements of `segment_start/2` and their parameters, for EXPLAIN in the
-  # bench. With `since` they read only what is after it; the last column says
+  # The statement of `segment_start/2` and its parameters, also for EXPLAIN in
+  # the bench. With `since` it reads only what is after it; the last column says
   # whether the run before was found, so that the start is not cut off.
   def segment_start_query(q, to, since \\ nil) do
     {v, params} = state_expr(q, "r", [q.parameter_id])
@@ -276,8 +257,8 @@ defmodule SecantService.PlotDB.XY do
     n = length(params)
     after_since = &if(since, do: "AND #{&1}.timestamp > $#{n + 2}")
 
-    # Scalar subqueries bound the scan so only the current run's compressed
-    # batches (ordered newest-first) are decompressed.
+    # Scalar subqueries bound the scan, so that only the current run's
+    # compressed batches are decompressed.
     sql = """
     WITH cur AS MATERIALIZED (
       SELECT r.timestamp AS ts, #{v} AS v FROM readings r
@@ -304,12 +285,10 @@ defmodule SecantService.PlotDB.XY do
   end
 
   @doc """
-  When the run of `value` that is in force at `to` ends (Unix microseconds):
-  the first reading after `to` with another value, or nil when there is none.
-  A `value` of nil stands for no reading yet. Empty values do not end a run, as
-  they do not start one (`segment_start/2`).
+  When the run of `value` that is in force at `to` ends: the first reading after
+  `to` with another value, or nil. A `value` of nil stands for no reading yet.
+  Empty values are passed over, as in `segment_start/2`.
   """
-  # Fixed fragments and placeholders only (see aligned/2).
   # sobelow_skip ["SQL.Query"]
   def segment_end(%Quantity{} = q, value, to) do
     {v, params} = state_expr(q, "r", [q.parameter_id])
@@ -329,11 +308,9 @@ defmodule SecantService.PlotDB.XY do
   end
 
   @doc """
-  The readings of `quantity` in `(from, to]` whose value differs from the
-  reading before, as `[{t_us, value}]` in time order. The first reading of
-  the span always counts.
+  The readings of `quantity` in `(from, to]` whose value differs from the one
+  before, as `[{t, value}]` in time order. The first of the span always counts.
   """
-  # Fixed fragments and placeholders only (see aligned/2).
   # sobelow_skip ["SQL.Query"]
   def changes(%Quantity{} = q, from, to) do
     {v, params} = state_expr(q, "r", [q.parameter_id])
@@ -358,8 +335,8 @@ defmodule SecantService.PlotDB.XY do
   end
 
   @doc """
-  The latest reading of `quantity` at or before `to`, as `{t_us, value}`,
-  or nil: a float for a number, the stored value for a state.
+  The latest reading of `quantity` at or before `to`, as `{t, value}`, or nil: a
+  float for a number, the stored value for a state.
   """
   def latest(%Quantity{} = q, to) do
     case readings(q, nil, to, 1) do
@@ -369,17 +346,16 @@ defmodule SecantService.PlotDB.XY do
   end
 
   @doc """
-  The readings of `quantity` from `from` to `to` (both included), the
-  latest `limit` of them, oldest first, as in `latest/2`.
+  The latest `limit` readings of `quantity` from `from` to `to` (both included),
+  oldest first, as in `latest/2`.
   """
   def recent(%Quantity{} = q, from, to, limit),
     do: q |> readings(from, to, limit) |> Enum.reverse()
 
   @doc """
-  Whether `quantity` has more than `count` readings in `(from, to]`, so that
-  `aligned/2` with it as the lead may thin to `count` rows. Stops counting there.
+  Whether `quantity` has more than `count` readings in `(from, to]`. Stops
+  counting there.
   """
-  # A fixed statement; every value is a parameter.
   # sobelow_skip ["SQL.Query"]
   def more_than?(%Quantity{} = q, from, to, count) do
     sql = """
@@ -397,7 +373,6 @@ defmodule SecantService.PlotDB.XY do
   end
 
   # newest first
-  # Fixed fragments and placeholders only (see aligned/2).
   # sobelow_skip ["SQL.Query"]
   defp readings(q, from, to, limit) do
     {v, params} =
@@ -427,15 +402,14 @@ defmodule SecantService.PlotDB.XY do
   end
 
   @doc """
-  Runs `fun` in a transaction that sees one snapshot of the database, so
-  the statements of a load agree with each other while the node's writer
-  stores; returns what `fun` returns.
+  Runs `fun` in a transaction that sees one snapshot of the database, so that
+  the statements of a load agree while the node's writer stores.
   """
   def snapshot(fun), do: snapshot(fun, Repo.config()[:pool] == Ecto.Adapters.SQL.Sandbox)
 
   @doc false
-  # in the tests' sandbox every connection is in a transaction of its own
-  # already, whose level cannot be set, and that the page's processes share
+  # the tests' sandbox holds every connection in a transaction already, whose
+  # level can't be set
   def snapshot(fun, true = _sandbox), do: fun.()
 
   def snapshot(fun, false) do
@@ -451,10 +425,7 @@ defmodule SecantService.PlotDB.XY do
     result
   end
 
-  # -- SQL pieces ------------------------------------------------------------
-
-  # an other quantity's column in its own branch of the as-of union: its
-  # time and value; null in the other branches
+  # the time and value of a quantity in its own branch of the as-of union
   defp asof_column(true, sql), do: "ARRAY[date_part('epoch', r.timestamp), #{sql}]"
   defp asof_column(false, _sql), do: "NULL::float8[]"
 
@@ -476,33 +447,28 @@ defmodule SecantService.PlotDB.XY do
     end)
   end
 
-  # every value present, and above zero where it must be
   defp conditions(exprs, positive) do
     Enum.map_join(exprs, " AND ", fn {i, sql} ->
       if MapSet.member?(positive, i), do: "#{sql} > 0", else: "#{sql} IS NOT NULL"
     end)
   end
 
-  # "expr AS name" -> "name"
   defp column_name(column), do: column |> String.split(" AS ") |> List.last()
 
   defp select_list(exprs), do: Enum.map_join(exprs, ", ", fn {i, sql} -> "#{sql} AS v#{i}" end)
   defp value_list(count), do: Enum.map_join(0..(count - 1), ", ", &"v#{&1}")
 
-  # every n-th row, the first and the last, at most $max of them
-  # every k-th row from the first, and the last; with k = ceil((total - 1) /
-  # (max - 1)) that is at most max rows (the last is on the stride whenever
-  # the count would otherwise reach max)
+  # Every k-th row from the first, and the last. With this k that is at most
+  # $max rows: the last is on the stride whenever the count would exceed it.
   defp stride(max),
     do:
       "total <= $#{max} OR (n - 1) % ceil((total - 1)::float / ($#{max} - 1))::int = 0 OR n = total"
 
-  # a segment value that counts: not null, and not empty
   defp present(v), do: "#{v} IS NOT NULL AND #{v} NOT IN ('\"\"'::jsonb, 'null'::jsonb)"
 
   defp epoch_us(sql), do: "(extract(epoch from #{sql}) * 1000000)::bigint"
 
-  # a quantity's value as float8 (null where it has none)
+  # as float8, null where there is no number
   defp number_expr(%Quantity{} = q, a, params) do
     {sql, params} = raw_number(q, a, params)
 
@@ -541,7 +507,7 @@ defmodule SecantService.PlotDB.XY do
     :value_text_array
   ]
 
-  # a state quantity's value as jsonb, so that values of every type compare
+  # as jsonb, so that values of every type compare
   defp state_expr(%{column: :value_json, keys: keys}, a, params),
     do: {"(#{a}.value_json #> $#{length(params) + 1}::text[])", params ++ [["value" | keys]]}
 

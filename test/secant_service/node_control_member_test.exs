@@ -1,8 +1,7 @@
 defmodule SecantService.NodeControlMemberTest do
   @moduledoc """
-  The values the system views send: single struct members (a branch when the
-  schema allows it, the whole value read fresh from the node otherwise) and
-  command arguments.
+  The values the system views send. A struct member goes out as a branch when the schema allows it, otherwise
+  within the whole value, read fresh from the node.
   """
   use ExUnit.Case, async: true
 

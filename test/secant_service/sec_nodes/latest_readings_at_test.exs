@@ -1,11 +1,5 @@
 defmodule SecantService.SecNodes.LatestReadingsAtTest do
-  @moduledoc """
-  The state of a session at a chosen time: each parameter's last reading at
-  or before it, with no lower bound, across chunk boundaries; and the
-  sessions' spans and first readings the timeline is built from.
-  """
-  # not async: these readings create chunks of the readings hypertable,
-  # which deadlocks with another async test creating chunks at the same time
+  # async: false because hypertable chunk creation deadlocks across concurrent tests
   use SecantService.DataCase, async: false
 
   alias SecantService.SecNodes

@@ -18,9 +18,7 @@ defmodule SecantService.Application do
         {DNSCluster, query: Application.get_env(:secant_service, :dns_cluster_query) || :ignore},
         {Phoenix.PubSub, name: SecantService.PubSub},
         {Finch, name: SecantService.Finch},
-        # the NodeDBWriters' writes, handovers to the finaliser, and loads of the system definitions directory
         {Task.Supervisor, name: SecantService.TaskSupervisor},
-        # cache of the schema repositories that nodes list in `schemata`
         SecantService.Schemata,
         # after PubSub and the cache, which jobs due at boot use; before the
         # NodeRuntime, as recording inserts jobs until it has ended
@@ -32,17 +30,13 @@ defmodule SecantService.Application do
       ] ++
         systems_loader() ++
         [
-          # what node connections and recording need, still without any node
           SecantService.NodeRuntime,
-          # shared ETS cache of system-view tabs across all running nodes
           kept_running(SecantServiceWeb.SystemNav.Cache),
-          # the systems spread over several nodes, assembled
           kept_running(SecantServiceWeb.DistributedSystems),
           SecantServiceWeb.Endpoint,
           {AshAuthentication.Supervisor, [otp_app: :secant_service]},
-          # Connects to the nodes and records. After the web server: if that can't
-          # start (port taken, no usable certificate), the service ends before it
-          # has touched a node or a session, however often it is started again.
+          # After the web server: if that can't start (port taken, no usable certificate),
+          # the service ends before it has touched a node or a session.
           SecantService.RecordingControl
         ]
 
@@ -50,9 +44,8 @@ defmodule SecantService.Application do
     Supervisor.start_link(children, opts)
   end
 
-  # Only pages need these, and can do without: however often one crashes, it
-  # must not use up the restarts of this supervisor, which would end the
-  # service and with it the recording.
+  # Only pages need these. However often one crashes, it must not use up the restarts of
+  # this supervisor, which would end the recording too.
   defp kept_running(child) do
     {BackoffSupervisor,
      child: child, min_pause: Application.get_env(:secant_service, :node_retry_interval, 2_000)}
@@ -68,8 +61,6 @@ defmodule SecantService.Application do
     end
   end
 
-  # Loads SECoP system definitions from SECANT_SYSTEMS_DIR under its own
-  # supervisor so a crash-looping loader never restarts node connections.
   defp systems_loader do
     case Application.get_env(:secant_service, :systems_dir) do
       nil -> []
