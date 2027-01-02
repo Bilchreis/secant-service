@@ -637,7 +637,7 @@ end
 
 ## Links to subsystems
 
-`subsystem_path(@sys, role)` gives the address of the view of the subsystem
+`subsystem_url(@sys, role)` gives the URL of the view of the subsystem
 in a role path, for a card that opens the subsystem it shows. In a live view
 that is the subsystem's live view, in a historical view the one of the same
 recording, or of the same distributed system, at the time shown. It is nil for a role that leads to no subsystem
@@ -671,9 +671,9 @@ defmodule HZB.Systems.BatteryHotel do
       <.sv_part :for={slot <- @slots} sys={@sys} role={slot}>
         <.sv_value sys={@sys} at={slot} role="potentiostat" param="value" />
         <.link
-          :if={subsystem_path(@sys, slot)}
+          :if={subsystem_url(@sys, slot)}
           id={"open-" <> slot}
-          navigate={subsystem_path(@sys, slot)}
+          navigate={subsystem_url(@sys, slot)}
           class="link"
         >
           Open {slot}
@@ -899,7 +899,7 @@ same interval. *Recorded systems* leads back to the list, with the row of the
 system open, and *Recording* to that of the node.
 
 The body renders the recorded values exactly as it renders live ones;
-`@sys.mode` is `:historical` there, and `@sys.at` the time shown (Unix ms),
+`@sys.mode` is `:historical` there, and `@sys.shown_at` the time shown (Unix ms),
 should a body want to show it.
 
 ### The history of a distributed system
@@ -948,7 +948,7 @@ good is missing from its run.
     a view of a hundred widgets. An expression in the body that reads
     `@sys` itself, rather than passing it to a widget, is sent again on
     every update; keep those few, like the `present?/2` and
-    `subsystem_path/2` calls above.
+    `subsystem_url/2` calls above.
   * **Don't `assign/3` in a component between the body and its widgets.**
     A key a function component assigns is marked changed on every render,
     and the widgets below then re-send everything: a panel of ten rows

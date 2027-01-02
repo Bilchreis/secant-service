@@ -98,10 +98,10 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     else
       reader = History.reader()
       kept = Map.take(view, [:nodes, :roles, :entry])
-      span = {run.start, run.end}
+      range = {run.start, run.end}
 
       fn ->
-        view = assemble(kept, candidates, later, root, path, span)
+        view = assemble(kept, candidates, later, root, path, range)
         {:new, view, reader.(view.ids, t)}
       end
     end
@@ -128,7 +128,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     %{sys | offline: roles}
   end
 
-  defp assemble(kept, candidates, later, root, path, span) do
+  defp assemble(kept, candidates, later, root, path, range) do
     {chosen, kept} = settle(kept, candidates, root)
     nodes = Map.take(kept.nodes, Enum.map(chosen, & &1.uuid))
 
@@ -143,7 +143,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
       match: match,
       pages: match && Systems.view_pages(match),
       reason: reason,
-      sys: match && match |> context(assembly, views, span) |> put_offline(off(chosen)),
+      sys: match && match |> context(assembly, views, range) |> put_offline(off(chosen)),
       slots: slots,
       ids: History.ids(slots),
       away: away(chosen, later),
@@ -233,7 +233,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     end
   end
 
-  defp context(match, assembly, views, span) do
+  defp context(match, assembly, views, range) do
     page = %{host: DistributedSystems.address(), port: nil, uuid: "distributed"}
 
     subsystems =
@@ -245,7 +245,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
 
     %{
       Context.new_distributed(match, page, mode: :historical)
-      | span: span,
+      | range: range,
         subsystems: subsystems
     }
   end

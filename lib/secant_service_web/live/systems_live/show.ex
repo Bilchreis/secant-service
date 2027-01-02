@@ -190,7 +190,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
               |> Map.put(:writable?, connection.online?)
               |> Map.put(
                 :subsystems,
-                subsystem_paths(node, socket.assigns.address, match.local_name, views)
+                subsystem_urls(node, socket.assigns.address, match.local_name, views)
               )
 
             socket
@@ -214,7 +214,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     end
   end
 
-  defp subsystem_paths(node, address, local_name, views) do
+  defp subsystem_urls(node, address, local_name, views) do
     for {role_path, name} <- SecantService.Systems.subsystem_paths(node, local_name),
         is_map_key(views, name),
         into: %{},
@@ -295,7 +295,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       |> Map.put(:poll_intervals, initial_poll_intervals(match, values))
       |> Map.put(
         :subsystems,
-        subsystem_paths(assembly.node, socket.assigns.address, match.local_name, views)
+        subsystem_urls(assembly.node, socket.assigns.address, match.local_name, views)
       )
       |> keep_values(before, slow)
       |> keep_writes(before)

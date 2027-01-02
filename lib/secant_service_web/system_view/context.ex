@@ -5,7 +5,7 @@ defmodule SecantServiceWeb.SystemView.Context do
   (`SecantServiceWeb.SystemView.Widgets`) read it; a body of its own may use
 
     * `mode`: `:live` or `:historical`.
-    * `at`: the time shown in a historical view (Unix ms), and `span` the
+    * `shown_at`: the time shown in a historical view (Unix ms), and `range` the
       `{start, end}` of the session or run.
     * `values`: `%{{role_path, parameter} => processed}` in the shape of
       `SecantService.NodeValues.process_data_report/3`, live or recorded; without
@@ -28,8 +28,8 @@ defmodule SecantServiceWeb.SystemView.Context do
     * `absent`: `SecantServiceWeb.SystemView.Widgets.part_state/2`. The declared
       role paths that lead to no module: `:expected`, `:optional`, or
       `{:left, equipment_id}` for one that went with that node.
-    * `subsystems`: `SecantServiceWeb.SystemView.Widgets.subsystem_path/2`. The
-      addresses of the views of subsystems, by role path.
+    * `subsystems`: `SecantServiceWeb.SystemView.Widgets.subsystem_url/2`. The
+      URLs of the views of subsystems, by role path.
 
   `poll_intervals` has the positive `pollinterval`s in ms by role path, for when a
   live value counts as stale, and `location` is the prefix of the DOM ids.
@@ -49,8 +49,8 @@ defmodule SecantServiceWeb.SystemView.Context do
             mode: :live,
             writable?: false,
             node: %{},
-            at: nil,
-            span: nil,
+            shown_at: nil,
+            range: nil,
             writes: %{},
             drafts: %{},
             location: "sv",
@@ -79,8 +79,8 @@ defmodule SecantServiceWeb.SystemView.Context do
           mode: :live | :historical,
           writable?: boolean(),
           node: map(),
-          at: integer() | nil,
-          span: {integer(), integer()} | nil,
+          shown_at: integer() | nil,
+          range: {integer(), integer()} | nil,
           writes: map(),
           drafts: map(),
           location: String.t(),
