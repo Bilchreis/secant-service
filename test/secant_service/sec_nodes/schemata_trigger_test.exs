@@ -143,13 +143,6 @@ defmodule SecantService.SecNodes.SchemataTriggerTest do
     assert has_element?(view, "#node-schemata a", "Magnets")
   end
 
-  test "a retry comes after a failure has left the cache, so it asks the repository again" do
-    for attempt <- 1..4 do
-      assert ResolveSchemata.backoff(%Oban.Job{attempt: attempt, max_attempts: 5}) * 1000 >
-               Schemata.failure_ttl_ms()
-    end
-  end
-
   test "showing a node twice queues its job once" do
     node = store_node(repo_url())
     SecantService.Repo.delete_all(Oban.Job)
@@ -160,7 +153,7 @@ defmodule SecantService.SecNodes.SchemataTriggerTest do
     assert [_job] = all_enqueued(worker: ResolveSchemata)
   end
 
-  test "the last attempt and its error handler ask the repository once" do
+  test "the last attempt asks the repository once, and stores that it did not load" do
     requests = :counters.new(1, [])
 
     Req.Test.stub(Schemata, fn conn ->

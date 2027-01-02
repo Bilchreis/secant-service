@@ -92,7 +92,7 @@ defmodule SecantService.SecNodes.SecNodeCleanupTest do
   describe "the retention period" do
     test "goes on when background work writes to the session" do
       for state <- [:archived, :trashed],
-          action <- [:finish_secop_check, :finish_resolve_schemata, :refresh_storage] do
+          action <- [:finish_secop_check, :resolve_schemata, :refresh_storage] do
         node =
           create_node("old", state: state, retention_started_at: days_ago(retention_days() + 1))
 

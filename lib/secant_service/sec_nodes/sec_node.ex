@@ -63,14 +63,12 @@ defmodule SecantService.SecNodes.SecNode do
         scheduler_module_name SecantService.SecNodes.SecNode.AshOban.Scheduler.RunSecopCheck
       end
 
-      # Backoff starts at 6 min (> Schemata.failure_ttl_ms/0 = 5 min) so each
-      # retry bypasses the negative cache and waits out rate limits (~90 min).
       trigger :resolve_schemata do
         action :resolve_schemata
-        on_error :finish_resolve_schemata
         where expr(is_nil(schemata))
         read_action :read_for_schemata
         max_attempts 5
+        # 90 min in all: GitHub counts its rate limits per hour
         backoff fn %Oban.Job{attempt: attempt} -> 360 * Integer.pow(2, attempt - 1) end
         scheduler_cron "*/10 * * * *"
         log_errors? false
@@ -292,19 +290,7 @@ defmodule SecantService.SecNodes.SecNode do
       require_atomic? false
       transaction? false
 
-      change {SecantService.SecNodes.Changes.ResolveSchemata, final?: false}
-    end
-
-    # After the last attempt of :resolve_schemata: stores what loaded
-    update :finish_resolve_schemata do
-      accept []
-      require_atomic? false
-      transaction? false
-
-      # the error of the last attempt, passed by AshOban
-      argument :error, :term
-
-      change {SecantService.SecNodes.Changes.ResolveSchemata, final?: true}
+      change SecantService.SecNodes.Changes.ResolveSchemata
     end
 
     update :toggle_favourite do
