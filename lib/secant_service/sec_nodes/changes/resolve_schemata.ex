@@ -14,11 +14,6 @@ defmodule SecantService.SecNodes.Changes.ResolveSchemata do
 
   This is the only place the repositories are fetched for a node (the pages
   show what it stored), so the requests to them stay few.
-
-  `updated_at` is kept (set to itself in the UPDATE, so a change made while
-  the repositories load is not undone): it times the retention of a
-  recording, which filling in its links (all recordings at once, after this
-  field was added) must not restart.
   """
 
   use Ash.Resource.Change

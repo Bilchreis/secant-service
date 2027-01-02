@@ -160,31 +160,6 @@ defmodule SecantService.SecNodes.SchemataTriggerTest do
     assert [_job] = all_enqueued(worker: ResolveSchemata)
   end
 
-  test "a change made while the repositories load keeps its updated_at" do
-    node = store_node(repo_url())
-    test = self()
-
-    Req.Test.stub(Schemata, fn conn ->
-      if Path.basename(conn.request_path) == "ps.yaml" do
-        send(test, {:loading, self()})
-        receive do: (:go -> :ok)
-        Plug.Conn.send_resp(conn, 200, @ps)
-      else
-        Plug.Conn.send_resp(conn, 200, @repo)
-      end
-    end)
-
-    job = Task.async(fn -> perform_job(ResolveSchemata, args(node)) end)
-    assert_receive {:loading, stub}, 5_000
-    {:ok, toggled} = SecNodes.toggle_sec_node_favourite(node)
-    send(stub, :go)
-    Task.await(job)
-
-    stored = SecNodes.get_sec_node!(node.uuid)
-    assert stored.schemata
-    assert stored.updated_at == toggled.updated_at
-  end
-
   test "the last attempt and its error handler ask the repository once" do
     requests = :counters.new(1, [])
 

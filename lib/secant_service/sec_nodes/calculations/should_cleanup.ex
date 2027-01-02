@@ -1,7 +1,7 @@
 defmodule SecantService.SecNodes.Calculations.ShouldCleanup do
   @moduledoc """
-  Whether an archived, non-favourite node is older than the data retention
-  period (`:data_retention_days`).
+  Whether the data retention period (`:data_retention_days`) of an archived,
+  non-favourite node is over.
   """
 
   use Ash.Resource.Calculation
@@ -10,6 +10,9 @@ defmodule SecantService.SecNodes.Calculations.ShouldCleanup do
   def expression(_opts, _context) do
     retention_days = Application.get_env(:secant_service, :data_retention_days, 30)
 
-    expr(state == :archived and favourite == false and updated_at < ago(^retention_days, :day))
+    expr(
+      state == :archived and favourite == false and
+        retention_started_at < ago(^retention_days, :day)
+    )
   end
 end
