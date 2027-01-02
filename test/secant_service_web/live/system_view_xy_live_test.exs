@@ -188,7 +188,9 @@ defmodule SecantServiceWeb.SystemViewXYLiveTest do
             |> Module.get_parameter("value")
             |> Map.fetch!(:id)
 
-    # the writer stores every 10 s: these are only in its buffer
+    # the writer stores every 10 s: these are only in its buffer, unless its
+    # first write takes them along
+    initial_written(node.uuid)
     t = now()
     send_value_update(ctx.node_id, "xy_x", "value", [0.5, %{"t" => t}])
     send_value_update(ctx.node_id, "xy_y", "value", [5.0, %{"t" => t}])

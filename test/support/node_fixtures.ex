@@ -160,6 +160,17 @@ defmodule SecantService.NodeFixtures do
   end
 
   @doc """
+  Wait until the writer of the session has stored the values known at its start.
+  It runs one write at a time, and ignores a flush meanwhile.
+  """
+  def initial_written(uuid) do
+    eventually(fn ->
+      [{pid, _}] = Registry.lookup(Registry.NodeDBWriter, uuid)
+      match?(%{queued: 0, in_flight: nil}, :sys.get_state(pid))
+    end)
+  end
+
+  @doc """
   Wait until the NodeManager has handled everything broadcast so far. PubSub
   delivers locally before `broadcast/3` returns, so a call queued after the
   broadcast is answered only once those messages are processed.
