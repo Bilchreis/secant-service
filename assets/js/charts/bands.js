@@ -4,11 +4,11 @@
 import {
   escHtml,
   formatAxisNumber,
-  formatTime,
   isDarkTheme,
   readBandPref,
   writeBandPref,
 } from "./common";
+import { formatTime } from "../time.mjs";
 import { breakRows } from "./gaps.mjs";
 import { labelOf } from "./labels.mjs";
 import { paletteColor } from "./palette.mjs";

@@ -23,16 +23,12 @@ defmodule SecantServiceWeb.SystemView.Timeline do
   def timeline(assigns) do
     ~H"""
     <script :type={Phoenix.LiveView.ColocatedHook} name=".SystemTimeline">
-      import { fractionAt, gapLayout, keyStep, timeAtPointer } from "@/js/system_timeline.mjs";
+      import { drawGaps } from "@/js/gap_bar.mjs";
+      import { fractionAt, keyStep, timeAtPointer } from "@/js/system_timeline.mjs";
+      import { localeDateTime } from "@/js/time.mjs";
       import { moveCursor } from "@/js/charts/follow.mjs";
 
       const PUSH_MS = 50;
-
-      const fmt = (t) =>
-        new Date(t).toLocaleString(undefined, {
-          year: "numeric", month: "short", day: "numeric",
-          hour: "2-digit", minute: "2-digit", second: "2-digit",
-        });
 
       export default {
         mounted() {
@@ -147,19 +143,9 @@ defmodule SecantServiceWeb.SystemView.Timeline do
         },
 
         layoutGaps() {
-          this.gapLayer.innerHTML = "";
-          for (const { left, width } of gapLayout(this.gaps, this.start, this.end)) {
-            const g = document.createElement("div");
-            g.className = "absolute inset-y-0";
-            g.style.background =
-              "repeating-linear-gradient(135deg, transparent 0 4px, var(--color-line) 4px 8px)";
-            g.style.left = left + "%";
-            g.style.width = Math.max(width, 0.3) + "%";
-            g.title = "not recorded";
-            this.gapLayer.appendChild(g);
-          }
-          this.startLabel.textContent = fmt(this.start);
-          this.endLabel.textContent = fmt(this.end);
+          drawGaps(this.gapLayer, this.gaps, this.start, this.end, 4);
+          this.startLabel.textContent = localeDateTime(this.start);
+          this.endLabel.textContent = localeDateTime(this.end);
           this.track.setAttribute("aria-valuemin", this.start);
           this.track.setAttribute("aria-valuemax", this.end);
         },
@@ -168,11 +154,11 @@ defmodule SecantServiceWeb.SystemView.Timeline do
           const pct = fractionAt(t, this.start, this.end) * 100;
           this.cursor.style.left = pct + "%";
           this.fill.style.width = pct + "%";
-          this.atLabel.textContent = fmt(t);
+          this.atLabel.textContent = localeDateTime(t);
           this.track.setAttribute("aria-valuenow", t);
           this.track.setAttribute(
             "aria-valuetext",
-            fmt(t) + (t === this.at && this.inGap ? " (not recorded)" : "")
+            localeDateTime(t) + (t === this.at && this.inGap ? " (not recorded)" : "")
           );
           if (!this.dragging && !this.keying) this.local = t;
         },

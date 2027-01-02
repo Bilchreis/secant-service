@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { fractionAt, gapLayout, inGap, keyStep, timeAt, timeAtPointer } from "./system_timeline.mjs";
+import { fractionAt, keyStep, timeAt, timeAtPointer } from "./system_timeline.mjs";
 
 test("position and time map onto each other", () => {
   assert.equal(fractionAt(150, 100, 200), 0.5);
@@ -25,17 +25,4 @@ test("keyboard steps", () => {
   assert.equal(keyStep("a", 500, 0, 2000), null);
   // a tiny range still moves
   assert.equal(keyStep("ArrowRight", 0, 0, 10), 1);
-});
-
-test("gaps lay out as percentages, clipped to the track", () => {
-  assert.deepEqual(gapLayout([[200, 300]], 0, 1000), [{ left: 20, width: 10 }]);
-  assert.deepEqual(gapLayout([[900, 1200]], 0, 1000), [{ left: 90, width: 10 }]);
-  assert.deepEqual(gapLayout([[1200, 1300]], 0, 1000), []);
-  assert.deepEqual(gapLayout(null, 0, 1000), []);
-});
-
-test("gaps are half-open", () => {
-  assert.equal(inGap([[10, 20]], 10), true);
-  assert.equal(inGap([[10, 20]], 20), false);
-  assert.equal(inGap([[10, 20]], 15), true);
 });

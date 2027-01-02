@@ -896,18 +896,18 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
       eventually(fn ->
         has_element?(
           view,
-          ~s(#sv-current [data-value-stale="true"][data-threshold-ms="20000"]),
+          ~s(#sv-current [data-ts-ms="#{trunc(old_t * 1000)}"][data-threshold-ms="20000"]),
           "42.5"
         )
       end)
 
-      # Same value with a fresher timestamp updates the widget and clears staleness
+      # Same value with a fresher timestamp updates the widget
       send_value_update(ctx.node_id, "magcur_x", "value", [42.5, %{t: fresh_t, e: 0.02}])
 
       eventually(fn ->
         has_element?(
           view,
-          ~s(#sv-current [data-value-stale="false"][data-threshold-ms="20000"]),
+          ~s(#sv-current [data-ts-ms="#{trunc(fresh_t * 1000)}"][data-threshold-ms="20000"]),
           "42.5"
         )
       end)

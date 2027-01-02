@@ -8,6 +8,7 @@
 // `[name, text]` of an acquisition or hold that did not end in IDLE, or
 // `[count, total_ms]` of a run (null where unknown).
 
+import { countUntil } from "./follow.mjs";
 import { timeAxes } from "./gaps.mjs";
 
 const ACTIVE = new Set(["acq", "held", "run"]);
@@ -143,15 +144,8 @@ export const asMarks = (entries) =>
 // The mark at time t, or null: marks in time order (by `d0`). A widened
 // mark can reach over the next, so the latest one covering t wins.
 export function activityAt(t, marks) {
-  if (!marks || marks.length === 0 || t < marks[0].d0) return null;
-  let lo = 0;
-  let hi = marks.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi + 1) >> 1;
-    if (marks[mid].d0 <= t) lo = mid;
-    else hi = mid - 1;
-  }
-  for (let k = lo; k >= 0 && k >= lo - 3; k--) {
+  const last = countUntil(marks || [], t, (m) => m.d0) - 1;
+  for (let k = last; k >= 0 && k >= last - 3; k--) {
     if (t < marks[k].d1) return marks[k];
   }
   return null;

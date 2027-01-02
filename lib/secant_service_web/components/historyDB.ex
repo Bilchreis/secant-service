@@ -17,7 +17,8 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   use Phoenix.LiveComponent
   use SecantServiceWeb, :verified_routes
-  import SecantService.Util, only: [is_node_time: 1, node_time_ms: 1, to_ms: 1]
+  import SecantService.Util, only: [is_node_time: 1, node_time_ms: 1]
+  import SecantServiceWeb.Components.LocalTime
   import SecantServiceWeb.CoreComponents
   import SecantServiceWeb.SystemViewComponents.OfflineMark
   require Logger
@@ -881,8 +882,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
 
   defp latest_reading_plot?(_plot), do: false
 
-  defp micros(%{microsecond: {us, _precision}}), do: us
-
   @impl true
   def render(assigns) do
     ~H"""
@@ -1041,7 +1040,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
             </:failed>
             <div
               id={"#{@id}-table-wrap"}
-              phx-hook=".LocalTimes"
               class="overflow-x-auto rounded-box border border-line text-xs"
             >
               <AshPagify.Components.table
@@ -1052,14 +1050,12 @@ defmodule SecantServiceWeb.Components.HistoryDB do
                 id={"#{@id}-table"}
               >
                 <:col :let={parameter_value} label="Time" field={:timestamp}>
-                  <%!-- UTC until the hook shows it in the browser's time zone, like the charts --%>
-                  <span
+                  <.local_time
+                    id={"#{@id}-time-#{parameter_value.id}"}
+                    at={parameter_value.timestamp}
+                    precision={:microsecond}
                     class="font-mono"
-                    data-utc-ms={to_ms(parameter_value.timestamp)}
-                    data-us={micros(parameter_value.timestamp)}
-                  >
-                    {Calendar.strftime(parameter_value.timestamp, "%d.%m.%Y %H:%M:%S.%f")} UTC
-                  </span>
+                  />
                 </:col>
                 <:col :let={parameter_value} label="Value" field={Storage.column(@parameter)}>
                   <div class="max-w-[24rem] truncate font-mono">
@@ -1073,27 +1069,6 @@ defmodule SecantServiceWeb.Components.HistoryDB do
                 on_paginate={JS.push("paginate", target: @myself)}
                 opts={history_pagination_opts()}
               />
-              <script :type={Phoenix.LiveView.ColocatedHook} name=".LocalTimes">
-                // Reading times in the browser's time zone, as the charts show
-                // them: dd.mm.yyyy hh:mm:ss.ffffff.
-                const pad = (n, w = 2) => String(n).padStart(w, "0");
-                const zoneFormat = new Intl.DateTimeFormat(undefined, { timeZoneName: "short" });
-                const zone = (d) =>
-                  zoneFormat.formatToParts(d).find((p) => p.type === "timeZoneName")?.value ?? "";
-                const show = (root) => {
-                  root.querySelectorAll("[data-utc-ms]").forEach((el) => {
-                    const d = new Date(Number(el.dataset.utcMs));
-                    if (isNaN(d)) return;
-                    el.textContent =
-                      `${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()} ` +
-                      `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}.${pad(el.dataset.us, 6)} ${zone(d)}`;
-                  });
-                };
-                export default {
-                  mounted() { show(this.el); },
-                  updated() { show(this.el); },
-                };
-              </script>
             </div>
           </.async_result>
         <% :calibration -> %>

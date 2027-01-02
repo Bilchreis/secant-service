@@ -1196,10 +1196,12 @@ defmodule SecantServiceWeb.SystemHistoryLiveTest do
 
       assert has_element?(view, "#history-body #sv-queue-value", "4.0")
       assert has_element?(view, ~s(#history-body #sv-queue-value [data-mode="historical"]))
-      refute has_element?(view, ~s(#history-body #sv-queue-value [data-value-stale]))
+      refute has_element?(view, ~s(#history-body #sv-queue-value [data-threshold-ms]))
 
-      assert view |> element("#history-body #sv-queue-value") |> render() =~
-               "02.03.2026 08:00:00 UTC"
+      assert has_element?(
+               view,
+               "#history-body #sv-queue-value [data-ts-ms='#{DateTime.to_unix(at("2026-03-02T08:00:00Z"), :millisecond)}']"
+             )
 
       assert has_element?(view, "##{id}-move[disabled]")
 

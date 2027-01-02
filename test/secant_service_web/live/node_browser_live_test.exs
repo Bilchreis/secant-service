@@ -521,6 +521,8 @@ defmodule SecantServiceWeb.NodeBrowserLiveTest do
       # loaded after the plot came back empty
       render_async(view, @async_timeout)
       assert has_element?(view, ~s([id="#{id}-table-wrap"]))
+      cell = ~s([id="#{id}-table-wrap"] time[data-precision=microsecond])
+      assert has_element?(view, cell, "12.01.1970 13:46:40.000000 UTC")
 
       {view, id, _chart} =
         recorded("plain", "Unknown:0", "x", [{"value", string}], %{"value" => ["a"]})

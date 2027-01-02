@@ -52,7 +52,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
       |> assign(:node_state, node_state)
       |> assign(:node_id, node_id)
       |> assign(:indicator_select, indicator_select)
-      |> assign(:now_ms, Map.get(assigns, :now_ms))
       |> assign_new(:status_value, fn -> get_status_value(module_name, node_id, status_param) end)
 
     {:ok, socket}
@@ -89,7 +88,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   attr :node_state, :atom, default: :initialized
   attr :module_name, :string, required: true
   attr :has_status, :boolean, default: true
-  attr :now_ms, :integer, default: nil
 
   @doc "Function component for a module rail row (no LiveComponent wrapper)."
   def rail_indicator(assigns) do
@@ -103,7 +101,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
       module_name={@module_name}
       has_status={@has_status}
       freshness={@freshness}
-      now_ms={@now_ms}
     />
     """
   end
@@ -113,7 +110,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   attr :node_state, :atom, default: :initialized
   attr :layout, :atom, default: :stacked
   attr :has_status, :boolean, default: true
-  attr :now_ms, :integer, default: nil
 
   @doc "Function component for a card/inspector status chip (no LiveComponent wrapper)."
   def status_indicator(assigns) do
@@ -127,7 +123,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
       layout={@layout}
       has_status={@has_status}
       freshness={@freshness}
-      now_ms={@now_ms}
     />
     """
   end
@@ -138,7 +133,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   attr :module_name, :string, required: true
   attr :has_status, :boolean, default: true
   attr :freshness, :map, required: true
-  attr :now_ms, :integer, default: nil
 
   # Row in the module rail: dot, name, status code.
   defp rail_row(assigns) do
@@ -163,7 +157,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
       mode={:live}
       inline={true}
       base_title={@string}
-      now_ms={@now_ms}
       class="flex min-w-0 flex-1 items-center gap-2"
     >
       <span class={["size-2 shrink-0 rounded-full", @dot]}></span>
@@ -185,7 +178,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   attr :layout, :atom, default: :stacked
   attr :has_status, :boolean, default: true
   attr :freshness, :map, required: true
-  attr :now_ms, :integer, default: nil
 
   # Status chip for cards and the inspector: dot + code, then the status text.
   defp status_chip(assigns) do
@@ -212,7 +204,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
       readonly={false}
       mode={:live}
       base_title={@string}
-      now_ms={@now_ms}
       class={["min-w-0", @layout == :stacked && "truncate"]}
     >
       <span
@@ -257,7 +248,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
             layout={:stacked}
             has_status={@has_status}
             freshness={@freshness}
-            now_ms={@now_ms}
           />
         <% :compact -> %>
           <.status_chip
@@ -267,7 +257,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
             layout={:inline}
             has_status={@has_status}
             freshness={@freshness}
-            now_ms={@now_ms}
           />
       <% end %>
     </div>

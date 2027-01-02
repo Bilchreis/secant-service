@@ -2,7 +2,8 @@
 // the acquisition activity strip.
 // Methods of the EChartsChart hook (see ./echarts_chart.js).
 
-import { formatAxisNumber, formatBucket, formatTime } from "./common";
+import { formatAxisNumber, formatBucket } from "./common";
+import { formatTime } from "../time.mjs";
 import { gapAt, gapText } from "./gaps.mjs";
 import { activityText } from "./activity.mjs";
 import { indexText } from "./labels.mjs";

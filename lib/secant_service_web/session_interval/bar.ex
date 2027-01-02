@@ -58,13 +58,9 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
         brushLayout, centreAt, fromLocalInput, isWhole, moveBrush, pickEnd,
         pickStart, presetInterval, resizeBrush, toLocalInput,
       } from "@/js/session_interval.mjs";
-      import { gapLayout, timeAtPointer } from "@/js/system_timeline.mjs";
-
-      const fmt = (t) =>
-        new Date(t).toLocaleString(undefined, {
-          year: "numeric", month: "short", day: "numeric",
-          hour: "2-digit", minute: "2-digit", second: "2-digit",
-        });
+      import { drawGaps } from "@/js/gap_bar.mjs";
+      import { timeAtPointer } from "@/js/system_timeline.mjs";
+      import { localeDateTime } from "@/js/time.mjs";
 
       // the brush's edges stay grabbable however narrow it is
       const EDGE_PX = 8;
@@ -182,19 +178,9 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
         },
 
         layout() {
-          this.gapLayer.innerHTML = "";
-          for (const { left, width } of gapLayout(this.gaps, this.start, this.end)) {
-            const g = document.createElement("div");
-            g.className = "absolute inset-y-0";
-            g.style.background =
-              "repeating-linear-gradient(135deg, transparent 0 3px, var(--color-line) 3px 6px)";
-            g.style.left = left + "%";
-            g.style.width = Math.max(width, 0.3) + "%";
-            g.title = "not recorded";
-            this.gapLayer.appendChild(g);
-          }
-          this.startLabel.textContent = fmt(this.start);
-          this.endLabel.textContent = fmt(this.end);
+          drawGaps(this.gapLayer, this.gaps, this.start, this.end, 3);
+          this.startLabel.textContent = localeDateTime(this.start);
+          this.endLabel.textContent = localeDateTime(this.end);
           for (const input of [this.fromInput, this.toInput]) {
             input.min = toLocalInput(this.start);
             input.max = toLocalInput(this.end);
@@ -222,7 +208,7 @@ defmodule SecantServiceWeb.SessionInterval.Bar do
             button.classList.toggle("btn-active", active);
             button.setAttribute("aria-pressed", String(active));
           }
-          this.track.setAttribute("aria-valuetext", fmt(from) + " to " + fmt(to));
+          this.track.setAttribute("aria-valuetext", localeDateTime(from) + " to " + localeDateTime(to));
         },
 
         // --- gestures --------------------------------------------------------

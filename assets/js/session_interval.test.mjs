@@ -12,7 +12,6 @@ import {
   pickStart,
   place,
   presetInterval,
-  presetsFor,
   resizeBrush,
   toLocalInput,
 } from "./session_interval.mjs";
@@ -84,22 +83,6 @@ test("an end before the start keeps the width", () => {
 test("an empty or invalid entry changes nothing", () => {
   assert.deepEqual(pickStart(null, at(15, 40), at(16), S, E), { from: at(15, 40), to: at(16) });
   assert.deepEqual(pickEnd(NaN, at(15, 40), at(16), S, E), { from: at(15, 40), to: at(16) });
-});
-
-test("presets shorter than the session only", () => {
-  assert.deepEqual(
-    presetsFor(47 * M).map((p) => p.label),
-    ["10 min"]
-  );
-  assert.deepEqual(
-    presetsFor(3 * 24 * H).map((p) => p.label),
-    ["10 min", "1 h", "6 h", "1 d"]
-  );
-  // exactly as long: "all" covers it
-  assert.deepEqual(
-    presetsFor(H).map((p) => p.label),
-    ["10 min"]
-  );
 });
 
 test("a system view's preset centres on the chosen time", () => {

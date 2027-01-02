@@ -476,13 +476,14 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   @doc """
   Sticky panel on the right that scrolls on its own. Its width lives in the
   CSS variable `--inspector-w`, set by the ResizablePanel hook on the drag
-  handle and remembered in the browser.
+  handle and remembered in the browser. The classes here alone limit it: they
+  leave room for a narrow column of cards and, from xl, the module rail.
   """
   def inspector_panel(assigns) do
     ~H"""
     <aside
       id={@id}
-      class="flex max-h-[calc(100dvh-var(--app-bar-h,3.25rem)-2rem)] w-full shrink-0 scroll-mt-[calc(var(--app-bar-h,3.25rem)+1rem)] overflow-hidden sc-panel lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:w-(--inspector-w) lg:max-w-[calc(100vw-18rem)] xl:max-w-[calc(100vw-42rem)]"
+      class="flex max-h-[calc(100dvh-var(--app-bar-h,3.25rem)-2rem)] w-full shrink-0 scroll-mt-[calc(var(--app-bar-h,3.25rem)+1rem)] overflow-hidden sc-panel lg:sticky lg:top-[calc(var(--app-bar-h,3.25rem)+1rem)] lg:w-(--inspector-w) lg:min-w-80 lg:max-w-[calc(100vw-18rem)] xl:max-w-[calc(100vw-42rem)]"
       aria-label="Selected module"
     >
       <div

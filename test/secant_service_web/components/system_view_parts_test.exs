@@ -113,9 +113,11 @@ defmodule SecantServiceWeb.SystemViewPartsTest do
   defp count(doc, selector), do: doc |> LazyHTML.query(selector) |> Enum.count()
   defp text(doc), do: doc |> LazyHTML.text() |> String.replace(~r/\s+/, " ") |> String.trim()
 
-  # the tooltip: an attribute, or in a drawing an element
+  # the tooltip: an attribute (of a display the text that the browser makes one
+  # from), or in a drawing an element
   defp tooltip(doc) do
     attrs(doc, "[data-part]", "title") ++
+      attrs(doc, "[data-part]", "data-base-title") ++
       (doc |> LazyHTML.query("[data-part] title") |> Enum.map(&LazyHTML.text/1))
   end
 
@@ -215,7 +217,7 @@ defmodule SecantServiceWeb.SystemViewPartsTest do
         for d <- [absent, missing, left] do
           assert count(d, "[data-offline]") == 0
           assert count(d, "[data-status]") == 0
-          assert count(d, "[data-value-stale]") == 0
+          assert count(d, "[data-ts-ms]") == 0
           assert count(d, "[phx-click]") == 0
           assert count(d, "input:not([type=hidden]):not([disabled])") == 0
           assert count(d, "button:not([disabled]), select:not([disabled])") == 0
@@ -333,16 +335,17 @@ defmodule SecantServiceWeb.SystemViewPartsTest do
     end
 
     test "a value both stale and disconnected shows the disconnected mark" do
-      now = trunc(@t * 1000) + 60_000
-      a = %{role: "heater", param: "value", now_ms: now}
+      a = %{role: "heater", param: "value"}
+      # with both, the browser marks it stale
+      age = "[data-ts-ms][data-threshold-ms][data-readonly=true]"
 
       stale = doc(:sv_value, Map.put(a, :sys, sys()))
-      assert attrs(stale, "[data-value-stale]", "data-value-stale") == ["true"]
+      assert count(stale, age) == 1
       assert count(stale, "[data-offline]") == 0
 
       for name <- [:sv_value, :sv_svg_text] do
         both = doc(name, Map.put(a, :sys, sys(writable?: false)))
-        assert count(both, "[data-offline][data-value-stale=true]") == 1
+        assert count(both, "[data-offline]" <> age) == 1
         assert text(both) =~ "4.2 K"
         title = attrs(both, "[data-offline]", "data-base-title")
         assert title == ["Node disconnected, last value"]

@@ -1,7 +1,6 @@
 // Pure parts of the historical system view's timeline hook
 // (SecantServiceWeb.SystemView.Timeline): where a time sits on the track,
-// which time a position means, keyboard steps and the layout of gaps.
-// Times are Unix milliseconds; gaps are half-open pairs [g0, g1].
+// which time a position means and keyboard steps. Times are Unix milliseconds.
 
 /** The fraction (0..1) of the track at time `t`. */
 export function fractionAt(t, start, end) {
@@ -50,21 +49,4 @@ export function keyStep(key, t, start, end) {
     default:
       return null;
   }
-}
-
-/** The gaps as `{left, width}` percentages of the track, clipped to it. */
-export function gapLayout(gaps, start, end) {
-  if (!(end > start)) return [];
-  return (gaps || [])
-    .map(([g0, g1]) => [Math.max(g0, start), Math.min(g1, end)])
-    .filter(([g0, g1]) => g1 > g0)
-    .map(([g0, g1]) => ({
-      left: ((g0 - start) / (end - start)) * 100,
-      width: ((g1 - g0) / (end - start)) * 100,
-    }));
-}
-
-/** Whether `t` lies in one of the half-open gaps. */
-export function inGap(gaps, t) {
-  return (gaps || []).some(([g0, g1]) => g0 <= t && t < g1);
 }

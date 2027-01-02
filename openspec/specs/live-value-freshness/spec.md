@@ -79,7 +79,7 @@ Read-only live parameters other than `status` (including `value` and other read-
 - **THEN** the staleness threshold for that module's read-only parameters updates from 10 seconds to 100 seconds
 
 ### Requirement: Hover, focus, and Advanced timestamp and uncertainty details
-Hovering or focusing a live dashboard value (`:hero`, `:row`, `:target`) or module status indicator SHALL expose the reading's absolute timestamp (rendered in UTC as server fallback and formatted in the viewer's local time zone with short zone label on the client, matching the app's local-time convention) and the `e` uncertainty qualifier when present. Inline absolute timestamp and `e` details SHALL be rendered hidden by default and revealed via CSS when `html[data-advanced="on"]` is active.
+Hovering or focusing a live dashboard value (`:hero`, `:row`, `:target`) or module status indicator SHALL expose the reading's absolute timestamp (formatted in the viewer's local time zone with short zone label on the client, matching the app's local-time convention) and the `e` uncertainty qualifier when present. The server SHALL send the reading's time, staleness threshold and `e`; the browser alone SHALL derive the age, the stale mark and the hover details from them. Inline absolute timestamp (in UTC until the client has formatted it) and `e` details SHALL be rendered hidden by default and revealed via CSS when `html[data-advanced="on"]` is active.
 
 #### Scenario: Hovering a value with uncertainty shows absolute time and e
 - **WHEN** a reading has `t` and `e = 0.05` and the user hovers or focuses the value

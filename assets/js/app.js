@@ -17,15 +17,9 @@ let csrfToken = document
 
 // Width of the module inspector, remembered per browser.
 const INSPECTOR_KEY = "secant:inspector-width";
-const INSPECTOR_MIN = 320;
-// Leave room for the module rail and one narrow column of cards; the panel
-// may take everything else. CSS caps it the same way on window resize.
-// From xl the rail (18rem) is shown too; between lg and xl it is hidden.
-const inspectorReserved = () => (window.innerWidth >= 1280 ? 672 : 288); // 42rem / 18rem
-const inspectorMax = () => Math.max(INSPECTOR_MIN, window.innerWidth - inspectorReserved());
 try {
   const saved = parseInt(localStorage.getItem(INSPECTOR_KEY), 10);
-  if (saved >= INSPECTOR_MIN) {
+  if (saved > 0) {
     document.documentElement.style.setProperty("--inspector-w", `${saved}px`);
   }
 } catch (_e) {
@@ -39,29 +33,28 @@ let Hooks = {};
 Hooks.ResizablePanel = {
   mounted() {
     const panel = this.el.parentElement;
-    const setWidth = (w) => {
-      const width = Math.round(Math.min(inspectorMax(), Math.max(INSPECTOR_MIN, w)));
-      document.documentElement.style.setProperty("--inspector-w", `${width}px`);
-      return width;
-    };
-    const save = (w) => {
-      try { localStorage.setItem(INSPECTOR_KEY, String(w)); } catch (_e) {}
+    const setWidth = (w) =>
+      document.documentElement.style.setProperty("--inspector-w", `${Math.max(0, Math.round(w))}px`);
+    // the width that the panel's CSS limits made of the one asked for
+    const keep = () => {
+      const width = Math.round(panel.getBoundingClientRect().width);
+      setWidth(width);
+      try { localStorage.setItem(INSPECTOR_KEY, String(width)); } catch (_e) {}
     };
 
     this._onDown = (e) => {
       e.preventDefault();
       const startX = e.clientX;
       const startW = panel.getBoundingClientRect().width;
-      let last = startW;
       this.el.setPointerCapture(e.pointerId);
       document.body.style.userSelect = "none";
-      const move = (ev) => { last = setWidth(startW + (startX - ev.clientX)); };
+      const move = (ev) => setWidth(startW + (startX - ev.clientX));
       const up = () => {
         this.el.removeEventListener("pointermove", move);
         this.el.removeEventListener("pointerup", up);
         this.el.removeEventListener("pointercancel", up);
         document.body.style.userSelect = "";
-        save(last);
+        keep();
       };
       this.el.addEventListener("pointermove", move);
       this.el.addEventListener("pointerup", up);
@@ -76,7 +69,8 @@ Hooks.ResizablePanel = {
       e.preventDefault();
       const step = e.shiftKey ? 80 : 20;
       const w = panel.getBoundingClientRect().width + (e.key === "ArrowLeft" ? step : -step);
-      save(setWidth(w));
+      setWidth(w);
+      keep();
     };
     this.el.addEventListener("pointerdown", this._onDown);
     this.el.addEventListener("dblclick", this._onDblClick);
