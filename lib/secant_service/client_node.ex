@@ -33,6 +33,20 @@ defmodule SecantService.ClientNode do
   """
   def last_state(node_id), do: SecantClient.NodeStatem.fetch_state(node_id)
 
+  @doc """
+  The last report the client has of a parameter: what the node sent, with the
+  errors as `{:error_report, report}`, or `nil`.
+  """
+  def last_report(node_id, module, parameter) do
+    # the client has made the atoms when it parsed the description
+    key = {:data_report, String.to_existing_atom(module), String.to_existing_atom(parameter)}
+
+    case SecantClient.NodeTable.lookup(node_id, key) do
+      {:ok, report} -> report
+      {:error, _reason} -> nil
+    end
+  end
+
   @doc "The part of the client's state for a node that a recording depends on."
   def from_state(node_state), do: Map.take(node_state, [:state, :active, :uuid])
 

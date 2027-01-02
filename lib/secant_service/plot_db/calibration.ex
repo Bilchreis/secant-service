@@ -2,10 +2,10 @@ defmodule SecantService.PlotDB.Calibration do
   @moduledoc """
   Builds the 4-panel ECharts option for a `Calibratable` SECoP module
   (forward, inverse, roundtrip, and roundtrip error curves), reading live
-  coefficients from `SecantClient.NodeTable`.
+  coefficients from `SecantService.NodeValues`.
   """
 
-  alias SecantClient.NodeTable
+  alias SecantService.NodeValues
   alias SecantService.PlotDB
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Module
@@ -14,26 +14,25 @@ defmodule SecantService.PlotDB.Calibration do
   def build(%Module{} = module) do
     %{sec_node: %{node_id: node_id}} = SecNodes.get_module!(module.id)
 
-    with {:ok, module_atom} <- existing_atom(module.name),
-         fwd when is_list(fwd) <-
-           lookup_calib_coeff(node_id, module_atom, [
+    with fwd when is_list(fwd) <-
+           lookup_calib_coeff(node_id, module.name, [
              "_forward_calib_coeff",
              "_forward_calibration_coefficients"
            ]),
          inv when is_list(inv) <-
-           lookup_calib_coeff(node_id, module_atom, [
+           lookup_calib_coeff(node_id, module.name, [
              "_inverse_calib_coeff",
              "_inverse_calibration_coefficients"
            ]) do
-      build_option(node_id, module_atom, module, fwd, inv)
+      build_option(node_id, module, fwd, inv)
     else
       _ -> PlotDB.not_plottable()
     end
   end
 
-  defp build_option(node_id, module_atom, module, fwd, inv) do
+  defp build_option(node_id, module, fwd, inv) do
     value_param = Enum.find(module.parameters, &(&1.name == "value"))
-    {x_min, x_max} = calib_range(node_id, module_atom, module)
+    {x_min, x_max} = calib_range(node_id, module)
 
     n = 100
     step = (x_max - x_min) / (n - 1)
@@ -154,24 +153,15 @@ defmodule SecantService.PlotDB.Calibration do
   defp panel_title(text, left, top),
     do: %{text: text, left: left, top: top, textAlign: "center", textStyle: %{fontSize: 12}}
 
-  defp lookup_calib_coeff(node_id, module_atom, names) do
-    Enum.find_value(names, &lookup_param_value(node_id, module_atom, &1))
+  defp lookup_calib_coeff(node_id, module_name, names) do
+    Enum.find_value(names, &lookup_param_value(node_id, module_name, &1))
   end
 
-  defp lookup_param_value(node_id, module_atom, name) do
-    with {:ok, param_atom} <- existing_atom(name),
-         {:ok, %{data_report: [value, _]}} <-
-           NodeTable.lookup({:service, node_id}, {:data_report, module_atom, param_atom}) do
-      value
-    else
+  defp lookup_param_value(node_id, module_name, name) do
+    case NodeValues.get_value(node_id, module_name, name) do
+      {:ok, %{data_report: [value, _]}} -> value
       _ -> nil
     end
-  end
-
-  defp existing_atom(name) do
-    {:ok, String.to_existing_atom(name)}
-  rescue
-    ArgumentError -> :error
   end
 
   defp polyval(coeffs, x) do
@@ -180,20 +170,20 @@ defmodule SecantService.PlotDB.Calibration do
     |> Enum.reduce(0.0, fn {c, i}, acc -> acc + c * :math.pow(x, i) end)
   end
 
-  defp calib_range(node_id, module_atom, module) do
-    case lookup_param_value(node_id, module_atom, "target_limits") do
+  defp calib_range(node_id, module) do
+    case lookup_param_value(node_id, module.name, "target_limits") do
       [min, max] when is_number(min) and is_number(max) and min < max ->
         {min * 1.0, max * 1.0}
 
       _ ->
-        resolve_fallback_range(node_id, module_atom, module)
+        resolve_fallback_range(node_id, module)
     end
   end
 
-  defp resolve_fallback_range(node_id, module_atom, module) do
+  defp resolve_fallback_range(node_id, module) do
     target_di = param_datainfo(module, "target")
-    t_min = lookup_param_value(node_id, module_atom, "target_min")
-    t_max = lookup_param_value(node_id, module_atom, "target_max")
+    t_min = lookup_param_value(node_id, module.name, "target_min")
+    t_max = lookup_param_value(node_id, module.name, "target_max")
 
     resolved_min = first_float([t_min, target_di["min"]])
     resolved_max = first_float([t_max, target_di["max"]])

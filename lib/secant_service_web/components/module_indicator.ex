@@ -3,9 +3,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
 
   use Phoenix.LiveComponent
 
-  require Logger
-
-  alias SecantClient.NodeTable
   alias SecantService.NodeValues
   alias SecantService.Util
   alias SecantServiceWeb.SECoPComponents
@@ -19,31 +16,16 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     {:ok, socket}
   end
 
+  defp get_status_value(_module_name, _node_id, nil), do: nil
+
   defp get_status_value(module_name, node_id, status_param) do
-    stat_val =
-      if status_param != nil do
-        stat_val =
-          case NodeTable.lookup(
-                 {:service, node_id},
-                 {:data_report, String.to_existing_atom(module_name), :status}
-               ) do
-            {:ok, data_report} ->
-              data_report
+    case NodeValues.get_value(node_id, module_name, status_param.name) do
+      {:ok, processed} ->
+        processed
 
-            {:error, _} ->
-              Logger.debug(
-                "Data report for module #{module_name} and parameter status not found in NodeTable for node #{inspect(node_id)}."
-              )
-
-              NodeValues.process_data_report(status_param.name, nil, status_param.datainfo)
-          end
-
-        stat_val
-      else
-        nil
-      end
-
-    stat_val
+      {:error, :not_found} ->
+        NodeValues.process_data_report(status_param.name, nil, status_param.datainfo)
+    end
   end
 
   @impl true
