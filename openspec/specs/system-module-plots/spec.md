@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a role definition of a SECoP system give the module plot of a matched module, using the meaning its schema guarantees: number traces into the module's own parameters, struct fields and array elements with labels and up to two y-axes, or an array plot whose index is labelled (e.g. a mass spectrum by mass number), on the live dashboard and on the session page alike.
+Lets a role definition of a SECoP system give the module plot of a matched module, using the meaning its schema guarantees: number traces into the module's own parameters, struct members and array elements with labels and up to two y-axes, or an array plot whose index is labelled (e.g. a mass spectrum by mass number), on the live dashboard and on the session page alike.
 
 ## Requirements
 
@@ -29,7 +29,7 @@ When the selected module matches a role definition with a plot and has a `value`
 - **THEN** only `voltage_limit` is plotted, as today
 
 ### Requirement: Traces
-A trace SHALL name one of the module's parameters and optionally a path through struct fields to a number (`double`, `int` or `scaled`; enums are not traces), or to a numeric array of at most 100 elements. A trace into such an array SHALL pick one element: by index, one trace per element, or the element whose index-label value equals a given number. A trace SHALL say whether it is a setpoint, starts hidden, and goes on the second axis.
+A trace SHALL name one of the module's parameters and optionally a path through struct members to a number (`double`, `int` or `scaled`; enums are not traces), or to a numeric array of at most 100 elements. A trace into such an array SHALL pick one element: by index, one trace per element, or the element whose index-label value equals a given number. A trace SHALL say whether it is a setpoint, starts hidden, and goes on the second axis.
 
 #### Scenario: Element picked by mass
 - **WHEN** a trace picks the element of the mass spectrometer's `value` whose `_mass` value is 28, and the latest `_mass` reading has 28.0 at index 27
@@ -40,14 +40,14 @@ A trace SHALL name one of the module's parameters and optionally a path through 
 - **THEN** that trace is left out
 
 ### Requirement: Traces that cannot be drawn
-A trace SHALL be left out when its parameter is missing, when its path does not lead through struct fields to a number or to a numeric array element, or when its array is declared or read with more than 100 elements. A lines plot SHALL draw at most 16 traces; traces beyond that SHALL be left out in order. When no trace is left, the module plot SHALL be the generic one.
+A trace SHALL be left out when its parameter is missing, when its path does not lead through struct members to a number or to a numeric array element, or when its array is declared or read with more than 100 elements. A lines plot SHALL draw at most 16 traces; traces beyond that SHALL be left out in order. When no trace is left, the module plot SHALL be the generic one.
 
 #### Scenario: Optional parameter missing
 - **WHEN** the plot names a `power_limit` trace and the module has no such parameter
 - **THEN** the plot draws the other traces without `power_limit`
 
 #### Scenario: Path to a string
-- **WHEN** a trace's path leads to a string field
+- **WHEN** a trace's path leads to a string member
 - **THEN** that trace is left out
 
 #### Scenario: Long array
@@ -66,7 +66,7 @@ A trace drawn per element SHALL give one trace per element up to the array's dec
 - **THEN** the plot draws four composition traces against the left axis and `total_flow` against the right one
 
 ### Requirement: Unreadable readings
-A reading that has no number where a trace reads SHALL give that trace no point, and SHALL neither fail the plot nor the dashboard. That covers a missing field, a short array and a value the node reported as an error. Readings SHALL be read the same whether they arrived live or were loaded from the database.
+A reading that has no number where a trace reads SHALL give that trace no point, and SHALL neither fail the plot nor the dashboard. That covers a missing member, a short array and a value the node reported as an error. Readings SHALL be read the same whether they arrived live or were loaded from the database.
 
 #### Scenario: Short array reading
 - **WHEN** a live reading of `composition` has 3 elements while the plot draws 4 composition traces

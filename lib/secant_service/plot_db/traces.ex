@@ -17,7 +17,7 @@ defmodule SecantService.PlotDB.Traces do
   alias SecantService.PlotDB.DTypes.ArrayLatest
   alias SecantService.PlotDB.DTypes.Scalar
   alias SecantService.PlotDB.History
-  alias SecantService.PlotDB.History.Channels
+  alias SecantService.PlotDB.History.Field
   alias SecantService.PlotDB.LabelSource
   alias SecantService.PlotDB.LinesPlot
   alias SecantService.PlotDB.TimePlot
@@ -164,7 +164,7 @@ defmodule SecantService.PlotDB.Traces do
   defp drawable_type?(%{"type" => "array", "members" => members} = datainfo, _pick)
        when is_map(members) do
     Scalar.supported_type?(members) and
-      case Channels.declared_length(datainfo) do
+      case Field.declared_length(datainfo) do
         nil -> true
         n -> n <= @max_elements
       end
@@ -238,7 +238,7 @@ defmodule SecantService.PlotDB.Traces do
 
   defp undeclared_array?(param, path) do
     case datainfo_at(param.datainfo, path) do
-      {:ok, datainfo} -> Channels.declared_length(datainfo) == nil
+      {:ok, datainfo} -> Field.declared_length(datainfo) == nil
       :error -> false
     end
   end
@@ -279,7 +279,7 @@ defmodule SecantService.PlotDB.Traces do
   defp each_indexes(trace, param, latest) do
     declared =
       case datainfo_at(param.datainfo, trace.path) do
-        {:ok, datainfo} -> Channels.declared_length(datainfo)
+        {:ok, datainfo} -> Field.declared_length(datainfo)
         :error -> nil
       end
 

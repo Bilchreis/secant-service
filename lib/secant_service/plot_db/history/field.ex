@@ -1,14 +1,15 @@
-defmodule SecantService.PlotDB.History.Channels do
+defmodule SecantService.PlotDB.History.Field do
   @moduledoc """
-  What the plots draw of a parameter's readings, as a list of channels, for which
+  One number or state inside a parameter, thinned by itself. What the plots draw of a
+  parameter's readings is a list of fields, for which
   `SecantService.PlotDB.History` keeps the readings that matter:
 
-    * `double`, `int`, `scaled`: one `:number` channel
-    * `enum`: one `:state` channel
-    * numeric `array`: one `:number_array` channel
-    * `struct`: the channels of its fields, nested structs included
+    * `double`, `int`, `scaled`: one `:number` field
+    * `enum`: one `:state` field
+    * numeric `array`: one `:number_array` field
+    * `struct`: the fields of its members, nested structs included
 
-  How a channel picks its readings is its *picker*, chosen by the SECoP type
+  How a field picks its readings is its *picker*, chosen by the SECoP type
   of its values (for an array, of its elements) and can be set in the config:
 
       config :secant_service, SecantService.PlotDB.History,
@@ -57,12 +58,12 @@ defmodule SecantService.PlotDB.History.Channels do
 
   defstruct [:kind, :type, :source, :picker, elements: 1, per_element?: false, states: 1]
 
-  @doc "The channels of a datainfo; empty when nothing of it is plotted."
+  @doc "The fields of a datainfo; empty when nothing of it is plotted."
   @spec from_datainfo(map | nil) :: [t]
-  def from_datainfo(%{"type" => "struct"} = datainfo), do: struct_channels(datainfo, ["value"])
+  def from_datainfo(%{"type" => "struct"} = datainfo), do: struct_fields(datainfo, ["value"])
 
   def from_datainfo(%{"type" => _} = datainfo),
-    do: channels(datainfo, {:column, Storage.column(datainfo)})
+    do: fields(datainfo, {:column, Storage.column(datainfo)})
 
   def from_datainfo(_datainfo), do: []
 
@@ -88,57 +89,57 @@ defmodule SecantService.PlotDB.History.Channels do
   def wide_array, do: @wide_array
 
   @doc "How many values a reading adds to the chart."
-  def points_per_reading(channels),
-    do: channels |> Enum.map(& &1.elements) |> Enum.sum() |> max(1)
+  def points_per_reading(fields),
+    do: fields |> Enum.map(& &1.elements) |> Enum.sum() |> max(1)
 
   @doc """
   About how many readings a bucket keeps, for the value budget. An enum parameter
   can keep two per state.
   """
-  def picks_per_bucket(channels), do: 2 + (channels |> Enum.map(&picks/1) |> Enum.sum())
+  def picks_per_bucket(fields), do: 2 + (fields |> Enum.map(&picks/1) |> Enum.sum())
 
   defp picks(%__MODULE__{picker: :first_last}), do: 0
   defp picks(%__MODULE__{picker: :extremes} = c), do: 2 * groups(c)
   defp picks(%__MODULE__{picker: :each_state} = c), do: c.states * groups(c)
 
   defp groups(%__MODULE__{per_element?: true, elements: n}), do: n
-  defp groups(_channel), do: 1
+  defp groups(_field), do: 1
 
-  defp channels(%{"type" => type} = datainfo, source) when is_number_type(type) do
-    [channel(:number, type, source, datainfo)]
+  defp fields(%{"type" => type} = datainfo, source) when is_number_type(type) do
+    [field(:number, type, source, datainfo)]
   end
 
-  defp channels(%{"type" => "enum"} = datainfo, source) do
-    [channel(:state, "enum", source, datainfo)]
+  defp fields(%{"type" => "enum"} = datainfo, source) do
+    [field(:state, "enum", source, datainfo)]
   end
 
-  defp channels(%{"type" => "array", "members" => %{"type" => member}} = datainfo, source)
+  defp fields(%{"type" => "array", "members" => %{"type" => member}} = datainfo, source)
        when is_number_type(member) do
     elements = declared_length(datainfo) || @default_array_len
 
     [
       %{
-        channel(:number_array, member, source, datainfo["members"])
+        field(:number_array, member, source, datainfo["members"])
         | elements: elements,
           per_element?: elements <= @wide_array
       }
     ]
   end
 
-  defp channels(%{"type" => "struct"} = datainfo, {:json, path}),
-    do: struct_channels(datainfo, path)
+  defp fields(%{"type" => "struct"} = datainfo, {:json, path}),
+    do: struct_fields(datainfo, path)
 
-  defp channels(_datainfo, _source), do: []
+  defp fields(_datainfo, _source), do: []
 
-  defp struct_channels(%{"members" => members}, path) when is_map(members) do
+  defp struct_fields(%{"members" => members}, path) when is_map(members) do
     members
     |> Enum.sort_by(&elem(&1, 0))
-    |> Enum.flat_map(fn {name, sub} -> channels(sub, {:json, path ++ [name]}) end)
+    |> Enum.flat_map(fn {name, sub} -> fields(sub, {:json, path ++ [name]}) end)
   end
 
-  defp struct_channels(_datainfo, _path), do: []
+  defp struct_fields(_datainfo, _path), do: []
 
-  defp channel(kind, type, source, datainfo) do
+  defp field(kind, type, source, datainfo) do
     picker = picker(type)
 
     %__MODULE__{

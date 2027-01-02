@@ -72,8 +72,8 @@ defmodule SecantServiceWeb.Components.HistoryDB do
      |> assign(:range_slider, true)}
   end
 
-  defp chart_height(%{option: %{_structFields: fields}}, base) when is_map(fields) do
-    max(StructDType.min_height(map_size(fields)), base)
+  defp chart_height(%{option: %{_structMembers: members}}, base) when is_map(members) do
+    max(StructDType.min_height(map_size(members)), base)
   end
 
   defp chart_height(plot, base), do: max(TimePlot.min_height(plot), base)

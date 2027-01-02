@@ -135,7 +135,7 @@ defmodule SecantService.PlotDB.DTypes.ArrayHeatmap do
     [%{seriesIndex: 0, data: Enum.flat_map(datapoints, fn {arr, ts} -> cells(arr, ts) end)}]
   end
 
-  # nothing for a reading that is no list (a field missing from a struct)
+  # nothing for a reading that is no list (a member missing from a struct)
   defp cells(arr, ts) when is_list(arr),
     do: arr |> Enum.with_index() |> Enum.map(fn {v, i} -> [ts, i, v] end)
 

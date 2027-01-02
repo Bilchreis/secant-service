@@ -3,7 +3,7 @@ defmodule SecantService.PlotDB.Trace do
   One line of a custom lines plot (`SecantService.PlotDB.LinesPlot`): a number
   in the readings of one of the module's parameters, `param`.
 
-    * `path` runs through struct fields (`["composition"]`).
+    * `path` runs through struct members (`["composition"]`).
     * `pick` chooses an element when the path ends at a numeric array of at
       most 100 elements: `{:index, k}`, `:each` (one trace per element), or
       `{:match, %LabelSource{}, x}` (the element whose label value equals `x`,

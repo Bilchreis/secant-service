@@ -5,8 +5,8 @@ defmodule SecantService.PlotDB.History do
 
   A window with few readings is returned as stored. A larger one is split into
   time buckets, and each keeps a few of its readings, whole: its first and last,
-  and those the parameter's channels pick
-  (`SecantService.PlotDB.History.Channels`). An enum parameter instead keeps,
+  and those the parameter's fields pick
+  (`SecantService.PlotDB.History.Field`). An enum parameter instead keeps,
   per bucket, where each state's first and last run begin, and the bucket's last
   reading. Ties go by time, so a window always comes back the same, however the
   rows are stored.
@@ -33,7 +33,7 @@ defmodule SecantService.PlotDB.History do
   import SecantService.Util, only: [from_ms: 1, is_number_type: 1, to_ms: 1]
 
   alias SecantService.PlotDB.Aggregates
-  alias SecantService.PlotDB.History.Channels
+  alias SecantService.PlotDB.History.Field
   alias SecantService.PlotDB.History.Envelope
   alias SecantService.Repo
   alias SecantService.SecNodes.Parameter
@@ -74,7 +74,7 @@ defmodule SecantService.PlotDB.History do
         }
 
   @doc "Whether a parameter's readings can be thinned out: anything the plots draw."
-  def thinnable?(%Parameter{datainfo: datainfo}), do: Channels.from_datainfo(datainfo) != []
+  def thinnable?(%Parameter{datainfo: datainfo}), do: Field.from_datainfo(datainfo) != []
   def thinnable?(_), do: false
 
   @doc """
@@ -135,9 +135,9 @@ defmodule SecantService.PlotDB.History do
   number.
   """
   def limits(%Parameter{datainfo: datainfo}) do
-    channels = Channels.from_datainfo(datainfo)
-    points = Channels.points_per_reading(channels)
-    per_bucket = points * Channels.picks_per_bucket(channels)
+    fields = Field.from_datainfo(datainfo)
+    points = Field.points_per_reading(fields)
+    per_bucket = points * Field.picks_per_bucket(fields)
 
     {min(@default_max_raw, max(div(@point_budget, points), @min_buckets)),
      @point_budget |> div(per_bucket) |> max(@min_buckets) |> min(@default_max_buckets)}
@@ -252,15 +252,15 @@ defmodule SecantService.PlotDB.History do
   defp bucketed(param, col, from, to, bucket_ms) do
     width = %Postgrex.Interval{microsecs: bucket_ms * 1000}
 
-    case Channels.from_datainfo(param.datainfo) do
-      [%Channels{source: {:column, _}, kind: :number, picker: :extremes}] ->
+    case Field.from_datainfo(param.datainfo) do
+      [%Field{source: {:column, _}, kind: :number, picker: :extremes}] ->
         number_buckets(col, param.id, from, to, width)
 
-      [%Channels{source: {:column, _}, kind: :state, picker: :each_state}] ->
+      [%Field{source: {:column, _}, kind: :state, picker: :each_state}] ->
         state_buckets(col, param.id, from, to, width)
 
-      channels ->
-        picked_readings(channels, col, param.id, from, to, width)
+      fields ->
+        picked_readings(fields, col, param.id, from, to, width)
     end
     |> to_window(col, true, bucket_ms)
   end
@@ -339,12 +339,12 @@ defmodule SecantService.PlotDB.History do
 
   # The ids are collected first and joined by a hash: compressed chunks have no
   # index on them.
-  defp picked_readings(channels, col, id, from, to, width) do
+  defp picked_readings(fields, col, id, from, to, width) do
     base = readings(col, id, from, to)
 
     picks =
       union_all_of([
-        bucket_ends(base, width) | Enum.flat_map(channels, &channel_picks(base, width, &1))
+        bucket_ends(base, width) | Enum.flat_map(fields, &field_picks(base, width, &1))
       ])
 
     # the id is the last element of every pick key
@@ -388,13 +388,13 @@ defmodule SecantService.PlotDB.History do
       }
   end
 
-  defp channel_picks(_base, _width, %Channels{picker: :first_last}), do: []
+  defp field_picks(_base, _width, %Field{picker: :first_last}), do: []
 
-  defp channel_picks(base, width, %Channels{picker: :extremes} = channel),
-    do: [extremes(base, width, channel)]
+  defp field_picks(base, width, %Field{picker: :extremes} = field),
+    do: [extremes(base, width, field)]
 
-  defp channel_picks(base, width, %Channels{picker: :each_state} = channel) do
-    values = channel_values(base, width, channel)
+  defp field_picks(base, width, %Field{picker: :each_state} = field) do
+    values = field_values(base, width, field)
 
     query =
       from c in subquery(values),
@@ -407,11 +407,11 @@ defmodule SecantService.PlotDB.History do
           hi: fragment("NULL::float8[]")
         }
 
-    [group_per_element(query, channel)]
+    [group_per_element(query, field)]
   end
 
-  defp extremes(base, width, channel) do
-    values = channel_values(base, width, channel)
+  defp extremes(base, width, field) do
+    values = field_values(base, width, field)
 
     query =
       from c in subquery(values),
@@ -423,18 +423,18 @@ defmodule SecantService.PlotDB.History do
           hi: fragment("max(ARRAY[?, ?, ?::float8])", c.v, c.t, c.id)
         }
 
-    group_per_element(query, channel)
+    group_per_element(query, field)
   end
 
-  defp group_per_element(query, %Channels{per_element?: true}),
+  defp group_per_element(query, %Field{per_element?: true}),
     do: group_by(query, [c], [c.b, c.i])
 
-  defp group_per_element(query, _channel), do: group_by(query, [c], c.b)
+  defp group_per_element(query, _field), do: group_by(query, [c], c.b)
 
-  # One row `%{id, t, b, i, v}` per value of the channel: the reading's id, its
+  # One row `%{id, t, b, i, v}` per value of the field: the reading's id, its
   # time (epoch seconds), its bucket, the array index (0 for a single value) and
   # the value.
-  defp channel_values(base, width, %Channels{kind: kind, source: source}) do
+  defp field_values(base, width, %Field{kind: kind, source: source}) do
     query =
       from v in base,
         select: %{

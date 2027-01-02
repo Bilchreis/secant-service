@@ -23,8 +23,8 @@ Breaks SHALL be drawn in plots drawn as number lines and in plots of numeric arr
 - **WHEN** an enum parameter of a session with a gap is plotted
 - **THEN** it is drawn exactly as today
 
-#### Scenario: Struct with an array field across a gap
-- **WHEN** a struct parameter with an array field, of a session with a gap, is plotted
+#### Scenario: Struct with an array member across a gap
+- **WHEN** a struct parameter with an array member, of a session with a gap, is plotted
 - **THEN** it is drawn exactly as today
 
 #### Scenario: Setpoint array on its own

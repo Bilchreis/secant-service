@@ -213,7 +213,7 @@ defmodule SecantService.PlotDB.DTypesTest do
     end
   end
 
-  describe "Struct with array fields" do
+  describe "Struct with array members" do
     @mfc %{
       "type" => "struct",
       "members" => %{
