@@ -476,33 +476,14 @@ defmodule SecantService.PlotDB.History do
   end
 
   # Every value is a float8: enum states are integers, and the pick keys
-  # are float8 arrays. A JSON number beyond float8's range (a node can send
-  # any number) counts as no value instead of failing the whole query; the
-  # nested CASE makes sure only numbers reach the casts. The bounds are
-  # float8's: below 1e-323 the cast underflows, above its maximum it overflows.
+  # are float8 arrays.
   defp values(query, kind, {:column, col}) when kind in [:number, :state],
     do: select_merge(query, [v], %{i: 0, v: fragment("?::float8", field(v, ^col))})
 
   defp values(query, kind, {:json, path}) when kind in [:number, :state] do
     select_merge(query, [v], %{
       i: 0,
-      v:
-        fragment(
-          """
-          CASE WHEN jsonb_typeof(? #> ?) = 'number' THEN
-            CASE WHEN abs((? #> ?)::numeric) = 0 OR abs((? #> ?)::numeric) BETWEEN 1e-323 AND 1.7976931348623157e308
-            THEN (? #> ?)::numeric::float8 END
-          END
-          """,
-          v.value_json,
-          type(^path, {:array, :string}),
-          v.value_json,
-          type(^path, {:array, :string}),
-          v.value_json,
-          type(^path, {:array, :string}),
-          v.value_json,
-          type(^path, {:array, :string})
-        )
+      v: fragment("json_float8(? #> ?)", v.value_json, type(^path, {:array, :string}))
     })
   end
 
@@ -521,10 +502,7 @@ defmodule SecantService.PlotDB.History do
       cross_lateral_join:
         e in fragment(
           """
-          SELECT CASE WHEN jsonb_typeof(x.e) = 'number' THEN
-              CASE WHEN abs(x.e::numeric) = 0 OR abs(x.e::numeric) BETWEEN 1e-323 AND 1.7976931348623157e308
-              THEN x.e::numeric::float8 END
-            END AS v, x.i
+          SELECT json_float8(x.e) AS v, x.i
           FROM jsonb_array_elements(
             CASE WHEN jsonb_typeof(? #> ?) = 'array' THEN ? #> ? ELSE '[]'::jsonb END
           ) WITH ORDINALITY AS x(e, i)

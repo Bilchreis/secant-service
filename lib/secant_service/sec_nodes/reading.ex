@@ -149,6 +149,20 @@ defmodule SecantService.SecNodes.Reading do
         down "CALL remove_columnstore_policy('readings')"
       end
 
+      # A JSON number as float8; null for anything else, and for a number float8
+      # can't hold (a node may send any). `strict`, as lax would unwrap arrays.
+      # One expression that names `v` once, so Postgres inlines it.
+      statement :json_float8 do
+        up """
+        CREATE FUNCTION json_float8(v jsonb) RETURNS float8
+        LANGUAGE sql IMMUTABLE PARALLEL SAFE AS $fn$
+          SELECT JSON_VALUE(v, 'strict $ ? (@.type() == "number")' RETURNING float8 NULL ON ERROR)
+        $fn$
+        """
+
+        down "DROP FUNCTION json_float8(jsonb)"
+      end
+
       # The continuous aggregates, in creation order (see AggregateViews).
       for aggregate <- AggregateViews.statements() do
         statement aggregate.name do

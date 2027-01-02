@@ -1,0 +1,315 @@
+{
+  "attributes": [
+    {
+      "allow_nil?": false,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": true,
+      "references": {
+        "deferrable": false,
+        "destination_attribute": "id",
+        "destination_attribute_default": null,
+        "destination_attribute_generated": null,
+        "index?": false,
+        "index_where": null,
+        "match_tenant?": false,
+        "match_type": null,
+        "match_with": null,
+        "multitenancy": {
+          "attribute": null,
+          "global": null,
+          "strategy": null
+        },
+        "name": "readings_parameter_id_fkey",
+        "on_delete": "delete",
+        "on_update": null,
+        "primary_key?": true,
+        "schema": "public",
+        "table": "parameters"
+      },
+      "scale": null,
+      "size": null,
+      "source": "parameter_id",
+      "type": "bigint"
+    },
+    {
+      "allow_nil?": false,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": true,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "timestamp",
+      "type": "utc_datetime_usec"
+    },
+    {
+      "allow_nil?": false,
+      "default": "nil",
+      "generated?": true,
+      "precision": null,
+      "primary_key?": true,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "id",
+      "type": "bigint"
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "value_float",
+      "type": "float"
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "value_int",
+      "type": "bigint"
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "value_bool",
+      "type": "boolean"
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "value_text",
+      "type": "text"
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "value_float_array",
+      "type": [
+        "array",
+        "float"
+      ]
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "value_int_array",
+      "type": [
+        "array",
+        "bigint"
+      ]
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "value_bool_array",
+      "type": [
+        "array",
+        "boolean"
+      ]
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "value_text_array",
+      "type": [
+        "array",
+        "text"
+      ]
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "value_json",
+      "type": "map"
+    },
+    {
+      "allow_nil?": true,
+      "default": "nil",
+      "generated?": false,
+      "precision": null,
+      "primary_key?": false,
+      "references": null,
+      "scale": null,
+      "size": null,
+      "source": "qualifiers",
+      "type": "map"
+    }
+  ],
+  "base_filter": null,
+  "check_constraints": [],
+  "create_table_options": null,
+  "custom_indexes": [],
+  "custom_statements": [
+    {
+      "after_tables": [],
+      "code?": false,
+      "down": "SELECT 1",
+      "global?": false,
+      "name": "readings_hypertable",
+      "up": "SELECT create_hypertable(\n  'readings',\n  by_range('timestamp', INTERVAL '1 day'),\n  create_default_indexes => false\n)\n"
+    },
+    {
+      "after_tables": [],
+      "code?": false,
+      "down": "ALTER TABLE readings SET (timescaledb.enable_columnstore = false)",
+      "global?": false,
+      "name": "readings_columnstore",
+      "up": "ALTER TABLE readings SET (\n  timescaledb.enable_columnstore = true,\n  timescaledb.segmentby = 'parameter_id',\n  timescaledb.orderby = 'timestamp DESC, id DESC'\n)\n"
+    },
+    {
+      "after_tables": [],
+      "code?": false,
+      "down": "CALL remove_columnstore_policy('readings')",
+      "global?": false,
+      "name": "readings_columnstore_policy",
+      "up": "CALL add_columnstore_policy(\n  'readings',\n  after => INTERVAL '2 hours',\n  schedule_interval => INTERVAL '1 hour'\n)\n"
+    },
+    {
+      "after_tables": [],
+      "code?": false,
+      "down": "DROP FUNCTION json_float8(jsonb)",
+      "global?": false,
+      "name": "json_float8",
+      "up": "CREATE FUNCTION json_float8(v jsonb) RETURNS float8\nLANGUAGE sql IMMUTABLE PARALLEL SAFE AS $fn$\n  SELECT JSON_VALUE(v, 'strict $ ? (@.type() == \"number\")' RETURNING float8 NULL ON ERROR)\n$fn$\n"
+    },
+    {
+      "after_tables": [],
+      "code?": false,
+      "down": "DROP FUNCTION reading_member_values(jsonb, jsonb)",
+      "global?": false,
+      "name": "reading_member_values",
+      "up": "CREATE FUNCTION reading_member_values(reading jsonb, datainfo jsonb)\nRETURNS TABLE(member text, idx int, type text, v jsonb)\nLANGUAGE sql IMMUTABLE PARALLEL SAFE AS $fn$\n  SELECT m.member, e.idx, e.type, e.v\n  FROM (\n    SELECT s.key AS member, s.value AS val, datainfo -> 'members' -> s.key AS di\n    FROM jsonb_each(\n      CASE WHEN datainfo ->> 'type' = 'struct' AND jsonb_typeof(reading) = 'object'\n        THEN reading ELSE '{}'::jsonb END\n    ) AS s\n    UNION ALL\n    SELECT (t.ord - 1)::text, t.val, datainfo -> 'members' -> (t.ord - 1)::int\n    FROM jsonb_array_elements(\n      CASE WHEN datainfo ->> 'type' = 'tuple' AND jsonb_typeof(reading) = 'array'\n        THEN reading ELSE '[]'::jsonb END\n    ) WITH ORDINALITY AS t(val, ord)\n  ) AS m\n  CROSS JOIN LATERAL (SELECT CASE WHEN m.di ->> 'type' = 'array'\n      AND m.di -> 'members' ->> 'type' IN ('double','int','scaled','enum','bool')\n      AND jsonb_typeof(m.val) = 'array'\n    THEN NOT EXISTS (\n      SELECT 1 FROM jsonb_array_elements(m.val) AS x(e)\n      WHERE NOT CASE\n    WHEN jsonb_typeof(x.e) = 'number' THEN\n      CASE\n        WHEN m.di -> 'members' ->> 'type' = 'double' THEN\n          abs(x.e::numeric) = 0\n            OR (abs(x.e::numeric) > 2.4703282292062328e-324\n              AND abs(x.e::numeric) <= 179769313486231570814527423731704356798070567525844996598917476803157260780028538760589558632766878171540458953514382464234321326889464182768467546703537516986049910576551282076245490090389328944075868508455133942304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368)\n        WHEN m.di -> 'members' ->> 'type' IN ('int','scaled','enum') THEN\n          CASE WHEN x.e::numeric = trunc(x.e::numeric)\n            THEN x.e::numeric >= -9223372036854775808 AND x.e::numeric < 9223372036854775808\n            ELSE false\n          END\n        ELSE false\n      END\n    WHEN jsonb_typeof(x.e) = 'boolean' THEN m.di -> 'members' ->> 'type' = 'bool'\n    ELSE false\n  END\n    )\n    ELSE false\n  END AS array_ok OFFSET 0) AS k\n  CROSS JOIN LATERAL (\n    SELECT 1 AS idx, m.di ->> 'type' AS type, m.val AS v\n    WHERE m.di ->> 'type' IN ('double','int','scaled','enum','bool')\n    UNION ALL\n    SELECT 0, 'length',\n      to_jsonb(CASE WHEN jsonb_typeof(m.val) = 'array' THEN jsonb_array_length(m.val) END)\n    WHERE k.array_ok\n    UNION ALL\n    SELECT a.ord::int, m.di -> 'members' ->> 'type', a.val\n    FROM jsonb_array_elements(\n      CASE WHEN k.array_ok AND CASE WHEN jsonb_typeof(m.di -> 'maxlen') = 'number'\n      THEN (m.di ->> 'maxlen')::numeric BETWEEN 0 AND 100\n      ELSE false\n    END THEN m.val ELSE '[]'::jsonb END\n    ) WITH ORDINALITY AS a(val, ord)\n  ) AS e\n$fn$\n"
+    },
+    {
+      "after_tables": [],
+      "code?": true,
+      "down": "execute(~S\"\"\"\nDROP MATERIALIZED VIEW reading_numbers_1m\n\"\"\")\n",
+      "global?": false,
+      "name": "reading_numbers_1m",
+      "up": "execute(~S\"\"\"\nCREATE MATERIALIZED VIEW reading_numbers_1m\nWITH (\n  timescaledb.continuous,\n  timescaledb.materialized_only = true,\n  timescaledb.create_group_indexes = false\n) AS\nSELECT\n  r.parameter_id,\n  time_bucket(INTERVAL '1 minute', r.\"timestamp\") AS bucket,\n  (u.ord - CASE WHEN p.datainfo ->> 'type' = 'array' THEN 1 ELSE 0 END)::int AS idx,\n  (min(ARRAY[u.v, round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8]))[1] AS lo,\n  (min(ARRAY[u.v, round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8]))[2]::bigint AS lo_us,\n  (max(ARRAY[u.v, -round(date_part('epoch', r.\"timestamp\") * 1e6), -r.id::float8]))[1] AS hi,\n  (-(max(ARRAY[u.v, -round(date_part('epoch', r.\"timestamp\") * 1e6), -r.id::float8]))[2])::bigint AS hi_us,\n  (min(ARRAY[round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8, u.v]))[3] AS first,\n  (min(ARRAY[round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8, u.v]))[1]::bigint AS first_us,\n  (max(ARRAY[round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8, u.v]))[3] AS last,\n  (max(ARRAY[round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8, u.v]))[1]::bigint AS last_us,\n  sum(u.v) AS sum,\n  count(*) AS count\n\nFROM readings r\nJOIN parameters p ON p.id = r.parameter_id\nCROSS JOIN LATERAL unnest(\n  CASE\n    WHEN p.datainfo ->> 'type' IN ('double','int','scaled')\n      THEN ARRAY[coalesce(r.value_float, r.value_int::float8)]\n    WHEN p.datainfo -> 'members' ->> 'type' IN ('double','int','scaled') AND CASE WHEN jsonb_typeof(p.datainfo -> 'maxlen') = 'number'\n      THEN (p.datainfo ->> 'maxlen')::numeric BETWEEN 0 AND 100\n      ELSE false\n    END\n      THEN ARRAY[coalesce(cardinality(r.value_float_array), cardinality(r.value_int_array))::float8]\n        || coalesce(r.value_float_array, r.value_int_array::float8[])\n    ELSE ARRAY[coalesce(\n      cardinality(r.value_float_array),\n      cardinality(r.value_int_array),\n      cardinality(r.value_bool_array)\n    )::float8]\n  END\n) WITH ORDINALITY AS u(v, ord)\nWHERE (\n    p.datainfo ->> 'type' IN ('double','int','scaled')\n    OR (p.datainfo ->> 'type' = 'array' AND p.datainfo -> 'members' ->> 'type' IN ('double','int','scaled','enum','bool'))\n  )\n  AND abs(u.v) < 1e290\nGROUP BY r.parameter_id, bucket, idx\n\nWITH NO DATA\n\"\"\")\n\nexecute(~S\"\"\"\nCREATE INDEX reading_numbers_1m_parameter_id_bucket_index ON reading_numbers_1m (parameter_id, bucket)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT set_chunk_time_interval('reading_numbers_1m', INTERVAL '1 day')\n\"\"\")\n\nexecute(~S\"\"\"\nALTER MATERIALIZED VIEW reading_numbers_1m SET (\n  timescaledb.enable_columnstore = true,\n  timescaledb.segmentby = 'parameter_id',\n  timescaledb.orderby = 'bucket, idx'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nCALL add_columnstore_policy(\n  'reading_numbers_1m',\n  after => INTERVAL '6 hours',\n  schedule_interval => INTERVAL '1 hour'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT add_continuous_aggregate_policy('reading_numbers_1m',\n  start_offset => NULL,\n  end_offset => INTERVAL '1 minute',\n  schedule_interval => INTERVAL '1 minute',\n  buckets_per_batch => 360,\n  refresh_newest_first => false\n)\n\"\"\")\n"
+    },
+    {
+      "after_tables": [],
+      "code?": true,
+      "down": "execute(~S\"\"\"\nDROP MATERIALIZED VIEW reading_states_1m\n\"\"\")\n",
+      "global?": false,
+      "name": "reading_states_1m",
+      "up": "execute(~S\"\"\"\nCREATE MATERIALIZED VIEW reading_states_1m\nWITH (\n  timescaledb.continuous,\n  timescaledb.materialized_only = true,\n  timescaledb.create_group_indexes = false\n) AS\nSELECT\n  r.parameter_id,\n  time_bucket(INTERVAL '1 minute', r.\"timestamp\") AS bucket,\n  u.ord::int AS idx,\n  coalesce(u.i, CASE WHEN u.b THEN 1 WHEN NOT u.b THEN 0 END) AS state,\n  min(r.\"timestamp\") AS first_at,\n  max(r.\"timestamp\") AS last_at,\n  count(*) AS count\n\nFROM readings r\nJOIN parameters p ON p.id = r.parameter_id\nCROSS JOIN LATERAL unnest(\n  CASE\n    WHEN p.datainfo ->> 'type' = 'enum' THEN ARRAY[r.value_int]\n    WHEN p.datainfo ->> 'type' = 'array' AND p.datainfo -> 'members' ->> 'type' = 'enum'\n      AND CASE WHEN jsonb_typeof(p.datainfo -> 'maxlen') = 'number'\n      THEN (p.datainfo ->> 'maxlen')::numeric BETWEEN 0 AND 100\n      ELSE false\n    END\n      THEN r.value_int_array\n  END,\n  CASE\n    WHEN p.datainfo ->> 'type' = 'bool' THEN ARRAY[r.value_bool]\n    WHEN p.datainfo ->> 'type' = 'array' AND p.datainfo -> 'members' ->> 'type' = 'bool'\n      AND CASE WHEN jsonb_typeof(p.datainfo -> 'maxlen') = 'number'\n      THEN (p.datainfo ->> 'maxlen')::numeric BETWEEN 0 AND 100\n      ELSE false\n    END\n      THEN r.value_bool_array\n  END\n) WITH ORDINALITY AS u(i, b, ord)\nWHERE (\n    p.datainfo ->> 'type' IN ('enum','bool')\n    OR (p.datainfo ->> 'type' = 'array' AND p.datainfo -> 'members' ->> 'type' IN ('enum','bool'))\n  )\n  AND coalesce(u.i, CASE WHEN u.b THEN 1 WHEN NOT u.b THEN 0 END) IS NOT NULL\nGROUP BY r.parameter_id, bucket, idx, state\n\nWITH NO DATA\n\"\"\")\n\nexecute(~S\"\"\"\nCREATE INDEX reading_states_1m_parameter_id_bucket_index ON reading_states_1m (parameter_id, bucket)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT set_chunk_time_interval('reading_states_1m', INTERVAL '1 day')\n\"\"\")\n\nexecute(~S\"\"\"\nALTER MATERIALIZED VIEW reading_states_1m SET (\n  timescaledb.enable_columnstore = true,\n  timescaledb.segmentby = 'parameter_id',\n  timescaledb.orderby = 'bucket, idx'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nCALL add_columnstore_policy(\n  'reading_states_1m',\n  after => INTERVAL '6 hours',\n  schedule_interval => INTERVAL '1 hour'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT add_continuous_aggregate_policy('reading_states_1m',\n  start_offset => NULL,\n  end_offset => INTERVAL '1 minute',\n  schedule_interval => INTERVAL '1 minute',\n  buckets_per_batch => 360,\n  refresh_newest_first => false\n)\n\"\"\")\n"
+    },
+    {
+      "after_tables": [],
+      "code?": true,
+      "down": "execute(~S\"\"\"\nDROP MATERIALIZED VIEW reading_member_numbers_1m\n\"\"\")\n",
+      "global?": false,
+      "name": "reading_member_numbers_1m",
+      "up": "execute(~S\"\"\"\nCREATE MATERIALIZED VIEW reading_member_numbers_1m\nWITH (\n  timescaledb.continuous,\n  timescaledb.materialized_only = true,\n  timescaledb.create_group_indexes = false\n) AS\nSELECT\n  r.parameter_id,\n  time_bucket(INTERVAL '1 minute', r.\"timestamp\") AS bucket,\n  m.member,\n  m.idx,\n  (min(ARRAY[CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END, round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8]))[1] AS lo,\n  (min(ARRAY[CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END, round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8]))[2]::bigint AS lo_us,\n  (max(ARRAY[CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END, -round(date_part('epoch', r.\"timestamp\") * 1e6), -r.id::float8]))[1] AS hi,\n  (-(max(ARRAY[CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END, -round(date_part('epoch', r.\"timestamp\") * 1e6), -r.id::float8]))[2])::bigint AS hi_us,\n  (min(ARRAY[round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8, CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END]))[3] AS first,\n  (min(ARRAY[round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8, CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END]))[1]::bigint AS first_us,\n  (max(ARRAY[round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8, CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END]))[3] AS last,\n  (max(ARRAY[round(date_part('epoch', r.\"timestamp\") * 1e6), r.id::float8, CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END]))[1]::bigint AS last_us,\n  sum(CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END) AS sum,\n  count(*) AS count\n\nFROM readings r\nJOIN parameters p ON p.id = r.parameter_id\nCROSS JOIN LATERAL reading_member_values(r.value_json -> 'value', p.datainfo) AS m\nWHERE p.datainfo ->> 'type' IN ('struct','tuple')\n  AND NOT r.value_json ? 'type'\n  AND m.type IN ('double','int','scaled','length')\n  AND CASE WHEN jsonb_typeof(m.v) = 'number' THEN\n    CASE WHEN abs(m.v::numeric) < 1e290\n        AND (m.v::numeric = 0 OR abs(m.v::numeric) > 2.4703282292062328e-324)\n        AND (m.type NOT IN ('int','scaled')\n          OR (m.v::numeric = trunc(m.v::numeric)\n            AND m.v::numeric >= -9223372036854775808\n            AND m.v::numeric < 9223372036854775808))\n      THEN m.v::numeric::float8 END\n  END IS NOT NULL\nGROUP BY r.parameter_id, bucket, m.member, m.idx\n\nWITH NO DATA\n\"\"\")\n\nexecute(~S\"\"\"\nCREATE INDEX reading_member_numbers_1m_parameter_id_bucket_index ON reading_member_numbers_1m (parameter_id, bucket)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT set_chunk_time_interval('reading_member_numbers_1m', INTERVAL '1 day')\n\"\"\")\n\nexecute(~S\"\"\"\nALTER MATERIALIZED VIEW reading_member_numbers_1m SET (\n  timescaledb.enable_columnstore = true,\n  timescaledb.segmentby = 'parameter_id',\n  timescaledb.orderby = 'bucket, member, idx'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nCALL add_columnstore_policy(\n  'reading_member_numbers_1m',\n  after => INTERVAL '6 hours',\n  schedule_interval => INTERVAL '1 hour'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT add_continuous_aggregate_policy('reading_member_numbers_1m',\n  start_offset => NULL,\n  end_offset => INTERVAL '1 minute',\n  schedule_interval => INTERVAL '1 minute',\n  buckets_per_batch => 360,\n  refresh_newest_first => false\n)\n\"\"\")\n"
+    },
+    {
+      "after_tables": [],
+      "code?": true,
+      "down": "execute(~S\"\"\"\nDROP MATERIALIZED VIEW reading_member_states_1m\n\"\"\")\n",
+      "global?": false,
+      "name": "reading_member_states_1m",
+      "up": "execute(~S\"\"\"\nCREATE MATERIALIZED VIEW reading_member_states_1m\nWITH (\n  timescaledb.continuous,\n  timescaledb.materialized_only = true,\n  timescaledb.create_group_indexes = false\n) AS\nSELECT\n  r.parameter_id,\n  time_bucket(INTERVAL '1 minute', r.\"timestamp\") AS bucket,\n  m.member,\n  m.idx,\n  CASE\n    WHEN m.type = 'enum' AND jsonb_typeof(m.v) = 'number' THEN\n      CASE WHEN m.v::numeric = trunc(m.v::numeric)\n          AND m.v::numeric >= -9223372036854775808\n          AND m.v::numeric < 9223372036854775808\n        THEN m.v::numeric::bigint END\n    WHEN m.type = 'bool' AND jsonb_typeof(m.v) = 'boolean' THEN\n      CASE WHEN m.v = 'true'::jsonb THEN 1::bigint ELSE 0::bigint END\n  END AS state,\n  min(r.\"timestamp\") AS first_at,\n  max(r.\"timestamp\") AS last_at,\n  count(*) AS count\n\nFROM readings r\nJOIN parameters p ON p.id = r.parameter_id\nCROSS JOIN LATERAL reading_member_values(r.value_json -> 'value', p.datainfo) AS m\nWHERE p.datainfo ->> 'type' IN ('struct','tuple')\n  AND NOT r.value_json ? 'type'\n  AND m.type IN ('enum','bool')\n  AND CASE\n    WHEN m.type = 'enum' AND jsonb_typeof(m.v) = 'number' THEN\n      CASE WHEN m.v::numeric = trunc(m.v::numeric)\n          AND m.v::numeric >= -9223372036854775808\n          AND m.v::numeric < 9223372036854775808\n        THEN m.v::numeric::bigint END\n    WHEN m.type = 'bool' AND jsonb_typeof(m.v) = 'boolean' THEN\n      CASE WHEN m.v = 'true'::jsonb THEN 1::bigint ELSE 0::bigint END\n  END IS NOT NULL\nGROUP BY r.parameter_id, bucket, m.member, m.idx, state\n\nWITH NO DATA\n\"\"\")\n\nexecute(~S\"\"\"\nCREATE INDEX reading_member_states_1m_parameter_id_bucket_index ON reading_member_states_1m (parameter_id, bucket)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT set_chunk_time_interval('reading_member_states_1m', INTERVAL '1 day')\n\"\"\")\n\nexecute(~S\"\"\"\nALTER MATERIALIZED VIEW reading_member_states_1m SET (\n  timescaledb.enable_columnstore = true,\n  timescaledb.segmentby = 'parameter_id',\n  timescaledb.orderby = 'bucket, member, idx'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nCALL add_columnstore_policy(\n  'reading_member_states_1m',\n  after => INTERVAL '6 hours',\n  schedule_interval => INTERVAL '1 hour'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT add_continuous_aggregate_policy('reading_member_states_1m',\n  start_offset => NULL,\n  end_offset => INTERVAL '1 minute',\n  schedule_interval => INTERVAL '1 minute',\n  buckets_per_batch => 360,\n  refresh_newest_first => false\n)\n\"\"\")\n"
+    },
+    {
+      "after_tables": [],
+      "code?": true,
+      "down": "execute(~S\"\"\"\nDROP MATERIALIZED VIEW reading_numbers_1h\n\"\"\")\n",
+      "global?": false,
+      "name": "reading_numbers_1h",
+      "up": "execute(~S\"\"\"\nCREATE MATERIALIZED VIEW reading_numbers_1h\nWITH (\n  timescaledb.continuous,\n  timescaledb.materialized_only = true,\n  timescaledb.create_group_indexes = false\n) AS\nSELECT\n  parameter_id,\n  time_bucket(INTERVAL '1 hour', bucket) AS bucket,\n  idx,\n  (min(ARRAY[lo, lo_us::float8]))[1] AS lo,\n  (min(ARRAY[lo, lo_us::float8]))[2]::bigint AS lo_us,\n  (max(ARRAY[hi, -hi_us::float8]))[1] AS hi,\n  (-(max(ARRAY[hi, -hi_us::float8]))[2])::bigint AS hi_us,\n  (min(ARRAY[first_us::float8, first]))[2] AS first,\n  (min(ARRAY[first_us::float8, first]))[1]::bigint AS first_us,\n  (max(ARRAY[last_us::float8, last]))[2] AS last,\n  (max(ARRAY[last_us::float8, last]))[1]::bigint AS last_us,\n  sum(sum) AS sum,\n  sum(count)::bigint AS count\nFROM reading_numbers_1m\nGROUP BY parameter_id, time_bucket(INTERVAL '1 hour', bucket), idx\n\nWITH NO DATA\n\"\"\")\n\nexecute(~S\"\"\"\nCREATE INDEX reading_numbers_1h_parameter_id_bucket_index ON reading_numbers_1h (parameter_id, bucket)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT set_chunk_time_interval('reading_numbers_1h', INTERVAL '10 days')\n\"\"\")\n\nexecute(~S\"\"\"\nALTER MATERIALIZED VIEW reading_numbers_1h SET (\n  timescaledb.enable_columnstore = true,\n  timescaledb.segmentby = 'parameter_id',\n  timescaledb.orderby = 'bucket, idx'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nCALL add_columnstore_policy(\n  'reading_numbers_1h',\n  after => INTERVAL '1 day',\n  schedule_interval => INTERVAL '6 hours'\n)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT add_continuous_aggregate_policy('reading_numbers_1h',\n  start_offset => NULL,\n  end_offset => INTERVAL '1 hour',\n  schedule_interval => INTERVAL '15 minutes',\n  buckets_per_batch => 24,\n  refresh_newest_first => false\n)\n\"\"\")\n"
+    },
+    {
+      "after_tables": [],
+      "code?": true,
+      "down": "execute(~S\"\"\"\nDROP MATERIALIZED VIEW reading_states_1h\n\"\"\")\n",
+      "global?": false,
+      "name": "reading_states_1h",
+      "up": "execute(~S\"\"\"\nCREATE MATERIALIZED VIEW reading_states_1h\nWITH (\n  timescaledb.continuous,\n  timescaledb.materialized_only = true,\n  timescaledb.create_group_indexes = false\n) AS\nSELECT\n  parameter_id,\n  time_bucket(INTERVAL '1 hour', bucket) AS bucket,\n  idx, state,\n  min(first_at) AS first_at,\n  max(last_at) AS last_at,\n  sum(count)::bigint AS count\nFROM reading_states_1m\nGROUP BY parameter_id, time_bucket(INTERVAL '1 hour', bucket), idx, state\n\nWITH NO DATA\n\"\"\")\n\nexecute(~S\"\"\"\nCREATE INDEX reading_states_1h_parameter_id_bucket_index ON reading_states_1h (parameter_id, bucket)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT set_chunk_time_interval('reading_states_1h', INTERVAL '10 days')\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT add_continuous_aggregate_policy('reading_states_1h',\n  start_offset => NULL,\n  end_offset => INTERVAL '1 hour',\n  schedule_interval => INTERVAL '15 minutes',\n  buckets_per_batch => 24,\n  refresh_newest_first => false\n)\n\"\"\")\n"
+    },
+    {
+      "after_tables": [],
+      "code?": true,
+      "down": "execute(~S\"\"\"\nDROP MATERIALIZED VIEW reading_member_numbers_1h\n\"\"\")\n",
+      "global?": false,
+      "name": "reading_member_numbers_1h",
+      "up": "execute(~S\"\"\"\nCREATE MATERIALIZED VIEW reading_member_numbers_1h\nWITH (\n  timescaledb.continuous,\n  timescaledb.materialized_only = true,\n  timescaledb.create_group_indexes = false\n) AS\nSELECT\n  parameter_id,\n  time_bucket(INTERVAL '1 hour', bucket) AS bucket,\n  member, idx,\n  (min(ARRAY[lo, lo_us::float8]))[1] AS lo,\n  (min(ARRAY[lo, lo_us::float8]))[2]::bigint AS lo_us,\n  (max(ARRAY[hi, -hi_us::float8]))[1] AS hi,\n  (-(max(ARRAY[hi, -hi_us::float8]))[2])::bigint AS hi_us,\n  (min(ARRAY[first_us::float8, first]))[2] AS first,\n  (min(ARRAY[first_us::float8, first]))[1]::bigint AS first_us,\n  (max(ARRAY[last_us::float8, last]))[2] AS last,\n  (max(ARRAY[last_us::float8, last]))[1]::bigint AS last_us,\n  sum(sum) AS sum,\n  sum(count)::bigint AS count\nFROM reading_member_numbers_1m\nGROUP BY parameter_id, time_bucket(INTERVAL '1 hour', bucket), member, idx\n\nWITH NO DATA\n\"\"\")\n\nexecute(~S\"\"\"\nCREATE INDEX reading_member_numbers_1h_parameter_id_bucket_index ON reading_member_numbers_1h (parameter_id, bucket)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT set_chunk_time_interval('reading_member_numbers_1h', INTERVAL '10 days')\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT add_continuous_aggregate_policy('reading_member_numbers_1h',\n  start_offset => NULL,\n  end_offset => INTERVAL '1 hour',\n  schedule_interval => INTERVAL '15 minutes',\n  buckets_per_batch => 24,\n  refresh_newest_first => false\n)\n\"\"\")\n"
+    },
+    {
+      "after_tables": [],
+      "code?": true,
+      "down": "execute(~S\"\"\"\nDROP MATERIALIZED VIEW reading_member_states_1h\n\"\"\")\n",
+      "global?": false,
+      "name": "reading_member_states_1h",
+      "up": "execute(~S\"\"\"\nCREATE MATERIALIZED VIEW reading_member_states_1h\nWITH (\n  timescaledb.continuous,\n  timescaledb.materialized_only = true,\n  timescaledb.create_group_indexes = false\n) AS\nSELECT\n  parameter_id,\n  time_bucket(INTERVAL '1 hour', bucket) AS bucket,\n  member, idx, state,\n  min(first_at) AS first_at,\n  max(last_at) AS last_at,\n  sum(count)::bigint AS count\nFROM reading_member_states_1m\nGROUP BY parameter_id, time_bucket(INTERVAL '1 hour', bucket), member, idx, state\n\nWITH NO DATA\n\"\"\")\n\nexecute(~S\"\"\"\nCREATE INDEX reading_member_states_1h_parameter_id_bucket_index ON reading_member_states_1h (parameter_id, bucket)\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT set_chunk_time_interval('reading_member_states_1h', INTERVAL '10 days')\n\"\"\")\n\nexecute(~S\"\"\"\nSELECT add_continuous_aggregate_policy('reading_member_states_1h',\n  start_offset => NULL,\n  end_offset => INTERVAL '1 hour',\n  schedule_interval => INTERVAL '15 minutes',\n  buckets_per_batch => 24,\n  refresh_newest_first => false\n)\n\"\"\")\n"
+    }
+  ],
+  "has_create_action": true,
+  "hash": "5FF98D7A46DBD86FFCDC15EC701DB7B152B4E02C0A027FF366FE135E58667E48",
+  "identities": [],
+  "multitenancy": {
+    "attribute": null,
+    "global": null,
+    "strategy": null
+  },
+  "repo": "Elixir.SecantService.Repo",
+  "schema": null,
+  "table": "readings",
+  "temporal": null
+}
