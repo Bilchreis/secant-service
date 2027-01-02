@@ -17,16 +17,6 @@ defmodule SecantService.AcquisitionRecorder.Common do
   @settle_retry 1_000
   @settle_retry_max 30_000
 
-  # -- status codes --------------------------------------------------------------
-
-  def busy?(code), do: is_integer(code) and code >= 300 and code < 400
-  def preparing?(code), do: is_integer(code) and code >= 340 and code < 350
-
-  def prepared?(code) do
-    is_integer(code) and rem(code, 100) >= 50 and rem(code, 100) < 60 and
-      div(code, 100) in [1, 2, 4]
-  end
-
   # -- time helpers --------------------------------------------------------------
 
   # the `t` qualifier (unix seconds), or now

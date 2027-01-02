@@ -98,7 +98,7 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
         assert {t0, t1} == {ms(start, 60), ms(start, 240)}
 
         # the acquisition after it keeps its end status
-        assert %{entries: [_, [_, _, "acq", [400, "t400"]], _]} =
+        assert %{entries: [_, [_, _, "acq", ["ERROR", "t400"]], _]} =
                  Activity.window(source(node, param), ms(start, 120), ms(start, 400))
       end)
     end

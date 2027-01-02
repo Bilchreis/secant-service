@@ -40,10 +40,10 @@ defmodule SecantService.PlotDB.ActivityTest do
     end
 
     test "an end in ERROR, of an acquisition and of a hold, keeps the end status" do
-      assert [[0, 5, "acq", [400, "overload"]], [5, nil, "idle", nil]] =
+      assert [[0, 5, "acq", ["ERROR", "overload"]], [5, nil, "idle", nil]] =
                Activity.intervals([s(0, 300), s(5, 400, "overload")])
 
-      assert [_, [5, 9, "held", [400, "interlock"]], _] =
+      assert [_, [5, 9, "held", ["ERROR", "interlock"]], _] =
                Activity.intervals([s(0, 300), s(5, 150), s(9, 400, "interlock")])
     end
 

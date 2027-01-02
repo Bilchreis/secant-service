@@ -19,13 +19,14 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
 
   ## Cycles
 
-  A controller's `status` value updates drive its cycles:
+  A controller's `status` value updates drive its cycles (the codes are in
+  `SecantService.StatusCode`):
 
-    * a cycle opens when the status enters BUSY (300–399) from outside it,
-      unless the new code is Preparing (340–349): `prepare` is not a cycle;
-    * an open cycle ends at the first status outside BUSY that isn't
-      Prepared (150–159, 250–259, 450–459). `hold` leaves the controller
-      Prepared, so a held cycle stays open and a later `go` continues it.
+    * a cycle opens when the status enters BUSY from outside it, unless
+      the new code is Preparing: `prepare` is not a cycle;
+    * an open cycle ends at the first status outside BUSY that isn't Prepared.
+      `hold` leaves the controller Prepared, so a held cycle stays open and a
+      later `go` continues it.
 
   ## Fetching
 
@@ -54,6 +55,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   alias SecantService.ClientEvents
   alias SecantService.ClientNode
   alias SecantService.RowQueue
+  alias SecantService.StatusCode
   alias SecantService.Topics
 
   def start_link(arg), do: GenServer.start_link(__MODULE__, arg)
@@ -364,7 +366,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
        when is_map_key(controllers, module) do
     cycle = from_record(record)
     %{status: code, status_text: text, status_at: at} = controllers[module]
-    running? = code == nil or Common.busy?(code) or Common.prepared?(code)
+    running? = code == nil or StatusCode.busy?(code) or StatusCode.prepared?(code)
 
     case record.state do
       :open when running? ->
@@ -386,14 +388,14 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   end
 
   defp supersede_if_busy(state, module, code) do
-    if Common.busy?(code) and not Common.preparing?(code),
+    if StatusCode.busy?(code) and not StatusCode.preparing?(code),
       do: supersede(state, module),
       else: state
   end
 
   defp open_busy_controllers(state) do
     Enum.reduce(state.controllers, state, fn {module, c}, acc ->
-      if c.open == nil and Common.busy?(c.status) and not Common.preparing?(c.status),
+      if c.open == nil and StatusCode.busy?(c.status) and not StatusCode.preparing?(c.status),
         do: open(acc, module, c.status_at),
         else: acc
     end)
@@ -432,10 +434,10 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
         put_in(state.controllers[module], %{c | status: code, status_text: text, status_at: at})
 
       cond do
-        c.open == nil and Common.busy?(code) and not Common.preparing?(code) ->
+        c.open == nil and StatusCode.busy?(code) and not StatusCode.preparing?(code) ->
           state |> supersede(module) |> open(module, at)
 
-        c.open != nil and not Common.busy?(code) and not Common.prepared?(code) ->
+        c.open != nil and not StatusCode.busy?(code) and not StatusCode.prepared?(code) ->
           close(state, module, code, text, at, [])
 
         true ->
@@ -552,7 +554,7 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
 
   defp fetchable?(state, cycle) do
     code = state.controllers[cycle.controller].status
-    Common.possible?(state) and code != nil and not Common.busy?(code)
+    Common.possible?(state) and code != nil and not StatusCode.busy?(code)
   end
 
   defp start_fetch(state, cycle) do

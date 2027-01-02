@@ -5,14 +5,13 @@
 // An entry is `[t0, t1, state, extra]`: `t1` is null while it lasts (the
 // end of the recorded data), `state` is "acq", "held", "idle" or "run" (a
 // run of acquisitions joined at a coarse zoom). `extra` is the end status
-// `[code, text]` of an acquisition or hold that did not end in IDLE, or
+// `[name, text]` of an acquisition or hold that did not end in IDLE, or
 // `[count, total_ms]` of a run (null where unknown).
 
 import { timeAxes } from "./gaps.mjs";
 
 const ACTIVE = new Set(["acq", "held", "run"]);
 const STATES = { acq: "Acquiring", held: "Held", idle: "Idle" };
-const STATUS = { 0: "DISABLED", 1: "IDLE", 2: "WARN", 3: "BUSY", 4: "ERROR" };
 
 const endOf = (e) => (e[1] == null ? Infinity : e[1]);
 const sameEntry = (a, b) => a[0] === b[0] && a[2] === b[2];
@@ -175,8 +174,7 @@ export function activityText(m, now, { time, duration }) {
   );
   if (m.s === "run" && m.x) lines.push(`${duration(m.x[1])} acquiring`);
   if ((m.s === "acq" || m.s === "held") && Array.isArray(m.x)) {
-    const [code, text] = m.x;
-    const name = STATUS[Math.floor(code / 100)] || String(code);
+    const [name, text] = m.x;
     lines.push(`ended in ${name}${text ? `: ${text}` : ""}`);
   }
   return lines.join("\n");

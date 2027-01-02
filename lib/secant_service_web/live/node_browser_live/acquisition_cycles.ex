@@ -9,6 +9,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
   import SecantServiceWeb.SECoPComponents, only: [status_to_color: 1]
   import SecantServiceWeb.Components.LocalTime
 
+  alias SecantService.StatusCode
   alias SecantService.Util
 
   attr :cycles, :any, required: true, doc: "the `@streams.cycles` stream"
@@ -92,10 +93,10 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
                 >
                   <span class={[
                     "size-2 rounded-full",
-                    status_to_color(status_range(cycle.end_status_code))
+                    status_to_color(StatusCode.range(cycle.end_status_code))
                   ]}></span>
                   <span class="max-w-48 truncate">
-                    {cycle.end_status_text || status_range(cycle.end_status_code)}
+                    {cycle.end_status_text || StatusCode.range(cycle.end_status_code)}
                   </span>
                 </span>
               </td>
@@ -231,11 +232,4 @@ defmodule SecantServiceWeb.NodeBrowserLive.AcquisitionCycles do
     |> String.replace(~r/(\d{3})(?=\d)/, "\\1 ")
     |> String.reverse()
   end
-
-  # the SECoP status range of a code, for its colour
-  defp status_range(code) when code < 100, do: :disabled
-  defp status_range(code) when code < 200, do: :idle
-  defp status_range(code) when code < 300, do: :warning
-  defp status_range(code) when code < 400, do: :busy
-  defp status_range(_code), do: :error
 end
