@@ -82,6 +82,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   require Logger
 
   alias SecantClient.NodeStatem
+  alias SecantService.ClientEvents
   alias SecantService.ClientNode
   alias SecantService.NodeControl
   alias SecantService.NodeValues
@@ -188,8 +189,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     if node_id do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
+      ClientEvents.subscribe([:state_change, :new_node])
     end
 
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())

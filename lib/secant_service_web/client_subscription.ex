@@ -15,18 +15,18 @@ defmodule SecantServiceWeb.ClientSubscription do
   again what it follows.
   """
 
-  @pubsub :secant_client_pubsub
+  alias SecantService.ClientEvents
+
   @retry_ms 100
 
   @doc """
-  Subscribes the calling process to `topics`, the most important one last: a
+  Subscribes the calling process to `events`, the most important one last: a
   part of the PubSub that dies in between takes the earlier ones with it, which
   `lost?/1` does not see. Options: `:pubsub` and `:retry_ms`.
   """
-  @spec subscribe([String.t()], keyword()) :: boolean()
-  def subscribe(topics, opts \\ []) do
-    pubsub = Keyword.get(opts, :pubsub, @pubsub)
-    subscribed? = Enum.all?(topics, &safe_subscribe(pubsub, &1))
+  @spec subscribe([ClientEvents.event()], keyword()) :: boolean()
+  def subscribe(events, opts \\ []) do
+    subscribed? = safe_subscribe(events, Keyword.get(opts, :pubsub, ClientEvents.pubsub()))
     if not subscribed?, do: retry(opts)
     subscribed?
   end
@@ -36,7 +36,7 @@ defmodule SecantServiceWeb.ClientSubscription do
   left. All of them are lost together.
   """
   @spec lost?(atom()) :: boolean()
-  def lost?(pubsub \\ @pubsub) do
+  def lost?(pubsub \\ ClientEvents.pubsub()) do
     Registry.keys(pubsub, self()) == []
   rescue
     # it is not there
@@ -56,8 +56,8 @@ defmodule SecantServiceWeb.ClientSubscription do
   end
 
   # false when the PubSub is not there, or goes meanwhile
-  defp safe_subscribe(pubsub, topic) do
-    Phoenix.PubSub.subscribe(pubsub, topic) == :ok
+  defp safe_subscribe(events, pubsub) do
+    ClientEvents.subscribe(events, pubsub) == :ok
   rescue
     ArgumentError -> false
   catch

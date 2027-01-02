@@ -37,6 +37,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
 
   on_mount SecantServiceWeb.SystemsLive.Forget
 
+  alias SecantService.ClientEvents
   alias SecantService.ClientNode
   alias SecantService.Model
   alias SecantService.NodeGroups
@@ -56,8 +57,7 @@ defmodule SecantServiceWeb.SystemsLive.Index do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.system_definitions())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.distributed_systems())
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
+      ClientEvents.subscribe([:state_change, :new_node])
     end
 
     nodes =

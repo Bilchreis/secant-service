@@ -28,9 +28,9 @@ defmodule SecantService.PlotCache do
   """
   use GenServer
 
+  alias SecantService.ClientEvents
   alias SecantService.Topics
 
-  @client_pubsub :secant_client_pubsub
   @service_pubsub SecantService.PubSub
   @publish_interval 3000
 
@@ -73,7 +73,7 @@ defmodule SecantService.PlotCache do
 
   @impl true
   def init(node_db) do
-    Phoenix.PubSub.subscribe(@client_pubsub, Topics.value_update(node_db.node_id))
+    ClientEvents.subscribe([{:value_update, node_db.node_id}])
     Process.send_after(self(), :publish, @publish_interval)
 
     known =

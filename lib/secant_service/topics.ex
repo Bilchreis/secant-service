@@ -7,11 +7,8 @@ defmodule SecantService.Topics do
   the stored node: the topics of a node stay the same when its session changes,
   so a page matches the session of each message and drops the others.
 
-  On `:secant_client_pubsub` (published by SecantClient):
-    * `value_update/1`: raw value updates of a node
-    * `error_update/1`: error reports of a node
-
-  On `SecantService.PubSub`:
+  All of them are on `SecantService.PubSub`; what SecantClient publishes is in
+  `SecantService.ClientEvents`.
     * `processed_values/1`: values that changed, `{:value_updates, session, batch}`,
       from `SecantService.NodeValues`
     * `plot_data/1`: batched plot points, `{:plot_data, session, batch}`, and the
@@ -40,12 +37,6 @@ defmodule SecantService.Topics do
 
   @type node_id :: {charlist() | String.t(), :inet.port_number()}
   @type session :: {node_id, uuid :: String.t()}
-
-  @spec value_update(node_id) :: String.t()
-  def value_update(node_id), do: "value_update:" <> address(node_id)
-
-  @spec error_update(node_id) :: String.t()
-  def error_update(node_id), do: "error_update:" <> address(node_id)
 
   @spec processed_values(node_id) :: String.t()
   def processed_values(node_id), do: "value_update:processed:" <> address(node_id)

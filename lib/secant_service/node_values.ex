@@ -18,11 +18,11 @@ defmodule SecantService.NodeValues do
   `Registry.NodeValues`, so `get_value/3` reads it without asking the process.
   """
   use GenServer
+  alias SecantService.ClientEvents
   alias SecantService.ClientNode
   alias SecantService.Topics
   require Logger
 
-  @pubsub_name :secant_client_pubsub
   @default_publish_interval 250
   @default_timestamp_publish_interval 900
 
@@ -86,8 +86,9 @@ defmodule SecantService.NodeValues do
 
   @impl true
   def init(state) do
-    Phoenix.PubSub.subscribe(@pubsub_name, Topics.value_update(state.node_db.node_id))
-    Phoenix.PubSub.subscribe(@pubsub_name, Topics.error_update(state.node_db.node_id))
+    node_id = state.node_db.node_id
+    ClientEvents.subscribe([{:value_update, node_id}, {:error_update, node_id}])
+
     # A check (or schemata) that finished before this subscription is not
     # in node_db; Model.set_current_node/2 reads it then.
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())

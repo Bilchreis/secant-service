@@ -6,6 +6,7 @@ defmodule SecantServiceWeb.SystemView.History.Session do
 
   require Logger
 
+  alias SecantService.ClientEvents
   alias SecantService.DistributedSystems
   alias SecantService.PlotDB.Gaps
   alias SecantService.SecNodes
@@ -155,8 +156,7 @@ defmodule SecantServiceWeb.SystemView.History.Session do
 
   @impl true
   def follow(_source) do
-    Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
-    Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
+    ClientEvents.subscribe([:state_change, :new_node])
   end
 
   # Whether a client of the session's node is connected and initialised now

@@ -91,12 +91,11 @@ defmodule SecantService.RecordingTracker do
   use GenServer
   require Logger
 
+  alias SecantService.ClientEvents
   alias SecantService.PlotCache
   alias SecantService.RowQueue
   alias SecantService.SecNodes
   alias SecantService.Topics
-
-  @client_pubsub :secant_client_pubsub
 
   # the ids of the spans opened in the current run
   @run_table :secant_service_recording_run
@@ -168,9 +167,7 @@ defmodule SecantService.RecordingTracker do
 
   @impl true
   def handle_continue(:start, state) do
-    Phoenix.PubSub.subscribe(@client_pubsub, "state_change")
-    Phoenix.PubSub.subscribe(@client_pubsub, "secop_conn_state")
-    Phoenix.PubSub.subscribe(@client_pubsub, Topics.value_update(state.node_id))
+    ClientEvents.subscribe([:state_change, :conn_state, {:value_update, state.node_id}])
     schedule_beat()
 
     {:noreply, state |> snapshot() |> settle_left_open() |> flush()}

@@ -27,6 +27,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
   """
   use GenServer
 
+  alias SecantService.ClientEvents
   alias SecantService.ClientNode
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
@@ -201,8 +202,8 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
   @impl true
   def init(opts) do
-    # Trap exits so the loss of a subscription, as of the one to
-    # :secant_client_pubsub when NodeRuntime restarts, does not kill the cache;
+    # Trap exits so the loss of a subscription, as of the one to the
+    # client's PubSub when NodeRuntime restarts, does not kill the cache;
     # the :EXIT message triggers re-subscription and reconciliation.
     Process.flag(:trap_exit, true)
 
@@ -212,7 +213,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
     state = %{
       table: table,
       pubsub: Keyword.get(opts, :pubsub, SecantService.PubSub),
-      client_pubsub: Keyword.get(opts, :client_pubsub, :secant_client_pubsub),
+      client_pubsub: Keyword.get(opts, :client_pubsub, ClientEvents.pubsub()),
       task_supervisor: Keyword.get(opts, :task_supervisor, SecantService.TaskSupervisor),
       reader: Keyword.get(opts, :reader, &read_node/1),
       list_running: Keyword.get(opts, :list_running, &list_running_nodes/0),
@@ -399,7 +400,7 @@ defmodule SecantServiceWeb.SystemNav.Cache do
 
   defp subscribe_client_pubsub(state) do
     subscribed? =
-      ClientSubscription.subscribe(["new_node", "state_change"], client_pubsub_opts(state))
+      ClientSubscription.subscribe([:new_node, :state_change], client_pubsub_opts(state))
 
     %{state | subscribed?: subscribed?}
   end

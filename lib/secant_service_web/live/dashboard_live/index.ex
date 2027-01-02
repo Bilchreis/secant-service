@@ -5,6 +5,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   alias SecantClient.NodeDiscover
   alias SecantClient.NodeSupervisor
   alias SecantService.Acquisition
+  alias SecantService.ClientEvents
   alias SecantService.Model
   alias SecantService.NodeGroups
   alias SecantService.NodeManager
@@ -74,10 +75,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def mount(_params, _session, socket) do
     # before the model is read, so a change in between is not missed
     if connected?(socket) do
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "descriptive_data_change")
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "secop_conn_state")
-      Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
+      ClientEvents.subscribe([:description_change, :state_change, :conn_state, :new_node])
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.schemata())

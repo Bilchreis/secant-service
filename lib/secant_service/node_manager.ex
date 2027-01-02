@@ -66,13 +66,13 @@ defmodule SecantService.NodeManager do
   require Logger
 
   alias SecantService.AcquisitionRecorder.Finaliser
+  alias SecantService.ClientEvents
   alias SecantService.DescribeMessageTransformer
   alias SecantService.KnownNodes
   alias SecantService.NodeSupervisor
   alias SecantService.SecNodes
   alias SecantService.SecNodes.SecNode
 
-  @pubsub_name :secant_client_pubsub
   # Periodic safety-net sync; events (new node, description change) are the primary trigger
   @check_interval :timer.minutes(10)
   # Asking a node for its state is only waiting, and one that is stuck in a
@@ -117,8 +117,7 @@ defmodule SecantService.NodeManager do
 
   @impl true
   def init(opts) do
-    Phoenix.PubSub.subscribe(@pubsub_name, "descriptive_data_change")
-    Phoenix.PubSub.subscribe(@pubsub_name, "new_node")
+    ClientEvents.subscribe([:description_change, :new_node])
 
     if Keyword.get(opts, :periodic_sync, true) do
       send(self(), :periodic_sync)

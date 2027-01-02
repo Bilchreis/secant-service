@@ -51,11 +51,10 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
   alias SecantService.Acquisition
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.Common
+  alias SecantService.ClientEvents
   alias SecantService.ClientNode
   alias SecantService.RowQueue
   alias SecantService.Topics
-
-  @client_pubsub :secant_client_pubsub
 
   def start_link(arg), do: GenServer.start_link(__MODULE__, arg)
 
@@ -89,10 +88,13 @@ defmodule SecantService.AcquisitionRecorder.EndOfCycle do
 
   defp init_controllers(node_db, controllers, incremental_names) do
     Process.flag(:trap_exit, true)
-    Phoenix.PubSub.subscribe(@client_pubsub, "state_change")
-    Phoenix.PubSub.subscribe(@client_pubsub, "descriptive_data_change")
-    Phoenix.PubSub.subscribe(@client_pubsub, "secop_conn_state")
-    Phoenix.PubSub.subscribe(@client_pubsub, Topics.value_update(node_db.node_id))
+
+    ClientEvents.subscribe([
+      :state_change,
+      :description_change,
+      :conn_state,
+      {:value_update, node_db.node_id}
+    ])
 
     state = %{
       node_id: node_db.node_id,

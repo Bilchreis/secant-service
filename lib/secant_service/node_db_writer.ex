@@ -71,13 +71,12 @@ defmodule SecantService.NodeDBWriter do
   use GenServer
   require Logger
 
+  alias SecantService.ClientEvents
   alias SecantService.ClientNode
   alias SecantService.SecNodes
   alias SecantService.SecNodes.Reading
   alias SecantService.SecNodes.Reading.Storage
   alias SecantService.Topics
-
-  @pubsub_name :secant_client_pubsub
 
   def start_link(node_db) do
     GenServer.start_link(__MODULE__, node_db,
@@ -110,9 +109,12 @@ defmodule SecantService.NodeDBWriter do
     # Trap exits so terminate/2 runs (and stores the buffer) when the node
     # services are shut down, e.g. on a description change.
     Process.flag(:trap_exit, true)
-    Phoenix.PubSub.subscribe(@pubsub_name, Topics.value_update(node_db.node_id))
-    Phoenix.PubSub.subscribe(@pubsub_name, "state_change")
-    Phoenix.PubSub.subscribe(@pubsub_name, "descriptive_data_change")
+
+    ClientEvents.subscribe([
+      {:value_update, node_db.node_id},
+      :state_change,
+      :description_change
+    ])
 
     parameters = build_parameter_cache(node_db.uuid)
 
