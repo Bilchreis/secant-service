@@ -649,7 +649,8 @@ defmodule SecantServiceWeb.DashboardLiveTest do
           %{
             __changed__: %{},
             flash: %{},
-            flash_timers: %{},
+            errors: [],
+            flash_refs: %{},
             active_nodes: %{{~c"10.0.0.1", 1} => %{}},
             show_connect_modal: true,
             connecting: "127.0.0.1:5",
@@ -678,45 +679,43 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   # of a node that is not listed (any more), so by its address
   @failed {:command_failed, {~c"10.0.0.9", 1}, "motor:stop: failed"}
 
+  defp time_up(socket), do: {:clear_flash, :info, socket.assigns.flash_refs.info}
+
+  defp errors(socket), do: for({_id, text} <- socket.assigns.errors, do: text)
+
   test "the error of a command stays until it is closed, a notice does not" do
     socket = connecting_socket()
     {:noreply, socket} = Index.handle_info({:put_flash, [:info, "go done"]}, socket)
     {:noreply, socket} = Index.handle_info(@failed, socket)
+    assert socket.assigns.flash == %{"info" => "go done"}
 
-    assert %{info: ref} = socket.assigns.flash_timers
-    refute is_map_key(socket.assigns.flash_timers, :error)
-
-    {:noreply, socket} = Index.handle_info({:clear_flash, :info, ref}, socket)
-    assert socket.assigns.flash == %{"error" => "10.0.0.9:1, motor:stop: failed"}
-
-    # the failure of some discovered node does not take its place
-    {:noreply, socket} = Index.handle_info({:new_node, "10.9.9.9:1", :connection_failed}, socket)
-    assert socket.assigns.flash == %{"error" => "10.0.0.9:1, motor:stop: failed"}
+    {:noreply, socket} = Index.handle_info(time_up(socket), socket)
+    assert socket.assigns.flash == %{}
+    assert errors(socket) == ["10.0.0.9:1, motor:stop: failed"]
   end
 
-  test "an error of a discovered node goes by itself, unless a command failed since" do
-    failed = {:new_node, "10.9.9.9:1", :connection_failed}
-    {:noreply, socket} = Index.handle_info(failed, connecting_socket())
-    clear = {:clear_flash, :error, socket.assigns.flash_timers.error}
+  test "a notice is not taken away by the time of an earlier one" do
+    socket = connecting_socket()
+    {:noreply, socket} = Index.handle_info({:put_flash, [:info, "go done"]}, socket)
+    earlier = time_up(socket)
 
-    {:noreply, cleared} = Index.handle_info(clear, socket)
-    assert cleared.assigns.flash == %{}
-
-    {:noreply, socket} = Index.handle_info(@failed, socket)
-    {:noreply, socket} = Index.handle_info(clear, socket)
-    assert socket.assigns.flash == %{"error" => "10.0.0.9:1, motor:stop: failed"}
+    # the same words again are a message of their own
+    for text <- ["stop done", "go done"] do
+      {:noreply, socket} = Index.handle_info({:put_flash, [:info, text]}, socket)
+      {:noreply, socket} = Index.handle_info(earlier, socket)
+      assert socket.assigns.flash == %{"info" => text}
+    end
   end
 
   test "the errors of several commands stay together, each once" do
-    second = {:command_failed, {~c"10.0.0.8", 1}, "motor:go: too\n  hot"}
+    second = {:command_failed, {~c"10.0.0.8", 1}, "motor:go: too hot"}
 
     socket =
       for message <- [@failed, second, second, @failed], reduce: connecting_socket() do
         socket -> message |> Index.handle_info(socket) |> elem(1)
       end
 
-    assert socket.assigns.flash["error"] ==
-             "10.0.0.8:1, motor:go: too hot\n10.0.0.9:1, motor:stop: failed"
+    assert errors(socket) == ["10.0.0.8:1, motor:go: too hot", "10.0.0.9:1, motor:stop: failed"]
   end
 
   test "the same error of two nodes of one equipment is kept for each" do
@@ -730,8 +729,8 @@ defmodule SecantServiceWeb.DashboardLiveTest do
           |> elem(1)
       end
 
-    assert socket.assigns.flash["error"] ==
-             "Lab (10.0.0.1:1), motor:stop: failed\nLab (10.0.0.2:1), motor:stop: failed"
+    assert errors(socket) ==
+             ["Lab (10.0.0.1:1), motor:stop: failed", "Lab (10.0.0.2:1), motor:stop: failed"]
   end
 
   test "an error stays when another module is opened", %{conn: conn, node_id: node_id, path: path} do
@@ -742,12 +741,20 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     send(view.pid, {:command_failed, node_id, "temp:stop: failed"})
     name = SecantService.Util.display_name("eq-#{elem(node_id, 1)}")
     origin = "#{name} (#{topic(node_id)})"
-    assert has_element?(view, "#flash-error", "#{origin}, temp:stop: failed")
+    assert has_element?(view, "#errors [role=alert]", "#{origin}, temp:stop: failed")
+    send(view.pid, {:command_failed, node_id, "temp:go: failed"})
 
     render_click(view, "select_module", %{"module" => "press"})
     assert_patch(view)
     render_async(view)
-    assert has_element?(view, "#flash-error", "temp:stop: failed")
+    assert has_element?(view, "#errors [role=alert]", "temp:stop: failed")
+
+    # each is closed by itself
+    view |> element("#errors [role=alert]", "temp:stop: failed") |> render_click()
+    refute has_element?(view, "#errors", "temp:stop: failed")
+    assert has_element?(view, "#errors", "temp:go: failed")
+    view |> element("#errors [role=alert]") |> render_click()
+    refute has_element?(view, "#errors")
   end
 
   test "the description JSON stays as the user left it, per module",
@@ -767,13 +774,14 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert has_element?(view, json.("press") <> kept)
   end
 
-  test "a failed connect with no form on screen is reported in a flash" do
+  test "a failed connect with no form on screen is an error that stays" do
     socket = connecting_socket(%{show_connect_modal: false})
 
     {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", :connection_failed}, socket)
     assert socket.assigns.connecting == nil
     assert socket.assigns.connect_error == nil
-    assert socket.assigns.flash["error"] =~ "Could not connect to 127.0.0.1:5"
+    assert [error] = errors(socket)
+    assert error =~ "Could not connect to 127.0.0.1:5"
   end
 
   test "a failed connect from the empty page shows next to that form" do
@@ -818,14 +826,15 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connect_error =~ "No answer from 127.0.0.1:5"
   end
 
-  test "a timed-out connect with no form on screen is reported in a flash" do
+  test "a timed-out connect with no form on screen is an error that stays" do
     socket = connecting_socket(%{show_connect_modal: false})
 
     {:noreply, socket} =
       Index.handle_info({:connect_timeout, socket.assigns.connect_ref}, socket)
 
     assert socket.assigns.connect_error == nil
-    assert socket.assigns.flash["error"] =~ "No answer from 127.0.0.1:5"
+    assert [error] = errors(socket)
+    assert error =~ "No answer from 127.0.0.1:5"
   end
 
   test "closing the connect form drops the attempt" do
@@ -915,7 +924,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     view |> element(form) |> render_submit()
 
-    eventually(fn -> has_element?(view, "#flash-error", "IsBusy still moving") end)
+    eventually(fn -> has_element?(view, "#errors", "IsBusy still moving") end)
     refute_received {:DOWN, ^ref, :process, _, _}
   end
 

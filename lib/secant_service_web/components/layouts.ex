@@ -68,6 +68,7 @@ defmodule SecantServiceWeb.Layouts do
   slot :subtitle, doc: "says below the title what the page is for"
   slot :inner_block, required: true
   slot :actions, doc: "buttons at the right of `title`"
+  slot :notices, doc: "messages of the page's own, above those of the flash"
 
   def app(assigns) do
     ~H"""
@@ -156,7 +157,7 @@ defmodule SecantServiceWeb.Layouts do
       </div>
     </div>
 
-    <.flash_group flash={@flash} />
+    <.flash_group flash={@flash}>{render_slot(@notices)}</.flash_group>
     """
   end
 
@@ -210,6 +211,7 @@ defmodule SecantServiceWeb.Layouts do
   """
   attr :flash, :map, required: true, doc: "the map of flash messages"
   attr :id, :string, default: "flash-group", doc: "the optional id of flash container"
+  slot :inner_block, doc: "other messages, above those of the flash"
 
   def flash_group(assigns) do
     ~H"""
@@ -218,6 +220,7 @@ defmodule SecantServiceWeb.Layouts do
       aria-live="polite"
       class="pointer-events-none fixed top-[calc(var(--app-bar-h,3.25rem)+0.5rem)] right-3 z-50 flex w-80 flex-col gap-2 sm:w-96"
     >
+      {render_slot(@inner_block)}
       <.flash kind={:info} flash={@flash} />
       <.flash kind={:error} flash={@flash} />
 
