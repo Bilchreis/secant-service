@@ -279,9 +279,6 @@ defmodule SecantService.Systems do
   @doc "The system references (`Name:version`) of `node`'s `systems` property."
   def references(node), do: node |> entries() |> Enum.map(&"#{&1.system}:#{&1.version}")
 
-  @doc "The bindings of the module `module_name` of `node`, `[]` when it has none."
-  def bindings_for(node, module_name), do: Map.get(bindings(node), module_name, [])
-
   @doc """
   Parses a system reference `Name:version`. RFC-104 defines no version
   syntax; this is the app's convention, borrowed from the schemas'

@@ -55,44 +55,6 @@ defmodule SecantService.AcquisitionData do
   def has_data?(_source), do: false
 
   @doc """
-  The channels of `roles` of a cycle as rows `[t_us, v1, ..., vn]`, one per
-  sample index in index order, where `t_us` is in microseconds since the Unix
-  epoch (handling both relative and absolute `t` channels) and `v1..vn` are
-  the values of `roles` in that order. This is the shape of
-  `SecantService.PlotDB.XY.aligned/2`.
-
-  Works transparently for `:done`, `:pending`, and `:open` cycles. Reads the
-  thinned samples (at most ~20 000 rows) unless `full: true`. A sample whose
-  time is not a number (NaN) is left out; other values that are NaN are nil.
-
-  Channels need not have the same number of samples (some get one only for
-  some records), so the channels of a complete cycle line up by index only
-  when their lengths match. Unfinished and incomplete cycles are cut at their
-  shortest channel, since their channels may lack the latest samples.
-
-  Errors: `:not_found` (no such cycle), `:no_time_channel` (no `t` channel
-  stored), `:not_aligned` (a channel of `roles` is missing, not
-  one-dimensional, or — for complete cycles — of another length).
-  """
-  def aligned_rows(cycle_id, roles, opts \\ []) when is_list(roles) do
-    full? = Keyword.get(opts, :full, false)
-
-    case SecNodes.get_acquisition_cycle(cycle_id, not_found_error?: false) do
-      {:ok, %{} = cycle} ->
-        case load_single_cycle(cycle, roles, full?) do
-          {:ok, numbers_by_role, _meta} ->
-            {:ok, build_rows(cycle, roles, numbers_by_role)}
-
-          {:error, _} = error ->
-            error
-        end
-
-      _ ->
-        {:error, :not_found}
-    end
-  end
-
-  @doc """
   Single-channel time-series samples for `source` (`%{sec_node_id,
   controller, role}`) overlapping `[from_ms, to_ms]` (Unix milliseconds,
   either bound may be `nil`), returned in `PlotDB.History` window shape:
@@ -249,36 +211,8 @@ defmodule SecantService.AcquisitionData do
   end
 
   # ---------------------------------------------------------------------------
-  # Transparent cycle loading (single + batched)
+  # Transparent cycle loading
   # ---------------------------------------------------------------------------
-
-  defp load_single_cycle(%{state: :done} = cycle, roles, full?) do
-    wanted = Enum.uniq(["t" | roles])
-    [cycle.id] |> channel_rows(wanted, full?) |> decode_channel_data_rows(roles, full?, cycle)
-  end
-
-  defp load_single_cycle(cycle, roles, full?) do
-    wanted = Enum.uniq(["t" | roles])
-
-    chunks =
-      from(ch in AcquisitionChannelChunk,
-        where: ch.cycle_id == ^cycle.id and ch.role in ^wanted,
-        order_by: [asc: ch.start]
-      )
-      |> Repo.all()
-
-    case chunks do
-      [] ->
-        # Race-free finalisation handoff: Finaliser may have just moved chunks
-        # to acquisition_channel_data and marked the cycle :done (and complete
-        # or not: read it again).
-        [finalised] = finalised([cycle])
-        load_single_cycle(%{finalised | state: :done}, roles, full?)
-
-      chunks ->
-        decode_chunk_rows(cycle, chunks, roles, full?)
-    end
-  end
 
   defp load_cycles_batch(cycles, roles, full?) do
     wanted = Enum.uniq(["t" | roles])
@@ -287,7 +221,7 @@ defmodule SecantService.AcquisitionData do
     done_map = load_done_batch(done_cycles, wanted, roles, full?)
 
     {unfinished_map, fallback_cycles} =
-      load_unfinished_batch(unfinished_cycles, wanted, roles, full?)
+      load_unfinished_batch(unfinished_cycles, wanted, roles)
 
     fallback_map =
       if fallback_cycles == [] do
@@ -351,9 +285,9 @@ defmodule SecantService.AcquisitionData do
     Repo.all(rows)
   end
 
-  defp load_unfinished_batch([], _wanted, _roles, _full?), do: {%{}, []}
+  defp load_unfinished_batch([], _wanted, _roles), do: {%{}, []}
 
-  defp load_unfinished_batch(cycles, wanted, roles, full?) do
+  defp load_unfinished_batch(cycles, wanted, roles) do
     ids = Enum.map(cycles, & &1.id)
 
     chunks_by_cycle =
@@ -370,7 +304,7 @@ defmodule SecantService.AcquisitionData do
           {acc, [cycle | fallbacks]}
 
         chunks ->
-          {Map.put(acc, cycle.id, decode_chunk_rows(cycle, chunks, roles, full?)), fallbacks}
+          {Map.put(acc, cycle.id, decode_chunk_rows(cycle, chunks, roles)), fallbacks}
       end
     end)
   end
@@ -397,7 +331,7 @@ defmodule SecantService.AcquisitionData do
     end
   end
 
-  defp decode_chunk_rows(cycle, chunks, roles, full?) do
+  defp decode_chunk_rows(cycle, chunks, roles) do
     acq_id = select_chunk_acquisition(cycle, chunks)
     filtered = Enum.filter(chunks, &(&1.acquisition == acq_id))
     by_role_chunks = Enum.group_by(filtered, & &1.role)
@@ -410,7 +344,7 @@ defmodule SecantService.AcquisitionData do
       if cut == 0 do
         {:ok, Map.new(wanted, &{&1, []}), %{thinned?: false}}
       else
-        stride = if full?, do: 1, else: Decode.thin_stride(cut)
+        stride = Decode.thin_stride(cut)
 
         numbers_by_role =
           Map.new(joined_by_role, fn {role, stored} ->
@@ -479,19 +413,6 @@ defmodule SecantService.AcquisitionData do
   # the node's start of the acquisition (its id), or else the cycle's start
   defp origin(%{acquisition: id}) when is_number(id) and id > 0, do: round(id * 1_000_000)
   defp origin(cycle), do: DateTime.to_unix(cycle.started_at, :microsecond)
-
-  defp build_rows(cycle, roles, numbers_by_role) do
-    times = Map.fetch!(numbers_by_role, "t")
-    value_lists = Enum.map(roles, &Map.fetch!(numbers_by_role, &1))
-    to_us = timestamp_converter(cycle, times)
-
-    [times | value_lists]
-    |> Enum.zip_with(& &1)
-    |> Enum.flat_map(fn
-      [t | vs] when is_number(t) -> [[to_us.(t) | vs]]
-      _ -> []
-    end)
-  end
 
   defp build_xy_rows(cycle, y_role, x_role, numbers_by_role, from_us, to_us, y_pos?, x_pos?) do
     times = Map.fetch!(numbers_by_role, "t")

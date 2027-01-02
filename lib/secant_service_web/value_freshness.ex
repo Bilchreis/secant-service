@@ -23,9 +23,6 @@ defmodule SecantServiceWeb.ValueFreshness do
           qualifiers: map()
         }
 
-  @doc "Default staleness threshold (ms) when a module has no positive `pollinterval`."
-  def default_threshold_ms, do: @default_threshold_ms
-
   @doc """
   Extracts freshness metadata from a processed `NodeValues` report map.
   When an `error_report` is present alongside an older `data_report`, the error

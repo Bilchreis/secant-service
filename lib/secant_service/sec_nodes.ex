@@ -58,10 +58,6 @@ defmodule SecantService.SecNodes do
         action: :unfinished_for_controller,
         args: [:sec_node_id, :controller]
 
-      define :acquisition_cycles_by_acquisition,
-        action: :by_acquisition,
-        args: [:sec_node_id, :controller, :acquisition]
-
       define :controller_cycles_in_window,
         action: :in_window_for_controller,
         args: [:sec_node_id, :controller, {:optional, :from}, {:optional, :to}]
@@ -84,8 +80,6 @@ defmodule SecantService.SecNodes do
         default_options: [load: [module: [sec_node: [:node_id]]]]
 
       define :parameters_of_node, action: :by_node_uuid, args: [:node_uuid]
-      define :history_window, args: [:parameter_id, :from_ms, :to_ms]
-      define :history_resolution, args: [:parameter_id, :from_ms, :to_ms]
     end
 
     resource SecantService.SecNodes.SecNode do

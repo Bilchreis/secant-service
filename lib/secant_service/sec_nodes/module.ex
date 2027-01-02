@@ -5,8 +5,6 @@ defmodule SecantService.SecNodes.Module do
     domain: SecantService.SecNodes,
     data_layer: AshPostgres.DataLayer
 
-  alias SecantService.Util
-
   postgres do
     table "modules"
     repo SecantService.Repo
@@ -136,11 +134,6 @@ defmodule SecantService.SecNodes.Module do
 
   identities do
     identity :sec_node_id_name, [:sec_node_id, :name]
-  end
-
-  # Helper functions that work on loaded structs
-  def display_name(module) do
-    Util.display_name(module.name)
   end
 
   @doc """

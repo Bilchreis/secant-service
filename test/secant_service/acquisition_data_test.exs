@@ -1,6 +1,8 @@
 defmodule SecantService.AcquisitionDataTest do
   use SecantService.DataCase, async: true
 
+  import SecantService.PlottedRows
+
   alias SecantService.AcquisitionData
   alias SecantService.AcquisitionData.Decode
   alias SecantService.AcquisitionRecorder.Common
@@ -10,6 +12,11 @@ defmodule SecantService.AcquisitionDataTest do
   @start ~U[2026-12-08 10:00:00.000000Z]
   @start_us 1_796_724_000_000_000
   @start_ms 1_796_724_000_000
+
+  # a zoom into a long cycle, which reads the stored samples unthinned: shorter
+  # than the cycle, but long enough for all samples of these tests
+  @long [ended_at: DateTime.add(@start, 1, :day), sample_count: nil]
+  @zoom [window: {@start_us - 1, @start_us + 3_600_000_000}, max: 100_000]
 
   defp cycle(channels, opts \\ []) do
     node = Keyword.get_lazy(opts, :node, fn -> generate(sec_node()) end)
@@ -81,64 +88,62 @@ defmodule SecantService.AcquisitionDataTest do
 
     assert DateTime.to_unix(@start, :microsecond) == @start_us
 
-    assert {:ok, [[@start_us, 1.0, 2.0], [t1, 1.1, 2.2]]} =
-             AcquisitionData.aligned_rows(cycle.id, ["u", "i"])
+    assert [[@start_us, 1.0, 2.0], [t1, 1.1, 2.2]] = plotted_rows(cycle, ["u", "i"])
 
     assert t1 == @start_us + 500_000
   end
 
   test "channels of different lengths in a complete cycle are not aligned" do
     cycle = cycle(%{"t" => [0.0, 0.5], "u" => [1.0]}, complete: true)
-    assert {:error, :not_aligned} = AcquisitionData.aligned_rows(cycle.id, ["u"])
+    assert plotted_rows(cycle, ["u"]) == []
   end
 
   test "a channel with fewer samples leaves the others of a complete cycle alone" do
     cycle =
-      cycle(%{"t" => [0.0, 0.5, 1.0], "u" => [1.0, 1.1, 1.2], "index" => [1]}, complete: true)
+      cycle(
+        %{"t" => [0.0, 0.5, 1.0], "u" => [1.0, 1.1, 1.2], "index" => [1]},
+        [complete: true] ++ @long
+      )
 
-    assert {:ok, [_, _, _]} = AcquisitionData.aligned_rows(cycle.id, ["u"])
-    assert {:ok, [_, _, _]} = AcquisitionData.aligned_rows(cycle.id, ["u"], full: true)
+    assert [_, _, _] = plotted_rows(cycle, ["u"])
+    assert [_, _, _] = plotted_rows(cycle, ["u"], @zoom)
   end
 
   test "an incomplete cycle is read up to its shortest channel" do
-    cycle = cycle(%{"t" => [0.0, 0.5, 1.0], "u" => [1.0, 1.1]})
+    cycle = cycle(%{"t" => [0.0, 0.5, 1.0], "u" => [1.0, 1.1]}, @long)
 
-    assert {:ok, [[@start_us, 1.0], [t1, 1.1]]} = AcquisitionData.aligned_rows(cycle.id, ["u"])
-    assert {:ok, [_, _]} = AcquisitionData.aligned_rows(cycle.id, ["u"], full: true)
+    assert [[@start_us, 1.0], [t1, 1.1]] = plotted_rows(cycle, ["u"])
+    assert [_, _] = plotted_rows(cycle, ["u"], @zoom)
     assert t1 == @start_us + 500_000
   end
 
   test "an incomplete cycle's thinned copies of different strides are not aligned" do
     # thinned on their own: "t" with stride 2, "u" with stride 1
     t = for k <- 0..20_004, do: k / 10
-    cycle = cycle(%{"t" => t, "u" => [1.0, 1.1, 1.2]})
+    cycle = cycle(%{"t" => t, "u" => [1.0, 1.1, 1.2]}, @long)
 
-    assert {:error, :not_aligned} = AcquisitionData.aligned_rows(cycle.id, ["u"])
-    assert {:ok, [_, _, _]} = AcquisitionData.aligned_rows(cycle.id, ["u"], full: true)
+    assert plotted_rows(cycle, ["u"]) == []
+    assert [_, _, _] = plotted_rows(cycle, ["u"], @zoom)
   end
 
   test "a missing channel is not aligned" do
     cycle = cycle(%{"t" => [0.0, 0.5], "u" => [1.0, 1.1]})
-    assert {:error, :not_aligned} = AcquisitionData.aligned_rows(cycle.id, ["u", "i"])
+    assert plotted_rows(cycle, ["u", "i"]) == []
   end
 
   test "a cycle without a time channel" do
     cycle = cycle(%{"u" => [1.0, 1.1]})
-    assert {:error, :no_time_channel} = AcquisitionData.aligned_rows(cycle.id, ["u"])
-  end
-
-  test "an unknown cycle" do
-    assert {:error, :not_found} = AcquisitionData.aligned_rows(Ecto.UUID.generate(), ["u"])
+    assert plotted_rows(cycle, ["u"]) == []
   end
 
   test "thinned rows are the full rows at the thinned indices" do
     n = 50_000
     t = Enum.map(0..(n - 1), &(&1 * 0.001))
     u = Enum.map(0..(n - 1), &(&1 * 2.0))
-    cycle = cycle(%{"t" => t, "u" => u})
+    cycle = cycle(%{"t" => t, "u" => u}, @long)
 
-    {:ok, thinned} = AcquisitionData.aligned_rows(cycle.id, ["u"])
-    {:ok, full} = AcquisitionData.aligned_rows(cycle.id, ["u"], full: true)
+    thinned = plotted_rows(cycle, ["u"])
+    full = plotted_rows(cycle, ["u"], @zoom)
 
     assert length(full) == n
     # stride 3 for 50 000 points: 16 667 rows
@@ -166,13 +171,12 @@ defmodule SecantService.AcquisitionDataTest do
       store_chunk(open.id, "u", 0, [10.0, 11.0, 12.0, 13.0])
       store_chunk(open.id, "i", 0, [1.0, 2.0, 3.0, 4.0])
 
-      assert {:ok,
-              [
-                [@start_us, 10.0, 1.0],
-                [t1, 11.0, 2.0],
-                [t2, 12.0, 3.0],
-                [t3, 13.0, 4.0]
-              ]} = AcquisitionData.aligned_rows(open.id, ["u", "i"])
+      assert [
+               [@start_us, 10.0, 1.0],
+               [t1, 11.0, 2.0],
+               [t2, 12.0, 3.0],
+               [t3, 13.0, 4.0]
+             ] = plotted_rows(open, ["u", "i"])
 
       assert [t1, t2, t3] == [@start_us + 500_000, @start_us + 1_000_000, @start_us + 1_500_000]
     end
@@ -194,8 +198,7 @@ defmodule SecantService.AcquisitionDataTest do
       store_chunk(open.id, "u", 0, [10.0, 11.0, 12.0, 13.0])
       store_chunk(open.id, "i", 0, [1.0, 2.0])
 
-      assert {:ok, [[@start_us, 10.0, 1.0], [t1, 11.0, 2.0]]} =
-               AcquisitionData.aligned_rows(open.id, ["u", "i"])
+      assert [[@start_us, 10.0, 1.0], [t1, 11.0, 2.0]] = plotted_rows(open, ["u", "i"])
 
       assert t1 == @start_us + 500_000
     end
@@ -218,20 +221,19 @@ defmodule SecantService.AcquisitionDataTest do
       store_chunk(pending.id, "u", 0, [10.0, 11.0, 12.0, 13.0])
       store_chunk(pending.id, "i", 0, [1.0])
 
-      assert {:ok, [_, _, _, _]} = AcquisitionData.aligned_rows(pending.id, ["u"])
-      assert {:error, :not_aligned} = AcquisitionData.aligned_rows(pending.id, ["i"])
+      assert [_, _, _, _] = plotted_rows(pending, ["u"])
+      assert plotted_rows(pending, ["i"]) == []
     end
 
     test "the handoff fallback reads whether the finalised cycle is complete" do
-      node = generate(sec_node())
       channels = %{"t" => [0.0, 0.5, 1.0], "i" => [1.0]}
 
       # still :pending, but the Finaliser has stored the channels and deleted the chunks
-      complete = cycle(channels, node: node, state: :pending, complete: true)
-      incomplete = cycle(channels, node: node, state: :pending)
+      complete = cycle(channels, state: :pending, complete: true)
+      incomplete = cycle(channels, state: :pending)
 
-      assert {:error, :not_aligned} = AcquisitionData.aligned_rows(complete.id, ["i"])
-      assert {:ok, [_]} = AcquisitionData.aligned_rows(incomplete.id, ["i"])
+      assert plotted_rows(complete, ["i"]) == []
+      assert [_] = plotted_rows(incomplete, ["i"])
     end
 
     test "finalisation handoff falls back to channel data when chunks are gone" do
@@ -240,8 +242,7 @@ defmodule SecantService.AcquisitionDataTest do
       # Cycle still marked :pending, but Finaliser already wrote channel_data and deleted chunks
       pending = cycle(%{"t" => [0.0, 0.5], "u" => [1.0, 2.0]}, node: node, state: :pending)
 
-      assert {:ok, [[@start_us, 1.0], [t1, 2.0]]} =
-               AcquisitionData.aligned_rows(pending.id, ["u"])
+      assert [[@start_us, 1.0], [t1, 2.0]] = plotted_rows(pending, ["u"])
 
       assert t1 == @start_us + 500_000
     end
@@ -262,12 +263,11 @@ defmodule SecantService.AcquisitionDataTest do
           acquisition: base_s
         )
 
-      assert {:ok,
-              [
-                [1_700_000_100_250_000, 1.0],
-                [1_700_000_100_750_000, 2.0],
-                [1_700_000_101_250_000, 3.0]
-              ]} = AcquisitionData.aligned_rows(c.id, ["u"])
+      assert [
+               [1_700_000_100_250_000, 1.0],
+               [1_700_000_100_750_000, 2.0],
+               [1_700_000_101_250_000, 3.0]
+             ] = plotted_rows(c, ["u"])
     end
 
     test "falls back to cycle.started_at when acquisition id is 0 or nil" do
@@ -277,7 +277,7 @@ defmodule SecantService.AcquisitionDataTest do
           acquisition: 0.0
         )
 
-      assert {:ok, [[@start_us, 5.0], [t1, 6.0]]} = AcquisitionData.aligned_rows(c.id, ["u"])
+      assert [[@start_us, 5.0], [t1, 6.0]] = plotted_rows(c, ["u"])
       assert t1 == @start_us + 1_000_000
     end
 
@@ -311,7 +311,7 @@ defmodule SecantService.AcquisitionDataTest do
         })
       end
 
-      assert {:ok, [[@start_us, 10.0], [t2, 30.0]]} = AcquisitionData.aligned_rows(c.id, ["u"])
+      assert [[@start_us, 10.0], [t2, 30.0]] = plotted_rows(c, ["u"])
       assert t2 == @start_us + 1_000_000
     end
   end
@@ -324,7 +324,7 @@ defmodule SecantService.AcquisitionDataTest do
           sec_node_id: generate(sec_node()).uuid,
           controller: "queue",
           started_at: @start,
-          ended_at: @start,
+          ended_at: @long[:ended_at],
           complete: true,
           state: :done
         })
@@ -357,25 +357,25 @@ defmodule SecantService.AcquisitionDataTest do
 
       c = recorded_cycle(%{"t" => t, "n" => n, "u" => {"<f8", nan <> rest}}, 1)
 
-      assert {:ok, rows} = AcquisitionData.aligned_rows(c.id, ["n", "u"])
-      assert [[_, +0.0, nil], [_, 1.0, 0.5] | _] = rows
-      assert length(rows) == 1000
+      rows = plotted_rows(c, ["n", "u"])
+      # the sample whose "u" is NaN is not drawn
+      assert [[_, 1.0, 0.5] | _] = rows
+      assert length(rows) == 999
       assert Enum.all?(rows, fn [_, n, _] -> is_float(n) end)
 
-      assert {:ok, [[_, 0, nil], [_, 1, 0.5] | _] = full} =
-               AcquisitionData.aligned_rows(c.id, ["n", "u"], full: true)
-
-      assert length(full) == 1000
+      full = plotted_rows(c, ["n", "u"], @zoom)
+      assert [[_, 1, 0.5] | _] = full
+      assert length(full) == 999
     end
 
     test "a long one from its thinned copy, or in full" do
       values = Enum.map(0..999, &(&1 * 1.0))
       c = recorded_cycle(%{"t" => f8(values), "u" => f8(values)}, 100)
 
-      assert {:ok, rows} = AcquisitionData.aligned_rows(c.id, ["u"])
+      rows = plotted_rows(c, ["u"])
       assert Enum.map(rows, &List.last/1) == Enum.map(0..9, &(&1 * 100.0))
 
-      assert {:ok, rows} = AcquisitionData.aligned_rows(c.id, ["u"], full: true)
+      rows = plotted_rows(c, ["u"], @zoom)
       assert Enum.map(rows, &List.last/1) == values
     end
   end

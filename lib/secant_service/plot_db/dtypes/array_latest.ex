@@ -26,23 +26,7 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   def numeric_array?(_), do: false
 
   @doc "Latest stored reading of `param` as `{list, ms}`, or nil."
-  def fetch_latest(param) do
-    param.id
-    |> SecNodes.latest_reading()
-    |> case do
-      {:ok, nil} ->
-        nil
-
-      {:ok, record} ->
-        case Storage.raw_value(record) do
-          list when is_list(list) -> {list, DateTime.to_unix(record.timestamp, :millisecond)}
-          _ -> nil
-        end
-
-      {:error, _} ->
-        nil
-    end
-  end
+  def fetch_latest(param), do: latest(param, %{})
 
   @min_unix_ms -62_135_596_800_000
   @max_unix_ms 253_402_300_799_999
@@ -53,16 +37,16 @@ defmodule SecantService.PlotDB.DTypes.ArrayLatest do
   """
   def fetch_at(param, ms) when is_integer(ms) and ms >= @min_unix_ms and ms <= @max_unix_ms do
     case DateTime.from_unix(ms, :millisecond) do
-      {:ok, dt} -> fetch_latest_before(param, DateTime.add(dt, 999, :microsecond))
+      {:ok, dt} -> latest(param, %{end_timestamp: DateTime.add(dt, 999, :microsecond)})
       _ -> nil
     end
   end
 
   def fetch_at(_param, _ms), do: nil
 
-  defp fetch_latest_before(param, until) do
+  defp latest(param, args) do
     param.id
-    |> SecNodes.latest_reading(%{end_timestamp: until})
+    |> SecNodes.latest_reading(args)
     |> case do
       {:ok, nil} ->
         nil

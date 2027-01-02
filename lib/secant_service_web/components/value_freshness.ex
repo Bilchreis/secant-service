@@ -379,46 +379,6 @@ defmodule SecantServiceWeb.Components.ValueFreshness do
     """
   end
 
-  attr :id, :string, required: true
-  attr :freshness, :map, required: true
-  attr :datainfo, :map, default: nil
-  attr :readonly, :boolean, default: false
-  attr :threshold_ms, :integer, default: 60_000
-  attr :mode, :atom, default: :live, values: [:live, :historical]
-  attr :base_title, :string, default: nil
-  attr :now_ms, :integer, default: nil
-  attr :class, :any, default: nil
-  attr :rest, :global, include: ~w(x y dx dy text-anchor dominant-baseline font-size)
-  slot :inner_block, required: true
-
-  @doc """
-  Renders an SVG `<text>` element wired to the shared `.ValueFreshness` hook,
-  with `<title>` hover details and `data-value-stale` in `:live` mode.
-  """
-  def freshness_svg_text(assigns) do
-    assigns = prepare_assigns(assigns)
-
-    ~H"""
-    <text
-      id={@id}
-      phx-hook=".ValueFreshness"
-      data-mode={@mode}
-      data-ts-ms={@ts_ms}
-      data-ts-source={@ts_source}
-      data-threshold-ms={@live? && @threshold_ms}
-      data-readonly={@live? && to_string(@readonly)}
-      data-e={@e_text}
-      data-base-title={@base_title}
-      data-value-stale={@stale_attr}
-      class={@class}
-      {@rest}
-    >
-      <title :if={@tooltip} data-freshness-title>{@tooltip}</title>
-      {render_slot(@inner_block)}
-    </text>
-    """
-  end
-
   defp prepare_assigns(assigns) do
     prepared = prepare(assigns)
     assign(assigns, prepared)

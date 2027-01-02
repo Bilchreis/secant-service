@@ -108,6 +108,4 @@ defmodule SecantService.SecNodes.RecordingSpan do
       public? true
     end
   end
-
-  def end_reasons, do: @end_reasons
 end

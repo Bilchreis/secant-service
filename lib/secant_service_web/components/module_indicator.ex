@@ -249,16 +249,6 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
     ~H"""
     <div class="contents">
       <%= case @indicator_select do %>
-        <% :outer -> %>
-          <.rail_row
-            id={@id}
-            status_value={@status_value}
-            node_state={@node_state}
-            module_name={@module_name}
-            has_status={@has_status}
-            freshness={@freshness}
-            now_ms={@now_ms}
-          />
         <% :inner -> %>
           <.status_chip
             id={@id}

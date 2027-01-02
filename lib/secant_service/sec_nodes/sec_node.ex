@@ -9,24 +9,6 @@ defmodule SecantService.SecNodes.SecNode do
     data_layer: AshPostgres.DataLayer,
     extensions: [AshOban, AshStateMachine]
 
-  # what a stored description sets; shared by :create and :upsert
-  @node_fields [
-    :uuid,
-    :equipment_id,
-    :host,
-    :port,
-    :description,
-    :secop_version,
-    :firmware,
-    :implementor,
-    :timeout,
-    :describe_message,
-    :describe_message_raw,
-    :custom_properties,
-    :check_result,
-    :ophyd_class
-  ]
-
   @ash_pagify_options %{
     default_limit: 10
   }
@@ -235,18 +217,23 @@ defmodule SecantService.SecNodes.SecNode do
               )
     end
 
-    create :create do
-      accept @node_fields
-
-      argument :modules, {:array, :map}
-
-      change manage_relationship(:modules, type: :create)
-      change run_oban_trigger(:run_secop_check)
-      change run_oban_trigger(:resolve_schemata)
-    end
-
     create :upsert do
-      accept @node_fields
+      accept [
+        :uuid,
+        :equipment_id,
+        :host,
+        :port,
+        :description,
+        :secop_version,
+        :firmware,
+        :implementor,
+        :timeout,
+        :describe_message,
+        :describe_message_raw,
+        :custom_properties,
+        :check_result,
+        :ophyd_class
+      ]
 
       argument :modules, {:array, :map}
 

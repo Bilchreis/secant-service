@@ -29,8 +29,6 @@ defmodule SecantService.PlotDB.Traces do
   @max_elements 100
   @max_traces 16
 
-  def max_traces, do: @max_traces
-
   @type entry :: %{
           param: map(),
           path: [String.t()],

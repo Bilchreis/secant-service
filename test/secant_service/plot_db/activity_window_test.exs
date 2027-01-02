@@ -126,10 +126,10 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
       unboxed(fn ->
         start = start()
         {node, param} = controller!()
-        Generators.record_span!(node, at(start, -100), at(start, 10), reason: :disconnected)
-        Generators.record_span!(node, at(start, 20), at(start, 1000), reason: :stopped)
+        Generators.record_span!(node, at(start, -100), at(start, 10), end_reason: :disconnected)
+        Generators.record_span!(node, at(start, 20), at(start, 1000), end_reason: :stopped)
         # a later span: the time after the last span is a gap only once it is in the past
-        Generators.record_span!(node, at(start, 2000), at(start, 3000), reason: :stopped)
+        Generators.record_span!(node, at(start, 2000), at(start, 3000), end_reason: :stopped)
         status!(param, start, [{0, 300}, {25, 150}])
 
         # BUSY, gap, PREPARED: not a hold, idle
@@ -150,8 +150,8 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
       unboxed(fn ->
         start = start()
         {node, param} = controller!()
-        Generators.record_span!(node, at(start, -100), at(start, 10), reason: :disconnected)
-        Generators.record_span!(node, at(start, 20), at(start, 1000), reason: :stopped)
+        Generators.record_span!(node, at(start, -100), at(start, 10), end_reason: :disconnected)
+        Generators.record_span!(node, at(start, 20), at(start, 1000), end_reason: :stopped)
         status!(param, start, [{0, 100}, {25, 100}])
 
         assert %{entries: [[_, t1, "idle", nil], [t2, _, "idle", nil]]} =

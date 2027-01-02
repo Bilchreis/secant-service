@@ -236,7 +236,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     assigns = assign(assigns, :item, item)
 
     ~H"""
-    <.fast_module_card item={@item} />
+    <.module_card item={@item} />
     """
   end
 
@@ -559,7 +559,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     """
   end
 
-  defp fast_module_card(assigns) do
+  defp module_card(assigns) do
     ~H"""
     <.card_shell
       module={@item.module}
@@ -621,111 +621,6 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           command={command}
           variant={:button}
           id_str={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":" <> command.name}
-        />
-      </:actions>
-    </.card_shell>
-    """
-  end
-
-  attr :module, :map, required: true
-  attr :node, :map, required: true
-  attr :selected, :boolean, default: false
-  attr :node_state, :atom, default: :initialized
-  attr :status, :atom, default: nil, doc: "SECoP status range: :idle, :busy, :warning, :error"
-  attr :headed, :boolean, default: false, doc: "a heading names the group"
-
-  def module_card(assigns) do
-    module = assigns.module
-    value_param = Module.get_parameter(module, "value")
-    target_param = Module.get_parameter(module, "target")
-
-    card_commands =
-      module.commands
-      |> Enum.filter(&(&1.name in @card_commands))
-      |> Enum.sort_by(&(&1.name != "stop"))
-
-    other_commands = length(module.commands) - length(card_commands)
-
-    assigns =
-      assigns
-      |> assign(:node_id_str, node_id_str(assigns.node))
-      |> assign(:value_param, value_param)
-      |> assign(:target_param, if(target_param && not target_param.readonly, do: target_param))
-      |> assign(:card_commands, card_commands)
-      |> assign(:other_commands, other_commands)
-      |> assign(:has_status, Module.has_status?(module))
-
-    ~H"""
-    <.card_shell
-      module={@module}
-      selected={@selected}
-      node_state={@node_state}
-      status={@status}
-      other_commands={@other_commands}
-      headed={@headed}
-    >
-      <.live_component
-        :if={@has_status}
-        module={ModuleIndicator}
-        id={"module_indicator_mod:" <> @node_id_str <> ":" <> @module.name}
-        host={@node.host}
-        port={@node.port}
-        module_name={@module.name}
-        highest_if_class={@module.highest_interface_class}
-        status_param={Module.get_parameter(@module, "status")}
-        node_state={@node_state}
-        indicator_select={:inner}
-      />
-
-      <.live_component
-        :if={@value_param}
-        module={ParameterValueDisplay}
-        id={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":value"}
-        class=""
-        host={@node.host}
-        port={@node.port}
-        location="module_dash"
-        module_name={@module.name}
-        parameter={@value_param}
-        variant={:hero}
-        id_str={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":value"}
-      />
-
-      <.live_component
-        :if={@target_param}
-        module={ParameterValueDisplay}
-        id={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":target"}
-        class={if(Visibility.advanced?(@target_param), do: "sc-adv", else: "")}
-        host={@node.host}
-        port={@node.port}
-        location="module_dash"
-        module_name={@module.name}
-        parameter={@target_param}
-        variant={:target}
-        id_str={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":target"}
-      />
-
-      <.live_component
-        :if={@value_param && ValueFormat.numeric?(@value_param.datainfo)}
-        module={Sparkline}
-        id={sparkline_id(@node, @module.name)}
-        value_param={@value_param}
-        target_param={plotted_target(@module)}
-      />
-
-      <:actions>
-        <.live_component
-          :for={command <- @card_commands}
-          module={CommandDisplay}
-          id={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
-          class=""
-          host={@node.host}
-          port={@node.port}
-          location="module_dash"
-          module_name={@module.name}
-          command={command}
-          variant={:button}
-          id_str={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
         />
       </:actions>
     </.card_shell>

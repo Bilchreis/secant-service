@@ -13,7 +13,7 @@
 #
 #   * initial load  `PlotDB.init(module, :historical)` + JSON of the pushed
 #                   option, as the history view does when it opens a plot
-#   * db: window    `SecNodes.history_window!` over the whole recording,
+#   * db: window    `PlotDB.History.window/4` over the whole recording,
 #                   the thinning query alone
 #   * build option  the chart option from an already loaded window (what
 #                   `PlotDB.TimePlot.build/2` does after its fetch)
@@ -428,7 +428,6 @@ defmodule HistoryBench.Steps do
   alias SecantService.PlotDB.DTypes.Scalar
   alias SecantService.PlotDB.DTypes.Struct
   alias SecantService.PlotDB.History
-  alias SecantService.SecNodes
 
   @json Phoenix.json_library()
 
@@ -446,7 +445,7 @@ defmodule HistoryBench.Steps do
   # the thinning query over the whole recording, as
   # `Builders.fetch_param_window/3` runs it
   def window(%{param: param, from_ms: from_ms}),
-    do: SecNodes.history_window!(param.id, from_ms, nil)
+    do: History.window(param, from_ms, nil)
 
   # `PlotDB.TimePlot.build/2` after its fetch (the initial load also holds the
   # last reading before the session start; there is none here)
@@ -481,7 +480,7 @@ defmodule HistoryBench.Steps do
   # the `fetch-chart-window` event of a zoomed chart; the window lies after
   # the session start, so no held reading is added
   def zoom(%{param: param, plot: plot}, {from_ms, to_ms}) do
-    window = SecNodes.history_window!(param.id, from_ms, to_ms)
+    window = History.window(param, from_ms, to_ms)
     datapoints = Enum.zip(window.values, window.timestamps)
     updates = PlotDB.trace_updates(plot, datapoints, param.name)
 
@@ -830,8 +829,8 @@ for storage <- if(config.plots?, do: config.storage, else: []) do
       zoom_half_hour = Breakdown.measure(fn -> Steps.zoom(input, input.zooms.half_hour) end)
 
       zoom_readings = fn {from, to} ->
-        input.param.id
-        |> SecantService.SecNodes.history_window!(from, to)
+        input.param
+        |> SecantService.PlotDB.History.window(from, to)
         |> Map.get(:values)
         |> length()
       end

@@ -1,7 +1,7 @@
 defmodule SecantService.Generators do
   @moduledoc """
   Test data for the SecNodes resources, built with `Ash.Generator` through
-  the resources' `:create` actions. Imported by `SecantService.DataCase` and
+  the resources' create actions. Imported by `SecantService.DataCase` and
   `SecantServiceWeb.ConnCase`:
 
       node = generate(sec_node(host: "192.0.2.1"))
@@ -25,9 +25,9 @@ defmodule SecantService.Generators do
   alias SecantService.SecNodes.Reading.Storage
 
   def sec_node(opts \\ []) do
-    changeset_generator(SecNode, :create,
+    changeset_generator(SecNode, :upsert,
       defaults:
-        nil_defaults(SecNode,
+        nil_defaults(SecNode, :upsert,
           uuid: StreamData.repeatedly(&Ecto.UUID.generate/0),
           equipment_id:
             StreamData.repeatedly(fn -> "node_#{System.unique_integer([:positive])}" end),
@@ -140,11 +140,11 @@ defmodule SecantService.Generators do
     end)
   end
 
-  # `defaults`, plus every other attribute `:create` accepts at its own
+  # `defaults`, plus every other attribute `action` accepts at its own
   # default, or nil
-  defp nil_defaults(resource, defaults) do
+  defp nil_defaults(resource, action \\ :create, defaults) do
     resource
-    |> Info.action(:create)
+    |> Info.action(action)
     |> Map.fetch!(:accept)
     |> Enum.reject(&Keyword.has_key?(defaults, &1))
     |> Enum.map(&{&1, static_default(Info.attribute(resource, &1))})
