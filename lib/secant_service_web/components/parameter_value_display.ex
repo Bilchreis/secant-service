@@ -6,7 +6,6 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   require Logger
 
   alias Phoenix.LiveView.JS
-  alias SecantClient.NodeTable
   alias SecantService.NodeControl
   alias SecantService.Util
   alias SecantServiceWeb.InFlight
@@ -27,26 +26,11 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   end
 
   defp get_parameter_value(module_name, node_id, parameter) do
-    case NodeTable.lookup(
-           {:service, node_id},
-           {:data_report, String.to_existing_atom(module_name),
-            String.to_existing_atom(parameter.name)}
-         ) do
-      {:ok, data_report} ->
-        data_report
+    case NodeValues.get_value(node_id, module_name, parameter.name) do
+      {:ok, processed} ->
+        processed
 
-      {:error, :notfound} ->
-        Logger.debug(
-          "Data report for module #{module_name} and parameter #{parameter.name} not found in NodeTable for node #{inspect(node_id)}."
-        )
-
-        NodeValues.process_data_report(parameter.name, nil, parameter.datainfo)
-
-      {:error, :table_not_found} ->
-        Logger.debug(
-          "ETS table not found for node #{inspect(node_id)}, likely during reconnection. Returning nil."
-        )
-
+      {:error, :not_found} ->
         NodeValues.process_data_report(parameter.name, nil, parameter.datainfo)
     end
   end
@@ -679,15 +663,10 @@ defmodule SecantServiceWeb.Components.ParameterValueDisplay do
   end
 
   defp get_module_pollinterval_ms(module_name, node_id) do
-    case NodeTable.lookup(
-           {:service, node_id},
-           {:data_report, String.to_existing_atom(module_name), :pollinterval}
-         ) do
+    case NodeValues.get_value(node_id, module_name, "pollinterval") do
       {:ok, processed} -> ValueFreshness.pollinterval_ms(processed)
       _ -> nil
     end
-  rescue
-    ArgumentError -> nil
   end
 
   defp init(socket, host, port, module_name, parameter, location, id_str, class, variant, now_ms) do

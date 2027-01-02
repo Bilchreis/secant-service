@@ -12,9 +12,13 @@ defmodule SecantService.NodeValues do
 
   The values known at the start are published too: a page that stayed open while
   the services of its node were down has missed what came in between.
+
+  The values are kept in one place, an ETS table of this process with the key
+  `{module, parameter}`. It is the value of the process's entry in
+  `Registry.NodeValues`, so `get_value/3` reads it without asking the process.
   """
   use GenServer
-  alias SecantClient.NodeTable
+  alias SecantService.ClientNode
   alias SecantService.Topics
   require Logger
 
@@ -30,6 +34,10 @@ defmodule SecantService.NodeValues do
     )
   end
 
+  @doc """
+  All values, `%{module => %{parameter => processed}}`, with every update that
+  was sent to the process before this call.
+  """
   def get_values(node_id), do: call(node_id, :get_values)
 
   def get_node_db(node_id), do: call(node_id, :get_node_db)
@@ -40,45 +48,21 @@ defmodule SecantService.NodeValues do
   """
   def get_snapshot(node_id), do: call(node_id, :get_snapshot)
 
+  @doc """
+  The current value of one parameter. Never waits for the process, so it can be
+  used in a render; `{:error, :not_found}` while the node has no running services.
+  """
   def get_value(node_id, module, parameter) do
-    case lookup_service_ets(node_id, module, parameter) do
-      {:ok, value} ->
-        {:ok, value}
-
-      :fallback ->
-        case get_values(node_id) do
-          {:ok, values} ->
-            case get_in(values, [module, parameter]) do
-              nil -> {:error, :not_found}
-              value -> {:ok, value}
-            end
-
-          error ->
-            error
-        end
-    end
-  end
-
-  defp lookup_service_ets(node_id, module, parameter)
-       when is_binary(module) and is_binary(parameter) do
-    case Registry.lookup(Registry.NodeValues, node_id) do
-      [{_pid, _}] ->
-        mod_atom = String.to_existing_atom(module)
-        param_atom = String.to_existing_atom(parameter)
-
-        case NodeTable.lookup({:service, node_id}, {:data_report, mod_atom, param_atom}) do
-          {:ok, value} -> {:ok, value}
-          _ -> :fallback
-        end
-
-      [] ->
-        :fallback
+    with [{_pid, table}] <- Registry.lookup(Registry.NodeValues, node_id),
+         [{_key, value}] <- :ets.lookup(table, {module, parameter}) do
+      {:ok, value}
+    else
+      [] -> {:error, :not_found}
     end
   rescue
-    ArgumentError -> :fallback
+    # the process is still starting (no table yet) or has just stopped
+    ArgumentError -> {:error, :not_found}
   end
-
-  defp lookup_service_ets(_node_id, _module, _parameter), do: :fallback
 
   # The services of a node are stopped and restarted whenever its description
   # changes, so the process may vanish between the lookup and the call. Treat
@@ -109,11 +93,13 @@ defmodule SecantService.NodeValues do
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.secop_checks())
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.schemata())
 
-    # Remove any stale NodeTable entry before starting, so we always get a fresh table
-    :ets.delete(:node_table_lookup, {:service, state.node_db.node_id})
-    {:ok, table} = NodeTable.start({:service, state.node_db.node_id})
+    values = initial_values(state.node_db)
+    table = :ets.new(:node_values, [:set, :protected])
+    :ets.insert(table, Map.to_list(values))
+    # only now, so that no reader sees a part of the values
+    {_new, _old} =
+      Registry.update_value(Registry.NodeValues, state.node_db.node_id, fn _ -> table end)
 
-    values = get_val_map(state.node_db, table)
     pending = reported(values)
     log_missing(state.node_db, values, pending)
     now = System.monotonic_time(:millisecond)
@@ -121,7 +107,6 @@ defmodule SecantService.NodeValues do
     state =
       state
       |> Map.put(:table, table)
-      |> Map.put(:values, values)
       |> Map.put(:pending, pending)
       |> Map.put(:last_published_at, Map.new(pending, fn {key, _} -> {key, now} end))
 
@@ -134,13 +119,8 @@ defmodule SecantService.NodeValues do
     {:ok, state}
   end
 
-  defp reported(values) do
-    for {module, parameters} <- values,
-        {parameter, processed} <- parameters,
-        processed[:data_report] || processed[:error_report],
-        into: %{},
-        do: {{module, parameter}, processed}
-  end
+  defp reported(values),
+    do: Map.filter(values, fn {_key, v} -> v[:data_report] || v[:error_report] end)
 
   # A node that could not be reached since the start of the service has no values
   # at all, which is no fault of the node: its session is kept until it is back.
@@ -150,9 +130,8 @@ defmodule SecantService.NodeValues do
 
   defp log_missing(node_db, values, reported) do
     missing =
-      for {module, parameters} <- values,
-          {parameter, _processed} <- parameters,
-          not is_map_key(reported, {module, parameter}),
+      for {{module, parameter} = key, _processed} <- values,
+          not is_map_key(reported, key),
           do: "#{module}:#{parameter}"
 
     if missing != [] do
@@ -206,20 +185,18 @@ defmodule SecantService.NodeValues do
   defp apply_update(state, module, accessible, report) do
     key = {module, accessible}
 
-    case value_update(state.values, state.table, module, accessible, report) do
-      {:ok, :updated, values, processed} ->
-        enqueue_pending(%{state | values: values}, key, processed)
+    case store_report(state.table, key, report) do
+      {:updated, processed} ->
+        enqueue_pending(state, key, processed)
 
-      {:ok, :timestamp_only, values, processed} ->
-        state = %{state | values: values}
-
+      {:timestamp_only, processed} ->
         if should_publish_timestamp?(state, key) do
           enqueue_pending(state, key, processed)
         else
           state
         end
 
-      _ ->
+      :unchanged ->
         state
     end
   end
@@ -266,7 +243,7 @@ defmodule SecantService.NodeValues do
 
   @impl true
   def handle_call(:get_values, _from, state) do
-    {:reply, state.values, state}
+    {:reply, all_values(state), state}
   end
 
   @impl true
@@ -275,39 +252,31 @@ defmodule SecantService.NodeValues do
   end
 
   def handle_call(:get_snapshot, _from, state) do
-    {:reply, {state.node_db, state.values}, state}
+    {:reply, {state.node_db, all_values(state)}, state}
   end
 
-  def get_val_map(db_node, service_table) do
-    node_id = db_node.node_id
+  defp all_values(%{node_db: node_db, table: table}) do
+    Map.new(node_db.modules, fn module ->
+      {module.name,
+       Map.new(module.parameters, fn parameter ->
+         {parameter.name, :ets.lookup_element(table, {module.name, parameter.name}, 2)}
+       end)}
+    end)
+  end
+
+  defp initial_values(node_db) do
     now_ms = System.system_time(:millisecond)
 
-    Enum.reduce(db_node.modules, %{}, fn module, mod_acc ->
-      parameter_map =
-        Enum.reduce(module.parameters, %{}, fn parameter, param_acc ->
-          param_val =
-            case NodeTable.lookup(
-                   node_id,
-                   {:data_report, String.to_existing_atom(module.name),
-                    String.to_existing_atom(parameter.name)}
-                 ) do
-              {:ok, data_report} -> data_report
-              {:error, _} -> nil
-            end
+    for module <- node_db.modules, parameter <- module.parameters, into: %{} do
+      report = ClientNode.last_report(node_db.node_id, module.name, parameter.name)
 
-          param_val =
-            process_data_report(parameter.name, param_val, parameter.datainfo)
-            |> Map.put(:datainfo, parameter.datainfo)
-            |> maybe_put_received_at(param_val, now_ms)
+      processed =
+        process_data_report(parameter.name, report, parameter.datainfo)
+        |> Map.put(:datainfo, parameter.datainfo)
+        |> maybe_put_received_at(report, now_ms)
 
-          # write processed param val to service ets table
-          insert_parameter_value(service_table, module.name, parameter.name, param_val)
-
-          Map.put(param_acc, parameter.name, param_val)
-        end)
-
-      Map.put(mod_acc, module.name, parameter_map)
-    end)
+      {{module.name, parameter.name}, processed}
+    end
   end
 
   defp maybe_put_received_at(param_val, nil, _now_ms), do: param_val
@@ -315,33 +284,16 @@ defmodule SecantService.NodeValues do
   defp maybe_put_received_at(param_val, _report, now_ms),
     do: Map.put(param_val, :received_at, now_ms)
 
-  def insert_parameter_value(table, module, accessible, param_val) do
-    # write param val to service ets table
-    key = {:data_report, String.to_existing_atom(module), String.to_existing_atom(accessible)}
-    value = param_val
-    true = :ets.insert(table, {key, value})
-
-    {:ok}
-  end
-
-  def value_update(
-        values,
-        table,
-        module,
-        accessible,
-        data_report,
-        now_ms \\ System.system_time(:millisecond)
-      ) do
-    # Check if the module exists
-    case get_in(values, [module, accessible]) do
-      nil ->
+  defp store_report(table, {module, accessible} = key, report) do
+    case :ets.lookup(table, key) do
+      [] ->
         Logger.warning("Parameter #{accessible} in module #{module} not found in values")
-        {:error, :parameter_not_found, values}
+        :unchanged
 
-      old_param_val ->
+      [{_key, old_param_val}] ->
         new_param_val =
-          process_data_report(accessible, data_report, old_param_val.datainfo)
-          |> maybe_put_received_at(data_report, now_ms)
+          process_data_report(accessible, report, old_param_val.datainfo)
+          |> maybe_put_received_at(report, System.system_time(:millisecond))
 
         # Merge the old parameter value with the new one
         merged_param_val = Map.merge(old_param_val, new_param_val)
@@ -362,19 +314,15 @@ defmodule SecantService.NodeValues do
 
         cond do
           old_without_timestamp != merged_without_timestamp ->
-            insert_parameter_value(table, module, accessible, merged_param_val)
-
-            {:ok, :updated, put_in(values, [module, accessible], merged_param_val),
-             merged_param_val}
+            :ets.insert(table, {key, merged_param_val})
+            {:updated, merged_param_val}
 
           new_t != nil and new_t == old_t ->
-            {:ok, :equal, values}
+            :unchanged
 
           true ->
-            insert_parameter_value(table, module, accessible, merged_param_val)
-
-            {:ok, :timestamp_only, put_in(values, [module, accessible], merged_param_val),
-             merged_param_val}
+            :ets.insert(table, {key, merged_param_val})
+            {:timestamp_only, merged_param_val}
         end
     end
   end

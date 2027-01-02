@@ -80,6 +80,33 @@ defmodule SecantService.NodeValuesTest do
     assert_receive {:value_updates, _, %{{"temp", "value"} => %{error_report: @error}}}, 5_000
   end
 
+  test "a value is read without waiting for the process", %{node_id: node_id, values_pid: pid} do
+    :sys.suspend(pid)
+    assert {:ok, %{data_report: [1.0, _]}} = NodeValues.get_value(node_id, "temp", "value")
+    assert {:error, :not_found} = NodeValues.get_value(node_id, "temp", "no such parameter")
+    :sys.resume(pid)
+  end
+
+  test "one value and all values are the same after an update", %{node_id: node_id} do
+    send_value_update(node_id, "temp", "value", [8.5, %{t: 1_700_000_800.0}])
+
+    assert {:ok, %{"temp" => %{"value" => value} = temp}} = NodeValues.get_values(node_id)
+    assert %{data_report: [8.5, _]} = value
+    assert temp |> Map.keys() |> Enum.sort() == ["status", "target", "value"]
+    assert {:ok, ^value} = NodeValues.get_value(node_id, "temp", "value")
+  end
+
+  test "nothing is found while the process is not there or still starting", %{node_id: node_id} do
+    # or it starts them again
+    :ok = stop_supervised(NodeManager)
+    :ok = NodeSupervisor.stop_node_services(node_id)
+    assert {:error, :not_found} = NodeValues.get_value(node_id, "temp", "value")
+
+    # registered, but without a table yet
+    start_supervised!({SecantService.FakeNodeValues, {node_id, %{}}})
+    assert {:error, :not_found} = NodeValues.get_value(node_id, "temp", "value")
+  end
+
   test "an error report without qualifiers is stored too", %{node_id: node_id} do
     send_error_update(node_id, "temp", "status", ["HardwareError", "no answer"])
 

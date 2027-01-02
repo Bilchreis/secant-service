@@ -10,8 +10,8 @@ defmodule SecantServiceWeb.Components.AcquisitionGoal do
   """
   use Phoenix.LiveComponent
 
-  alias SecantClient.NodeTable
   alias SecantService.Acquisition
+  alias SecantService.NodeValues
   alias SecantServiceWeb.ValueFormat
 
   @params ["value", "goal", "goal_enable"]
@@ -46,10 +46,7 @@ defmodule SecantServiceWeb.Components.AcquisitionGoal do
   end
 
   defp lookup(node_id, module_name, param) do
-    case NodeTable.lookup(
-           {:service, node_id},
-           {:data_report, String.to_existing_atom(module_name), String.to_existing_atom(param)}
-         ) do
+    case NodeValues.get_value(node_id, module_name, param) do
       {:ok, %{data_report: [value, _qualifiers]}} -> value
       _ -> nil
     end
