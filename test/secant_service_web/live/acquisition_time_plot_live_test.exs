@@ -390,7 +390,11 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       assert has_element?(view, ~s([id="#{plot_id}-source-value"][aria-pressed="true"]))
       assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: _}, 2_000)
 
-      send(view.pid, {:plot_data, [{"queue_u", "value", [[7.7, %{t: now_ms / 1000}]]}]})
+      send(
+        view.pid,
+        {:plot_data, {node_id, uuid}, [{"queue_u", "value", [[7.7, %{t: now_ms / 1000}]]}]}
+      )
+
       render(view)
 
       assert_push_event(
@@ -501,7 +505,7 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       refute_push_event(view, event, %{closed: _, open: _})
 
       # a stop of recording ends what is known
-      SecantService.PlotCache.recording(node_id, :stopped, t_ms + 5_000, :disconnected)
+      SecantService.PlotCache.recording({node_id, uuid}, :stopped, t_ms + 5_000, :disconnected)
       render(view)
 
       assert_push_event(
@@ -519,7 +523,7 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
       # after a reconnect, the first status opens the state again, unchanged
       # or not; the node sends it again with the time it last changed, from
       # before the gap: it holds from when it came
-      SecantService.PlotCache.recording(node_id, :resumed, t_ms + 8_000)
+      SecantService.PlotCache.recording({node_id, uuid}, :resumed, t_ms + 8_000)
       send_value_update(node_id, "queue", "status", [[300, "acquiring"], %{t: t}])
       before_report = System.os_time(:millisecond)
       SecantService.PlotCache.flush(node_id)
@@ -619,7 +623,7 @@ defmodule SecantServiceWeb.AcquisitionTimePlotLiveTest do
 
       assert_in_delta start, now_s * 1000, 1
 
-      SecantService.PlotCache.recording(node_id, :stopped, start + 3_000, :disconnected)
+      SecantService.PlotCache.recording({node_id, uuid}, :stopped, start + 3_000, :disconnected)
       render(view)
 
       stopped = start + 3_000

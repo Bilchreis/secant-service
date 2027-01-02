@@ -67,7 +67,7 @@ defmodule SecantService.NodeServicesTest do
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
     send_value_update(node_id, "temp", "value", [5.0, %{t: 1_700_000_005.0}])
     :ok = PlotCache.flush(node_id)
-    assert_receive {:plot_data, [{"temp", "value", [[5.0, _]]}]}
+    assert_receive {:plot_data, {^node_id, _uuid}, [{"temp", "value", [[5.0, _]]}]}
 
     assert recording.() == before
     assert [%{ended_at: nil} = same] = Ash.read!(spans)

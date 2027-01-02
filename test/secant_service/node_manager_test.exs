@@ -58,7 +58,7 @@ defmodule SecantService.NodeManagerTest do
     end
 
     test "batches live values for the plots", %{node_id: node_id} do
-      connect(node_id, @desc_a)
+      %{uuid: uuid} = connect(node_id, @desc_a)
       Phoenix.PubSub.subscribe(SecantService.PubSub, SecantService.Topics.plot_data(node_id))
 
       send_value_update(node_id, "temp", "value", [1.0, %{t: 1_700_000_001.0}])
@@ -68,7 +68,7 @@ defmodule SecantService.NodeManagerTest do
       send_value_update(node_id, "nope", "value", [4.0, %{t: 1_700_000_004.0}])
       :ok = PlotCache.flush(node_id)
 
-      assert_receive {:plot_data, batch}
+      assert_receive {:plot_data, {^node_id, ^uuid}, batch}
 
       assert Enum.sort(batch) == [
                {"press", "value", [[3.0, %{t: 1_700_000_003.0}]]},
@@ -118,7 +118,7 @@ defmodule SecantService.NodeManagerTest do
     test "values of newly added parameters reach the services", %{node_id: node_id} do
       connect(node_id, @desc_a)
       change_description(node_id, raw_description("eq-b", @desc_b))
-      assert_receive {:node_services_ready, ^node_id, _}, 5_000
+      assert_receive {:node_services_ready, ^node_id, uuid}, 5_000
 
       Phoenix.PubSub.subscribe(
         SecantService.PubSub,
@@ -127,7 +127,9 @@ defmodule SecantService.NodeManagerTest do
 
       send_value_update(node_id, "flow", "value", [12.5, %{t: 1_700_000_100.0}])
 
-      assert_receive {:value_updates, ^node_id, %{{"flow", "value"} => %{data_report: [12.5, _]}}}
+      assert_receive {:value_updates, {^node_id, ^uuid},
+                      %{{"flow", "value"} => %{data_report: [12.5, _]}}}
+
       assert {:ok, %{data_report: [12.5, _]}} = NodeValues.get_value(node_id, "flow", "value")
     end
 

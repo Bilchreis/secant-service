@@ -248,7 +248,7 @@ defmodule SecantService.RecordingTracker do
 
     if clean?(reason) and state.status == :recording do
       now = now_ms(state)
-      PlotCache.recording(state.node_id, :stopped, now, :stopped)
+      PlotCache.recording({state.node_id, state.uuid}, :stopped, now, :stopped)
       state |> close(now, :stopped, notify?: false) |> drain()
     else
       drain(state)
@@ -376,7 +376,7 @@ defmodule SecantService.RecordingTracker do
   defp open(state, at) do
     span = %{id: Ecto.UUID.generate(), started_at: at, alive_until: max(at, now_ms(state))}
     remember(span.id)
-    PlotCache.recording(state.node_id, :resumed, at)
+    PlotCache.recording({state.node_id, state.uuid}, :resumed, at)
 
     %{state | status: :recording, span: span}
     |> enqueue(row(state, span))
@@ -384,7 +384,7 @@ defmodule SecantService.RecordingTracker do
 
   defp close(state, at, reason, opts \\ []) do
     if Keyword.get(opts, :notify?, true),
-      do: PlotCache.recording(state.node_id, :stopped, at, reason)
+      do: PlotCache.recording({state.node_id, state.uuid}, :stopped, at, reason)
 
     %{state | status: :idle, span: nil, last_update_at: nil}
     |> enqueue(close_row(state.span, at, reason, state.uuid))

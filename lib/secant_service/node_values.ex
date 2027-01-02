@@ -6,7 +6,7 @@ defmodule SecantService.NodeValues do
   current value per parameter (its latest reading and, if one came after it,
   the latest error), and published together once per `:values_publish_interval`
   (250 ms by default) as
-  `{:value_updates, node_id, %{{module, parameter} => processed}}` on
+  `{:value_updates, {node_id, uuid}, %{{module, parameter} => processed}}` on
   `SecantService.Topics.processed_values/1`. Every dashboard viewer of the
   node then handles a few messages per second instead of one per update.
 
@@ -165,10 +165,12 @@ defmodule SecantService.NodeValues do
   def handle_info({:schemata, _uuid, _schemata}, state), do: {:noreply, state}
 
   def handle_info(:publish, state) do
+    %{node_id: node_id, uuid: uuid} = state.node_db
+
     Phoenix.PubSub.broadcast(
       SecantService.PubSub,
-      Topics.processed_values(state.node_db.node_id),
-      {:value_updates, state.node_db.node_id, state.pending}
+      Topics.processed_values(node_id),
+      {:value_updates, {node_id, uuid}, state.pending}
     )
 
     {:noreply, %{state | pending: %{}}}

@@ -116,7 +116,8 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
   end
 
   test "shows the run in force at the chosen time up to then, and follows the time" do
-    view = open(session(), at: "2026-03-02T10:25:00Z")
+    node = session()
+    view = open(node, at: "2026-03-02T10:25:00Z")
     id = Widgets.xy_plot_id(sys(view), "x", "y")
     view |> with_target("#" <> id) |> render_hook("xy-ready", %{})
     render_async(view, 2_000)
@@ -153,7 +154,11 @@ defmodule SecantServiceWeb.SystemHistoryXYTest do
     refute_receive {^ref, {:push_event, ^data_event, _}}
 
     # a recorded plot takes no live reports
-    send(view.pid, {:plot_data, [{"xy_x", "value", [[1.0, %{t: 1.0}]]}]})
+    send(
+      view.pid,
+      {:plot_data, {{~c"127.0.0.1", 1}, node.uuid}, [{"xy_x", "value", [[1.0, %{t: 1.0}]]}]}
+    )
+
     render(view)
     add = "xy-add-" <> id
     refute_receive {^ref, {:push_event, ^add, _}}

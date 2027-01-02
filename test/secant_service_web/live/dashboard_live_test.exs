@@ -181,7 +181,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
 
     send(
       view.pid,
-      {:plot_data,
+      {:plot_data, {node_id, state.uuid},
        [
          {"temp", "value", [[11.0, %{t: t1}], [99.0, %{t: 1.0e308}]]},
          {"temp", "target", [[12.0, %{t: t1}]]},
@@ -928,15 +928,17 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     id = Index.plot_id(node, "temp", nil)
 
     send_value_update(node_id, "temp", "value", [3.75, %{t: 1_700_000_002.0}])
-    SecantService.PlotCache.recording(node_id, :stopped, 1_700_000_003_000, :disconnected)
-    SecantService.PlotCache.recording(node_id, :resumed, 1_700_000_009_000)
+    session = {node_id, node.uuid}
+    SecantService.PlotCache.recording(session, :stopped, 1_700_000_003_000, :disconnected)
+    SecantService.PlotCache.recording(session, :resumed, 1_700_000_009_000)
     rerender(view)
 
     assert_push_event(view, "extend-chart-" <> ^id, %{seriesUpdates: [_ | _]})
 
     # not while the table is there instead
     view |> element(~s([id="#{id}-tab-table"])) |> render_click()
-    send(view.pid, {:plot_data, [{"temp", "value", [[3.0, %{t: System.os_time(:second)}]]}]})
+    batch = [{"temp", "value", [[3.0, %{t: System.os_time(:second)}]]}]
+    send(view.pid, {:plot_data, session, batch})
     render(view)
     refute_push_event(view, "extend-chart-" <> id, _, 50)
 
@@ -950,14 +952,50 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute Map.has_key?(close, :reason)
   end
 
+  test "plot messages of the node before a switch do not reach the next node's plot",
+       %{conn: conn, node_id: node_id, path: path} do
+    other_id = unique_node_id()
+    %{uuid: uuid} = connect_and_wait(node_id, @desc_a)
+    connect_and_wait(other_id, @desc_a)
+    view = open_dashboard(conn, path <> "&module=temp")
+    {:ok, other} = SecantService.NodeValues.get_node_db(other_id)
+    id = Index.plot_id(other, "temp", nil)
+
+    # what the first node sends is queued behind the switch
+    :sys.suspend(view.pid)
+
+    switch =
+      Task.async(fn -> render_patch(view, "/dashboard?node=#{topic(other_id)}&module=temp") end)
+
+    assert eventually(fn ->
+             {:messages, queued} = Process.info(view.pid, :messages)
+             Enum.any?(queued, &match?(%Phoenix.Socket.Message{}, &1))
+           end)
+
+    now = System.os_time(:second)
+    send_value_update(node_id, "temp", "value", [3.75, %{t: now}])
+    SecantService.PlotCache.recording({node_id, uuid}, :stopped, now * 1000, :disconnected)
+    SecantService.PlotCache.flush(node_id)
+    :sys.resume(view.pid)
+    Task.await(switch)
+    render_async(view)
+
+    trend = SecantServiceWeb.DashboardComponents.sparkline_id(other, "temp")
+    assert has_element?(view, ~s([id="#{trend}"]))
+    %{proxy: {ref, _topic, _}} = view
+
+    for event <- ["spark-add-" <> trend, "extend-chart-" <> id, "gap-chart-" <> id],
+        do: refute_receive({^ref, {:push_event, ^event, _}}, 50)
+  end
+
   test "a recording event leaves a plot without a graph (status, a table) alone",
        %{conn: conn, node_id: node_id, path: path} do
-    connect_and_wait(node_id, @desc_a)
+    %{uuid: uuid} = connect_and_wait(node_id, @desc_a)
     view = open_dashboard(conn, path <> "&module=temp")
     render_hook(view, "plot_parameter", %{"param" => "status"})
     render_async(view)
 
-    SecantService.PlotCache.recording(node_id, :stopped, 1_700_000_003_000)
+    SecantService.PlotCache.recording({node_id, uuid}, :stopped, 1_700_000_003_000)
     # the cache has published; the view handles it, then the component update
     SecantService.PlotCache.flush(node_id)
     rerender(view)

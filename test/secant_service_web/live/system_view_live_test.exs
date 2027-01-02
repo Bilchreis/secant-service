@@ -50,6 +50,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     node.uuid
   end
 
+  defp session(ctx), do: {ctx.node_id, uuid(ctx.node_id)}
+
   describe "opening" do
     test "shows the view's body with current values, history link, and live updates", ctx do
       view = open(ctx)
@@ -195,14 +197,14 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert_push_event(view, "echarts-data-" <> ^plot_id, %{option: _}, 2_000)
 
     # as PlotCache publishes them: each parameter's reports since the last batch
-    send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, session(ctx), [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
     render(view)
 
     assert_push_event(view, "extend-chart-" <> ^plot_id, %{seriesUpdates: [update | _]})
     assert [[_, 2.0]] = update.data
 
     # a recording break reaches the plot, which opens a gap there
-    send(view.pid, {:recording, :stopped, 1_700_000_200_000, "disconnected"})
+    send(view.pid, {:recording, session(ctx), {:stopped, 1_700_000_200_000, "disconnected"}})
     render(view)
 
     assert_push_event(view, "gap-chart-" <> ^plot_id, %{
@@ -226,10 +228,10 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     assert is_list(history["value"])
     refute Map.has_key?(history, :end)
 
-    send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
-    send(view.pid, {:plot_data, [{"magcur_x", "target", [[3.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, session(ctx), [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, session(ctx), [{"magcur_x", "target", [[3.0, %{t: @t}]]}]})
     # a parameter the trend does not draw
-    send(view.pid, {:plot_data, [{"magcur_x", "ramp", [[1.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, session(ctx), [{"magcur_x", "ramp", [[1.0, %{t: @t}]]}]})
     render(view)
 
     assert_push_event(view, "spark-add-" <> ^id, %{s: "value", p: [[1_700_000_100_000, 2.0]]})
@@ -254,8 +256,8 @@ defmodule SecantServiceWeb.SystemViewLiveTest do
     refute has_element?(view, "#" <> Widgets.sparkline_id(uuid, "current", "status"))
     refute has_element?(view, "#" <> Widgets.sparkline_id(uuid, "current", "nothing"))
 
-    send(view.pid, {:plot_data, [{"magcur_x", "target", [[3.0, %{t: @t}]]}]})
-    send(view.pid, {:plot_data, [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, session(ctx), [{"magcur_x", "target", [[3.0, %{t: @t}]]}]})
+    send(view.pid, {:plot_data, session(ctx), [{"magcur_x", "value", [[2.0, %{t: @t}]]}]})
     render(view)
 
     # its own readings are its line; the value's are not

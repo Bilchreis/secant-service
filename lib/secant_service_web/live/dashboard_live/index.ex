@@ -128,23 +128,19 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
-  # (Re)load description and values of `node_id` from its running services and
-  # point the value subscriptions at it.
+  # Shows `node_id` as its running services have it. Without services the node
+  # on screen stays as it is, and another one leaves the page without a node.
   defp load_node(socket, node_id) do
-    if current = socket.assigns.current_node, do: unsubscribe_from_node(current.node_id)
+    model = Model.from_socket(socket)
+    current_id = model.current_node && model.current_node.node_id
+    if current_id, do: unsubscribe_from_node(current_id)
 
     # Subscribe before taking the snapshot so no update falls in between.
     subscribe_to_node(socket, node_id)
 
-    model =
-      socket
-      |> Model.from_socket()
-      |> Model.set_current_node(node_id)
-
-    if model.current_node == nil or model.current_node.node_id != node_id do
-      unsubscribe_from_node(node_id)
-      if model.current_node, do: subscribe_to_node(socket, model.current_node.node_id)
-    end
+    model = if current_id == node_id, do: model, else: %{model | current_node: nil, values: nil}
+    model = Model.set_current_node(model, node_id)
+    if model.current_node == nil, do: unsubscribe_from_node(node_id)
 
     socket
     |> Model.to_socket(model)
@@ -152,6 +148,12 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     |> assign_systems()
     |> assign_node_layout()
     |> assign_card_snapshots(model.values)
+  end
+
+  # Shows a new session of the node, with the module and plot that were open
+  defp reload_node(socket, node_id) do
+    socket
+    |> load_node(node_id)
     |> assign_selected_module(socket.assigns.selected_module)
     |> drop_stale_plot_param()
   end
@@ -461,24 +463,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     socket =
       if requested != nil and requested != current_id do
-        if current_id, do: unsubscribe_from_node(current_id)
-
-        # Subscribe before taking the snapshot so no batch falls in between.
-        subscribe_to_node(socket, requested)
-
-        # a node without running services has nothing to show: no current node
-        model = Model.set_current_node(%{model | current_node: nil, values: nil}, requested)
-
-        if model.current_node == nil, do: unsubscribe_from_node(requested)
-
         # the selection belongs to the previous node
-        socket
-        |> Model.to_socket(model)
-        |> sync_acquisition_subscription()
-        |> assign_systems()
-        |> assign_node_layout()
-        |> assign_card_snapshots(model.values)
-        |> assign(selected_module: nil, plot_param: nil)
+        socket |> load_node(requested) |> assign(selected_module: nil, plot_param: nil)
       else
         socket
       end
@@ -489,7 +475,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   # A node whose services are still starting: keep the requested module, so
-  # `load_node/2` opens it once they are up.
+  # `reload_node/2` opens it once they are up.
   defp assign_selected_module(%{assigns: %{current_node: nil}} = socket, name),
     do: assign(socket, selected_module: name, plot_param: nil)
 
@@ -574,11 +560,11 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
       current_node == nil ->
         Logger.debug("Services for #{inspect(node_id)} ready (#{uuid}), showing node")
-        {:noreply, socket |> load_node(node_id) |> assign(:selected_node_id, node_id)}
+        {:noreply, socket |> reload_node(node_id) |> assign(:selected_node_id, node_id)}
 
       current_node.node_id == node_id and current_node.uuid != uuid ->
         Logger.debug("Services for #{inspect(node_id)} restarted (#{uuid}), reloading node")
-        {:noreply, load_node(socket, node_id)}
+        {:noreply, reload_node(socket, node_id)}
 
       true ->
         {:noreply, socket}
@@ -812,70 +798,64 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   # interval (250 ms by default), the current value per parameter, so each viewer handles
   # a few messages per second however fast the node updates.
   @impl true
-  def handle_info({:value_updates, node_id, batch}, socket) do
-    values = socket.assigns.values
+  def handle_info(
+        {:value_updates, {node_id, uuid}, batch},
+        %{assigns: %{current_node: %{node_id: node_id, uuid: uuid} = node}} = socket
+      ) do
+    %{
+      values: values,
+      selected_module: selected,
+      systems: %{shown: shown},
+      node_layout: layout
+    } = socket.assigns
+
+    node_id_str = "#{node.host}:#{node.port}"
+
+    acc0 = %{
+      status_map: socket.assigns.status_map,
+      card_statuses: socket.assigns.card_statuses,
+      card_values: socket.assigns.card_values,
+      card_pollintervals: socket.assigns.card_pollintervals,
+      status_changed?: false,
+      values_changed?: false,
+      polls_changed?: false
+    }
+
+    acc =
+      Enum.reduce(batch, acc0, fn {{module, accessible}, data_report}, acc ->
+        if Map.has_key?(values, module) do
+          update_components(
+            node_id_str,
+            module,
+            accessible,
+            data_report,
+            selected,
+            shown,
+            node,
+            layout
+          )
+
+          accumulate_card_update(acc, module, accessible, data_report)
+        else
+          acc
+        end
+      end)
 
     socket =
-      case socket.assigns.current_node do
-        # a batch of the previous node can still be queued after a switch
-        %{node_id: ^node_id, host: host, port: port} when is_map(values) ->
-          node_id_str = "#{host}:#{port}"
-          selected = socket.assigns.selected_module
-          shown = socket.assigns.systems.shown
-          node = socket.assigns.current_node
-          layout = socket.assigns.node_layout
-
-          acc0 = %{
-            status_map: socket.assigns.status_map,
-            card_statuses: socket.assigns.card_statuses,
-            card_values: socket.assigns.card_values,
-            card_pollintervals: socket.assigns.card_pollintervals,
-            status_changed?: false,
-            values_changed?: false,
-            polls_changed?: false
-          }
-
-          acc =
-            Enum.reduce(batch, acc0, fn {{module, accessible}, data_report}, acc ->
-              if Map.has_key?(values, module) do
-                update_components(
-                  node_id_str,
-                  module,
-                  accessible,
-                  data_report,
-                  selected,
-                  shown,
-                  node,
-                  layout
-                )
-
-                accumulate_card_update(acc, module, accessible, data_report)
-              else
-                acc
-              end
-            end)
-
-          socket
-          |> maybe_assign(acc.status_changed?, :status_map, acc.status_map)
-          |> maybe_assign(acc.status_changed?, :card_statuses, acc.card_statuses)
-          |> maybe_assign(acc.values_changed?, :card_values, acc.card_values)
-          |> maybe_assign(acc.polls_changed?, :card_pollintervals, acc.card_pollintervals)
-
-        _ ->
-          socket
-      end
+      socket
+      |> maybe_assign(acc.status_changed?, :status_map, acc.status_map)
+      |> maybe_assign(acc.status_changed?, :card_statuses, acc.card_statuses)
+      |> maybe_assign(acc.values_changed?, :card_values, acc.card_values)
+      |> maybe_assign(acc.polls_changed?, :card_pollintervals, acc.card_pollintervals)
 
     {:noreply, socket}
   end
 
-  @impl true
-  def handle_info({:plot_data, batch}, socket) do
-    %{
-      current_node: node,
-      selected_module: selected,
-      plot_param: plot_param,
-      node_layout: layout
-    } = socket.assigns
+  def handle_info(
+        {:plot_data, {node_id, uuid}, batch},
+        %{assigns: %{current_node: %{node_id: node_id, uuid: uuid} = node}} = socket
+      ) do
+    %{selected_module: selected, plot_param: plot_param, node_layout: layout} = socket.assigns
 
     spark_adds = collect_spark_adds(node, batch, layout.sparkline_series)
     push_selected_plot_data(node, selected, plot_param, batch)
@@ -890,18 +870,26 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   # recording of the node stopped or resumed: the open plot breaks its lines
-  def handle_info({:recording, kind, ms, reason}, socket) do
-    %{current_node: node, selected_module: selected, plot_param: plot_param} = socket.assigns
+  def handle_info(
+        {:recording, {node_id, uuid}, event},
+        %{assigns: %{current_node: %{node_id: node_id, uuid: uuid} = node}} = socket
+      ) do
+    %{selected_module: selected, plot_param: plot_param} = socket.assigns
 
-    if node && selected do
+    if selected do
       send_update(SecantServiceWeb.Components.HistoryDB,
         id: plot_id(node, selected, plot_param),
-        recording: {kind, ms, reason}
+        recording: event
       )
     end
 
     {:noreply, socket}
   end
+
+  # of a session that was on screen before, still queued after a switch
+  def handle_info({kind, _session, _}, socket)
+      when kind in [:value_updates, :plot_data, :recording],
+      do: {:noreply, socket}
 
   def handle_info({:acquisition_cycle, uuid, cycle_id}, socket) do
     %{current_node: node, selected_module: selected, plot_param: plot_param} = socket.assigns
@@ -918,8 +906,6 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   defp maybe_assign(socket, true, key, val), do: assign(socket, key, val)
   defp maybe_assign(socket, false, _key, _val), do: socket
-
-  defp collect_spark_adds(nil, _batch, _sparkline_series), do: %{}
 
   defp collect_spark_adds(node, batch, sparkline_series) do
     Enum.reduce(batch, %{}, fn {module, accessible, data_report}, acc ->
@@ -941,8 +927,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end)
   end
 
-  defp push_selected_plot_data(node, selected, plot_param, batch)
-       when node != nil and selected != nil do
+  defp push_selected_plot_data(node, selected, plot_param, batch) when selected != nil do
     for {^selected, accessible, data_report} <- batch do
       send_update(SecantServiceWeb.Components.HistoryDB,
         id: plot_id(node, selected, plot_param),
@@ -1413,7 +1398,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   # The status of the open channel's controller, for its plot's activity
   # strip (`SecantService.PlotDB.Activity`); only the plot of its value has one.
   defp push_activity_status(node, selected, plot_param, batch)
-       when node != nil and selected != nil and plot_param in [nil, "value"] do
+       when selected != nil and plot_param in [nil, "value"] do
     with true <- Enum.any?(batch, &match?({_module, "status", _reports}, &1)),
          %{} = module <- selected_module(node, selected),
          %{controller: controller} <- Acquisition.activity_source(module, node.modules),
