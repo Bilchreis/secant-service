@@ -24,10 +24,16 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   import SecantServiceWeb.CoreComponents, only: [icon: 1]
 
   @card_commands ["stop", "go"]
+  @acquisition_commands ["prepare", "go", "hold", "stop"]
 
   attr :node, :map, required: true
   attr :selected, :string, default: nil
   attr :status_map, :map, default: %{}, doc: "module name → status, for the card tint"
+
+  attr :card_statuses, :map, default: %{}, doc: "module name → processed status report"
+  attr :card_values, :map, default: %{}, doc: "module name → processed value report"
+  attr :card_pollintervals, :map, default: %{}, doc: "module name → pollinterval ms"
+  attr :layout, :map, default: nil, doc: "precomputed per-node card layout, optional"
 
   attr :node_state, :atom,
     default: :initialized,
@@ -38,18 +44,9 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     doc: "module name → system match (`SecantServiceWeb.Systems.matches/2`)"
 
   def module_grid(assigns) do
-    groups = group_cards(assigns.node.modules)
-
-    folded =
-      for {_label, _controllers, modules} <- groups,
-          module <- modules,
-          folded?(module, assigns.status_map[module.name], module.name == assigns.selected),
-          into: MapSet.new(),
-          do: module.name
-
-    # with several groups, headings or the cards name them, whichever the user
-    # chose (`group_switch/1`); a single one has no heading, its cards name it
-    assigns = assign(assigns, groups: groups, folded: folded, headed: length(groups) > 1)
+    ctx = grid_context(assigns)
+    {section_rows, folded_count} = Enum.map_reduce(ctx.groups, 0, &build_section(&1, &2, ctx))
+    assigns = assign(assigns, sections: section_rows, folded_count: folded_count)
 
     ~H"""
     <div
@@ -57,54 +54,248 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       class="grid min-w-0 grid-cols-[repeat(auto-fill,minmax(min(100%,228px),1fr))] gap-3"
     >
       <section
-        :for={{label, controllers, modules} <- @groups}
+        :for={sec <- @sections}
+        :key={sec.key}
         class="contents"
-        aria-label={label || "Modules"}
+        aria-label={sec.label || "Modules"}
       >
         <.group_heading
-          :if={@headed}
-          label={label}
-          count={length(controllers) + length(modules)}
-          folded={Enum.count(modules, &(&1.name in @folded))}
+          :if={sec.headed}
+          label={sec.label}
+          count={sec.count}
+          folded={sec.folded}
         />
-        <div :if={controllers != []} class="col-span-full flex flex-col gap-3">
+        <div :if={sec.controllers != []} class="col-span-full flex flex-col gap-3">
           <.acquisition_card
-            :for={controller <- controllers}
-            module={controller}
-            node={@node}
-            headed={@headed}
-            selected={@selected}
-            node_state={@node_state}
-            status_map={@status_map}
+            :for={ctrl <- sec.controllers}
+            :key={ctrl.key}
+            ctrl={ctrl}
           />
         </div>
-        <%= for module <- modules do %>
-          <.system_card
-            :if={Systems.card(@matches[module.name])}
-            match={@matches[module.name]}
-            module={module}
-            node={@node}
-            headed={@headed}
-            selected={module.name == @selected}
-            node_state={@node_state}
-            status={Map.get(@status_map, module.name)}
-          />
-          <.module_card
-            :if={!Systems.card(@matches[module.name])}
-            module={module}
-            node={@node}
-            headed={@headed}
-            selected={module.name == @selected}
-            node_state={@node_state}
-            status={Map.get(@status_map, module.name)}
-          />
-        <% end %>
+        <.grid_card :for={item <- sec.cards} :key={item.key} item={item} />
       </section>
-      <div :if={MapSet.size(@folded) > 0} class="sc-plain col-span-full">
-        <.folded_note id="grid-folded" count={MapSet.size(@folded)} what="module" />
+      <div :if={@folded_count > 0} class="sc-plain col-span-full">
+        <.folded_note id="grid-folded" count={@folded_count} what="module" />
       </div>
     </div>
     """
+  end
+
+  defp grid_context(assigns) do
+    node = assigns.node
+    layout = assigns.layout
+    groups = if layout, do: layout.card_groups, else: group_cards(node.modules)
+
+    %{
+      node: node,
+      uuid: node.uuid,
+      node_id_str: node_id_str(node),
+      groups: groups,
+      headed: if(layout, do: layout.headed, else: length(groups) > 1),
+      card_meta: if(layout, do: layout.card_meta, else: %{}),
+      acq_meta: if(layout, do: layout.acq_meta, else: %{}),
+      status_map: assigns.status_map,
+      card_statuses: assigns.card_statuses,
+      card_values: assigns.card_values,
+      card_pollintervals: assigns.card_pollintervals,
+      selected: assigns.selected,
+      node_state: assigns.node_state,
+      matches: assigns.matches
+    }
+  end
+
+  defp build_section({label, controllers, modules}, total_folded, ctx) do
+    {cards, group_folded} = Enum.map_reduce(modules, 0, &build_card_item(&1, &2, ctx))
+    ctrl_items = Enum.map(controllers, &build_ctrl_item(&1, ctx))
+
+    section = %{
+      key: "#{ctx.uuid}:sec:#{label || ""}",
+      label: label,
+      headed: ctx.headed,
+      count: length(controllers) + length(modules),
+      folded: group_folded,
+      controllers: ctrl_items,
+      cards: cards
+    }
+
+    {section, total_folded + group_folded}
+  end
+
+  defp build_card_item(module, acc, ctx) do
+    name = module.name
+    status = Map.get(ctx.status_map, name)
+    sel? = name == ctx.selected
+    is_folded = folded?(module, status, sel?)
+    match = Map.get(ctx.matches, name)
+
+    item =
+      if Systems.card(match) != nil do
+        %{
+          key: "#{ctx.uuid}:sys:#{name}",
+          kind: :system,
+          module: module,
+          match: match,
+          node: ctx.node,
+          headed: ctx.headed,
+          selected: sel?,
+          node_state: ctx.node_state,
+          status: status
+        }
+      else
+        meta = Map.get(ctx.card_meta, name) || module_card_meta(ctx.node, module)
+
+        %{
+          key: "#{ctx.uuid}:mod:#{name}",
+          kind: :module,
+          module: module,
+          meta: meta,
+          node_host: ctx.node.host,
+          node_port: ctx.node.port,
+          node_id_str: ctx.node_id_str,
+          headed: ctx.headed,
+          selected: sel?,
+          node_state: ctx.node_state,
+          status: status,
+          status_value: Map.get(ctx.card_statuses, name),
+          value_report: Map.get(ctx.card_values, name),
+          pollinterval_ms: Map.get(ctx.card_pollintervals, name)
+        }
+      end
+
+    {item, if(is_folded, do: acc + 1, else: acc)}
+  end
+
+  defp build_ctrl_item(controller, ctx) do
+    c_name = controller.name
+    c_meta = Map.get(ctx.acq_meta, c_name) || acquisition_card_meta(ctx.node, controller)
+    channels = Enum.map(c_meta.channels, &build_channel_item(&1, c_name, ctx))
+
+    %{
+      key: "#{ctx.uuid}:acq:#{c_name}",
+      module: controller,
+      meta: c_meta,
+      node_host: ctx.node.host,
+      node_port: ctx.node.port,
+      node_id_str: ctx.node_id_str,
+      headed: ctx.headed,
+      selected: c_name == ctx.selected,
+      node_state: ctx.node_state,
+      status: ctx.node_state == :initialized && Map.get(ctx.status_map, c_name),
+      status_value: Map.get(ctx.card_statuses, c_name),
+      channels: channels
+    }
+  end
+
+  defp build_channel_item(%{missing: true, role: role, name: name}, c_name, ctx) do
+    %{
+      key: "#{ctx.uuid}:acqm:#{c_name}:#{role}:#{name}",
+      missing: true,
+      role: role,
+      name: name
+    }
+  end
+
+  defp build_channel_item(%{module: ch_mod} = cm, _c_name, ctx) do
+    ch_name = ch_mod.name
+
+    %{
+      key: "#{ctx.uuid}:acqc:#{ch_name}",
+      missing: false,
+      role: cm.role,
+      module: ch_mod,
+      meta: cm,
+      node_host: ctx.node.host,
+      node_port: ctx.node.port,
+      node_id_str: ctx.node_id_str,
+      selected: ch_name == ctx.selected,
+      node_state: ctx.node_state,
+      status: ctx.node_state == :initialized && Map.get(ctx.status_map, ch_name),
+      status_value: Map.get(ctx.card_statuses, ch_name),
+      value_report: Map.get(ctx.card_values, ch_name),
+      pollinterval_ms: Map.get(ctx.card_pollintervals, ch_name)
+    }
+  end
+
+  defp grid_card(%{item: %{kind: :system} = item} = assigns) do
+    assigns = assign(assigns, :item, item)
+
+    ~H"""
+    <.system_card
+      match={@item.match}
+      module={@item.module}
+      node={@item.node}
+      headed={@item.headed}
+      selected={@item.selected}
+      node_state={@item.node_state}
+      status={@item.status}
+    />
+    """
+  end
+
+  defp grid_card(%{item: %{kind: :module} = item} = assigns) do
+    assigns = assign(assigns, :item, item)
+
+    ~H"""
+    <.fast_module_card item={@item} />
+    """
+  end
+
+  @doc false
+  def module_card_meta(node, module) do
+    value_param = Module.get_parameter(module, "value")
+    target_param = Module.get_parameter(module, "target")
+
+    card_commands =
+      module.commands
+      |> Enum.filter(&(&1.name in @card_commands))
+      |> Enum.sort_by(&(&1.name != "stop"))
+
+    %{
+      value_param: value_param,
+      target_param: if(target_param && not target_param.readonly, do: target_param),
+      card_commands: card_commands,
+      other_commands: length(module.commands) - length(card_commands),
+      has_status: Module.has_status?(module),
+      numeric_value: value_param != nil and ValueFormat.numeric?(value_param.datainfo),
+      plotted_target: plotted_target(module),
+      spark_id: sparkline_id(node, module.name)
+    }
+  end
+
+  @doc false
+  def acquisition_card_meta(node, controller) do
+    commands =
+      @acquisition_commands
+      |> Enum.map(fn name -> Enum.find(controller.commands, &(&1.name == name)) end)
+      |> Enum.reject(&is_nil/1)
+
+    channels =
+      for {role, name, channel} <- Acquisition.channels(controller, node.modules) do
+        if channel do
+          value_param = Module.get_parameter(channel, "value")
+
+          %{
+            missing: false,
+            role: role,
+            module: channel,
+            value_param: value_param,
+            has_status: Module.has_status?(channel),
+            has_goal: Module.get_parameter(channel, "goal") != nil,
+            numeric_value: value_param != nil and ValueFormat.numeric?(value_param.datainfo),
+            spark_id: sparkline_id(node, channel.name)
+          }
+        else
+          %{missing: true, role: role, name: name}
+        end
+      end
+
+    %{
+      commands: commands,
+      other_commands: length(controller.commands) - length(commands),
+      has_status: Module.has_status?(controller),
+      channel_count: length(channels),
+      channels: channels
+    }
   end
 
   @doc """
@@ -113,11 +304,19 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
   for a node whose cards are all in one group.
   """
   attr :node, :map, required: true
+  attr :multiple_groups, :boolean, default: nil
 
   def group_switch(assigns) do
+    show? =
+      if is_boolean(assigns.multiple_groups),
+        do: assigns.multiple_groups,
+        else: match?([_, _ | _], group_cards(assigns.node.modules))
+
+    assigns = assign(assigns, :show?, show?)
+
     ~H"""
     <div
-      :if={match?([_, _ | _], group_cards(@node.modules))}
+      :if={@show?}
       id="module-groups"
       class="sc-seg sc-seg-sm shrink-0"
       role="group"
@@ -177,240 +376,254 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     """
   end
 
-  @acquisition_commands ["prepare", "go", "hold", "stop"]
-
-  attr :module, :map, required: true, doc: "the AcquisitionController module"
-  attr :node, :map, required: true
-  attr :selected, :string, default: nil
-  attr :node_state, :atom, default: :initialized
-  attr :status_map, :map, default: %{}
-  attr :headed, :boolean, default: false, doc: "a heading names the group"
+  attr :ctrl, :map, required: true
 
   # An AcquisitionController with its channels (its `acquisition_channels`
   # property) as tiles. The channel tiles reuse the component ids of a plain
   # module card, so the dashboard's value routing reaches them unchanged.
   defp acquisition_card(assigns) do
-    module = assigns.module
-
-    commands =
-      @acquisition_commands
-      |> Enum.map(fn name -> Enum.find(module.commands, &(&1.name == name)) end)
-      |> Enum.reject(&is_nil/1)
-
-    assigns =
-      assigns
-      |> assign(:node_id_str, node_id_str(assigns.node))
-      |> assign(:channels, Acquisition.channels(module, assigns.node.modules))
-      |> assign(:commands, commands)
-      |> assign(:other_commands, length(module.commands) - length(commands))
-      |> assign(:status, assigns.node_state == :initialized && assigns.status_map[module.name])
-
     ~H"""
     <article
-      id={"acq-" <> @module.name}
+      id={"acq-" <> @ctrl.module.name}
       data-card
       class={[
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-3 overflow-hidden sc-panel p-3.5 transition-[color,background-color,border-color,opacity]",
-        if(@module.name == @selected,
+        if(@ctrl.selected,
           do: "border-primary ring-2 ring-primary/20",
           else: "hover:border-primary"
         ),
-        card_tint(@status),
-        @node_state != :initialized && "border-dashed opacity-75"
+        card_tint(@ctrl.status),
+        @ctrl.node_state != :initialized && "border-dashed opacity-75"
       ]}
-      data-stale={to_string(@node_state != :initialized)}
-      data-status={@status}
+      data-stale={to_string(@ctrl.node_state != :initialized)}
+      data-status={@ctrl.status}
     >
       <span
-        :if={@status in [:busy, :warning, :error]}
-        class={["absolute inset-y-0 left-0 w-1", card_edge(@status)]}
+        :if={@ctrl.status in [:busy, :warning, :error]}
+        class={["absolute inset-y-0 left-0 w-1", card_edge(@ctrl.status)]}
         aria-hidden="true"
       ></span>
       <header class="flex flex-wrap items-start gap-x-4 gap-y-2">
         <button
           type="button"
           phx-click="select_module"
-          phx-value-module={@module.name}
+          phx-value-module={@ctrl.module.name}
           data-card-open
           class="min-w-0 cursor-pointer text-left"
-          title={@module.description}
+          title={@ctrl.module.description}
         >
-          <.group_name group={@module.group} headed={@headed} />
+          <.group_name group={@ctrl.module.group} headed={@ctrl.headed} />
           <span class="block truncate text-base leading-snug font-semibold hover:underline">
-            {Util.display_name(@module.name)}
+            {Util.display_name(@ctrl.module.name)}
           </span>
           <span class="block text-xs text-muted">
-            <span class="sc-adv font-mono">{class_label(@module.highest_interface_class)} ·</span>
-            {length(@channels)} {if length(@channels) == 1, do: "channel", else: "channels"}
+            <span class="sc-adv font-mono">
+              {class_label(@ctrl.module.highest_interface_class)} ·
+            </span>
+            {@ctrl.meta.channel_count} {if @ctrl.meta.channel_count == 1,
+              do: "channel",
+              else: "channels"}
           </span>
         </button>
-        <.proxy_badge id={"acq-" <> @module.name <> "-proxy"} module={@module} compact />
-        <div :if={Module.has_status?(@module)} class="min-w-0 flex-1 basis-40">
-          <.live_component
-            module={ModuleIndicator}
-            id={"module_indicator_mod:" <> @node_id_str <> ":" <> @module.name}
-            host={@node.host}
-            port={@node.port}
-            module_name={@module.name}
-            highest_if_class={@module.highest_interface_class}
-            status_param={Module.get_parameter(@module, "status")}
-            node_state={@node_state}
-            indicator_select={:inner}
+        <.proxy_badge id={"acq-" <> @ctrl.module.name <> "-proxy"} module={@ctrl.module} compact />
+        <div :if={@ctrl.meta.has_status} class="min-w-0 flex-1 basis-40">
+          <ModuleIndicator.status_indicator
+            id={"module_indicator_mod:" <> @ctrl.node_id_str <> ":" <> @ctrl.module.name}
+            status_value={@ctrl.status_value}
+            node_state={@ctrl.node_state}
+            layout={:stacked}
+            has_status={true}
           />
         </div>
         <div class="ml-auto flex flex-wrap items-center gap-1.5">
           <.live_component
-            :for={command <- @commands}
+            :for={command <- @ctrl.meta.commands}
             module={CommandDisplay}
-            id={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
+            id={"module_dash:" <> @ctrl.node_id_str <> ":" <> @ctrl.module.name <> ":" <> command.name}
             class=""
-            host={@node.host}
-            port={@node.port}
+            host={@ctrl.node_host}
+            port={@ctrl.node_port}
             location="module_dash"
-            module_name={@module.name}
+            module_name={@ctrl.module.name}
             command={command}
             variant={:button}
-            id_str={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
+            id_str={"module_dash:" <> @ctrl.node_id_str <> ":" <> @ctrl.module.name <> ":" <> command.name}
           />
           <button
             type="button"
             phx-click="select_module"
-            phx-value-module={@module.name}
+            phx-value-module={@ctrl.module.name}
             class="cursor-pointer rounded-md px-1.5 py-1 text-xs font-medium text-ink hover:bg-base-200"
           >
-            <.more module={@module} other_commands={@other_commands} />
+            <.more module={@ctrl.module} other_commands={@ctrl.meta.other_commands} />
           </button>
         </div>
       </header>
 
       <div
-        :if={@channels != []}
+        :if={@ctrl.channels != []}
         class="grid grid-cols-[repeat(auto-fill,minmax(200px,1fr))] gap-2"
       >
-        <%= for {role, name, channel} <- @channels do %>
-          <.acquisition_channel
-            :if={channel}
-            role={role}
-            module={channel}
-            node={@node}
-            node_id_str={@node_id_str}
-            selected={name == @selected}
-            node_state={@node_state}
-            status={@node_state == :initialized && @status_map[name]}
-          />
-          <div
-            :if={!channel}
-            id={"acq-channel-missing-" <> name}
-            class="rounded-box border border-dashed border-line p-2.5 text-xs text-muted"
-          >
-            <span class="font-mono font-semibold">{role}</span>
-            → <span class="font-mono">{name}</span> is not a module of this node
-          </div>
-        <% end %>
+        <.acquisition_channel_tile :for={ch <- @ctrl.channels} :key={ch.key} ch={ch} />
       </div>
-      <p :if={@channels == []} class="text-xs text-muted">
+      <p :if={@ctrl.channels == []} class="text-xs text-muted">
         No channels listed in <span class="font-mono">acquisition_channels</span>.
       </p>
     </article>
     """
   end
 
-  attr :role, :string, required: true
-  attr :module, :map, required: true
-  attr :node, :map, required: true
-  attr :node_id_str, :string, required: true
-  attr :selected, :boolean, default: false
-  attr :node_state, :atom, default: :initialized
-  attr :status, :any, default: nil
+  defp acquisition_channel_tile(%{ch: %{missing: true}} = assigns) do
+    ~H"""
+    <div
+      id={"acq-channel-missing-" <> @ch.name}
+      class="rounded-box border border-dashed border-line p-2.5 text-xs text-muted"
+    >
+      <span class="font-mono font-semibold">{@ch.role}</span>
+      → <span class="font-mono">{@ch.name}</span> is not a module of this node
+    </div>
+    """
+  end
 
   # One channel: role, own status (channels can be busy on their own, e.g. a
   # detector still counting), value, progress towards its goal and trend.
-  defp acquisition_channel(assigns) do
-    value_param = Module.get_parameter(assigns.module, "value")
-
-    assigns =
-      assigns
-      |> assign(:value_param, value_param)
-      |> assign(:has_goal, Module.get_parameter(assigns.module, "goal") != nil)
-
+  defp acquisition_channel_tile(assigns) do
     ~H"""
     <div
-      id={"acq-channel-" <> @module.name}
+      id={"acq-channel-" <> @ch.module.name}
       data-card
       class={[
         "@container relative [--tip-max:calc(100cqw-2.5rem)] flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-box border bg-base-100 p-2.5 transition-colors",
-        if(@selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary"),
-        card_tint(@status)
+        if(@ch.selected, do: "border-primary ring-2 ring-primary/20", else: "hover:border-primary"),
+        card_tint(@ch.status)
       ]}
-      data-status={@status}
+      data-status={@ch.status}
     >
       <span
-        :if={@status in [:busy, :warning, :error]}
-        class={["absolute inset-y-0 left-0 w-1", card_edge(@status)]}
+        :if={@ch.status in [:busy, :warning, :error]}
+        class={["absolute inset-y-0 left-0 w-1", card_edge(@ch.status)]}
         aria-hidden="true"
       ></span>
       <div class="flex items-start gap-2">
         <button
           type="button"
           phx-click="select_module"
-          phx-value-module={@module.name}
+          phx-value-module={@ch.module.name}
           data-card-open
           class="min-w-0 flex-1 cursor-pointer text-left"
-          title={@module.description}
+          title={@ch.module.description}
         >
           <span class="block truncate font-mono text-sm font-semibold hover:underline">
-            {@role}
+            {@ch.role}
           </span>
           <span class="block truncate text-xs text-muted">
-            {Util.display_name(@module.name)}
+            {Util.display_name(@ch.module.name)}
           </span>
         </button>
-        <.proxy_badge id={"acq-channel-" <> @module.name <> "-proxy"} module={@module} compact />
-        <.live_component
-          :if={Module.has_status?(@module)}
-          module={ModuleIndicator}
-          id={"module_indicator_mod:" <> @node_id_str <> ":" <> @module.name}
-          host={@node.host}
-          port={@node.port}
-          module_name={@module.name}
-          highest_if_class={@module.highest_interface_class}
-          status_param={Module.get_parameter(@module, "status")}
-          node_state={@node_state}
-          indicator_select={:compact}
+        <.proxy_badge id={"acq-channel-" <> @ch.module.name <> "-proxy"} module={@ch.module} compact />
+        <ModuleIndicator.status_indicator
+          :if={@ch.meta.has_status}
+          id={"module_indicator_mod:" <> @ch.node_id_str <> ":" <> @ch.module.name}
+          status_value={@ch.status_value}
+          node_state={@ch.node_state}
+          layout={:inline}
+          has_status={true}
         />
       </div>
 
-      <.live_component
-        :if={@value_param}
-        module={ParameterValueDisplay}
-        id={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":value"}
-        class=""
-        host={@node.host}
-        port={@node.port}
-        location="module_dash"
-        module_name={@module.name}
-        parameter={@value_param}
-        variant={:hero}
-        id_str={"module_dash:" <> @node_id_str <> ":" <> @module.name <> ":value"}
+      <ParameterValueDisplay.hero_display
+        :if={@ch.meta.value_param}
+        id_str={"module_dash:" <> @ch.node_id_str <> ":" <> @ch.module.name <> ":value"}
+        parameter={@ch.meta.value_param}
+        value_map={@ch.value_report}
+        pollinterval_ms={@ch.pollinterval_ms}
       />
 
       <.live_component
-        :if={@has_goal}
+        :if={@ch.meta.has_goal}
         module={AcquisitionGoal}
-        id={AcquisitionGoal.id(@node_id_str, @module.name)}
-        host={@node.host}
-        port={@node.port}
-        channel={@module}
+        id={AcquisitionGoal.id(@ch.node_id_str, @ch.module.name)}
+        host={@ch.node_host}
+        port={@ch.node_port}
+        channel={@ch.module}
       />
 
       <.live_component
-        :if={@value_param && ValueFormat.numeric?(@value_param.datainfo)}
+        :if={@ch.meta.numeric_value}
         module={Sparkline}
-        id={sparkline_id(@node, @module.name)}
-        value_param={@value_param}
+        id={@ch.meta.spark_id}
+        value_param={@ch.meta.value_param}
         target_param={nil}
       />
     </div>
+    """
+  end
+
+  defp fast_module_card(assigns) do
+    ~H"""
+    <.card_shell
+      module={@item.module}
+      selected={@item.selected}
+      node_state={@item.node_state}
+      status={@item.status}
+      other_commands={@item.meta.other_commands}
+      headed={@item.headed}
+    >
+      <ModuleIndicator.status_indicator
+        :if={@item.meta.has_status}
+        id={"module_indicator_mod:" <> @item.node_id_str <> ":" <> @item.module.name}
+        status_value={@item.status_value}
+        node_state={@item.node_state}
+        layout={:stacked}
+        has_status={true}
+      />
+
+      <ParameterValueDisplay.hero_display
+        :if={@item.meta.value_param}
+        id_str={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":value"}
+        parameter={@item.meta.value_param}
+        value_map={@item.value_report}
+        pollinterval_ms={@item.pollinterval_ms}
+      />
+
+      <.live_component
+        :if={@item.meta.target_param}
+        module={ParameterValueDisplay}
+        id={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":target"}
+        class={if(Visibility.advanced?(@item.meta.target_param), do: "sc-adv", else: "")}
+        host={@item.node_host}
+        port={@item.node_port}
+        location="module_dash"
+        module_name={@item.module.name}
+        parameter={@item.meta.target_param}
+        variant={:target}
+        id_str={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":target"}
+      />
+
+      <.live_component
+        :if={@item.meta.numeric_value}
+        module={Sparkline}
+        id={@item.meta.spark_id}
+        value_param={@item.meta.value_param}
+        target_param={@item.meta.plotted_target}
+      />
+
+      <:actions>
+        <.live_component
+          :for={command <- @item.meta.card_commands}
+          module={CommandDisplay}
+          id={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":" <> command.name}
+          class=""
+          host={@item.node_host}
+          port={@item.node_port}
+          location="module_dash"
+          module_name={@item.module.name}
+          command={command}
+          variant={:button}
+          id_str={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":" <> command.name}
+        />
+      </:actions>
+    </.card_shell>
     """
   end
 

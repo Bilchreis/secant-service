@@ -27,25 +27,34 @@ defmodule SecantService.PlotDB.Trends do
   # sobelow_skip ["SQL.Query"]
   def load(ids, held, from, to, bucket_ms) do
     sql = """
-    SELECT p.id, 1 AS rank, b.* FROM unnest($1::bigint[]) AS p(id) CROSS JOIN LATERAL (
-      SELECT first(r.timestamp, v.v), min(v.v), last(r.timestamp, v.v), max(v.v),
-             max(r.timestamp), last(v.v, r.timestamp)
+    SELECT p.id, 1 AS rank,
+           (EXTRACT(EPOCH FROM b.t_low) * 1000000)::bigint, b.low,
+           (EXTRACT(EPOCH FROM b.t_high) * 1000000)::bigint, b.high,
+           (EXTRACT(EPOCH FROM b.t_last) * 1000000)::bigint, b.last
+    FROM unnest($1::bigint[]) AS p(id) CROSS JOIN LATERAL (
+      SELECT first(r.timestamp, v.v) AS t_low, min(v.v) AS low,
+             last(r.timestamp, v.v) AS t_high, max(v.v) AS high,
+             max(r.timestamp) AS t_last, last(v.v, r.timestamp) AS last
       FROM readings r, LATERAL (SELECT coalesce(r.value_float, r.value_int::float8) AS v) v
       WHERE r.parameter_id = p.id AND r.timestamp >= $3 AND r.timestamp <= $4
         AND v.v IS NOT NULL
       GROUP BY time_bucket($5::interval, r.timestamp)
     ) b
     UNION ALL
-    SELECT p.id, 2, l.t, l.v, l.t, l.v, l.t, l.v FROM unnest($2::bigint[]) AS p(id) CROSS JOIN LATERAL (
-      SELECT DISTINCT ON (time_bucket($5::interval, r.timestamp)) r.timestamp AS t, v.v
+    SELECT p.id, 2, l.t_us, l.v, l.t_us, l.v, l.t_us, l.v
+    FROM unnest($2::bigint[]) AS p(id) CROSS JOIN LATERAL (
+      SELECT DISTINCT ON (time_bucket($5::interval, r.timestamp))
+             (EXTRACT(EPOCH FROM r.timestamp) * 1000000)::bigint AS t_us, v.v
       FROM readings r, LATERAL (SELECT coalesce(r.value_float, r.value_int::float8) AS v) v
       WHERE r.parameter_id = p.id AND r.timestamp >= $3 AND r.timestamp <= $4
         AND v.v IS NOT NULL
       ORDER BY time_bucket($5::interval, r.timestamp), r.timestamp DESC, r.id DESC
     ) l
     UNION ALL
-    SELECT p.id, 0, h.t, h.v, h.t, h.v, h.t, h.v FROM unnest($2::bigint[]) AS p(id) CROSS JOIN LATERAL (
-      SELECT $3::timestamp AS t, coalesce(r.value_float, r.value_int::float8) AS v
+    SELECT p.id, 0, h.t_us, h.v, h.t_us, h.v, h.t_us, h.v
+    FROM unnest($2::bigint[]) AS p(id) CROSS JOIN LATERAL (
+      SELECT (EXTRACT(EPOCH FROM $3::timestamp) * 1000000)::bigint AS t_us,
+             coalesce(r.value_float, r.value_int::float8) AS v
       FROM readings r
       WHERE r.parameter_id = p.id AND r.timestamp < $3
       ORDER BY r.timestamp DESC, r.id DESC LIMIT 1
@@ -68,7 +77,7 @@ defmodule SecantService.PlotDB.Trends do
   defp points(rows) do
     rows
     |> Enum.flat_map(fn [rank, t_low, low, t_high, high, t_last, last] ->
-      [{us(t_low), {rank, 0}, low}, {us(t_high), {rank, 0}, high}, {us(t_last), {rank, 1}, last}]
+      [{t_low, {rank, 0}, low}, {t_high, {rank, 0}, high}, {t_last, {rank, 1}, last}]
     end)
     # NaN and infinities come as atoms
     |> Enum.filter(fn {_us, _rank, value} -> is_number(value) end)
@@ -83,6 +92,4 @@ defmodule SecantService.PlotDB.Trends do
       |> DateTime.from_unix!(:millisecond)
       |> DateTime.add(us, :microsecond)
       |> DateTime.to_naive()
-
-  defp us(naive), do: naive |> DateTime.from_naive!("Etc/UTC") |> DateTime.to_unix(:microsecond)
 end

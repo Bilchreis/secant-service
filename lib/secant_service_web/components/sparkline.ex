@@ -140,7 +140,11 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp holds?(nil, _at), do: false
 
   defp wanted(params),
-    do: for({series, param} <- params, do: %{id: param.id, held: held?(series, param)})
+    do:
+      for(
+        {series, param} <- params,
+        do: %{series: series, id: param.id, held: held?(series, param)}
+      )
 
   # a setpoint or setting is only recorded when it changes: its line starts
   # with the one in force
@@ -185,8 +189,9 @@ defmodule SecantServiceWeb.Components.Sparkline do
   defp bound(v) when is_number(v) and abs(v) < 1.0e9, do: v
   defp bound(_), do: nil
 
+  @doc false
   # [[value, %{t: seconds}], ...] -> [[ms, value], ...]
-  defp to_points(reports) do
+  def to_points(reports) do
     Enum.flat_map(reports, fn
       [value, %{t: t}] when is_node_time(t) ->
         case number(value) do
@@ -216,11 +221,15 @@ defmodule SecantServiceWeb.Components.Sparkline do
     socket = assign(socket, :client_ready, true)
 
     case socket.assigns do
-      %{history: %{}} -> {:noreply, maybe_push_history(socket)}
-      # what was sent is no longer kept
-      %{at: nil, loading: nil} -> {:noreply, load(socket)}
-      %{at: nil} -> {:noreply, socket}
-      _ -> {:noreply, socket |> assign(:stretch, nil) |> follow()}
+      %{history: %{}} ->
+        {:noreply, maybe_push_history(socket)}
+
+      %{at: nil} ->
+        LiveTrends.single_ready(socket.assigns.id, socket.assigns.loading)
+        {:noreply, socket}
+
+      _ ->
+        {:noreply, socket |> assign(:stretch, nil) |> follow()}
     end
   end
 
@@ -256,6 +265,7 @@ defmodule SecantServiceWeb.Components.Sparkline do
       id={@id}
       phx-hook="Sparkline"
       phx-update="ignore"
+      data-batched-ready={@at == nil && "true"}
       data-label={@name}
       data-offline={@offline}
       data-unit={@unit}

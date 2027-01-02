@@ -16,30 +16,21 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
   attr :node_state, :atom, default: :initialized
 
   attr :status_map, :map, default: %{}, doc: "module name → status, live"
+  attr :card_statuses, :map, default: %{}, doc: "module name → processed status report, live"
+  attr :layout, :map, default: nil, doc: "precomputed per-node rail layout, optional"
   attr :class, :any, default: nil
 
   def module_rail(assigns) do
-    # these are always on screen, as an acquisition's card and its tiles
-    acquisition =
-      for module <- assigns.node.modules,
-          Acquisition.controller?(module),
-          into: Acquisition.channel_names(assigns.node.modules),
-          do: module.name
+    node = assigns.node
+    {acquisition, groups} = rail_layout(node, assigns.layout)
+    ctx = rail_context(assigns, node, acquisition)
+    {group_rows, folded} = build_rail_groups(groups, ctx)
 
     assigns =
       assigns
-      |> assign(:groups, group_modules(assigns.node.modules))
-      |> assign(
-        :folded,
-        for(
-          module <- assigns.node.modules,
-          not MapSet.member?(acquisition, module.name),
-          folded?(module, assigns.status_map[module.name], module.name == assigns.selected),
-          into: MapSet.new(),
-          do: module.name
-        )
-      )
-      |> assign(:node_id_str, node_id_str(assigns.node))
+      |> assign(:group_rows, group_rows)
+      |> assign(:folded, Enum.reverse(folded))
+      |> assign(:folded_count, length(folded))
 
     ~H"""
     <aside
@@ -130,55 +121,123 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
         }
       </script>
       <div
-        :for={{label, modules} <- @groups}
+        :for={{group_key, label, all_folded?, rows} <- @group_rows}
+        :key={group_key}
         data-module-group
         class={[
           "mt-2 [&[hidden]]:hidden",
-          Enum.all?(modules, &MapSet.member?(@folded, &1.name)) && "sc-adv"
+          all_folded? && "sc-adv"
         ]}
       >
         <div :if={label} class="break-after-avoid px-1.5 pb-1 text-xs text-muted">{label}</div>
         <button
-          :for={module <- modules}
+          :for={row <- rows}
+          :key={row.key}
           type="button"
-          id={"rail-" <> module.name}
-          data-module-label={
-            "#{label} #{module.name}" |> String.replace("_", " ") |> String.downcase()
-          }
+          id={"rail-" <> row.module_name}
+          data-module-label={row.search_label}
           phx-click="select_module"
-          phx-value-module={module.name}
-          aria-current={if(module.name == @selected, do: "true")}
+          phx-value-module={row.module_name}
+          aria-current={if(row.selected, do: "true")}
           class={[
             "flex min-h-8 w-full [&[hidden]]:hidden cursor-pointer break-inside-avoid items-center gap-2 rounded-md px-2 py-1 text-left transition-colors",
-            MapSet.member?(@folded, module.name) && "sc-adv",
-            if(module.name == @selected,
+            row.folded && "sc-adv",
+            if(row.selected,
               do: "bg-primary/10 font-semibold",
               else: "hover:bg-base-200"
             )
           ]}
         >
-          <%= if @mode == :live do %>
-            <.live_component
-              module={ModuleIndicator}
-              id={"module_indicator:" <> @node_id_str <> ":" <> module.name}
-              host={@node.host}
-              port={@node.port}
-              module_name={module.name}
-              highest_if_class={module.highest_interface_class}
-              status_param={Module.get_parameter(module, "status")}
-              node_state={@node_state}
-              indicator_select={:outer}
+          <%= if row.mode == :live do %>
+            <ModuleIndicator.rail_indicator
+              id={"module_indicator:" <> row.node_id_str <> ":" <> row.module_name}
+              status_value={row.status_value}
+              node_state={row.node_state}
+              module_name={row.module_name}
+              has_status={row.has_status}
             />
           <% else %>
-            <span class="min-w-0 flex-1 truncate">{Util.display_name(module.name)}</span>
+            <span class="min-w-0 flex-1 truncate">{row.display_name}</span>
             <span class="sc-adv shrink-0 font-mono text-xs text-muted">
-              {class_label(module.highest_interface_class)}
+              {class_label(row.highest_if_class)}
             </span>
           <% end %>
         </button>
       </div>
-      <.folded_note id="rail-folded" count={MapSet.size(@folded)} what="module" />
+      <.folded_note id="rail-folded" count={@folded_count} what="module" />
     </aside>
     """
+  end
+
+  defp rail_layout(_node, %{rail_acquisition: acquisition, rail_groups: groups}),
+    do: {acquisition, groups}
+
+  defp rail_layout(node, _layout) do
+    acquisition =
+      for module <- node.modules,
+          Acquisition.controller?(module),
+          into: Acquisition.channel_names(node.modules),
+          do: module.name
+
+    groups =
+      for {label, modules} <- group_modules(node.modules) do
+        {label, Enum.map(modules, &rail_entry(label, &1))}
+      end
+
+    {acquisition, groups}
+  end
+
+  defp rail_entry(label, module) do
+    %{
+      module: module,
+      has_status: Module.has_status?(module),
+      search_label: "#{label} #{module.name}" |> String.replace("_", " ") |> String.downcase()
+    }
+  end
+
+  defp rail_context(assigns, node, acquisition) do
+    %{
+      acquisition: acquisition,
+      node_id_str: node_id_str(node),
+      uuid: node.uuid,
+      status_map: assigns.status_map,
+      card_statuses: assigns.card_statuses,
+      selected: assigns.selected,
+      mode: assigns.mode,
+      node_state: assigns.node_state
+    }
+  end
+
+  defp build_rail_groups(groups, ctx) do
+    Enum.map_reduce(groups, [], fn {label, entries}, folded_acc ->
+      {rows, folded_acc} = Enum.map_reduce(entries, folded_acc, &build_rail_row(&1, &2, ctx))
+      all_folded? = Enum.all?(rows, & &1.folded)
+      {{ctx.uuid <> ":" <> (label || ""), label, all_folded?, rows}, folded_acc}
+    end)
+  end
+
+  defp build_rail_row(entry, acc, ctx) do
+    name = entry.module.name
+
+    is_folded =
+      not MapSet.member?(ctx.acquisition, name) and
+        folded?(entry.module, ctx.status_map[name], name == ctx.selected)
+
+    row = %{
+      key: "#{ctx.uuid}:#{name}",
+      module_name: name,
+      display_name: Util.display_name(name),
+      highest_if_class: entry.module.highest_interface_class,
+      has_status: entry.has_status,
+      search_label: entry.search_label,
+      folded: is_folded,
+      selected: name == ctx.selected,
+      mode: ctx.mode,
+      node_state: ctx.node_state,
+      node_id_str: ctx.node_id_str,
+      status_value: if(ctx.mode == :live, do: Map.get(ctx.card_statuses, name))
+    }
+
+    {row, if(is_folded, do: [name | acc], else: acc)}
   end
 end

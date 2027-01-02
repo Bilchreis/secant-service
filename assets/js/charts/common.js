@@ -96,7 +96,7 @@ export function createTickDriver(intervalMs, onTick) {
 }
 
 // Shared IntersectionObserver wrapper keyed by DOM element.
-export function createVisibilityObserver(onChange) {
+export function createVisibilityObserver(onChange, options) {
   const callbacks = new WeakMap();
   const observer =
     typeof IntersectionObserver !== "undefined"
@@ -105,7 +105,7 @@ export function createVisibilityObserver(onChange) {
             const hook = callbacks.get(entry.target);
             if (hook) onChange(hook, entry.isIntersecting);
           });
-        })
+        }, options)
       : null;
 
   return {

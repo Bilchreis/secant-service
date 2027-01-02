@@ -92,9 +92,23 @@ defmodule SecantServiceWeb.Systems do
   `SecantServiceWeb.SystemDefinition` behaviour.
   """
   def discovered do
-    (Application.spec(:secant_service, :modules) || [])
-    |> Enum.filter(&(String.starts_with?(Atom.to_string(&1), @namespace) and definition?(&1)))
-    |> Enum.sort()
+    key = {__MODULE__, :discovered}
+
+    case :persistent_term.get(key, :miss) do
+      :miss ->
+        mods =
+          (Application.spec(:secant_service, :modules) || [])
+          |> Enum.filter(
+            &(String.starts_with?(Atom.to_string(&1), @namespace) and definition?(&1))
+          )
+          |> Enum.sort()
+
+        :persistent_term.put(key, mods)
+        mods
+
+      mods ->
+        mods
+    end
   end
 
   defp definition?(module) do

@@ -48,13 +48,7 @@ defmodule SecantServiceWeb.ValueFormat do
     if magnitude < 1, do: decimals - 1, else: decimals |> min(@decimals) |> max(0)
   end
 
-  defp decimals(%{"fmtstr" => fmtstr}) when is_binary(fmtstr) do
-    case Regex.run(~r/\A%\.(\d)f\z/, fmtstr) do
-      [_, decimals] -> String.to_integer(decimals)
-      nil -> nil
-    end
-  end
-
+  defp decimals(%{"fmtstr" => <<"%.", d, "f">>}) when d in ?0..?9, do: d - ?0
   defp decimals(_datainfo), do: nil
 
   @doc """
@@ -88,7 +82,24 @@ defmodule SecantServiceWeb.ValueFormat do
   end
 
   # without the zeros at the end, but for one after the point
-  defp trim(text), do: text |> String.replace(~r/0+$/, "") |> String.replace(~r/\.$/, ".0")
+  defp trim(text) do
+    case trim_trailing_zeros(text, byte_size(text)) do
+      0 ->
+        ""
+
+      len ->
+        trimmed = binary_part(text, 0, len)
+        if :binary.last(trimmed) == ?., do: trimmed <> "0", else: trimmed
+    end
+  end
+
+  defp trim_trailing_zeros(text, len) when len > 0 do
+    if :binary.at(text, len - 1) == ?0,
+      do: trim_trailing_zeros(text, len - 1),
+      else: len
+  end
+
+  defp trim_trailing_zeros(_text, 0), do: 0
 
   @doc """
   What the tooltip of a value adds to `shown`, its text on screen: all digits,

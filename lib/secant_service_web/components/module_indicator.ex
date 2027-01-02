@@ -107,6 +107,54 @@ defmodule SecantServiceWeb.Components.ModuleIndicator do
   attr :node_state, :atom, default: :initialized
   attr :module_name, :string, required: true
   attr :has_status, :boolean, default: true
+  attr :now_ms, :integer, default: nil
+
+  @doc "Function component for a module rail row (no LiveComponent wrapper)."
+  def rail_indicator(assigns) do
+    assigns = assign(assigns, :freshness, ValueFreshness.extract(assigns.status_value))
+
+    ~H"""
+    <.rail_row
+      id={@id}
+      status_value={@status_value}
+      node_state={@node_state}
+      module_name={@module_name}
+      has_status={@has_status}
+      freshness={@freshness}
+      now_ms={@now_ms}
+    />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :status_value, :map, default: nil
+  attr :node_state, :atom, default: :initialized
+  attr :layout, :atom, default: :stacked
+  attr :has_status, :boolean, default: true
+  attr :now_ms, :integer, default: nil
+
+  @doc "Function component for a card/inspector status chip (no LiveComponent wrapper)."
+  def status_indicator(assigns) do
+    assigns = assign(assigns, :freshness, ValueFreshness.extract(assigns.status_value))
+
+    ~H"""
+    <.status_chip
+      id={@id}
+      status_value={@status_value}
+      node_state={@node_state}
+      layout={@layout}
+      has_status={@has_status}
+      freshness={@freshness}
+      now_ms={@now_ms}
+    />
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :status_value, :map, default: nil
+  attr :node_state, :atom, default: :initialized
+  attr :module_name, :string, required: true
+  attr :has_status, :boolean, default: true
   attr :freshness, :map, required: true
   attr :now_ms, :integer, default: nil
 

@@ -102,6 +102,106 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     refute Enum.any?(queries, &(&1 =~ ~r/count\(.*"readings"/s))
   end
 
+  test "delivers all live card trends in one batched event", %{
+    conn: conn,
+    node_id: node_id,
+    path: path
+  } do
+    state = connect_and_wait(node_id, @desc_a)
+    at = DateTime.add(DateTime.utc_now(), -60)
+    stored = %{{"temp", "value"} => 1.5, {"temp", "target"} => 2.5, {"press", "value"} => 3.5}
+
+    for parameter <- SecNodes.parameters_of_node!(state.uuid),
+        value = stored[{parameter.module.name, parameter.name}],
+        do: insert_readings!(parameter, [{value, at}])
+
+    view = open_dashboard(conn, path)
+
+    ids =
+      view
+      |> render()
+      |> LazyHTML.from_fragment()
+      |> LazyHTML.query("[phx-hook=Sparkline][data-batched-ready=true]")
+      |> LazyHTML.attribute("id")
+
+    assert length(ids) == 2
+
+    render_hook(view, "live-trends-ready", %{"ids" => ids})
+    assert_push_event(view, "live-trends-init", histories, 2_000)
+
+    drawn =
+      for {id, history} <- histories, into: %{} do
+        module = Enum.find(["temp", "press"], &(id =~ &1))
+
+        {module,
+         Map.new(history, fn {series, p} -> {series, p |> List.last() |> List.last()} end)}
+      end
+
+    assert drawn == %{
+             "temp" => %{"value" => 1.5, "target" => 2.5},
+             "press" => %{"value" => 3.5}
+           }
+
+    # asking again after delivery (e.g. a remount) reloads and delivers again
+    render_hook(view, "live-trends-ready", %{"ids" => ids})
+    assert_push_event(view, "live-trends-init", reloaded, 2_000)
+    assert Map.keys(reloaded) |> Enum.sort() == Enum.sort(ids)
+  end
+
+  test "batches live sparkline appends into one event and compresses flat trend runs", %{
+    conn: conn,
+    node_id: node_id,
+    path: path
+  } do
+    state = connect_and_wait(node_id, @desc_a)
+    now = DateTime.utc_now()
+
+    temp_val =
+      SecNodes.parameters_of_node!(state.uuid)
+      |> Enum.find(&(&1.module.name == "temp" and &1.name == "value"))
+
+    insert_readings!(temp_val, [
+      {10.0, DateTime.add(now, -120)},
+      {10.0, DateTime.add(now, -90)},
+      {10.0, DateTime.add(now, -60)},
+      {10.0, DateTime.add(now, -30)}
+    ])
+
+    view = open_dashboard(conn, path)
+    temp_spark = "spark:#{state.uuid}:127.0.0.1:#{elem(node_id, 1)}:temp"
+    press_spark = "spark:#{state.uuid}:127.0.0.1:#{elem(node_id, 1)}:press"
+
+    render_hook(view, "live-trends-ready", %{"ids" => [temp_spark]})
+    assert_push_event(view, "live-trends-init", %{^temp_spark => %{"value" => pts}}, 2_000)
+    assert length(pts) == 2
+    assert Enum.all?(pts, fn [_t, v] -> v == 10.0 end)
+
+    t1 = 1_700_000_010.0
+    t2 = 1_700_000_012.0
+
+    send(
+      view.pid,
+      {:plot_data,
+       [
+         {"temp", "value", [[11.0, %{t: t1}], [99.0, %{t: 1.0e308}]]},
+         {"temp", "target", [[12.0, %{t: t1}]]},
+         {"press", "value", [[1.25, %{t: t2}]]}
+       ]}
+    )
+
+    assert_push_event(view, "live-trends-add", adds, 2_000)
+
+    assert adds == %{
+             temp_spark => %{
+               "value" => [[trunc(t1 * 1000), 11.0]],
+               "target" => [[trunc(t1 * 1000), 12.0]]
+             },
+             press_spark => %{
+               "value" => [[trunc(t2 * 1000), 1.25]]
+             }
+           }
+  end
+
   defp queries do
     receive do
       {:query, query} -> [query | queries()]

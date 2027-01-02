@@ -164,16 +164,34 @@ defmodule SecantService.Systems do
   @doc """
   The sort key of a name in natural order: `"mfc_10"` sorts after `"mfc_9"`.
   """
-  def natural_key(name) do
-    ~r/(\d+)/
-    |> Regex.split(name, include_captures: true, trim: true)
-    |> Enum.map(fn part ->
-      case Integer.parse(part) do
-        {n, ""} -> {0, n, ""}
-        _ -> {1, 0, part}
-      end
-    end)
+  def natural_key(name) when is_binary(name), do: scan_natural(name, [])
+
+  defp scan_natural(<<>>, acc), do: Enum.reverse(acc)
+
+  defp scan_natural(<<c, _::binary>> = bin, acc) when c in ?0..?9 do
+    {n, rest} = take_digits(bin, 0)
+    scan_natural(rest, [{0, n, ""} | acc])
   end
+
+  defp scan_natural(bin, acc) do
+    {text, rest} = take_non_digits(bin, 0)
+    scan_natural(rest, [{1, 0, text} | acc])
+  end
+
+  defp take_digits(<<c, rest::binary>>, acc) when c in ?0..?9,
+    do: take_digits(rest, acc * 10 + (c - ?0))
+
+  defp take_digits(rest, acc), do: {acc, rest}
+
+  defp take_non_digits(bin, len) when len < byte_size(bin) do
+    if :binary.at(bin, len) in ?0..?9 do
+      {binary_part(bin, 0, len), binary_part(bin, len, byte_size(bin) - len)}
+    else
+      take_non_digits(bin, len + 1)
+    end
+  end
+
+  defp take_non_digits(bin, _len), do: {bin, <<>>}
 
   @doc """
   Resolves a role path of the system entry `local_name` of `node`: a role of
