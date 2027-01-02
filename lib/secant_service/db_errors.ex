@@ -6,7 +6,7 @@ defmodule SecantService.DBErrors do
   """
 
   @doc """
-  Positive evidence that the failure may pass: no connection, or Postgres
+  Positive evidence that the failure may pass: no connection or repo, or Postgres
   saying so (SQLSTATE 08 connection, 40 rollback, 53 resources, 57 operator
   intervention, 55P03 lock not available). Looks into Ash errors, lists and
   maps of them.
@@ -21,9 +21,10 @@ defmodule SecantService.DBErrors do
 
   def transient?(list) when is_list(list), do: Enum.any?(list, &transient?/1)
   def transient?(%{} = map), do: map |> Map.delete(:__struct__) |> Map.values() |> transient?()
-  # AshPostgres keeps some errors only as their formatted text
+  # AshPostgres keeps some errors only as their formatted text. Ecto raises the
+  # second one while the repo is being restarted.
   def transient?(text) when is_binary(text),
-    do: String.contains?(text, "DBConnection.ConnectionError")
+    do: String.contains?(text, ["DBConnection.ConnectionError", "could not lookup Ecto repo"])
 
   def transient?(_other), do: false
 end

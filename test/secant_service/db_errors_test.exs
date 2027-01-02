@@ -9,6 +9,13 @@ defmodule SecantService.DBErrorsTest do
     assert DBErrors.transient?("wrapped DBConnection.ConnectionError: disconnected")
   end
 
+  test "recognizes a repo that is not there, e.g. while it is restarted" do
+    error = catch_error(Ecto.Repo.Registry.lookup(SecantService.NoRepo))
+    assert DBErrors.transient?(error)
+    assert DBErrors.transient?(Ash.Error.to_error_class(error))
+    refute DBErrors.transient?(%RuntimeError{message: "another"})
+  end
+
   test "recognizes transient Postgrex SQLSTATE classes and lock timeout" do
     for code <- ["08006", "40001", "53300", "57P01", "55P03"] do
       assert DBErrors.transient?(%Postgrex.Error{postgres: %{pg_code: code}}),

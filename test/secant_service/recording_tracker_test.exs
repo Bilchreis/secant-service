@@ -11,6 +11,7 @@ defmodule SecantService.RecordingTrackerTest do
 
   alias SecantService.FakeNodeStatem
   alias SecantService.RecordingTracker
+  alias SecantService.RowQueue
   alias SecantService.SecNodes
   alias SecantService.SecNodes.RecordingSpan
   alias SecantService.Topics
@@ -105,7 +106,7 @@ defmodule SecantService.RecordingTrackerTest do
   defp spans(ctx, pid) do
     eventually(fn ->
       state = :sys.get_state(pid)
-      state.pending == [] and state.in_flight == nil
+      RowQueue.rows(state.queue) == []
     end)
 
     RecordingSpan
@@ -424,8 +425,37 @@ defmodule SecantService.RecordingTrackerTest do
     assert ms(ours.started_at) == @t0 + 60_000
   end
 
+  test "a refused open does not undo the close that has replaced it", ctx do
+    start_statem(ctx, active: false)
+    pid = start_tracker(ctx)
+    test = self()
+
+    Application.put_env(:secant_service, :record_span, fn row ->
+      send(test, {:writing, self()})
+      receive do: (:go_on -> SecNodes.record_span(row))
+    end)
+
+    conn_state(ctx, pid, true)
+    value(ctx, pid)
+    assert_receive {:writing, write}
+    pass(ctx.clock, 5_000)
+    conn_state(ctx, pid, false)
+
+    # another copy of the service has opened a span meanwhile
+    other = write_span(ctx, @t0)
+    Application.delete_env(:secant_service, :record_span)
+    send(write, :go_on)
+    held(pid)
+    beat(pid)
+
+    assert [%{ended_at: nil}, %{end_reason: :deactivated} = ours] =
+             ctx |> spans(pid) |> Enum.sort_by(&(&1.id != other))
+
+    assert ms(ours.ended_at) == @t0 + 5_000
+  end
+
   # the refused open waits for the next heartbeat
-  defp held(pid), do: eventually(fn -> :sys.get_state(pid).in_flight == :held end)
+  defp held(pid), do: eventually(fn -> :sys.get_state(pid).queue.paused? end)
 
   # -- suspend ---------------------------------------------------------------------
 
@@ -553,7 +583,7 @@ defmodule SecantService.RecordingTrackerTest do
     pass(ctx.clock, 10_000)
     conn_state(ctx, pid, true)
     value(ctx, pid)
-    assert [%{id: refused}, %{id: kept}] = :sys.get_state(pid).pending
+    assert [%{id: refused}, %{id: kept}] = RowQueue.rows(:sys.get_state(pid).queue)
 
     Application.put_env(:secant_service, :record_span, fn
       %{id: ^refused} -> {:error, %RuntimeError{message: "refused"}}
