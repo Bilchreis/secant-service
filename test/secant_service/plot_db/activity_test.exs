@@ -34,7 +34,7 @@ defmodule SecantService.PlotDB.ActivityTest do
       assert Activity.intervals([s(0, 100), s(5, 340), s(9, 150)]) == [[0, nil, "idle", nil]]
     end
 
-    test "a queue reload during a run stays acquiring" do
+    test "a queue reload during an acquisition stays acquiring" do
       assert Activity.intervals([s(0, 300), s(5, 340), s(9, 300)]) == [[0, nil, "acq", nil]]
     end
 
@@ -64,8 +64,8 @@ defmodule SecantService.PlotDB.ActivityTest do
     end
   end
 
-  describe "merge_runs/2" do
-    test "acquisitions closer than the resolution become a run, with count and total" do
+  describe "merge_close/2" do
+    test "acquisitions closer than the resolution are merged, with count and total" do
       entries = [
         [0, 10, "idle", nil],
         [10, 14, "acq", nil],
@@ -76,10 +76,10 @@ defmodule SecantService.PlotDB.ActivityTest do
         [31, 100, "idle", nil]
       ]
 
-      assert Activity.merge_runs(entries, 5) == [
+      assert Activity.merge_close(entries, 5) == [
                [0, 10, "idle", nil],
                # 16–31 is one acquisition, held in between
-               [10, 31, "run", [2, 4 + 4 + 10 + 1]],
+               [10, 31, "merged", [2, 4 + 4 + 10 + 1]],
                [31, 100, "idle", nil]
              ]
     end
@@ -93,29 +93,29 @@ defmodule SecantService.PlotDB.ActivityTest do
         [61, nil, "acq", nil]
       ]
 
-      assert Activity.merge_runs(entries, 5) == entries
+      assert Activity.merge_close(entries, 5) == entries
     end
 
-    test "a run of runs adds up, and an unknown count stays unknown" do
-      runs = [[0, 10, "run", [3, 6]], [10, 11, "idle", nil], [11, 20, "run", [2, 4]]]
-      assert Activity.merge_runs(runs, 5) == [[0, 20, "run", [5, 10]]]
+    test "merging merged entries adds up, and an unknown count stays unknown" do
+      merged = [[0, 10, "merged", [3, 6]], [10, 11, "idle", nil], [11, 20, "merged", [2, 4]]]
+      assert Activity.merge_close(merged, 5) == [[0, 20, "merged", [5, 10]]]
 
-      unknown = [[0, 10, "run", nil], [10, 11, "idle", nil], [11, 20, "run", [2, 4]]]
-      assert Activity.merge_runs(unknown, 5) == [[0, 20, "run", nil]]
+      unknown = [[0, 10, "merged", nil], [10, 11, "idle", nil], [11, 20, "merged", [2, 4]]]
+      assert Activity.merge_close(unknown, 5) == [[0, 20, "merged", nil]]
     end
 
     test "entries across a gap are not joined" do
       entries = [[0, 5, "acq", nil], [8, 9, "acq", nil]]
-      assert Activity.merge_runs(entries, 100) == entries
+      assert Activity.merge_close(entries, 100) == entries
     end
   end
 
-  test "as_runs makes contiguous active stretches unknown runs" do
+  test "as_merged merges contiguous active stretches, with unknown counts" do
     entries = [[0, 5, "idle", nil], [5, 8, "acq", nil], [8, 9, "held", nil], [9, 20, "idle", nil]]
 
-    assert Activity.as_runs(entries) == [
+    assert Activity.as_merged(entries) == [
              [0, 5, "idle", nil],
-             [5, 9, "run", nil],
+             [5, 9, "merged", nil],
              [9, 20, "idle", nil]
            ]
   end

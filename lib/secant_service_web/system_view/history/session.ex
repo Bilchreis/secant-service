@@ -55,8 +55,8 @@ defmodule SecantServiceWeb.SystemView.History.Session do
         range ->
           sys = %{
             Context.new(match, node, mode: :historical)
-            | span: {range.start, range.end},
-              subsystems: subsystem_paths(node, local_name, views)
+            | range: {range.start, range.end},
+              subsystems: subsystem_urls(node, local_name, views)
           }
 
           {:ok,
@@ -117,7 +117,7 @@ defmodule SecantServiceWeb.SystemView.History.Session do
       local_name in Map.values(SecantService.Systems.subsystem_paths(node, root))
   end
 
-  defp subsystem_paths(node, local_name, views) do
+  defp subsystem_urls(node, local_name, views) do
     for {role_path, name} <- SecantService.Systems.subsystem_paths(node, local_name),
         is_map_key(views, name),
         into: %{},

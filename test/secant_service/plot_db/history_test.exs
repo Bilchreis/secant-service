@@ -6,7 +6,7 @@ defmodule SecantService.PlotDB.HistoryTest do
   alias SecantService.PlotDB
   alias SecantService.PlotDB.Builders
   alias SecantService.PlotDB.History
-  alias SecantService.PlotDB.History.Channels
+  alias SecantService.PlotDB.History.Field
   alias SecantService.PlotDB.Window
   alias SecantService.Repo
   alias SecantService.SecNodes
@@ -263,7 +263,7 @@ defmodule SecantService.PlotDB.HistoryTest do
     end
 
     test "a wide array is picked by the extremes of the whole array" do
-      len = Channels.wide_array() + 4
+      len = Field.wide_array() + 4
       parameter = generate(parameter(datainfo: array_info(len, "int")))
       flat = List.duplicate(5, len)
 

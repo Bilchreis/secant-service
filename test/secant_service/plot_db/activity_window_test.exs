@@ -183,7 +183,7 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
       refresh!("reading_member_states_1h", start, to)
     end
 
-    test "a 4-hour acquisition sent only on change is one run across its empty buckets" do
+    test "a 4-hour acquisition sent only on change is one merged entry across its empty buckets" do
       unboxed(fn ->
         start = start()
         {node, param} = controller!()
@@ -193,12 +193,12 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
         %{entries: entries, aggregated: true} =
           Activity.window(source(node, param), ms(start, 1), ms(start, 40 * 3600))
 
-        assert [[_, _, "idle", nil], [r0, r1, "run", nil], [_, _, "idle", nil]] = entries
+        assert [[_, _, "idle", nil], [r0, r1, "merged", nil], [_, _, "idle", nil]] = entries
         assert {r0, r1} == {ms(start, 3600), ms(start, 5 * 3600)}
       end)
     end
 
-    test "single shots: runs with the cycles' counts, or nil without cycles, and the raw tail" do
+    test "single shots: merged entries with the cycles' counts, or nil without cycles, and the raw tail" do
       unboxed(fn ->
         start = start()
         {node, param} = controller!()
@@ -226,16 +226,16 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
 
         %{entries: entries, aggregated: true} = window.(true)
         assert length(entries) <= 1000
-        runs = for [_, _, "run", extra] <- entries, do: extra
-        assert runs != []
-        assert runs |> Enum.map(fn [n, _] -> n end) |> Enum.sum() == length(shots)
-        assert runs |> Enum.map(fn [_, d] -> d end) |> Enum.sum() == length(shots) * 4000
+        merged = for [_, _, "merged", extra] <- entries, do: extra
+        assert merged != []
+        assert merged |> Enum.map(fn [n, _] -> n end) |> Enum.sum() == length(shots)
+        assert merged |> Enum.map(fn [_, d] -> d end) |> Enum.sum() == length(shots) * 4000
 
         # the tail day is read raw, so its last shot ends exactly
         assert List.last(entries) |> Enum.at(0) == ms(start, List.last(shots) + 4)
 
         %{entries: without} = window.(false)
-        extras = for [_, _, "run", extra] <- without, do: extra
+        extras = for [_, _, "merged", extra] <- without, do: extra
         assert extras != []
         assert Enum.all?(extras, &is_nil/1)
       end)
@@ -253,7 +253,7 @@ defmodule SecantService.PlotDB.ActivityWindowTest do
           Activity.window(source(node, param), ms(start, 0), ms(start, 30 * 86_400))
 
         assert length(entries) <= 1000
-        assert Enum.any?(entries, &match?([_, _, "run", _], &1))
+        assert Enum.any?(entries, &match?([_, _, "merged", _], &1))
 
         # whole hours as buckets: read from the hourly view
         assert rem(History.bucket_width(30 * 86_400_000, 1000), 3_600_000) ==

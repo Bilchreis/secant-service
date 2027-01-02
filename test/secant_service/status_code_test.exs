@@ -30,7 +30,7 @@ defmodule SecantService.StatusCodeTest do
 
   test "the activity class of a code, the same in SQL" do
     for {code, class} <-
-          [{300, "run"}, {339, "run"}, {340, "prep"}, {350, "run"}] ++
+          [{300, "busy"}, {339, "busy"}, {340, "prep"}, {350, "busy"}] ++
             [{150, "held"}, {100, "other"}, {400, "other"}, {550, "other"}] do
       assert {code, StatusCode.activity_class(code)} == {code, class}
     end

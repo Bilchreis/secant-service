@@ -24,9 +24,9 @@ defmodule SecantService.RecordingTracker do
       ends at its last heartbeat (one every #{div(@heartbeat_interval, 1000)} s)
 
   A crash of the tracker leaves its span open. The next tracker carries it on if it was
-  opened in this run (`new_run/0`), is still alive (`RecordingSpan.alive?/2`) and recording
-  is possible. After a restart of the service, however short, it is never carried on: the
-  values in between were not stored.
+  opened in this recording period (`new_period/0`), is still alive
+  (`RecordingSpan.alive?/2`) and recording is possible. After a restart of the service,
+  however short, it is never carried on: the values in between were not stored.
 
   ## Writing
 
@@ -45,32 +45,32 @@ defmodule SecantService.RecordingTracker do
   alias SecantService.SecNodes.RecordingSpan
   alias SecantService.Topics
 
-  # the ids of the spans opened in the current run
-  @run_table :secant_service_recording_run
+  # the ids of the spans opened in the current recording period
+  @period_table :secant_service_recording_period
 
   @doc """
-  Starts a run: a time in which the services record without a pause. Only spans of
-  the current run are carried on.
+  Starts a recording period: a time in which the services record without a
+  pause. Only spans of the current period are carried on.
 
   The first caller owns the table of their ids. It has to outlive every tracker.
   """
-  def new_run do
-    case :ets.whereis(@run_table) do
-      :undefined -> :ets.new(@run_table, [:named_table, :public, :set])
-      _table -> :ets.delete_all_objects(@run_table)
+  def new_period do
+    case :ets.whereis(@period_table) do
+      :undefined -> :ets.new(@period_table, [:named_table, :public, :set])
+      _table -> :ets.delete_all_objects(@period_table)
     end
 
     :ok
   end
 
   @doc """
-  Whether a session was recorded before: in an earlier run, or in this one with an
-  interruption since.
+  Whether a session was recorded before: in an earlier recording period, or in
+  this one with an interruption since.
   """
   def recorded_before?(uuid) do
     # in this order: the tracker may be closing the open span meanwhile
     with {:ok, span} <- SecNodes.open_span(uuid) do
-      if span != nil and not this_run?(span.id),
+      if span != nil and not this_period?(span.id),
         do: {:ok, true},
         else: SecNodes.closed_span?(uuid)
     end
@@ -240,7 +240,7 @@ defmodule SecantService.RecordingTracker do
           span ->
             alive = DateTime.to_unix(span.alive_until, :millisecond)
 
-            if possible?(state) and this_run?(span.id) and RecordingSpan.alive?(alive, now) do
+            if possible?(state) and this_period?(span.id) and RecordingSpan.alive?(alive, now) do
               Logger.info("Carrying on the recording span of #{state.uuid}")
               %{state | status: :recording, span: from_record(span)} |> beat_row()
             else
@@ -345,13 +345,13 @@ defmodule SecantService.RecordingTracker do
     }
   end
 
-  # Without the table (its owner is restarting, and stops us too) no span is of this run.
-  defp this_run?(id), do: in_run_table(&:ets.member(&1, id))
-  defp remember(id), do: in_run_table(&:ets.insert(&1, {id}))
-  defp forget(id), do: in_run_table(&:ets.delete(&1, id))
+  # Without the table (its owner is restarting, and stops us too) no span is of this period.
+  defp this_period?(id), do: in_period_table(&:ets.member(&1, id))
+  defp remember(id), do: in_period_table(&:ets.insert(&1, {id}))
+  defp forget(id), do: in_period_table(&:ets.delete(&1, id))
 
-  defp in_run_table(fun) do
-    fun.(@run_table)
+  defp in_period_table(fun) do
+    fun.(@period_table)
   rescue
     ArgumentError -> false
   end
@@ -440,7 +440,7 @@ defmodule SecantService.RecordingTracker do
         alive? = RecordingSpan.alive?(alive, now_ms(state))
         current? = state.span != nil and state.span.id == row.id
 
-        case {alive?, this_run?(other.id)} do
+        case {alive?, this_period?(other.id)} do
           {true, true} when current? -> carry_on(state, row, other)
           {true, false} -> pause(state)
           _ -> close_first(state, other, alive)

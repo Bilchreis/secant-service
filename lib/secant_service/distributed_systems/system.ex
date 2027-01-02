@@ -42,13 +42,13 @@ defmodule SecantService.DistributedSystems.System do
   end
 
   relationships do
-    has_many :nodes, SecantService.DistributedSystems.Node do
+    has_many :members, SecantService.DistributedSystems.Member do
       destination_attribute :distributed_system_id
       public? true
     end
 
     many_to_many :sessions, SecantService.SecNodes.SecNode do
-      through SecantService.DistributedSystems.Session
+      through SecantService.DistributedSystems.Contribution
       source_attribute_on_join_resource :distributed_system_id
       destination_attribute :uuid
       destination_attribute_on_join_resource :sec_node_id

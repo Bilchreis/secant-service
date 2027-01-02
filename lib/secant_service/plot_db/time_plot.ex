@@ -3,7 +3,7 @@ defmodule SecantService.PlotDB.TimePlot do
   The plot of a parameter or module over time, built from its lines (see
   `SecantService.PlotDB.lines/1`). The value's type picks the drawing: numbers as
   lines, enums as bands, short numeric arrays as a heatmap, structs as one row per
-  field.
+  member.
 
   The plot map carries `lines`, `%{parameter name => %{series:, dtype:}}`, so that
   later readings of a parameter find their series. Number lines and heatmaps that

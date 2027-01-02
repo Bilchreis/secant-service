@@ -37,16 +37,16 @@ defmodule SecantServiceWeb.SystemView.History.Run do
   end
 
   defp open(path, root, params) do
-    case Records.recordings(root) do
-      {:ok, [_ | _] = recordings, nodes} -> {:ok, open(path, root, recordings, nodes, params)}
+    case Records.contributed_spans(root) do
+      {:ok, [_ | _] = spans, nodes} -> {:ok, open(path, root, spans, nodes, params)}
       {:ok, [], _nodes} -> {:error, :never_recorded, %{back: {:distributed, root}}}
       {:error, :unknown} -> {:error, :unknown_system, %{}}
       {:error, error} -> unreadable(root, error)
     end
   end
 
-  defp open(path, root, recordings, nodes, params) do
-    runs = Runs.divide(recordings, System.os_time(:millisecond))
+  defp open(path, root, spans, nodes, params) do
+    runs = Runs.divide(spans, System.os_time(:millisecond))
     run = Runs.at(runs, History.time(params))
 
     source = %__MODULE__{
@@ -98,10 +98,10 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     else
       reader = History.reader()
       kept = Map.take(view, [:nodes, :roles, :entry])
-      span = {run.start, run.end}
+      range = {run.start, run.end}
 
       fn ->
-        view = assemble(kept, candidates, later, root, path, span)
+        view = assemble(kept, candidates, later, root, path, range)
         {:new, view, reader.(view.ids, t)}
       end
     end
@@ -128,7 +128,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     %{sys | offline: roles}
   end
 
-  defp assemble(kept, candidates, later, root, path, span) do
+  defp assemble(kept, candidates, later, root, path, range) do
     {chosen, kept} = settle(kept, candidates, root)
     nodes = Map.take(kept.nodes, Enum.map(chosen, & &1.uuid))
 
@@ -143,7 +143,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
       match: match,
       pages: match && Systems.view_pages(match),
       reason: reason,
-      sys: match && match |> context(assembly, views, span) |> put_offline(off(chosen)),
+      sys: match && match |> context(assembly, views, range) |> put_offline(off(chosen)),
       slots: slots,
       ids: History.ids(slots),
       away: away(chosen, later),
@@ -233,7 +233,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
     end
   end
 
-  defp context(match, assembly, views, span) do
+  defp context(match, assembly, views, range) do
     page = %{host: DistributedSystems.address(), port: nil, uuid: "distributed"}
 
     subsystems =
@@ -245,7 +245,7 @@ defmodule SecantServiceWeb.SystemView.History.Run do
 
     %{
       Context.new_distributed(match, page, mode: :historical)
-      | span: span,
+      | range: range,
         subsystems: subsystems
     }
   end

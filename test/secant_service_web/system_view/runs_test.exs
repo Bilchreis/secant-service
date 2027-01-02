@@ -99,7 +99,7 @@ defmodule SecantServiceWeb.SystemView.RunsTest do
                [{ms("18:00"), ms("19:00")}, {ms({1, "18:00"}), ms({1, "19:00"})}]
     end
 
-    test "of two recordings that begin at once, the longer one stays whole" do
+    test "of two spans that begin at once, the longer one stays whole" do
       spans = [span("a", "a1", "18:00", "18:00"), span("a", "a1", "18:00", "20:00")]
 
       for spans <- [spans, Enum.reverse(spans)] do
@@ -107,7 +107,7 @@ defmodule SecantServiceWeb.SystemView.RunsTest do
       end
     end
 
-    test "no recordings, no runs" do
+    test "no spans, no runs" do
       assert divide([]) == []
       assert Runs.at([], 5) == nil
     end

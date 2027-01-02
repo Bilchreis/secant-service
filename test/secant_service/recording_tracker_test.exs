@@ -302,14 +302,15 @@ defmodule SecantService.RecordingTrackerTest do
     assert ms(new.started_at) == @t0 + 130_000
   end
 
-  test "a span of an earlier run is closed at its heartbeat, however recent that is", ctx do
+  test "a span of an earlier recording period is closed at its heartbeat, however recent that is",
+       ctx do
     start_statem(ctx)
     pid = start_tracker(ctx)
     beat(pid)
     [%{id: id}] = spans(ctx, pid)
 
     Process.exit(pid, :kill)
-    RecordingTracker.new_run()
+    RecordingTracker.new_period()
     pass(ctx.clock, 10_000)
     pid = start_tracker(ctx, :restarted)
 
@@ -332,7 +333,8 @@ defmodule SecantService.RecordingTrackerTest do
     id
   end
 
-  test "an open refused because a span of this run is open carries that one on", ctx do
+  test "an open refused because a span of this recording period is open carries that one on",
+       ctx do
     # the first write of a tracker that is killed arrives only after the
     # next tracker has looked for an open span
     test = self()

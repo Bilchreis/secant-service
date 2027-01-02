@@ -4,7 +4,7 @@ defmodule SecantService.PlotDB.DTypePlot do
   of the module for a datainfo.
   """
 
-  @doc "The ECharts series of one struct field (see `DTypes.Struct`)."
+  @doc "The ECharts series of one struct member (see `DTypes.Struct`)."
   @callback build_series(
               name :: String.t(),
               ts :: [integer],

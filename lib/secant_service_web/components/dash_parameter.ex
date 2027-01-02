@@ -68,7 +68,7 @@ defmodule SecantServiceWeb.Components.DashParameter do
       <div class="mt-1.5">
         <.live_component
           module={ParameterValueDisplay}
-          id={"parameter_value:" <> @node_id_str <> ":" <> @module_name <> ":" <> @parameter.name}
+          id={"parameter_value:" <> @address <> ":" <> @module_name <> ":" <> @parameter.name}
           class=""
           host={@host}
           port={@port}
@@ -76,7 +76,7 @@ defmodule SecantServiceWeb.Components.DashParameter do
           module_name={@module_name}
           parameter={@parameter}
           variant={:row}
-          id_str={"parameter_value:" <> @node_id_str <> ":" <> @module_name <> ":" <> @parameter.name}
+          id_str={"parameter_value:" <> @address <> ":" <> @module_name <> ":" <> @parameter.name}
         />
       </div>
     </div>

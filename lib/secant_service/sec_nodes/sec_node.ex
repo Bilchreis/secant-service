@@ -428,6 +428,7 @@ defmodule SecantService.SecNodes.SecNode do
   end
 
   calculations do
+    # the address; the recordings list has this name in its URLs (`order_by`)
     calculate :node_id_str,
               :string,
               expr(^ref(:host) <> ":" <> fragment("CAST(? AS TEXT)", ^ref(:port)))

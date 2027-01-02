@@ -1,7 +1,7 @@
 defmodule SecantServiceWeb.SystemView.Runs do
   @moduledoc """
   The runs of a distributed system, worked out from when its sessions were
-  recorded (`SecantService.DistributedSystems.recordings/1`), and the sessions
+  recorded (`SecantService.DistributedSystems.contributed_spans/1`), and the sessions
   that make it up at a time of a run.
 
   A run is a stretch in which its nodes were recorded without a common pause of
@@ -52,13 +52,13 @@ defmodule SecantServiceWeb.SystemView.Runs do
           since: [%{uuid: String.t(), address: String.t()}]
         }
 
-  @doc "The runs in `recordings`, oldest first. `now` is the end of open ones."
+  @doc "The runs in `spans`, oldest first. `now` is the end of open ones."
   @spec divide([map()], integer()) :: [run()]
-  def divide(recordings, now) do
-    recordings
-    |> Enum.map(fn recording ->
-      {start, stop} = Gaps.interval(recording, now)
-      Map.merge(recording, %{start: start, stop: max(start, stop)})
+  def divide(spans, now) do
+    spans
+    |> Enum.map(fn span ->
+      {start, stop} = Gaps.interval(span, now)
+      Map.merge(span, %{start: start, stop: max(start, stop)})
     end)
     # of two that begin at once the longer one is last, and stays whole
     |> Enum.sort_by(&{&1.start, &1.stop})

@@ -9,7 +9,7 @@ defmodule SecantServiceWeb.SystemRole do
   `card/0` returns `%{body: fun, shown_parameters: names}`:
 
     * `body` is a function component with the assigns `module`, `node`,
-      `node_id_str`, `binding`, `node_state`, `status` and `location`. The
+      `address`, `binding`, `node_state`, `status` and `location`. The
       dashboard renders it inside the usual card (name, class, selection,
       status tint, parameters button).
     * `shown_parameters` lists every parameter the body displays. One that is

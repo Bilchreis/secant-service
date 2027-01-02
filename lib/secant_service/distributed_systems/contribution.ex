@@ -1,4 +1,4 @@
-defmodule SecantService.DistributedSystems.Session do
+defmodule SecantService.DistributedSystems.Contribution do
   @moduledoc "A session that contributed to a distributed system, and since when."
   use Ash.Resource,
     otp_app: :secant_service,

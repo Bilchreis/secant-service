@@ -57,7 +57,7 @@ defmodule SecantServiceWeb.Systems.Components do
     <.live_component
       :if={Module.has_status?(@module)}
       module={ModuleIndicator}
-      id={"module_indicator_mod:" <> DashboardComponents.node_id_str(@node) <> ":" <> @module.name}
+      id={"module_indicator_mod:" <> DashboardComponents.address(@node) <> ":" <> @module.name}
       host={@node.host}
       port={@node.port}
       module_name={@module.name}
@@ -120,5 +120,5 @@ defmodule SecantServiceWeb.Systems.Components do
     do:
       assigns.location <>
         ":" <>
-        DashboardComponents.node_id_str(assigns.node) <> ":" <> assigns.module.name <> ":" <> name
+        DashboardComponents.address(assigns.node) <> ":" <> assigns.module.name <> ":" <> name
 end

@@ -10,8 +10,8 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
   alias SecantService.Visibility
   alias SecantServiceWeb.Components.CommandDisplay
   alias SecantServiceWeb.Components.DashParameter
-  alias SecantServiceWeb.Components.HistoryDB
   alias SecantServiceWeb.Components.ModuleIndicator
+  alias SecantServiceWeb.Components.ModulePlot
   alias SecantServiceWeb.Systems
   alias SecantServiceWeb.ValueFormat
 
@@ -60,7 +60,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
 
     assigns =
       assigns
-      |> assign(:node_id_str, node_id_str(assigns.node))
+      |> assign(:address, address(assigns.node))
       |> assign(:plot_parameter, plot_parameter)
       |> assign(:plot_obj, plot_parameter || module)
       |> assign(:has_value, Module.get_parameter(module, "value") != nil)
@@ -94,7 +94,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <.live_component
             :if={@mode == :live and Module.has_status?(@module)}
             module={ModuleIndicator}
-            id={"module_indicator_insp:" <> @node_id_str <> ":" <> @module.name}
+            id={"module_indicator_insp:" <> @address <> ":" <> @module.name}
             host={@node.host}
             port={@node.port}
             module_name={@module.name}
@@ -104,7 +104,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             indicator_select={:compact}
           />
         </div>
-        <div class="sc-adv font-mono text-xs text-muted">{@node_id_str} · {@module.name}</div>
+        <div class="sc-adv font-mono text-xs text-muted">{@address} · {@module.name}</div>
         <div
           :if={@module.implementation || @implementation_link}
           id="module-implementation"
@@ -234,7 +234,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         </div>
         <%= if @plot_parameter || @has_value || @acquisition_source do %>
           <.live_component
-            module={HistoryDB}
+            module={ModulePlot}
             id={@plot_id}
             secop_obj={@plot_obj}
             plot_spec={@plot_spec}
@@ -265,7 +265,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <.live_component
             :for={command <- @quick_commands}
             module={CommandDisplay}
-            id={"inspector_bar:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
+            id={"inspector_bar:" <> @address <> ":" <> @module.name <> ":" <> command.name}
             class=""
             host={@node.host}
             port={@node.port}
@@ -273,7 +273,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             module_name={@module.name}
             command={command}
             variant={:button}
-            id_str={"inspector_bar:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
+            id_str={"inspector_bar:" <> @address <> ":" <> @module.name <> ":" <> command.name}
           />
         </div>
       </section>
@@ -287,10 +287,10 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <.live_component
             :for={parameter <- params}
             module={DashParameter}
-            id={"dash_parameter:" <> @node_id_str <> ":" <> @module.name <> ":" <> parameter.name}
+            id={"dash_parameter:" <> @address <> ":" <> @module.name <> ":" <> parameter.name}
             host={@node.host}
             port={@node.port}
-            node_id_str={@node_id_str}
+            address={@address}
             module_name={@module.name}
             parameter={parameter}
             plotted={@plot_param == parameter.name}
@@ -318,7 +318,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
           <.live_component
             :for={command <- commands}
             module={CommandDisplay}
-            id={"inspector:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
+            id={"inspector:" <> @address <> ":" <> @module.name <> ":" <> command.name}
             class=""
             host={@node.host}
             port={@node.port}
@@ -326,7 +326,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
             module_name={@module.name}
             command={command}
             variant={:row}
-            id_str={"inspector:" <> @node_id_str <> ":" <> @module.name <> ":" <> command.name}
+            id_str={"inspector:" <> @address <> ":" <> @module.name <> ":" <> command.name}
           />
         <% else %>
           <div :for={command <- commands} class="border-t border-line py-2 first:border-t-0">
@@ -354,7 +354,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
               <.link
                 :if={is_map(@origin_node)}
                 id="proxy-origin-link"
-                patch={~p"/dashboard?#{[node: node_id_str(@origin_node), module: @origin.module]}"}
+                patch={~p"/dashboard?#{[node: address(@origin_node), module: @origin.module]}"}
                 class="link font-semibold"
               >
                 {@origin.module} on {@origin.equipment_id}
@@ -376,7 +376,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleDetail do
         </dl>
         <details
           :if={@module_json}
-          id={"description-json:" <> @node_id_str <> ":" <> @module.name}
+          id={"description-json:" <> @address <> ":" <> @module.name}
           phx-mounted={JS.ignore_attributes(["open"])}
           class="mt-2 rounded border border-line"
         >

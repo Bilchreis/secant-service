@@ -1,6 +1,6 @@
 defmodule SecantService.PlotDB.LabelSource do
   @moduledoc """
-  Where a label comes from: the value at `path` (struct fields) in the latest
+  Where a label comes from: the value at `path` (struct members) in the latest
   reading of the module's parameter `param` (nil: the trace's own).
 
   For a trace that picks elements, and for an array plot, the path leads to an

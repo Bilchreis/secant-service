@@ -158,18 +158,18 @@ defmodule SecantServiceWeb.SystemView.Widgets do
     do: Map.get(sys.node, :uuid) == SecantServiceWeb.DistributedSystems.address()
 
   @doc """
-  The address of the view of the subsystem in the role path `role`, or nil when it
+  The URL of the view of the subsystem in the role path `role`, or nil when it
   leads to no subsystem or to one without a view. In a historical view that is the
   view of the same recording, or distributed system, at the time shown.
 
-      <.link :if={path = subsystem_path(@sys, "slot1")} navigate={path}>Slot 1</.link>
+      <.link :if={url = subsystem_url(@sys, "slot1")} navigate={url}>Slot 1</.link>
   """
-  def subsystem_path(sys, role) do
-    path = sys |> Map.get(:subsystems, %{}) |> Map.get(role)
+  def subsystem_url(sys, role) do
+    url = sys |> Map.get(:subsystems, %{}) |> Map.get(role)
 
-    if path != nil and sys.mode == :historical and is_integer(sys.at),
-      do: path <> "?" <> URI.encode_query(at: History.iso(sys.at)),
-      else: path
+    if url != nil and sys.mode == :historical and is_integer(sys.shown_at),
+      do: url <> "?" <> URI.encode_query(at: History.iso(sys.shown_at)),
+      else: url
   end
 
   def parameter(sys, role, param) do
@@ -1359,8 +1359,8 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           plot_mode: a.sys.mode,
           offline: offline?(a.sys, role) && {a.sys.mode, offline_title(a.sys)},
           part: part(a.sys, role),
-          cursor: if(a.sys.mode == :historical, do: a.sys.at),
-          span: if(a.sys.mode == :historical, do: a.sys.span),
+          cursor: if(a.sys.mode == :historical, do: a.sys.shown_at),
+          span: if(a.sys.mode == :historical, do: a.sys.range),
           id: plot_id(Context.node(a.sys, role).uuid, role)
         }
       end)
@@ -1376,7 +1376,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
       data-sv-end={@span && elem(@span, 1)}
     >
       <.live_component
-        module={SecantServiceWeb.Components.HistoryDB}
+        module={SecantServiceWeb.Components.ModulePlot}
         id={@id}
         secop_obj={@module}
         plot_spec={@plot_spec}
@@ -1451,7 +1451,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           value_param: if(value && ValueFormat.numeric?(value.datainfo), do: value),
           target_param:
             if(a.param == "value", do: module && Module.get_parameter(module, "target")),
-          at: if(a.sys.mode == :historical, do: a.sys.at),
+          at: if(a.sys.mode == :historical, do: a.sys.shown_at),
           offline: offline?(a.sys, a.role),
           offline_title: offline_title(a.sys),
           part: part(a.sys, a.role),
@@ -1553,7 +1553,7 @@ defmodule SecantServiceWeb.SystemView.Widgets do
           units: %{x: xy_field(x, :unit), y: xy_field(y, :unit)},
           series_name: xy_field(series, :label),
           scales: %{x: a.x_scale, y: a.y_scale},
-          at: if(a.sys.mode == :historical, do: a.sys.at),
+          at: if(a.sys.mode == :historical, do: a.sys.shown_at),
           nodes: if(a.sys.mode == :live, do: xy_nodes(a)),
           # also of the node that says which run a point belongs to
           offline:

@@ -97,8 +97,9 @@ defmodule SecantService.NodeRuntimeTest do
     assert pid(SecantService.Supervisor) == app
   end
 
-  test "a new node runtime is a new run: the spans of the last one are forgotten", %{runtime: rt} do
-    table = :secant_service_recording_run
+  test "a new node runtime starts a new recording period: the spans of the last one are forgotten",
+       %{runtime: rt} do
+    table = :secant_service_recording_period
     assert :ets.info(table, :owner) == rt
     :ets.insert(table, {"a span"})
 

@@ -10,53 +10,53 @@ defmodule SecantService.PlotDB.DTypes.Struct do
   alias SecantService.PlotDB.DTypePlot
   alias SecantService.PlotDB.DTypes.ArrayHeatmap
   alias SecantService.PlotDB.DTypes.Enum, as: EnumDType
-  alias SecantService.PlotDB.History.Channels
+  alias SecantService.PlotDB.History.Field
   alias SecantService.ValuePath
 
   @impl true
   def supported_type?(%{"type" => "struct", "members" => members} = datainfo)
       when is_map(members),
-      do: plottable_fields(datainfo) != []
+      do: plottable_members(datainfo) != []
 
   def supported_type?(_), do: false
 
   @impl true
   def build_series(name, ts, vals, datainfo) do
-    plottable_fields(datainfo)
-    |> Enum.flat_map(fn {field, sub_datainfo} ->
+    plottable_members(datainfo)
+    |> Enum.flat_map(fn {member, sub_datainfo} ->
       dtype_mod = DTypePlot.for_datainfo(sub_datainfo)
-      field_vals = Enum.map(vals, fn v -> if is_map(v), do: Map.get(v, field), else: nil end)
-      dtype_mod.build_series("#{name}.#{field}", ts, field_vals, sub_datainfo)
+      member_vals = Enum.map(vals, fn v -> if is_map(v), do: Map.get(v, member), else: nil end)
+      dtype_mod.build_series("#{name}.#{member}", ts, member_vals, sub_datainfo)
     end)
   end
 
   @impl true
   def series_updates(option, datapoints, series_name) do
-    field_dtype_map = Map.get(option, :_structFields, %{})
-    field_series_indices = Map.get(option, :_fieldSeriesIndices, %{})
-    fields = Map.keys(field_dtype_map)
+    member_dtype_map = Map.get(option, :_structMembers, %{})
+    member_series_indices = Map.get(option, :_memberSeriesIndices, %{})
+    members = Map.keys(member_dtype_map)
 
-    field_datapoints_map =
-      Enum.reduce(datapoints, Map.new(fields, &{&1, []}), fn {struct_val, ts}, acc ->
-        Enum.reduce(fields, acc, fn field, acc ->
+    member_datapoints_map =
+      Enum.reduce(datapoints, Map.new(members, &{&1, []}), fn {struct_val, ts}, acc ->
+        Enum.reduce(members, acc, fn member, acc ->
           v =
-            case ValuePath.fetch_member(struct_val, field) do
+            case ValuePath.fetch_member(struct_val, member) do
               {:ok, val} -> val
               :error -> nil
             end
 
-          Map.update!(acc, field, &[{v, ts} | &1])
+          Map.update!(acc, member, &[{v, ts} | &1])
         end)
       end)
 
-    Enum.flat_map(field_dtype_map, fn {field, dtype_mod} ->
-      field_series_name = "#{series_name}.#{field}"
-      field_datapoints = field_datapoints_map |> Map.get(field, []) |> Enum.reverse()
-      updates = dtype_mod.series_updates(option, field_datapoints, field_series_name)
+    Enum.flat_map(member_dtype_map, fn {member, dtype_mod} ->
+      member_series_name = "#{series_name}.#{member}"
+      member_datapoints = member_datapoints_map |> Map.get(member, []) |> Enum.reverse()
+      updates = dtype_mod.series_updates(option, member_datapoints, member_series_name)
 
       if dtype_mod == ArrayHeatmap do
         # by name: a drivable's value and target each have a heatmap
-        base_idx = Map.get(field_series_indices, field_series_name, 0)
+        base_idx = Map.get(member_series_indices, member_series_name, 0)
         Enum.map(updates, fn u -> %{u | seriesIndex: base_idx + Map.get(u, :seriesIndex, 0)} end)
       else
         updates
@@ -64,16 +64,16 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     end)
   end
 
-  @doc "The pixels a plot of `fields` rows needs at least."
-  def min_height(fields), do: fields * 80
+  @doc "The pixels a plot of `members` rows needs at least."
+  def min_height(members), do: members * 80
 
   @doc """
   Fits a struct plot's panels, titles and colour scales to the chart height in
   pixels, so that titles, gaps and the time axis keep their size. Other plots are
   returned as they are.
   """
-  def fit_height(%{option: %{_structFields: fields, grid: grids} = opt} = plot, height)
-      when is_map(fields) and is_list(grids) and is_number(height) do
+  def fit_height(%{option: %{_structMembers: members, grid: grids} = opt} = plot, height)
+      when is_map(members) and is_list(grids) and is_number(height) do
     n = max(length(grids), 1)
     l = layout(n, height, Map.has_key?(opt, :legend))
     pct = fn v -> "#{Float.round(v, 2)}%" end
@@ -138,17 +138,17 @@ defmodule SecantService.PlotDB.DTypes.Struct do
 
   @doc """
   The option of a struct parameter, with the setpoint in `opts[:target]` as
-  `{timestamps, values}`. `_structFields` maps the fields drawn to the modules
+  `{timestamps, values}`. `_structMembers` maps the members drawn to the modules
   that plot them, for `series_updates/3`.
   """
   def build_struct_option(param_name, ts, vals, datainfo, mode, opts \\ []) do
     target = Keyword.get(opts, :target)
-    fields = plottable_fields(datainfo)
-    n = max(length(fields), 1)
+    members = plottable_members(datainfo)
+    n = max(length(members), 1)
     last_idx = n - 1
 
     has_legend =
-      Enum.any?(fields, fn {_field, di} ->
+      Enum.any?(members, fn {_member, di} ->
         di["type"] != "enum" and DTypePlot.for_datainfo(di) != ArrayHeatmap
       end)
 
@@ -159,13 +159,13 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     row_h = row_height + gap
 
     titles =
-      fields
+      members
       |> Enum.with_index()
-      |> Enum.map(fn {{field, sub_datainfo}, idx} ->
+      |> Enum.map(fn {{member, sub_datainfo}, idx} ->
         top_pct = top_offset + idx * row_h
         title_top = max(0.0, top_pct - title_band)
         unit = Map.get(sub_datainfo, "unit")
-        text = if unit && unit != "", do: "#{field} (#{unit})", else: field
+        text = if unit && unit != "", do: "#{member} (#{unit})", else: member
 
         # with a setpoint, value and target share each heatmap cell; `_linesText`
         # is the title when they are drawn as lines
@@ -200,20 +200,20 @@ defmodule SecantService.PlotDB.DTypes.Struct do
       x_axes: [],
       y_axes: [],
       series: [],
-      field_dtypes: [],
+      member_dtypes: [],
       enum_series_y: %{},
       enum_members: %{},
       series_count: 0,
       visual_maps: [],
       legend_names: [],
-      field_series_indices: %{},
+      member_series_indices: %{},
       scalar_color_idx: 0
     }
 
     acc =
-      fields
+      members
       |> Enum.with_index()
-      |> Enum.reduce(init, &accumulate_field(&1, &2, ctx))
+      |> Enum.reduce(init, &accumulate_member(&1, &2, ctx))
 
     legend =
       case acc.legend_names do
@@ -242,8 +242,8 @@ defmodule SecantService.PlotDB.DTypes.Struct do
         xAxis: Enum.reverse(acc.x_axes),
         yAxis: Enum.reverse(acc.y_axes),
         series: acc.series,
-        _structFields: Map.new(Enum.reverse(acc.field_dtypes)),
-        _fieldSeriesIndices: acc.field_series_indices
+        _structMembers: Map.new(Enum.reverse(acc.member_dtypes)),
+        _memberSeriesIndices: acc.member_series_indices
       }
       |> maybe_put(:legend, legend)
       |> maybe_put(:visualMap, acc.visual_maps != [] && Enum.reverse(acc.visual_maps))
@@ -263,33 +263,33 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     end
   end
 
-  defp accumulate_field({{field, sub_datainfo}, idx}, acc, ctx) do
+  defp accumulate_member({{member, sub_datainfo}, idx}, acc, ctx) do
     dtype_mod = DTypePlot.for_datainfo(sub_datainfo)
     is_enum = sub_datainfo["type"] == "enum"
-    val_series_name = "#{ctx.param_name}.#{field}"
+    val_series_name = "#{ctx.param_name}.#{member}"
     top = "#{Float.round(ctx.top_offset + idx * ctx.row_h, 1)}%"
 
-    {field_series, y_type_opts, new_esy, new_em} =
-      build_field_series(field, sub_datainfo, dtype_mod, is_enum, val_series_name, ctx)
+    {member_series, y_type_opts, new_esy, new_em} =
+      build_member_series(member, sub_datainfo, dtype_mod, is_enum, val_series_name, ctx)
 
-    indexed = Enum.map(field_series, &Map.merge(&1, %{xAxisIndex: idx, yAxisIndex: idx}))
+    indexed = Enum.map(member_series, &Map.merge(&1, %{xAxisIndex: idx, yAxisIndex: idx}))
     count = length(indexed)
 
     {final_series, new_legend, new_sci} =
-      colorize_field_series(indexed, dtype_mod, is_enum, acc.legend_names, acc.scalar_color_idx)
+      colorize_member_series(indexed, dtype_mod, is_enum, acc.legend_names, acc.scalar_color_idx)
 
     fsi =
       indexed
       |> Enum.with_index(acc.series_count)
-      |> Enum.reduce(acc.field_series_indices, fn {s, i}, map -> Map.put(map, s[:name], i) end)
+      |> Enum.reduce(acc.member_series_indices, fn {s, i}, map -> Map.put(map, s[:name], i) end)
 
     %{
       acc
-      | grids: [field_grid(top, ctx.row_height) | acc.grids],
-        x_axes: [field_x_axis(idx, ctx.last_idx) | acc.x_axes],
-        y_axes: [field_y_axis(y_type_opts, idx, sub_datainfo, dtype_mod, is_enum) | acc.y_axes],
+      | grids: [member_grid(top, ctx.row_height) | acc.grids],
+        x_axes: [member_x_axis(idx, ctx.last_idx) | acc.x_axes],
+        y_axes: [member_y_axis(y_type_opts, idx, sub_datainfo, dtype_mod, is_enum) | acc.y_axes],
         series: acc.series ++ final_series,
-        field_dtypes: [{field, dtype_mod} | acc.field_dtypes],
+        member_dtypes: [{member, dtype_mod} | acc.member_dtypes],
         enum_series_y: Map.merge(acc.enum_series_y, new_esy),
         enum_members: Map.merge(acc.enum_members, new_em),
         series_count: acc.series_count + count,
@@ -305,22 +305,22 @@ defmodule SecantService.PlotDB.DTypes.Struct do
             idx
           ),
         legend_names: new_legend,
-        field_series_indices: fsi,
+        member_series_indices: fsi,
         scalar_color_idx: new_sci
     }
   end
 
-  defp build_field_series(field, sub_datainfo, _dtype_mod, true, val_series_name, %{
+  defp build_member_series(member, sub_datainfo, _dtype_mod, true, val_series_name, %{
          ts: ts,
          vals: vals,
          target: {t_ts, t_vals}
        }) do
     members = sub_datainfo["members"] || %{}
-    field_vals = extract_field(vals, field)
-    t_field_vals = extract_field(t_vals, field)
+    member_vals = extract_member(vals, member)
+    t_member_vals = extract_member(t_vals, member)
 
-    v_s = EnumDType.enum_series(val_series_name, ts, field_vals, members, "value")
-    t_s = EnumDType.enum_series("target.#{field}", t_ts, t_field_vals, members, "target")
+    v_s = EnumDType.enum_series(val_series_name, ts, member_vals, members, "value")
+    t_s = EnumDType.enum_series("target.#{member}", t_ts, t_member_vals, members, "target")
 
     y_opts = %{
       type: "category",
@@ -331,13 +331,13 @@ defmodule SecantService.PlotDB.DTypes.Struct do
 
     info = EnumDType.enum_int_to_info(members)
 
-    {[v_s, t_s], y_opts, %{val_series_name => "value", "target.#{field}" => "target"},
-     %{val_series_name => info, "target.#{field}" => info}}
+    {[v_s, t_s], y_opts, %{val_series_name => "value", "target.#{member}" => "target"},
+     %{val_series_name => info, "target.#{member}" => info}}
   end
 
-  defp build_field_series(field, sub_datainfo, dtype_mod, is_enum, val_series_name, ctx) do
-    field_vals = extract_field(ctx.vals, field)
-    raw = dtype_mod.build_series(val_series_name, ctx.ts, field_vals, sub_datainfo)
+  defp build_member_series(member, sub_datainfo, dtype_mod, is_enum, val_series_name, ctx) do
+    member_vals = extract_member(ctx.vals, member)
+    raw = dtype_mod.build_series(val_series_name, ctx.ts, member_vals, sub_datainfo)
 
     em =
       if is_enum,
@@ -348,9 +348,9 @@ defmodule SecantService.PlotDB.DTypes.Struct do
       case ctx.target do
         {t_ts, t_vals} ->
           dtype_mod.build_series(
-            "target.#{field}",
+            "target.#{member}",
             t_ts,
-            extract_field(t_vals, field),
+            extract_member(t_vals, member),
             sub_datainfo
           )
 
@@ -361,12 +361,12 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     if dtype_mod == ArrayHeatmap do
       array_len =
         max(
-          Channels.declared_length(sub_datainfo, max: Channels.max_drawn_length()) || 0,
-          ArrayHeatmap.max_len(field_vals)
+          Field.declared_length(sub_datainfo, max: Field.max_drawn_length()) || 0,
+          ArrayHeatmap.max_len(member_vals)
         )
 
       y_opts = ArrayHeatmap.index_axis(array_len) |> Map.drop([:name, :nameGap])
-      {array_series(raw, extra, val_series_name, "target.#{field}", array_len), y_opts, %{}, em}
+      {array_series(raw, extra, val_series_name, "target.#{member}", array_len), y_opts, %{}, em}
     else
       y_opts =
         if is_enum,
@@ -377,10 +377,10 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     end
   end
 
-  defp extract_field(vals, field),
-    do: Enum.map(vals, fn v -> if is_map(v), do: Map.get(v, field), else: nil end)
+  defp extract_member(vals, member),
+    do: Enum.map(vals, fn v -> if is_map(v), do: Map.get(v, member), else: nil end)
 
-  defp field_grid(top, row_height) do
+  defp member_grid(top, row_height) do
     %{
       show: true,
       left: 96,
@@ -392,12 +392,12 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     }
   end
 
-  defp field_x_axis(idx, last_idx) when idx == last_idx, do: %{gridIndex: idx, type: "time"}
+  defp member_x_axis(idx, last_idx) when idx == last_idx, do: %{gridIndex: idx, type: "time"}
 
-  defp field_x_axis(idx, _last_idx),
+  defp member_x_axis(idx, _last_idx),
     do: %{gridIndex: idx, type: "time", axisLabel: %{show: false}, axisTick: %{show: false}}
 
-  defp field_y_axis(y_type_opts, idx, sub_datainfo, dtype_mod, is_enum) do
+  defp member_y_axis(y_type_opts, idx, sub_datainfo, dtype_mod, is_enum) do
     unit = Map.get(sub_datainfo, "unit")
 
     if not is_enum and dtype_mod != ArrayHeatmap and unit not in [nil, ""] do
@@ -427,14 +427,14 @@ defmodule SecantService.PlotDB.DTypes.Struct do
   defp maybe_add_visual_map(vms, _dtype_mod, _sc, _count, _indexed, _top, _row_height, _idx),
     do: vms
 
-  defp colorize_field_series(indexed, dtype_mod, is_enum, legend_names, sci)
+  defp colorize_member_series(indexed, dtype_mod, is_enum, legend_names, sci)
        when dtype_mod == ArrayHeatmap or is_enum do
     {indexed, legend_names, sci}
   end
 
   # slots of the chart palette, given here so that the heatmap series, coloured by their
   # visualMap, take none
-  defp colorize_field_series(indexed, _dtype_mod, false, legend_names, sci) do
+  defp colorize_member_series(indexed, _dtype_mod, false, legend_names, sci) do
     colored =
       indexed
       |> Enum.with_index(sci)
@@ -477,8 +477,8 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     end
   end
 
-  # A nested struct is not drawn: its fields would need panels of their own.
-  defp plottable_fields(datainfo) do
+  # A nested struct is not drawn: its members would need panels of their own.
+  defp plottable_members(datainfo) do
     members = datainfo["members"] || %{}
 
     members

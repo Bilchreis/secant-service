@@ -117,7 +117,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     |> assign(:shown, t)
     |> assign(:view, view)
     |> assign(Map.take(view, [:match, :pages, :reason, :away, :entry]))
-    |> assign(:sys, view.sys && %{view.sys | values: values, at: t})
+    |> assign(:sys, view.sys && %{view.sys | values: values, shown_at: t})
   end
 
   # The browser's back and forward can bring the address of another run, or of another system's
@@ -401,7 +401,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
     do: shown_query(shown, interval, lanes)
 
   # another system at the time on screen
-  defp subsystem_path(page, shown, interval, lanes) do
+  defp subsystem_url(page, shown, interval, lanes) do
     query = shown_query(shown, interval, lanes)
     key = if page["path"], do: "path", else: "local_name"
     fn name -> page |> Map.put(key, name) |> page_path(query) end
@@ -476,7 +476,7 @@ defmodule SecantServiceWeb.NodeBrowserLive.System do
                   <Nav.subsystem_menu
                     entry={@entry}
                     local_name={@params["local_name"] || @params["path"]}
-                    path={subsystem_path(@params, @shown, @interval, @lanes)}
+                    path={subsystem_url(@params, @shown, @interval, @lanes)}
                     nodes={Map.get(@source, :nodes)}
                   />
                   <.header_description text={@match && @match.description} />

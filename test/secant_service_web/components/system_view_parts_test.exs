@@ -428,22 +428,22 @@ defmodule SecantServiceWeb.SystemViewPartsTest do
     end
   end
 
-  describe "subsystem_path/2" do
-    test "gives the page's addresses, with the time of a historical view" do
+  describe "subsystem_url/2" do
+    test "gives the page's URLs, with the time of a historical view" do
       live = sys(subsystems: %{"X" => "/systems/localhost:10800/mag5t_x"})
-      assert Widgets.subsystem_path(live, "X") == "/systems/localhost:10800/mag5t_x"
-      assert Widgets.subsystem_path(live, "heater") == nil
+      assert Widgets.subsystem_url(live, "X") == "/systems/localhost:10800/mag5t_x"
+      assert Widgets.subsystem_url(live, "heater") == nil
 
       past =
         sys(
           mode: :historical,
-          at: 1_700_000_000_000,
+          shown_at: 1_700_000_000_000,
           subsystems: %{"X" => "/browse/node/u1/systems/mag5t_x"}
         )
 
-      assert "/browse/node/u1/systems/mag5t_x?at=" <> at = Widgets.subsystem_path(past, "X")
+      assert "/browse/node/u1/systems/mag5t_x?at=" <> at = Widgets.subsystem_url(past, "X")
       assert URI.decode_www_form(at) =~ "2023-11-14T22:13:20"
-      assert Widgets.subsystem_path(past, "heater") == nil
+      assert Widgets.subsystem_url(past, "heater") == nil
     end
   end
 end

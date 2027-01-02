@@ -1,4 +1,4 @@
-// Array plots and the array fields of a struct: a time × index heatmap, or one line
+// Array plots and the array members of a struct: a time × index heatmap, or one line
 // per element (Lines mode). Methods of the EChartsChart hook.
 
 import {
@@ -194,7 +194,7 @@ export const Arrays = {
   },
 
   // Heatmap rows, or in Lines mode one line per element on the same row. The
-  // buffers stay one per field.
+  // buffers stay one per member.
   _composeStruct(option) {
     const lines = this._arrayMode === "lines";
     const series = [];

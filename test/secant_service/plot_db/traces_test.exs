@@ -98,7 +98,7 @@ defmodule SecantService.PlotDB.TracesTest do
   end
 
   describe "drawable?/2" do
-    test "number traces, struct fields and elements of short numeric arrays" do
+    test "number traces, struct members and elements of short numeric arrays" do
       module = module_with([{"value", @mfc}, {"spectrum", @spectrum}, {"target", @double}])
 
       assert Traces.drawable?(module, lines([%Trace{param: "target"}]))

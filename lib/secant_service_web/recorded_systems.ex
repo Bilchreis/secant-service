@@ -57,7 +57,7 @@ defmodule SecantServiceWeb.RecordedSystems do
   @spec list(RecordedSystems.stored(), integer()) :: t()
   def list(stored, now) do
     contributed =
-      stored.contributions
+      stored.contributed_spans
       |> Enum.uniq_by(&{&1.uuid, &1.root})
       |> Enum.group_by(& &1.uuid, & &1.root)
 
@@ -141,7 +141,7 @@ defmodule SecantServiceWeb.RecordedSystems do
 
   defp distributed(stored, contributed, now) do
     spans =
-      stored.contributions |> Enum.filter(& &1.started_at) |> Enum.group_by(& &1.root)
+      stored.contributed_spans |> Enum.filter(& &1.started_at) |> Enum.group_by(& &1.root)
 
     declared =
       for %{systems: systems, sessions: sessions} <- stored.declarations,

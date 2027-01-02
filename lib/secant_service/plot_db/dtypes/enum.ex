@@ -28,7 +28,7 @@ defmodule SecantService.PlotDB.DTypes.Enum do
     }
   end
 
-  # Anything but an integer (a field missing from a struct) is no point; a number
+  # Anything but an integer (a member missing from a struct) is no point; a number
   # that is no member is grey.
   defp points(datapoints, info, y_val) do
     for {v, ts} <- datapoints, is_integer(v) do

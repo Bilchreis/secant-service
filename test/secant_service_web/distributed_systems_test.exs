@@ -337,7 +337,7 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
       assert_receive {:node_services_ready, _, ^uuid}, 5_000
       eventually(fn -> uuid in Enum.map(magnet().contributors, & &1.uuid) end)
       stored()
-      assert length(Ash.read!(SecantService.DistributedSystems.Session)) == 3
+      assert length(Ash.read!(SecantService.DistributedSystems.Contribution)) == 3
     end
 
     test "a node that disconnects and connects again causes no write", ctx do

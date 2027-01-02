@@ -16,7 +16,7 @@ These come from the [SECoP specification](https://sampleenvironment.github.io/se
 * **SEC node**, or node: a server that speaks SECoP, reached at a host and port.
   A running one is known by its `node_id`, `{host, port}`
   (`SecantService.Topics`).
-* **Address**: the same as text, `"host:port"`. In older code `node_id_str`.
+* **Address**: the same as text, `"host:port"`.
 * **Equipment id**: the name a node gives itself. Several addresses can share
   one: a *node group* (`SecantService.NodeGroups`).
 * **Description**: the JSON in which a node lists its modules. A changed
@@ -65,6 +65,8 @@ These come from the [SECoP specification](https://sampleenvironment.github.io/se
   (`SecantService.NodeServices`).
 * **Recording group**: the processes that connect to the nodes and record. They
   can start again without the web server (`SecantService.Recording`).
+* **Recording period**: the time since the recording group started last. Only spans
+  opened in it are carried on (`SecantService.RecordingTracker.new_period/0`).
 * **Aggregates**: summaries of the readings per minute and per hour, kept by
   TimescaleDB. Of numbers the lowest, highest and mean value, of states which
   occurred (`SecantService.PlotDB.Aggregates`).
@@ -83,7 +85,8 @@ These come from the [SECoP specification](https://sampleenvironment.github.io/se
 * **Chunk**: a piece of a channel's data, fetched while the acquisition runs. The
   *finaliser* joins the chunks into the channel's data.
 * **Activity**: when a controller was acquiring, held or idle, drawn as a strip
-  above a channel's plot (`SecantService.PlotDB.Activity`).
+  above a channel's plot (`SecantService.PlotDB.Activity`). Acquisitions too close
+  together to draw apart are *merged*.
 
 ## Systems
 
@@ -106,7 +109,11 @@ These come from the [SECoP specification](https://sampleenvironment.github.io/se
   The entry they have in common is its *root*
   (`SecantService.Systems.Distributed`).
 * **Contributor**: a node that provides a part of a distributed system now. A
-  *member* is one that ever did.
+  *member* is one that ever did, until it is forgotten
+  (`SecantService.DistributedSystems.Member`).
+* **Contribution**: a session that provided a part of a distributed system, with the
+  time since when (`SecantService.DistributedSystems.Contribution`). Its recording
+  spans are the system's *contributed spans*.
 * **Assembly**: what the parts of a distributed system give when merged, shaped
   like the description of one node, the *virtual node*.
 * **Conflict**: two contributors provide the same role, or disagree. The system is
@@ -134,6 +141,9 @@ These come from the [SECoP specification](https://sampleenvironment.github.io/se
   (`SecantService.PlotDB.Trace`). A *series* is what ECharts draws.
 * **Setpoint**: a line drawn in steps because its value holds until the next one,
   such as a target.
+* **Field**: one number or state inside a parameter, thinned by itself
+  (`SecantService.PlotDB.History.Field`). The parts of a struct are its *members*; a
+  plotted member has one field, or several when it is a struct itself.
 * **Thinning**: leaving out readings that a plot is too small to show, but keeping
   the lowest and highest numbers and every state that occurs.
 * **Envelope**: the lowest, mean and highest value per bucket of time. The *band*
@@ -168,15 +178,14 @@ Say which one is meant, or use the word in the last column.
 
 | Word | Meanings | Say instead |
 | --- | --- | --- |
-| node | a SEC node; a session (`SecNode`, `sec_node_id`, `/browse/node/…`); a member of a distributed system (`DistributedSystems.Node`) | *session* or *member* for the last two |
-| recording | a session; a span (`DistributedSystems.recordings/1`); the recording group | *session*, *recording span* |
-| run | a run of a distributed system; the time since the recording group started (`RecordingTracker.new_run/0`); acquisitions drawn as one in the activity strip; the class of busy codes there | *run* only for the first |
+| node | a SEC node; a session (`SecNode`, `sec_node_id`, `/browse/node/…`) | *session* for the second |
+| recording | a session, in the interface also a run; the recording group | *session*, *run* |
+| run | a run of a distributed system; in an x–y plot the readings for which the segment keeps its value (`PlotDB.XY.segment_start/2`) | *run of the segment* for the second |
 | active, live | a session that has not ended, also while its node is offline; a node that sends; the live view | *active* for the session, *recording* for the node, *live* for the view |
-| channel | an AcquisitionChannel; one number or state inside a parameter that is thinned by itself (`PlotDB.History.Channels`) | *channel* only for the first |
 | system | an entry on a node; the name of its schema (`Binding.system`, `def system`) | *schema* for the second, outside the API |
 | role | a role of a system; a channel role | *channel role* for the second |
-| `at` | of a widget: the role path it looks under; of the context (`sys.at`): the time shown | |
-| path | a role path; a member path; a URL (`subsystem_path/2`) | always with its first word |
+| path | a role path; a member path; a URL (`SystemNav.view_path/2`) | always with its first word |
+| member | a member of a distributed system; of a node group; of a struct | always with what it is a member of |
 | group | module group, node group, recording group | always with its first word |
 | stale | an old value; the card of a node that is offline; a span whose heartbeat stopped | *stale* only for the value |
 | state, status | *status* is the SECoP parameter; a connection, a session and a cycle have a *state* | |
@@ -196,4 +205,4 @@ Say which one is meant, or use the word in the last column.
 | paused | deactivated, inactive |
 | Advanced | developer mode, expert mode |
 | favourite | starred |
-| address | `node_id_str`, pubsub topic |
+| address | pubsub topic |

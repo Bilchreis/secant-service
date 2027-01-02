@@ -1,6 +1,6 @@
-defmodule SecantServiceWeb.Components.HistoryDB do
+defmodule SecantServiceWeb.Components.ModulePlot do
   @moduledoc """
-  The history of a module or parameter: a chart of its recorded readings, or a table for
+  The plot of a module or parameter: a chart of its recorded readings, or a table for
   values that are not plotted.
 
   The page that renders a live one passes on by `send_update/2`:
@@ -72,8 +72,8 @@ defmodule SecantServiceWeb.Components.HistoryDB do
      |> assign(:range_slider, true)}
   end
 
-  defp chart_height(%{option: %{_structFields: fields}}, base) when is_map(fields) do
-    max(StructDType.min_height(map_size(fields)), base)
+  defp chart_height(%{option: %{_structMembers: members}}, base) when is_map(members) do
+    max(StructDType.min_height(map_size(members)), base)
   end
 
   defp chart_height(plot, base), do: max(TimePlot.min_height(plot), base)

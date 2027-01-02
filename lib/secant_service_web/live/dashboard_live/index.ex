@@ -84,8 +84,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     model = Model.get_initial_model()
 
-    if model.active_nodes == %{} do
-      Logger.debug("No active nodes detected")
+    if model.nodes == %{} do
+      Logger.debug("No nodes detected")
     end
 
     socket =
@@ -444,7 +444,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
     requested =
       with node_param when is_binary(node_param) <- params["node"],
-           {:ok, node_id} when is_map_key(model.active_nodes, node_id) <-
+           {:ok, node_id} when is_map_key(model.nodes, node_id) <-
              parse_node_param(node_param) do
         node_id
       else
@@ -532,9 +532,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     # Only the node list: the page reloads the node on :node_services_ready, once its services run
     # with the new description.
     node_id = pubsubtopic_to_node_id(pubsub_topic)
-    active_nodes = Map.put(socket.assigns.active_nodes, node_id, Model.node_summary(state))
+    nodes = Map.put(socket.assigns.nodes, node_id, Model.node_summary(state))
 
-    {:noreply, assign(socket, active_nodes: active_nodes)}
+    {:noreply, assign(socket, nodes: nodes)}
   end
 
   def handle_info({:node_services_ready, node_id, uuid}, socket) do
@@ -610,31 +610,24 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_info({:conn_state, pubsub_topic, active}, socket) do
     Logger.debug("Connection state change for '#{pubsub_topic}',to: Active == #{active}")
 
-    active_nodes = socket.assigns.active_nodes
+    nodes = socket.assigns.nodes
 
-    new_active_nodes =
-      case Map.fetch(active_nodes, pubsubtopic_to_node_id(pubsub_topic)) do
-        {:ok, node} -> Map.put(active_nodes, node.node_id, Map.put(node, :active, active))
-        :error -> active_nodes
+    nodes =
+      case Map.fetch(nodes, pubsubtopic_to_node_id(pubsub_topic)) do
+        {:ok, node} -> Map.put(nodes, node.node_id, Map.put(node, :active, active))
+        :error -> nodes
       end
 
-    socket =
-      socket
-      |> assign(
-        :active_nodes,
-        new_active_nodes
-      )
-
-    {:noreply, socket}
+    {:noreply, assign(socket, :nodes, nodes)}
   end
 
   def handle_info({:state_change, pubsub_topic, state}, socket) do
     Logger.debug("node state change: #{pubsub_topic} #{state.state}")
 
     node_id = pubsubtopic_to_node_id(pubsub_topic)
-    active_nodes = socket.assigns.active_nodes |> Map.put(node_id, Model.node_summary(state))
+    nodes = socket.assigns.nodes |> Map.put(node_id, Model.node_summary(state))
 
-    {:noreply, assign(socket, active_nodes: active_nodes)}
+    {:noreply, assign(socket, nodes: nodes)}
   end
 
   def handle_info({:new_node, pubsub_topic, :connection_failed}, socket) do
@@ -644,7 +637,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     node_id = pubsubtopic_to_node_id(pubsub_topic)
 
     socket =
-      if is_map_key(socket.assigns.active_nodes, node_id),
+      if is_map_key(socket.assigns.nodes, node_id),
         do: drop_node(socket, node_id),
         else: socket
 
@@ -662,8 +655,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_info({:new_node, pubsub_topic, state}, socket) do
     Logger.debug("new node discovered: #{pubsub_topic} #{inspect(state)}")
 
-    active_nodes =
-      socket.assigns.active_nodes
+    nodes =
+      socket.assigns.nodes
       |> Map.put(pubsubtopic_to_node_id(pubsub_topic), Model.node_summary(state))
 
     socket =
@@ -675,7 +668,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         put_timed_flash(socket, :info, "New node '#{pubsub_topic}' discovered.")
       end
 
-    {:noreply, assign(socket, active_nodes: active_nodes)}
+    {:noreply, assign(socket, nodes: nodes)}
   end
 
   @impl true
@@ -693,7 +686,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     address = Topics.node_address(node_id)
 
     origin =
-      case socket.assigns.active_nodes[node_id] do
+      case socket.assigns.nodes[node_id] do
         %{equipment_id: id} = node when id not in [nil, ""] ->
           "#{NodeGroups.display_name(node)} (#{address})"
 
@@ -712,7 +705,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def handle_info({:scan_done, known}, socket) do
     socket = assign(socket, :scanning, nil)
 
-    if socket.assigns.active_nodes |> Map.keys() |> Enum.all?(&MapSet.member?(known, &1)) do
+    if socket.assigns.nodes |> Map.keys() |> Enum.all?(&MapSet.member?(known, &1)) do
       {:noreply, put_timed_flash(socket, :info, "No new nodes answered on the local network.")}
     else
       {:noreply, socket}
@@ -768,7 +761,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       node_layout: layout
     } = socket.assigns
 
-    node_id_str = "#{node.host}:#{node.port}"
+    address = "#{node.host}:#{node.port}"
 
     acc0 = %{
       status_map: socket.assigns.status_map,
@@ -784,7 +777,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       Enum.reduce(batch, acc0, fn {{module, accessible}, data_report}, acc ->
         if Map.has_key?(values, module) do
           update_components(
-            node_id_str,
+            address,
             module,
             accessible,
             data_report,
@@ -836,7 +829,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     %{selected_module: selected, plot_param: plot_param} = socket.assigns
 
     if selected do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: plot_id(node, selected, plot_param),
         recording: event
       )
@@ -854,7 +847,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     %{current_node: node, selected_module: selected, plot_param: plot_param} = socket.assigns
 
     if match?(%{uuid: ^uuid}, node) and selected != nil and plot_param in [nil, "value"] do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: plot_id(node, selected, plot_param),
         acquisition_update: cycle_id
       )
@@ -888,7 +881,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   defp push_selected_plot_data(node, selected, plot_param, batch) when selected != nil do
     for {^selected, accessible, data_report} <- batch do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: plot_id(node, selected, plot_param),
         value_update: data_report,
         parameter: accessible
@@ -941,7 +934,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   @impl true
   def handle_event("toggle-conn-state", _unsigned_params, socket) do
     with %{node_id: node_id} <- socket.assigns.current_node,
-         %{node_id: node_id, active: active} <- socket.assigns.active_nodes[node_id] do
+         %{node_id: node_id, active: active} <- socket.assigns.nodes[node_id] do
       Task.Supervisor.start_child(SecantService.TaskSupervisor, fn ->
         if active, do: NodeStatem.deactivate(node_id), else: NodeStatem.activate(node_id)
       end)
@@ -1073,7 +1066,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     if Recording.accepts_nodes?() do
       Logger.debug("Triggering node scan...")
       NodeDiscover.scan()
-      known = socket.assigns.active_nodes |> Map.keys() |> MapSet.new()
+      known = socket.assigns.nodes |> Map.keys() |> MapSet.new()
       Process.send_after(self(), {:scan_done, known}, @scan_window_ms)
       {:noreply, assign(socket, :scanning, known)}
     else
@@ -1134,8 +1127,8 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   end
 
   defp drop_node(socket, node_id) do
-    {closed, active_nodes} = Map.pop(socket.assigns.active_nodes, node_id)
-    socket = socket |> assign(:active_nodes, active_nodes) |> drop_close_request([node_id])
+    {closed, nodes} = Map.pop(socket.assigns.nodes, node_id)
+    socket = socket |> assign(:nodes, nodes) |> drop_close_request([node_id])
 
     cond do
       closed != nil and node_id == socket.assigns.selected_node_id ->
@@ -1149,7 +1142,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
     end
   end
 
-  defp members(socket), do: NodeGroups.from_nodes(socket.assigns.active_nodes)
+  defp members(socket), do: NodeGroups.from_nodes(socket.assigns.nodes)
 
   # `id` comes from the page and is only compared, never decoded
   defp members_of_group(socket, id),
@@ -1172,7 +1165,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         timer: Process.send_after(self(), :leave_closed, @leave_after_ms)
       })
 
-    if socket.assigns.active_nodes == %{}, do: leave_closed(socket), else: socket
+    if socket.assigns.nodes == %{}, do: leave_closed(socket), else: socket
   end
 
   defp drop_close_request(socket, node_ids),
@@ -1183,11 +1176,11 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   defp leave_closed(%{assigns: %{leaving: %{node: closed} = leaving}} = socket) do
     Process.cancel_timer(leaving.timer)
-    %{active_nodes: active_nodes, selected_node_id: selected} = socket.assigns
+    %{nodes: nodes, selected_node_id: selected} = socket.assigns
     socket = assign(socket, :leaving, nil)
 
     # the user chose another node meanwhile, or this one was found again
-    if selected != closed.node_id or is_map_key(active_nodes, selected) do
+    if selected != closed.node_id or is_map_key(nodes, selected) do
       socket
     else
       # a patch clears the flash, so what was said already is said again
@@ -1225,7 +1218,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   defp fail_connect(socket, message) do
     socket = assign(socket, connecting: nil, connect_ref: nil)
 
-    if socket.assigns.show_connect_modal or socket.assigns.active_nodes == %{},
+    if socket.assigns.show_connect_modal or socket.assigns.nodes == %{},
       do: assign(socket, :connect_error, message),
       else: put_error(socket, message)
   end
@@ -1238,7 +1231,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   # The page draws the rail and most cards from its own assigns. Only the LiveComponents get the
   # reading here: custom system cards, writable targets, goals and the open inspector.
   defp update_components(
-         node_id_str,
+         address,
          module,
          accessible,
          data_report,
@@ -1248,35 +1241,35 @@ defmodule SecantServiceWeb.DashboardLive.Index do
          layout
        ) do
     custom? = MapSet.member?(layout.custom_card_modules, module)
-    update_cards(node_id_str, module, accessible, data_report, custom?, layout)
+    update_cards(address, module, accessible, data_report, custom?, layout)
 
     if card_route(shown, module, accessible) do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":" <> accessible,
+        id: "module_dash:" <> address <> ":" <> module <> ":" <> accessible,
         value_update: data_report
       )
     end
 
     if module == selected do
-      update_inspector(node_id_str, module, accessible, data_report)
+      update_inspector(address, module, accessible, data_report)
     end
 
     if accessible == "pollinterval" do
-      update_pollinterval(node_id_str, module, data_report, selected, shown, node, custom?)
+      update_pollinterval(address, module, data_report, selected, shown, node, custom?)
     end
   end
 
-  defp update_pollinterval(node_id_str, module, data_report, selected, shown, node, custom?) do
+  defp update_pollinterval(address, module, data_report, selected, shown, node, custom?) do
     if custom? do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":value",
+        id: "module_dash:" <> address <> ":" <> module <> ":value",
         pollinterval_update: data_report
       )
     end
 
     for {^module, param} <- shown, param not in ["value", "target", "status"] do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":" <> param,
+        id: "module_dash:" <> address <> ":" <> module <> ":" <> param,
         pollinterval_update: data_report
       )
     end
@@ -1286,7 +1279,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         %{parameters: params} ->
           for param <- params, param.name != "status" do
             send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-              id: "parameter_value:" <> node_id_str <> ":" <> module <> ":" <> param.name,
+              id: "parameter_value:" <> address <> ":" <> module <> ":" <> param.name,
               pollinterval_update: data_report
             )
           end
@@ -1305,52 +1298,52 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def card_route(_shown, _module, param) when param in ["value", "target"], do: false
   def card_route(shown, module, param), do: MapSet.member?(shown, {module, param})
 
-  defp update_cards(node_id_str, module, "status", data_report, true, _layout) do
+  defp update_cards(address, module, "status", data_report, true, _layout) do
     send_update(SecantServiceWeb.Components.ModuleIndicator,
-      id: "module_indicator_mod:" <> node_id_str <> ":" <> module,
+      id: "module_indicator_mod:" <> address <> ":" <> module,
       value_update: data_report
     )
   end
 
-  defp update_cards(node_id_str, module, "value", data_report, custom?, layout) do
+  defp update_cards(address, module, "value", data_report, custom?, layout) do
     if MapSet.member?(layout.acq_goal_modules, module),
-      do: update_acquisition_goal(node_id_str, module, "value", data_report)
+      do: update_acquisition_goal(address, module, "value", data_report)
 
     if custom? do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":value",
+        id: "module_dash:" <> address <> ":" <> module <> ":value",
         value_update: data_report
       )
     end
   end
 
-  defp update_cards(node_id_str, module, "target", data_report, custom?, layout) do
+  defp update_cards(address, module, "target", data_report, custom?, layout) do
     if custom? or MapSet.member?(layout.target_card_modules, module) do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":target",
+        id: "module_dash:" <> address <> ":" <> module <> ":target",
         value_update: data_report
       )
     end
   end
 
-  defp update_cards(node_id_str, module, accessible, data_report, _custom?, layout)
+  defp update_cards(address, module, accessible, data_report, _custom?, layout)
        when accessible in ["goal", "goal_enable"] do
     if MapSet.member?(layout.acq_goal_modules, module),
-      do: update_acquisition_goal(node_id_str, module, accessible, data_report)
+      do: update_acquisition_goal(address, module, accessible, data_report)
   end
 
-  defp update_cards(_node_id_str, _module, _accessible, _data_report, _custom?, _layout), do: :ok
+  defp update_cards(_address, _module, _accessible, _data_report, _custom?, _layout), do: :ok
 
-  defp update_inspector(node_id_str, module, accessible, data_report) do
+  defp update_inspector(address, module, accessible, data_report) do
     if accessible == "status" do
       send_update(SecantServiceWeb.Components.ModuleIndicator,
-        id: "module_indicator_insp:" <> node_id_str <> ":" <> module,
+        id: "module_indicator_insp:" <> address <> ":" <> module,
         value_update: data_report
       )
     end
 
     send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-      id: "parameter_value:" <> node_id_str <> ":" <> module <> ":" <> accessible,
+      id: "parameter_value:" <> address <> ":" <> module <> ":" <> accessible,
       value_update: data_report
     )
   end
@@ -1363,7 +1356,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
          %{controller: controller} <- Acquisition.activity_source(module, node.modules),
          [_ | _] = reports <-
            for({^controller, "status", reports} <- batch, report <- reports, do: report) do
-      send_update(SecantServiceWeb.Components.HistoryDB,
+      send_update(SecantServiceWeb.Components.ModulePlot,
         id: plot_id(node, selected, plot_param),
         activity_status: reports
       )
@@ -1372,9 +1365,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   defp push_activity_status(_node, _selected, _plot_param, _batch), do: nil
 
-  defp update_acquisition_goal(node_id_str, module, param, data_report) do
+  defp update_acquisition_goal(address, module, param, data_report) do
     send_update(AcquisitionGoal,
-      id: AcquisitionGoal.id(node_id_str, module),
+      id: AcquisitionGoal.id(address, module),
       param: param,
       value_update: data_report
     )

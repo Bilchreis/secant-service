@@ -2,14 +2,14 @@
 // controller was acquiring, held or idle.
 //
 // An entry is `[t0, t1, state, extra]`. `t1` is null while it lasts. `state` is
-// "acq", "held", "idle" or "run" (acquisitions joined at a coarse zoom). `extra` is
+// "acq", "held", "idle" or "merged" (acquisitions joined at a coarse zoom). `extra` is
 // `[name, text]` of the end status of an acquisition or hold that did not end in
-// IDLE, `[count, total_ms]` of a run, or null.
+// IDLE, `[count, total_ms]` of a merged entry, or null.
 
 import { countUntil } from "./follow.mjs";
 import { timeAxes } from "./gaps.mjs";
 
-const ACTIVE = new Set(["acq", "held", "run"]);
+const ACTIVE = new Set(["acq", "held", "merged"]);
 const STATES = { acq: "Acquiring", held: "Held", idle: "Idle" };
 
 const endOf = (e) => (e[1] == null ? Infinity : e[1]);
@@ -63,7 +63,7 @@ function tidy(entries) {
 }
 
 // The marks of the strip at a zoom of `pxPerMs`, each at least `minPx` wide. Those
-// less than `minPx` apart join into one run, but for an ongoing entry, and for an
+// less than `minPx` apart are merged into one, but for an ongoing entry, and for an
 // acquisition and its holds alone. A mark is {t0, t1, s, x, d0, d1}: its entry, drawn
 // from `d0` to `d1` (Infinity: the right edge).
 export function stripMarks(entries, pxPerMs, minPx = 3) {
@@ -75,7 +75,7 @@ export function stripMarks(entries, pxPerMs, minPx = 3) {
 
   const flush = () => {
     if (group.length === 0) return;
-    if (joined) marks.push(runMark(group, minMs));
+    if (joined) marks.push(mergedMark(group, minMs));
     else group.forEach((e) => marks.push(entryMark(e, minMs)));
     group = [];
     joined = false;
@@ -104,13 +104,13 @@ function entryMark(e, minMs) {
 }
 
 // An acquisition and the holds right after it count once. The count and the time are
-// null if a run in the group does not know them.
-function runMark(group, minMs) {
+// null if a merged entry in the group does not know them.
+function mergedMark(group, minMs) {
   let count = 0;
   let total = 0;
   let known = true;
   group.forEach((e, k) => {
-    if (e[2] === "run") {
+    if (e[2] === "merged") {
       if (e[3]) {
         count += e[3][0];
         total += e[3][1];
@@ -119,12 +119,12 @@ function runMark(group, minMs) {
     }
     total += e[1] - e[0];
     const prev = group[k - 1];
-    const continues = prev && prev[2] !== "run" && prev[1] === e[0];
+    const continues = prev && prev[2] !== "merged" && prev[1] === e[0];
     if (!continues) count += 1;
   });
   const t0 = group[0][0];
   const t1 = group[group.length - 1][1];
-  return { t0, t1, s: "run", x: known ? [count, total] : null, d0: t0, d1: Math.max(t1, t0 + minMs) };
+  return { t0, t1, s: "merged", x: known ? [count, total] : null, d0: t0, d1: Math.max(t1, t0 + minMs) };
 }
 
 // For idle time, which has no mark of its own.
@@ -141,11 +141,11 @@ export function activityAt(t, marks) {
   return null;
 }
 
-// The readout of a mark: what, when, then how it ended or what a run holds. `time`
+// The readout of a mark: what, when, then how it ended or what a merged one holds. `time`
 // and `duration` format ms.
 export function activityText(m, now, { time, duration }) {
   const lines = [];
-  if (m.s === "run") {
+  if (m.s === "merged") {
     const n = m.x && m.x[0];
     lines.push(n ? `${n} acquisition${n === 1 ? "" : "s"}` : "Acquisitions");
   } else {
@@ -156,7 +156,7 @@ export function activityText(m, now, { time, duration }) {
       ? `since ${time(m.t0)} · ${duration(Math.max(0, now - m.t0))}, ongoing`
       : `${time(m.t0)} → ${time(m.t1)} · ${duration(m.t1 - m.t0)}`,
   );
-  if (m.s === "run" && m.x) lines.push(`${duration(m.x[1])} acquiring`);
+  if (m.s === "merged" && m.x) lines.push(`${duration(m.x[1])} acquiring`);
   if ((m.s === "acq" || m.s === "held") && Array.isArray(m.x)) {
     const [name, text] = m.x;
     lines.push(`ended in ${name}${text ? `: ${text}` : ""}`);

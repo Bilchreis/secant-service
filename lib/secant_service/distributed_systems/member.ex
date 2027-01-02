@@ -1,6 +1,6 @@
-defmodule SecantService.DistributedSystems.Node do
+defmodule SecantService.DistributedSystems.Member do
   @moduledoc """
-  A node that belongs to a distributed system, whether it is there or not,
+  A member of a distributed system: a node that belongs to it, whether it is there or not,
   with the paths of the module roles it provided last.
   """
   use Ash.Resource,
@@ -21,7 +21,7 @@ defmodule SecantService.DistributedSystems.Node do
     defaults [:read, :destroy]
 
     create :remember do
-      description "Stores the node, by system and name."
+      description "Stores the member, by system and name."
       accept [:distributed_system_id, :name, :address, :roles]
       upsert? true
       upsert_identity :name_in_system

@@ -129,7 +129,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeHeader do
         <div class="sc-panel flex flex-wrap gap-x-10 gap-y-3 px-4 py-3" id="node-facts">
           <dl class="grid grid-cols-[auto_auto] gap-x-3 gap-y-0.5 text-xs">
             <dt class="text-muted">Address</dt>
-            <dd class="font-mono">{node_id_str(@node)}</dd>
+            <dd class="font-mono">{address(@node)}</dd>
             <dt class="text-muted">UUID</dt>
             <dd>
               <button

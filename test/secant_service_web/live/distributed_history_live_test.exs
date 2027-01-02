@@ -192,7 +192,7 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
 
       view = open(at: "18:10")
       assert has_element?(view, plot(a1))
-      assert %{span: {from, to}} = assigns(view).sys
+      assert %{range: {from, to}} = assigns(view).sys
       assert {from, to} == {History.to_ms(at("18:00")), History.to_ms(at("19:00"))}
 
       scrub(view, "18:22")
@@ -229,7 +229,7 @@ defmodule SecantServiceWeb.DistributedHistoryLiveTest do
     test "a subsystem is reached at the same time" do
       measurement()
       sys = open([at: "18:10"], @root) |> assigns() |> Map.fetch!(:sys)
-      assert Widgets.subsystem_path(sys, "X") == history_path(at: "18:10")
+      assert Widgets.subsystem_url(sys, "X") == history_path(at: "18:10")
     end
 
     test "has the acquisition sources of all modules of its nodes" do
