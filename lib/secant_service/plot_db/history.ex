@@ -33,8 +33,8 @@ defmodule SecantService.PlotDB.History do
   import SecantService.Util, only: [from_ms: 1, is_number_type: 1, to_ms: 1]
 
   alias SecantService.PlotDB.Aggregates
-  alias SecantService.PlotDB.History.Field
   alias SecantService.PlotDB.History.Envelope
+  alias SecantService.PlotDB.History.Field
   alias SecantService.Repo
   alias SecantService.SecNodes.Parameter
   alias SecantService.SecNodes.Reading.Storage
