@@ -79,6 +79,19 @@ defmodule SecantServiceWeb.DataBrowserLiveTest do
     assert {:ok, %{state: :archived}} = SecNodes.get_sec_node(node.uuid)
   end
 
+  test "a session that just ended is finished, and can be trashed", %{conn: conn} do
+    node = generate(sec_node()) |> SecNodes.archive_sec_node!()
+
+    {:ok, page, _html} = live(conn, "/browse/node/#{node.uuid}")
+    assert has_element?(page, ".sc-chip", "Finished")
+
+    {:ok, view, _html} = live(conn, "/browse?state_filter=archived&limit=100")
+    assert has_element?(view, "tr:has(#view-node-#{node.uuid}) span", "Finished")
+
+    view |> element("#trash-btn-#{node.uuid}") |> render_click()
+    assert {:ok, %{state: :trashed}} = SecNodes.get_sec_node(node.uuid)
+  end
+
   test "unknown UUID events do not crash the view", %{conn: conn} do
     {:ok, view, _html} = live(conn, "/browse?state_filter=active&limit=100")
     missing = Ecto.UUID.generate()

@@ -32,13 +32,15 @@ defmodule SecantService.SecNodesTest do
   describe "browse_sec_nodes/3" do
     test "each tab lists the nodes in that state" do
       {active, _} = node_with_parameter()
+      {processed, _} = node_with_parameter()
       {archived, _} = node_with_parameter()
       {trashed, _} = node_with_parameter()
+      set_state(processed, :processed)
       set_state(archived, :archived)
       set_state(trashed, :trashed)
       SecNodes.toggle_sec_node_favourite!(archived)
 
-      ids = MapSet.new([active.uuid, archived.uuid, trashed.uuid])
+      ids = MapSet.new([active.uuid, processed.uuid, archived.uuid, trashed.uuid])
 
       tab = fn filter ->
         {:ok, {nodes, _meta}} = SecNodes.browse_sec_nodes(filter, %{"limit" => 100})
@@ -46,7 +48,7 @@ defmodule SecantService.SecNodesTest do
       end
 
       assert tab.(:active) == MapSet.new([active.uuid])
-      assert tab.(:archived) == MapSet.new([archived.uuid])
+      assert tab.(:archived) == MapSet.new([processed.uuid, archived.uuid])
       assert tab.(:trashed) == MapSet.new([trashed.uuid])
       assert tab.(:favourite) == MapSet.new([archived.uuid])
       assert tab.(:all) == ids

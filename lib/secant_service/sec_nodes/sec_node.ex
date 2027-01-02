@@ -306,8 +306,6 @@ defmodule SecantService.SecNodes.SecNode do
       transaction? false
 
       change {SecantService.SecNodes.Changes.ResolveSchemata, final?: false}
-      # kept, see the change
-      change atomic_update(:updated_at, expr(updated_at))
     end
 
     # After the last attempt of :resolve_schemata: stores what loaded
@@ -320,7 +318,6 @@ defmodule SecantService.SecNodes.SecNode do
       argument :error, :term
 
       change {SecantService.SecNodes.Changes.ResolveSchemata, final?: true}
-      change atomic_update(:updated_at, expr(updated_at))
     end
 
     update :toggle_favourite do
@@ -371,6 +368,14 @@ defmodule SecantService.SecNodes.SecNode do
     action :purge_all_trashed, :map do
       run SecantService.SecNodes.Actions.PurgeTrashed
     end
+  end
+
+  changes do
+    # Not :finish_archiving: the session ended with :archive. Losing the star
+    # counts as well, or an old session would be trashed the next night.
+    change set_attribute(:retention_started_at, &DateTime.utc_now/0),
+      on: [:update],
+      where: [action_is([:archive, :trash, :restore, :reactivate, :toggle_favourite])]
   end
 
   attributes do
@@ -446,6 +451,13 @@ defmodule SecantService.SecNodes.SecNode do
       default false
       allow_nil? false
       public? true
+    end
+
+    # When the session entered its state or its star last changed. The data
+    # retention and the trash retention count from here.
+    attribute :retention_started_at, :utc_datetime_usec do
+      allow_nil? false
+      default &DateTime.utc_now/0
     end
 
     timestamps public?: true

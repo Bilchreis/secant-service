@@ -1,7 +1,7 @@
 defmodule SecantService.SecNodes.Calculations.ShouldPurge do
   @moduledoc """
-  Whether a trashed node is older than the trash retention period
-  (`:trash_retention_days`).
+  Whether the trash retention period (`:trash_retention_days`) of a trashed
+  node is over.
   """
 
   use Ash.Resource.Calculation
@@ -10,6 +10,6 @@ defmodule SecantService.SecNodes.Calculations.ShouldPurge do
   def expression(_opts, _context) do
     trash_retention_days = Application.get_env(:secant_service, :trash_retention_days, 7)
 
-    expr(state == :trashed and updated_at < ago(^trash_retention_days, :day))
+    expr(state == :trashed and retention_started_at < ago(^trash_retention_days, :day))
   end
 end

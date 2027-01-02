@@ -337,17 +337,21 @@ downloaded at any time (even while a session is still active):
 
 ## Data retention & lifecycle
 
-Recorded sessions move through four states:
+Recorded sessions move through these states:
 
-1. **`active`**: Recording, or waiting for its node to come back.
-2. **`archived`**: The node was closed or has a new description, and the
-   background storage-size calculation is complete.
-3. **`trashed`**: Scheduled nightly (`02:00` UTC) for non-favourite archived
-   sessions whose `updated_at` is older than `DATA_RETENTION_DAYS` (default `30`).
+1. **`active`**: Recording, or waiting for its node to come back. Shown as *Live*.
+2. **`processed`**: The node was closed or has a new description. An hourly job
+   counts the stored values. Shown as *Finished*.
+3. **`archived`**: The values are counted. Also shown as *Finished*.
+4. **`trashed`**: Scheduled nightly (`02:00` UTC) for non-favourite archived
+   sessions that ended more than `DATA_RETENTION_DAYS` ago (default `30`).
    Can also be triggered manually from `/browse`.
-4. **Purged (deleted)**: Scheduled nightly (`03:00` UTC) for trashed sessions
-   older than `TRASH_RETENTION_DAYS` (default `7`), permanently removing the
-   session and its readings.
+5. **Purged (deleted)**: Scheduled nightly (`03:00` UTC) for sessions that have
+   been in the trash for more than `TRASH_RETENTION_DAYS` (default `7`),
+   permanently removing the session and its readings.
+
+Restoring a session from the trash, or changing its star, starts its retention
+period again.
 
 Mark important sessions with the **favourite** star on `/browse` to exempt them
 from automatic cleanup.
