@@ -7,7 +7,7 @@ Shows, on the time plots of an acquisition channel, when its AcquisitionControll
 ## Requirements
 
 ### Requirement: Plots with an activity strip
-A plot SHALL show an activity strip when it plots one channel listed in exactly one AcquisitionController's `acquisition_channels`: the channel's module plot (a system role's custom plot of it included), or its `value` plotted on its own. It applies in Value and Acquisition mode, live and historical, as a number line, heatmap or Lines mode, in the dashboard, the data browser and system-view module plots.
+A plot SHALL show an activity strip when it plots one channel listed in exactly one AcquisitionController's `acquisition_channels`: the channel's module plot (a system role's custom plot of it included), or its `value` plotted on its own. It applies in Value and Acquisition mode, live and historical, as a number line, heatmap or Lines mode, in the dashboard, the session page and system-view module plots.
 
 #### Scenario: Channel in Value mode
 - **WHEN** the live dashboard plots channel `current`, listed by controller `ctrl`, in Value mode

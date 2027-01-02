@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Lets a role definition of a SECoP system give the module plot of a matched module, using the meaning its schema guarantees: number traces into the module's own parameters, struct fields and array elements with labels and up to two y-axes, or an array plot whose index is labelled (e.g. a mass spectrum by mass number), on the live dashboard and in the data browser alike.
+Lets a role definition of a SECoP system give the module plot of a matched module, using the meaning its schema guarantees: number traces into the module's own parameters, struct fields and array elements with labels and up to two y-axes, or an array plot whose index is labelled (e.g. a mass spectrum by mass number), on the live dashboard and on the session page alike.
 
 ## Requirements
 
@@ -14,14 +14,14 @@ A role definition's plot SHALL be either a lines plot or an array plot. A lines 
 - **THEN** its module plot is the generic one, as today
 
 ### Requirement: Custom plot replaces the generic module plot
-When the selected module matches a role definition with a plot and has a `value` parameter, its module plot SHALL be the role's plot instead of the generic one, in the live inspector and in the data browser. A module without a `value` parameter SHALL keep today's panel. A parameter's own plot, opened from its row, SHALL stay generic.
+When the selected module matches a role definition with a plot and has a `value` parameter, its module plot SHALL be the role's plot instead of the generic one, in the live inspector and on the session page. A module without a `value` parameter SHALL keep today's panel. A parameter's own plot, opened from its row, SHALL stay generic.
 
 #### Scenario: Live lines plot
 - **WHEN** the `current` role definition's lines plot has the traces `value`, `target` (setpoint) and `voltage_limit` (second axis), and the user selects the matched `magcur_x` on the dashboard
 - **THEN** the module plot draws `value`, the dashed `target` and `voltage_limit` against a second y-axis
 
 #### Scenario: Historical lines plot
-- **WHEN** the same session is opened in the data browser and `magcur_x` is selected
+- **WHEN** the same session is opened on the session page and `magcur_x` is selected
 - **THEN** the module plot draws the same three traces from the stored readings
 
 #### Scenario: Parameter plot stays generic
@@ -150,7 +150,7 @@ Traces marked for the second axis SHALL be drawn against an axis on the right, a
 - **THEN** the left axis is labelled A and the right axis V, and `voltage_limit` is drawn against the right axis
 
 ### Requirement: Recording gaps and bands
-Every trace of a lines plot SHALL break at the session's recording gaps as the number lines of a module plot do, and a live lines plot SHALL break when recording stops. For a session recorded without spans, the gap estimate SHALL apply only to a trace that is the whole `value` parameter. In the data browser, an envelope band SHALL be drawn only for a trace that is a whole number parameter and not a setpoint. An array plot SHALL show gaps and bands as the generic array plot does.
+Every trace of a lines plot SHALL break at the session's recording gaps as the number lines of a module plot do, and a live lines plot SHALL break when recording stops. For a session recorded without spans, the gap estimate SHALL apply only to a trace that is the whole `value` parameter. On the session page, an envelope band SHALL be drawn only for a trace that is a whole number parameter and not a setpoint. An array plot SHALL show gaps and bands as the generic array plot does.
 
 #### Scenario: Trace across a gap
 - **WHEN** the session has a recording gap inside the shown window
@@ -180,11 +180,11 @@ When a lines plot passes the description check but no trace is left once the plo
 
 #### Scenario: Every trace dropped at load
 - **WHEN** the only trace of a role's lines plot picks the element of `spectrum` whose `_mass` is 29, the latest `_mass` has no 29, and `value` is a string
-- **THEN** the module panel shows the readings table, as for a module with no custom plot
+- **THEN** the inspector shows the readings table, as for a module with no custom plot
 
 ### Requirement: Modules without a custom plot
-A module that matches no role definition with a plot SHALL get the module panel's plot or table exactly as today, including the table for a module whose `value` cannot be plotted.
+A module that matches no role definition with a plot SHALL get the inspector's plot or table exactly as today, including the table for a module whose `value` cannot be plotted.
 
 #### Scenario: Module with a string value
 - **WHEN** a module whose `value` is a string matches no role definition with a plot
-- **THEN** the module panel shows its readings as a table, as today
+- **THEN** the inspector shows its readings as a table, as today

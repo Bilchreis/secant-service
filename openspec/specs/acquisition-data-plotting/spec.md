@@ -76,7 +76,7 @@ Wherever a plot supports acquisition data (incremental channels in live and hist
 - **THEN** no Acquisition / Value toggle is shown
 
 ### Requirement: Time-series acquisition plots with cycle breaks
-When a time-series plot (in the live dashboard, data browser, or system view plot widget) displays acquisition data, it SHALL draw only the channel's acquired samples over time and SHALL break the line between separate acquisition cycles rather than connecting across idle intervals or splicing `value` readings between cycles. Zooming, panning, time-range buttons, and the historical timeline cursor SHALL load acquisition samples covering the requested window.
+When a time-series plot (in the live dashboard, session page, or system view plot widget) displays acquisition data, it SHALL draw only the channel's acquired samples over time and SHALL break the line between separate acquisition cycles rather than connecting across idle intervals or splicing `value` readings between cycles. Zooming, panning, time-range buttons, and the historical timeline cursor SHALL load acquisition samples covering the requested window.
 
 #### Scenario: Idle gap between two cycles
 - **WHEN** a session recorded cycle 1 from 10:00 to 10:05 and cycle 2 from 10:15 to 10:20, with `value` readings logged during the idle period 10:05–10:15

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Shows how fresh every live SECoP reading is across the dashboard by retaining reading qualifiers (`t` and `e`), ticking reading age on the client without server re-renders, greying out stale read-only readings, and exposing absolute timestamps and uncertainties on hover, focus, and in developer mode.
+Shows how fresh every live SECoP reading is across the dashboard by retaining reading qualifiers (`t` and `e`), ticking reading age on the client without server re-renders, greying out stale read-only readings, and exposing absolute timestamps and uncertainties on hover, focus, and with Advanced on.
 
 ## Requirements
 
@@ -78,7 +78,7 @@ Read-only live parameters other than `status` (including `value` and other read-
 - **WHEN** a module's `pollinterval` changes from `1` second to `10` seconds while the dashboard is open
 - **THEN** the staleness threshold for that module's read-only parameters updates from 10 seconds to 100 seconds
 
-### Requirement: Hover, focus, and developer-mode timestamp and uncertainty details
+### Requirement: Hover, focus, and Advanced timestamp and uncertainty details
 Hovering or focusing a live dashboard value (`:hero`, `:row`, `:target`) or module status indicator SHALL expose the reading's absolute timestamp (rendered in UTC as server fallback and formatted in the viewer's local time zone with short zone label on the client, matching the app's local-time convention) and the `e` uncertainty qualifier when present. Inline absolute timestamp and `e` details SHALL be rendered hidden by default and revealed via CSS when `html[data-advanced="on"]` is active.
 
 #### Scenario: Hovering a value with uncertainty shows absolute time and e
@@ -89,6 +89,6 @@ Hovering or focusing a live dashboard value (`:hero`, `:row`, `:target`) or modu
 - **WHEN** a module card renders its `:target` setpoint row
 - **THEN** it shows no extra inline relative-age line by default while still exposing age, absolute timestamp, and `e` (if present) on hover or focus
 
-#### Scenario: Developer mode reveals inline details
+#### Scenario: Advanced reveals inline details
 - **WHEN** the document root (`<html>`) has `data-advanced="on"`
 - **THEN** inline absolute timestamp and `e` qualifier details become visible without requiring a server round trip

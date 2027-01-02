@@ -88,7 +88,7 @@ A cycle that ended (or ended while the service was disconnected or stopped) with
 `get_data` SHALL only be sent for the session whose node is currently connected and recorded. Opening a session from the database SHALL NOT send any command to a node.
 
 #### Scenario: Archived session
-- **WHEN** a user opens an archived session with an unfetched cycle in the data browser
+- **WHEN** a user opens an archived session with an unfetched cycle on the session page
 - **THEN** no `get_data` is sent
 
 ### Requirement: Stored channel data

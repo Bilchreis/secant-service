@@ -99,11 +99,11 @@ After a node is closed, the service SHALL make no further attempts to connect to
 - **THEN** it is listed as online with a new recording, and the earlier recording is unchanged
 
 ### Requirement: The recording of a closed node
-Closing SHALL end the node's session without losing readings already received. Its recording SHALL stay in the data browser, no longer active, and from then on follow the same retention as any other finished recording.
+Closing SHALL end the node's session without losing readings already received. Its recording SHALL stay in the recordings list, no longer active, and from then on follow the same retention as any other finished recording.
 
 #### Scenario: Recording kept
 - **WHEN** a disconnected node with recorded data is closed
-- **THEN** its recording can still be opened and exported in the data browser and is no longer listed as active
+- **THEN** its recording can still be opened and exported in the recordings list and is no longer listed as active
 
 #### Scenario: Retention starts
 - **WHEN** a node that was disconnected for 40 days is closed and the retention period is 30 days

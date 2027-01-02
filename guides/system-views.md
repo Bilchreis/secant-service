@@ -20,7 +20,7 @@ addresses of their own for both.
 
 The *Systems* page (`/systems`) lists the systems of all connected nodes,
 subsystems collapsed under the systems containing them, and links each one
-that has a view. The node headers on the dashboard and in the data browser
+that has a view. The node headers on the dashboard and on the session page
 link to the views too.
 
 *Recordings › Systems* (`/browse/systems`) lists every system that was

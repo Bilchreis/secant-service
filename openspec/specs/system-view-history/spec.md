@@ -7,7 +7,7 @@ Shows a system view as it was at any moment of a recorded session. A timeline co
 ## Requirements
 
 ### Requirement: The historical view
-A system with a view SHALL open in a historical view addressed by its session's uuid and its local name, for any session the data browser can open, including one still recording. Matching SHALL use the session's stored description. The view SHALL render the view's body read-only.
+A system with a view SHALL open in a historical view addressed by its session's uuid and its local name, for any session of the recordings list, including one still recording. Matching SHALL use the session's stored description. The view SHALL render the view's body read-only.
 
 #### Scenario: Opening a recorded session
 - **WHEN** the user opens `/browse/node/<uuid>/systems/mag5t_x` for an archived session in which `mag5t_x` matches the `PowerSupply` view
@@ -15,7 +15,7 @@ A system with a view SHALL open in a historical view addressed by its session's 
 
 #### Scenario: Session without the system
 - **WHEN** the uuid names no session, or the session declares no `mag5t_x`, or `mag5t_x` has no view
-- **THEN** the page says so and links back to the session in the data browser
+- **THEN** the page says so and links back to the session page
 
 ### Requirement: State at a chosen time
 For a chosen time, every parameter the view reads SHALL show its last reading of the session at or before that time. A parameter with no reading by then SHALL show as having no value. Readings after the chosen time SHALL NOT be shown.
@@ -131,7 +131,7 @@ A plot in a historical view SHALL mark the chosen time with a line, and SHALL sh
 - **THEN** the window pans with the cursor, and its readings load as it moves
 
 #### Scenario: Live view
-- **WHEN** a plot is shown in a live system view or in the data browser
+- **WHEN** a plot is shown in a live system view or on the session page
 - **THEN** it has no time line and does not follow any cursor
 
 ### Requirement: The time in the address

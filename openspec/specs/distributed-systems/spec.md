@@ -254,7 +254,7 @@ A user SHALL be able to forget a node of a distributed system that is disconnect
 
 #### Scenario: Retired node
 - **WHEN** the pressure node was replaced by one with another equipment id, and the user forgets the old one
-- **THEN** the system no longer names it, on every open page, and the old node's sessions are still in the data browser
+- **THEN** the system no longer names it, on every open page, and the old node's sessions are still in the recordings list
 
 #### Scenario: Node returns while the user confirms
 - **WHEN** the user confirms forgetting a node that has connected again in the meantime
@@ -294,5 +294,5 @@ The service SHALL record each session that contributed to a distributed system, 
 - **THEN** both sessions are recorded as sessions of `hotel1`
 
 #### Scenario: Old session purged
-- **WHEN** the only session of the missing pressure node is deleted from the data browser and purged
+- **WHEN** the only session of the missing pressure node is deleted from the recordings list and purged
 - **THEN** `hotel1` still names the pressure node as missing

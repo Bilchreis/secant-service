@@ -6,7 +6,7 @@ Shows which acquisition cycles a recorded session holds, with their timing, outc
 ## Requirements
 
 ### Requirement: Cycles of a session
-The session page of the data browser SHALL list the session's acquisition cycles, newest first. Each SHALL show its controller, start time, end time or that it is still running, duration, end status, sample count, stored channels and stored size. A session without cycles SHALL NOT show the list.
+The session page SHALL list the session's acquisition cycles, newest first. Each SHALL show its controller, start time, end time or that it is still running, duration, end status, sample count, stored channels and stored size. A session without cycles SHALL NOT show the list.
 
 #### Scenario: Session with cycles
 - **WHEN** the user opens `/browse/node/<uuid>` for a session with three recorded cycles of `ctrl`

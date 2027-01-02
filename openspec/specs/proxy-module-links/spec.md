@@ -25,14 +25,14 @@ A module whose custom property `_origin` is an object with a non-empty string `e
 - **THEN** the module is a proxy module
 
 ### Requirement: Proxy modules are marked
-A proxy module's card and the header of its detail view SHALL carry a proxy mark. A module that is not a proxy module SHALL NOT carry it.
+A proxy module's card and the header of its inspector SHALL carry a proxy mark. A module that is not a proxy module SHALL NOT carry it.
 
 #### Scenario: Proxy on the dashboard
 - **WHEN** the dashboard shows a node with the proxy module `cryo_p` and the ordinary module `heater`
 - **THEN** the card of `cryo_p` is marked as a proxy and the card of `heater` is not
 
 ### Requirement: The origin is shown and linked
-The detail view of a proxy module SHALL name the declared origin, module and equipment id. On the dashboard it SHALL link to that module when exactly one connected node has that equipment id, SHALL say that the origin is not connected when none has, and SHALL show no link when several have. The link SHALL appear and disappear as the origin node connects and disconnects, without a reload of the page.
+The inspector of a proxy module SHALL name the declared origin, module and equipment id. On the dashboard it SHALL link to that module when exactly one connected node has that equipment id, SHALL say that the origin is not connected when none has, and SHALL show no link when several have. The link SHALL appear and disappear as the origin node connects and disconnects, without a reload of the page.
 
 #### Scenario: Origin connected
 - **WHEN** the detail of `cryo_p`, declaring `rack1` / `cryo`, is open and one connected node has the equipment id `rack1`
@@ -59,5 +59,5 @@ The detail view of a proxy module SHALL name the declared origin, module and equ
 - **THEN** the detail of `cryo_pp` names and links `cryo` on `rack1`, not `cryo_p`
 
 #### Scenario: Stored session
-- **WHEN** a stored session with a proxy module is opened in the data browser
+- **WHEN** a stored session with a proxy module is opened on the session page
 - **THEN** the module is marked as a proxy and its detail names the declared origin as text

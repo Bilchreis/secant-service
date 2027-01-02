@@ -97,7 +97,7 @@ When a node's cards form only one group, or no module has a group, there SHALL b
 - **THEN** the cards of the last node are compact
 
 ### Requirement: Other lists of modules stay grouped
-The choice SHALL only affect the module cards. The list of modules at the side of the dashboard and in the data browser SHALL show its groups in both arrangements.
+The choice SHALL only affect the module cards. The list of modules at the side of the dashboard and on the session page SHALL show its groups in both arrangements.
 
 #### Scenario: Compact cards
 - **WHEN** compact is chosen for a node with several groups
