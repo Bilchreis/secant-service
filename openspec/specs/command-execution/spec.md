@@ -17,8 +17,8 @@ When the module detail inspector is shown in live mode for a module that has com
 - **WHEN** the live dashboard inspector is opened for a module that has no commands
 - **THEN** no quick command button row is rendered between the Plot and Parameters sections
 
-#### Scenario: Data browser history mode
-- **WHEN** a module with commands is viewed in the data browser (non-live history mode)
+#### Scenario: Session page
+- **WHEN** a module with commands is viewed on the session page (non-live history mode)
 - **THEN** no quick command button row is rendered between the Plot and Parameters sections
 
 #### Scenario: Standard commands stay on generic cards

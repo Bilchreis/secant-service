@@ -201,6 +201,7 @@ historical whole-system views:
   loading from `SECANT_SYSTEMS_DIR`, checking a directory, and trust.
 - [System views](guides/system-views.md): writing views, widgets, single-member
   writes, SVG drawings, and historical playback.
+- [Glossary](guides/glossary.md): what the words of this project mean.
 
 ## Documentation & releasing
 

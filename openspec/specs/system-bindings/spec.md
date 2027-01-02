@@ -20,8 +20,8 @@ For each entry of a node's `systems` property, every pair in its `modules` mappi
 ### Requirement: Same bindings live and stored
 Bindings SHALL be the same whether the node's description was just received from the node or loaded with a session from the database.
 
-#### Scenario: Session opened in the data browser
-- **WHEN** the session of the power supply node above is opened in the data browser after the node is gone
+#### Scenario: Session opened on the session page
+- **WHEN** the session of the power supply node above is opened on the session page after the node is gone
 - **THEN** `magcur_x` has the same binding as it had on the live dashboard
 
 ### Requirement: System reference and version

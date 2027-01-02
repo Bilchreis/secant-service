@@ -192,7 +192,7 @@ After a successful load of the system definitions, an open live view SHALL match
 - **THEN** the open live view of `mag5t_x` shows the new body after the load
 
 ### Requirement: Links into views
-The node header's list of systems, on the dashboard and in the data browser, SHALL link each entry that has a view to its live view (dashboard) or historical view (data browser). On the dashboard, an entry that is only in a part of an assembled system SHALL link to the live view in the assembled one. The live view SHALL link to the historical view of the same system in the running session. The live view of a distributed system SHALL link to the historical view of that system (`distributed-system-history`).
+The node header's list of systems, on the dashboard and on the session page, SHALL link each entry that has a view to its live view (dashboard) or historical view (session page). On the dashboard, an entry that is only in a part of an assembled system SHALL link to the live view in the assembled one. The live view SHALL link to the historical view of the same system in the running session. The live view of a distributed system SHALL link to the historical view of that system (`distributed-system-history`).
 
 #### Scenario: From the dashboard
 - **WHEN** the dashboard's node header lists `mag5t_x`, which has a view

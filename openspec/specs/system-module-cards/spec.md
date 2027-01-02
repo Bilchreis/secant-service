@@ -133,13 +133,13 @@ When a node's description changes, its modules SHALL be matched again against th
 - **WHEN** a node that declared no systems sends a new description that binds `magcur_x` as `PowerSupply:0` role `current`, and a matching role definition with a card is configured
 - **THEN** `magcur_x` is shown with the custom card once the dashboard has the new description
 
-### Requirement: System membership in the module panel
-The module panel SHALL list each binding of the selected module, naming its role, its local system name, its system name with version, and its parent systems with their roles, whether or not anything matched. This SHALL hold on the live dashboard and in the data browser.
+### Requirement: System membership in the inspector
+The inspector SHALL list each binding of the selected module, naming its role, its local system name, its system name with version, and its parent systems with their roles, whether or not anything matched. This SHALL hold on the live dashboard and on the session page.
 
 #### Scenario: Bound module selected
 - **WHEN** the user selects `magcur_x`, bound as role `current` of `mag5t_x` (`PowerSupply:0`) inside role `X` of `mag5t` (`VectorMagnet:0`)
-- **THEN** the module panel names role `current`, system `mag5t_x`, `PowerSupply:0`, and the parent `X` of `mag5t` (`VectorMagnet:0`)
+- **THEN** the inspector names role `current`, system `mag5t_x`, `PowerSupply:0`, and the parent `X` of `mag5t` (`VectorMagnet:0`)
 
 #### Scenario: Unbound module selected
 - **WHEN** the user selects a module without bindings
-- **THEN** the module panel shows no system membership
+- **THEN** the inspector shows no system membership
