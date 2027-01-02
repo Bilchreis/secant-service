@@ -11,10 +11,10 @@ defmodule SecantService.Model do
   alias SecantService.NodeSupervisor
   alias SecantService.NodeValues
 
-  defstruct [:active_nodes, :current_node, :values]
+  defstruct [:nodes, :current_node, :values]
 
   @type t :: %__MODULE__{
-          active_nodes: map(),
+          nodes: map(),
           current_node: map() | nil,
           values: map() | nil
         }
@@ -22,7 +22,7 @@ defmodule SecantService.Model do
   @spec from_socket(Phoenix.LiveView.Socket.t()) :: t()
   def from_socket(socket) do
     %Model{
-      active_nodes: socket.assigns.active_nodes,
+      nodes: socket.assigns.nodes,
       current_node: socket.assigns.current_node,
       values: socket.assigns.values
     }
@@ -31,7 +31,7 @@ defmodule SecantService.Model do
   @spec to_socket(Phoenix.LiveView.Socket.t(), t()) :: Phoenix.LiveView.Socket.t()
   def to_socket(socket, model) do
     socket
-    |> assign(:active_nodes, model.active_nodes)
+    |> assign(:nodes, model.nodes)
     |> assign(:current_node, model.current_node)
     |> assign(:values, model.values)
   end
@@ -39,7 +39,7 @@ defmodule SecantService.Model do
   @spec get_initial_model() :: t()
   def get_initial_model do
     %Model{
-      active_nodes: node_states(),
+      nodes: node_states(),
       current_node: nil,
       values: nil
     }
@@ -84,8 +84,8 @@ defmodule SecantService.Model do
   """
   @spec get_default_node_id(t()) :: {String.t(), integer()} | nil
   def get_default_node_id(model) do
-    nodes = model.active_nodes |> NodeGroups.from_nodes() |> NodeGroups.sort_members()
-    node = Enum.find(nodes, List.first(nodes), &NodeSupervisor.services_running?(&1.node_id))
+    members = model.nodes |> NodeGroups.from_nodes() |> NodeGroups.sort_members()
+    node = Enum.find(members, List.first(members), &NodeSupervisor.services_running?(&1.node_id))
     node && node.node_id
   end
 

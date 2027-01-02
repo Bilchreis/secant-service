@@ -13,7 +13,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   import SecantServiceWeb.NodeGroupComponents
   import SecantServiceWeb.SECoPComponents
 
-  attr :active_nodes, :map, required: true
+  attr :nodes, :map, required: true
   attr :hidden_groups, :any, required: true, doc: "keys of the hidden groups"
   attr :current_node_id, :any, default: nil, doc: "node_id of the node shown on the page"
 
@@ -23,7 +23,7 @@ defmodule SecantServiceWeb.DashboardComponents.NodeTabs do
   """
   def node_tabs(assigns) do
     current = assigns.current_node_id && Topics.node_address(assigns.current_node_id)
-    members = NodeGroups.from_nodes(assigns.active_nodes)
+    members = NodeGroups.from_nodes(assigns.nodes)
 
     {hidden, visible} =
       members

@@ -632,7 +632,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
             flash: %{},
             errors: [],
             flash_refs: %{},
-            active_nodes: %{{~c"10.0.0.1", 1} => %{}},
+            nodes: %{{~c"10.0.0.1", 1} => %{}},
             show_connect_modal: true,
             connecting: "127.0.0.1:5",
             connect_ref: make_ref(),
@@ -703,7 +703,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     nodes = for n <- 1..2, into: %{}, do: {{~c"10.0.0.#{n}", 1}, %{equipment_id: "lab"}}
 
     socket =
-      for {node_id, _} <- nodes, reduce: connecting_socket(%{active_nodes: nodes}) do
+      for {node_id, _} <- nodes, reduce: connecting_socket(%{nodes: nodes}) do
         socket ->
           {:command_failed, node_id, "motor:stop: failed"}
           |> Index.handle_info(socket)
@@ -766,7 +766,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
   end
 
   test "a failed connect from the empty page shows next to that form" do
-    socket = connecting_socket(%{show_connect_modal: false, active_nodes: %{}})
+    socket = connecting_socket(%{show_connect_modal: false, nodes: %{}})
 
     {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", :connection_failed}, socket)
     assert socket.assigns.connect_error =~ "Could not connect to 127.0.0.1:5"
@@ -781,7 +781,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connecting == "127.0.0.1:5"
     assert socket.assigns.flash["info"] =~ "10.9.9.9:1"
     assert socket.redirected == nil
-    assert Map.has_key?(socket.assigns.active_nodes, {~c"10.9.9.9", 1})
+    assert Map.has_key?(socket.assigns.nodes, {~c"10.9.9.9", 1})
 
     socket = put_in(socket.assigns.flash, %{})
     {:noreply, socket} = Index.handle_info({:new_node, "127.0.0.1:5", %{}}, socket)
@@ -790,7 +790,7 @@ defmodule SecantServiceWeb.DashboardLiveTest do
     assert socket.assigns.connect_ref == nil
     assert socket.assigns.flash == %{}
     assert {:live, :patch, %{to: "/dashboard?node=127.0.0.1%3A5"}} = socket.redirected
-    assert Map.has_key?(socket.assigns.active_nodes, {~c"127.0.0.1", 5})
+    assert Map.has_key?(socket.assigns.nodes, {~c"127.0.0.1", 5})
   end
 
   test "only the timer of the current attempt ends it" do

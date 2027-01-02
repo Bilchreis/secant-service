@@ -29,13 +29,13 @@ defmodule SecantService.ModelTest do
   # isolate from nodes left in global registries
   defp default(states) do
     model = Model.get_initial_model()
-    nodes = Map.take(model.active_nodes, Enum.map(states, & &1.node_id))
-    Model.get_default_node_id(%{model | active_nodes: nodes})
+    nodes = Map.take(model.nodes, Enum.map(states, & &1.node_id))
+    Model.get_default_node_id(%{model | nodes: nodes})
   end
 
   test "keeps when a node disconnected" do
     state = disconnect_node(connect(), @noon)
-    assert %{disconnected_at: @noon} = Model.get_initial_model().active_nodes[state.node_id]
+    assert %{disconnected_at: @noon} = Model.get_initial_model().nodes[state.node_id]
   end
 
   test "a node in a handshake is there with what it was before" do
@@ -43,7 +43,7 @@ defmodule SecantService.ModelTest do
     FakeNodeStatem.handshake(node_id)
 
     assert %{state: :connected, uuid: ^uuid, equipment_id: "eq"} =
-             Model.get_initial_model().active_nodes[node_id]
+             Model.get_initial_model().nodes[node_id]
   end
 
   test "opens on the online node among stale ones" do
