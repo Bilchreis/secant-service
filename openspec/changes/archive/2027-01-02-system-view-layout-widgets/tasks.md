@@ -22,4 +22,4 @@ Tests run with `mix test`. Nothing here starts the app against the development d
 - [x] 4.1 In a browser, before and after, live and historical, at 2560 × 1305, 1920 × 950 and 1536 × 730: columns, scale and growth of every page are the same, and so are the places and sizes of its panels and of the lists that scroll
 - [x] 4.2 In a browser, on a page with the service's CSS: four panels of plots in two rows of two; a named table of 40 rows can be focused and scrolled with the arrow keys; short content takes its own height; the outline of a focused field at the edge is whole, plain and divided
 - [x] 4.3 Run `mix precommit` in both repositories and fix what it reports
-- [ ] 4.4 Once the service change is on its `main`: update `mix.lock` of secant-systems to it, so that its CI compiles and loads (`check_systems`) against a service with the module
+- [x] 4.4 Once the service change is on its `main`: update `mix.lock` of secant-systems to it, so that its CI compiles and loads (`check_systems`) against a service with the module
