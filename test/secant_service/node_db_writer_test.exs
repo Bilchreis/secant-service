@@ -16,6 +16,8 @@ defmodule SecantService.NodeDBWriterTest do
     node_id = unique_node_id()
     state = connect_node(node_id, raw_description("eq-#{elem(node_id, 1)}", @desc))
     assert_receive {:node_services_ready, ^node_id, _}, 5_000
+    # a flush during it would do nothing
+    initial_written(state.uuid)
 
     parameters = SecNodes.parameters_of_node!(state.uuid)
     temp = Enum.find(parameters, &(&1.module.name == "temp" and &1.name == "value"))
@@ -40,11 +42,6 @@ defmodule SecantService.NodeDBWriterTest do
     |> Enum.sort()
   end
 
-  # the writer takes no other write meanwhile
-  defp initial_written(uuid) do
-    eventually(fn -> match?(%{queued: 0, in_flight: nil}, :sys.get_state(writer(uuid))) end)
-  end
-
   test "stores fresh timestamps and different values, skips exact repeats",
        %{node_id: node_id, uuid: uuid, temp: temp} do
     # the initial value (1.0 at t=1_700_000_000) was written at start
@@ -66,7 +63,6 @@ defmodule SecantService.NodeDBWriterTest do
   test "a value with an impossible timestamp is stored as of now, and stops nothing",
        %{node_id: node_id, uuid: uuid, temp: temp} do
     before = writer(uuid)
-    initial_written(uuid)
     send_value_update(node_id, "temp", "value", [5.0, %{t: 1.0e308}])
     send_value_update(node_id, "temp", "value", [6.0, %{t: 1_700_000_100.0}])
 
