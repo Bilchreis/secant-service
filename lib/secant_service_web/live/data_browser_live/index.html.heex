@@ -216,7 +216,7 @@
                 JSON
               </button>
               <button
-                :if={sec_node.state == :archived}
+                :if={sec_node.state in [:processed, :archived]}
                 type="button"
                 id={"trash-btn-#{sec_node.uuid}"}
                 class="btn btn-ghost btn-xs btn-square text-muted hover:text-st-error"
