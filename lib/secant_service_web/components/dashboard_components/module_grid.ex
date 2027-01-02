@@ -85,7 +85,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     %{
       node: node,
       uuid: node.uuid,
-      node_id_str: node_id_str(node),
+      address: address(node),
       groups: groups,
       headed: if(layout, do: layout.headed, else: length(groups) > 1),
       card_meta: if(layout, do: layout.card_meta, else: %{}),
@@ -147,7 +147,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           meta: meta,
           node_host: ctx.node.host,
           node_port: ctx.node.port,
-          node_id_str: ctx.node_id_str,
+          address: ctx.address,
           headed: ctx.headed,
           selected: sel?,
           node_state: ctx.node_state,
@@ -172,7 +172,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       meta: c_meta,
       node_host: ctx.node.host,
       node_port: ctx.node.port,
-      node_id_str: ctx.node_id_str,
+      address: ctx.address,
       headed: ctx.headed,
       selected: c_name == ctx.selected,
       node_state: ctx.node_state,
@@ -202,7 +202,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       meta: cm,
       node_host: ctx.node.host,
       node_port: ctx.node.port,
-      node_id_str: ctx.node_id_str,
+      address: ctx.address,
       selected: ch_name == ctx.selected,
       node_state: ctx.node_state,
       status: ctx.node_state == :initialized && Map.get(ctx.status_map, ch_name),
@@ -422,7 +422,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         <.proxy_badge id={"acq-" <> @ctrl.module.name <> "-proxy"} module={@ctrl.module} compact />
         <div :if={@ctrl.meta.has_status} class="min-w-0 flex-1 basis-40">
           <ModuleIndicator.status_indicator
-            id={"module_indicator_mod:" <> @ctrl.node_id_str <> ":" <> @ctrl.module.name}
+            id={"module_indicator_mod:" <> @ctrl.address <> ":" <> @ctrl.module.name}
             status_value={@ctrl.status_value}
             node_state={@ctrl.node_state}
             layout={:stacked}
@@ -433,7 +433,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           <.live_component
             :for={command <- @ctrl.meta.commands}
             module={CommandDisplay}
-            id={"module_dash:" <> @ctrl.node_id_str <> ":" <> @ctrl.module.name <> ":" <> command.name}
+            id={"module_dash:" <> @ctrl.address <> ":" <> @ctrl.module.name <> ":" <> command.name}
             class=""
             host={@ctrl.node_host}
             port={@ctrl.node_port}
@@ -441,7 +441,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
             module_name={@ctrl.module.name}
             command={command}
             variant={:button}
-            id_str={"module_dash:" <> @ctrl.node_id_str <> ":" <> @ctrl.module.name <> ":" <> command.name}
+            id_str={"module_dash:" <> @ctrl.address <> ":" <> @ctrl.module.name <> ":" <> command.name}
           />
           <button
             type="button"
@@ -516,7 +516,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         <.proxy_badge id={"acq-channel-" <> @ch.module.name <> "-proxy"} module={@ch.module} compact />
         <ModuleIndicator.status_indicator
           :if={@ch.meta.has_status}
-          id={"module_indicator_mod:" <> @ch.node_id_str <> ":" <> @ch.module.name}
+          id={"module_indicator_mod:" <> @ch.address <> ":" <> @ch.module.name}
           status_value={@ch.status_value}
           node_state={@ch.node_state}
           layout={:inline}
@@ -526,7 +526,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
 
       <ParameterValueDisplay.hero_display
         :if={@ch.meta.value_param}
-        id_str={"module_dash:" <> @ch.node_id_str <> ":" <> @ch.module.name <> ":value"}
+        id_str={"module_dash:" <> @ch.address <> ":" <> @ch.module.name <> ":value"}
         parameter={@ch.meta.value_param}
         value_map={@ch.value_report}
         pollinterval_ms={@ch.pollinterval_ms}
@@ -535,7 +535,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       <.live_component
         :if={@ch.meta.has_goal}
         module={AcquisitionGoal}
-        id={AcquisitionGoal.id(@ch.node_id_str, @ch.module.name)}
+        id={AcquisitionGoal.id(@ch.address, @ch.module.name)}
         host={@ch.node_host}
         port={@ch.node_port}
         channel={@ch.module}
@@ -564,7 +564,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
     >
       <ModuleIndicator.status_indicator
         :if={@item.meta.has_status}
-        id={"module_indicator_mod:" <> @item.node_id_str <> ":" <> @item.module.name}
+        id={"module_indicator_mod:" <> @item.address <> ":" <> @item.module.name}
         status_value={@item.status_value}
         node_state={@item.node_state}
         layout={:stacked}
@@ -573,7 +573,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
 
       <ParameterValueDisplay.hero_display
         :if={@item.meta.value_param}
-        id_str={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":value"}
+        id_str={"module_dash:" <> @item.address <> ":" <> @item.module.name <> ":value"}
         parameter={@item.meta.value_param}
         value_map={@item.value_report}
         pollinterval_ms={@item.pollinterval_ms}
@@ -582,7 +582,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       <.live_component
         :if={@item.meta.target_param}
         module={ParameterValueDisplay}
-        id={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":target"}
+        id={"module_dash:" <> @item.address <> ":" <> @item.module.name <> ":target"}
         class={if(Visibility.advanced?(@item.meta.target_param), do: "sc-adv", else: "")}
         host={@item.node_host}
         port={@item.node_port}
@@ -590,7 +590,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         module_name={@item.module.name}
         parameter={@item.meta.target_param}
         variant={:target}
-        id_str={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":target"}
+        id_str={"module_dash:" <> @item.address <> ":" <> @item.module.name <> ":target"}
       />
 
       <.live_component
@@ -605,7 +605,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         <.live_component
           :for={command <- @item.meta.card_commands}
           module={CommandDisplay}
-          id={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":" <> command.name}
+          id={"module_dash:" <> @item.address <> ":" <> @item.module.name <> ":" <> command.name}
           class=""
           host={@item.node_host}
           port={@item.node_port}
@@ -613,7 +613,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
           module_name={@item.module.name}
           command={command}
           variant={:button}
-          id_str={"module_dash:" <> @item.node_id_str <> ":" <> @item.module.name <> ":" <> command.name}
+          id_str={"module_dash:" <> @item.address <> ":" <> @item.module.name <> ":" <> command.name}
         />
       </:actions>
     </.card_shell>
@@ -637,7 +637,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
       |> assign(:body, Systems.card(assigns.match).body)
       |> assign(:binding, binding)
       |> assign(:reference, Binding.reference(binding))
-      |> assign(:node_id_str, node_id_str(assigns.node))
+      |> assign(:address, address(assigns.node))
 
     ~H"""
     <.card_shell
@@ -664,7 +664,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleGrid do
         body={@body}
         module={@module}
         node={@node}
-        node_id_str={@node_id_str}
+        address={@address}
         binding={@binding}
         node_state={@node_state}
         status={@status}

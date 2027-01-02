@@ -150,7 +150,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
         >
           <%= if row.mode == :live do %>
             <ModuleIndicator.rail_indicator
-              id={"module_indicator:" <> row.node_id_str <> ":" <> row.module_name}
+              id={"module_indicator:" <> row.address <> ":" <> row.module_name}
               status_value={row.status_value}
               node_state={row.node_state}
               module_name={row.module_name}
@@ -198,7 +198,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
   defp rail_context(assigns, node, acquisition) do
     %{
       acquisition: acquisition,
-      node_id_str: node_id_str(node),
+      address: address(node),
       uuid: node.uuid,
       status_map: assigns.status_map,
       card_statuses: assigns.card_statuses,
@@ -234,7 +234,7 @@ defmodule SecantServiceWeb.DashboardComponents.ModuleRail do
       selected: name == ctx.selected,
       mode: ctx.mode,
       node_state: ctx.node_state,
-      node_id_str: ctx.node_id_str,
+      address: ctx.address,
       status_value: if(ctx.mode == :live, do: Map.get(ctx.card_statuses, name))
     }
 

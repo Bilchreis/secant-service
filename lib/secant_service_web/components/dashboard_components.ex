@@ -112,7 +112,7 @@ defmodule SecantServiceWeb.DashboardComponents do
   def status_word(code),
     do: code |> to_string() |> String.replace("_", " ") |> String.capitalize()
 
-  def node_id_str(node), do: "#{node.host}:#{node.port}"
+  def address(node), do: "#{node.host}:#{node.port}"
 
   attr :id, :string, required: true
   attr :count, :integer, required: true

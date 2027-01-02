@@ -15,7 +15,7 @@ defmodule SecantServiceWeb.Components.AcquisitionGoal do
 
   @params ["value", "goal", "goal_enable"]
 
-  def id(node_id_str, module_name), do: "acq_goal:" <> node_id_str <> ":" <> module_name
+  def id(address, module_name), do: "acq_goal:" <> address <> ":" <> module_name
 
   @impl true
   def update(%{param: param, value_update: %{data_report: [value, _qualifiers]}}, socket)

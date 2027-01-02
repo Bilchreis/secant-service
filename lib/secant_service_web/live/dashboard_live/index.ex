@@ -761,7 +761,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       node_layout: layout
     } = socket.assigns
 
-    node_id_str = "#{node.host}:#{node.port}"
+    address = "#{node.host}:#{node.port}"
 
     acc0 = %{
       status_map: socket.assigns.status_map,
@@ -777,7 +777,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
       Enum.reduce(batch, acc0, fn {{module, accessible}, data_report}, acc ->
         if Map.has_key?(values, module) do
           update_components(
-            node_id_str,
+            address,
             module,
             accessible,
             data_report,
@@ -1231,7 +1231,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   # The page draws the rail and most cards from its own assigns. Only the LiveComponents get the
   # reading here: custom system cards, writable targets, goals and the open inspector.
   defp update_components(
-         node_id_str,
+         address,
          module,
          accessible,
          data_report,
@@ -1241,35 +1241,35 @@ defmodule SecantServiceWeb.DashboardLive.Index do
          layout
        ) do
     custom? = MapSet.member?(layout.custom_card_modules, module)
-    update_cards(node_id_str, module, accessible, data_report, custom?, layout)
+    update_cards(address, module, accessible, data_report, custom?, layout)
 
     if card_route(shown, module, accessible) do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":" <> accessible,
+        id: "module_dash:" <> address <> ":" <> module <> ":" <> accessible,
         value_update: data_report
       )
     end
 
     if module == selected do
-      update_inspector(node_id_str, module, accessible, data_report)
+      update_inspector(address, module, accessible, data_report)
     end
 
     if accessible == "pollinterval" do
-      update_pollinterval(node_id_str, module, data_report, selected, shown, node, custom?)
+      update_pollinterval(address, module, data_report, selected, shown, node, custom?)
     end
   end
 
-  defp update_pollinterval(node_id_str, module, data_report, selected, shown, node, custom?) do
+  defp update_pollinterval(address, module, data_report, selected, shown, node, custom?) do
     if custom? do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":value",
+        id: "module_dash:" <> address <> ":" <> module <> ":value",
         pollinterval_update: data_report
       )
     end
 
     for {^module, param} <- shown, param not in ["value", "target", "status"] do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":" <> param,
+        id: "module_dash:" <> address <> ":" <> module <> ":" <> param,
         pollinterval_update: data_report
       )
     end
@@ -1279,7 +1279,7 @@ defmodule SecantServiceWeb.DashboardLive.Index do
         %{parameters: params} ->
           for param <- params, param.name != "status" do
             send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-              id: "parameter_value:" <> node_id_str <> ":" <> module <> ":" <> param.name,
+              id: "parameter_value:" <> address <> ":" <> module <> ":" <> param.name,
               pollinterval_update: data_report
             )
           end
@@ -1298,52 +1298,52 @@ defmodule SecantServiceWeb.DashboardLive.Index do
   def card_route(_shown, _module, param) when param in ["value", "target"], do: false
   def card_route(shown, module, param), do: MapSet.member?(shown, {module, param})
 
-  defp update_cards(node_id_str, module, "status", data_report, true, _layout) do
+  defp update_cards(address, module, "status", data_report, true, _layout) do
     send_update(SecantServiceWeb.Components.ModuleIndicator,
-      id: "module_indicator_mod:" <> node_id_str <> ":" <> module,
+      id: "module_indicator_mod:" <> address <> ":" <> module,
       value_update: data_report
     )
   end
 
-  defp update_cards(node_id_str, module, "value", data_report, custom?, layout) do
+  defp update_cards(address, module, "value", data_report, custom?, layout) do
     if MapSet.member?(layout.acq_goal_modules, module),
-      do: update_acquisition_goal(node_id_str, module, "value", data_report)
+      do: update_acquisition_goal(address, module, "value", data_report)
 
     if custom? do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":value",
+        id: "module_dash:" <> address <> ":" <> module <> ":value",
         value_update: data_report
       )
     end
   end
 
-  defp update_cards(node_id_str, module, "target", data_report, custom?, layout) do
+  defp update_cards(address, module, "target", data_report, custom?, layout) do
     if custom? or MapSet.member?(layout.target_card_modules, module) do
       send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-        id: "module_dash:" <> node_id_str <> ":" <> module <> ":target",
+        id: "module_dash:" <> address <> ":" <> module <> ":target",
         value_update: data_report
       )
     end
   end
 
-  defp update_cards(node_id_str, module, accessible, data_report, _custom?, layout)
+  defp update_cards(address, module, accessible, data_report, _custom?, layout)
        when accessible in ["goal", "goal_enable"] do
     if MapSet.member?(layout.acq_goal_modules, module),
-      do: update_acquisition_goal(node_id_str, module, accessible, data_report)
+      do: update_acquisition_goal(address, module, accessible, data_report)
   end
 
-  defp update_cards(_node_id_str, _module, _accessible, _data_report, _custom?, _layout), do: :ok
+  defp update_cards(_address, _module, _accessible, _data_report, _custom?, _layout), do: :ok
 
-  defp update_inspector(node_id_str, module, accessible, data_report) do
+  defp update_inspector(address, module, accessible, data_report) do
     if accessible == "status" do
       send_update(SecantServiceWeb.Components.ModuleIndicator,
-        id: "module_indicator_insp:" <> node_id_str <> ":" <> module,
+        id: "module_indicator_insp:" <> address <> ":" <> module,
         value_update: data_report
       )
     end
 
     send_update(SecantServiceWeb.Components.ParameterValueDisplay,
-      id: "parameter_value:" <> node_id_str <> ":" <> module <> ":" <> accessible,
+      id: "parameter_value:" <> address <> ":" <> module <> ":" <> accessible,
       value_update: data_report
     )
   end
@@ -1365,9 +1365,9 @@ defmodule SecantServiceWeb.DashboardLive.Index do
 
   defp push_activity_status(_node, _selected, _plot_param, _batch), do: nil
 
-  defp update_acquisition_goal(node_id_str, module, param, data_report) do
+  defp update_acquisition_goal(address, module, param, data_report) do
     send_update(AcquisitionGoal,
-      id: AcquisitionGoal.id(node_id_str, module),
+      id: AcquisitionGoal.id(address, module),
       param: param,
       value_update: data_report
     )
