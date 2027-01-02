@@ -145,3 +145,37 @@ When the service loses its connection to the database, it SHALL keep recording i
 #### Scenario: Database restarts
 - **WHEN** the database is away for up to a minute while nodes are recorded
 - **THEN** the recording goes on without a gap
+
+### Requirement: A new session holds only values of its own description
+When a node reconnects with a changed description, its new session SHALL contain only values the node sent after the reconnect. A value the node sends again with its earlier timestamp SHALL be stored with that timestamp.
+
+#### Scenario: Node sends new values
+- **WHEN** a node reconnects with a changed description and sends its current values, at once or after some seconds
+- **THEN** the new session has these values and none from before the reconnect
+
+#### Scenario: Parameter with an error
+- **WHEN** a parameter had a value before, and after the reconnect with a changed description the node only reports an error for it
+- **THEN** the new session has no reading of this parameter
+
+#### Scenario: Node repeats an unchanged value
+- **WHEN** the node sends a value again after the reconnect, with the timestamp it had before
+- **THEN** the new session has this value with that timestamp
+
+#### Scenario: Description unchanged
+- **WHEN** a node reconnects with the same description
+- **THEN** its session continues, and a reading it repeats exactly (the same timestamp, value and qualifiers) is not stored twice
+
+### Requirement: A node in a handshake holds up no page
+Pages SHALL show the last known state of every node without waiting for the node, also while it is slow to answer its identification or the request for its description.
+
+#### Scenario: Dashboard during a handshake
+- **WHEN** the dashboard is opened while a known node that had been recorded before takes 10 s to answer the request for its description
+- **THEN** the page shows at once all nodes, and that node with its name and as connecting
+
+#### Scenario: First handshake
+- **WHEN** a node is connected for the first time, and the dashboard is opened before it has answered
+- **THEN** the node is shown with its address and as connecting, not as disconnected
+
+#### Scenario: Connection process crashed
+- **WHEN** the process that holds the connection to a node has crashed, and the new one is in a handshake with the node
+- **THEN** no page shows the node as connected, whether it was open before or is opened then
