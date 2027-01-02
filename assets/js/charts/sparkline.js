@@ -1,5 +1,4 @@
 import {
-  CHART_PALETTE,
   createTickDriver,
   createVisibilityObserver,
   escHtml,
@@ -7,6 +6,7 @@ import {
   isDarkTheme,
 } from "./common";
 import { followCursor, windowOf } from "./follow.mjs";
+import { CHART_PALETTE } from "./palette.mjs";
 import {
   linePath,
   nearestPoint,

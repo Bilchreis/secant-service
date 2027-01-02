@@ -65,20 +65,6 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     end)
   end
 
-  # The chart palette of the other plots (CHART_PALETTE in app.js), given to
-  # scalar series explicitly so that heatmap series (which use visualMap)
-  # don't take palette slots.
-  @palette [
-    "#009ee0",
-    "#8b5cf6",
-    "#f59e0b",
-    "#10b981",
-    "#f43f5e",
-    "#a3a3a8",
-    "#ec4899",
-    "#84cc16"
-  ]
-
   @doc """
   Re-fit a struct plot's sub-grids, titles and colour scales to the real chart
   height in pixels, so title bands, gaps and the time axis keep their size on
@@ -451,13 +437,13 @@ defmodule SecantService.PlotDB.DTypes.Struct do
     {indexed, legend_names, sci}
   end
 
+  # the chart palette's slots (see `_themed` in echarts_chart.js), given here so
+  # that the heatmap series, coloured by their visualMap, take none
   defp colorize_field_series(indexed, _dtype_mod, false, legend_names, sci) do
     colored =
       indexed
       |> Enum.with_index(sci)
-      |> Enum.map(fn {s, ci} ->
-        Map.put(s, :itemStyle, %{color: Enum.at(@palette, rem(ci, length(@palette)))})
-      end)
+      |> Enum.map(fn {s, ci} -> Map.put(s, :_paletteSlot, ci) end)
 
     {colored, legend_names ++ Enum.map(indexed, & &1.name), sci + length(indexed)}
   end

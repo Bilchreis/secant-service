@@ -5,10 +5,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   how a batch of live reports extends it.
 
   A point is `{t_us, x, y, series_key}`. A series is keyed by the raw value
-  of the `series` quantity (nil without one), takes the next ordinal when
-  it first appears, and is drawn in colour `ordinal mod 12`. Only the latest
-  12 series are drawn in their colours with a legend entry; older ones are
-  muted.
+  of the `series` quantity (nil without one) and takes the next ordinal when
+  it first appears, by which the chart picks its colour.
 
   ## Live reports
 
@@ -29,7 +27,6 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   alias SecantService.PlotDB.XY.Quantity
   alias SecantServiceWeb.ValueFormat
 
-  @colours 12
   # series values kept for points that come late
   @max_series_changes 100
   # unmatched readings kept for a partner in a later batch, and x readings
@@ -46,7 +43,6 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
             series_history: [],
             ordinals: %{},
             count: 0,
-            muted: 0,
             pending_x: %{},
             pending_y: %{},
             # the latest x readings, oldest first, for as-of pairing
@@ -64,7 +60,7 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   y:}`, the stored readings after `until`, which exact pairing keeps for a
   partner), and of a recorded plot `origin` (Unix ms): each point then carries
   its time as well, in ms since that. `previous`: the state of the points this load replaces in the
-  same plot, whose series keep their keys and colours.
+  same plot, whose series keep their keys.
   """
   def loaded(config, rows, %{until: until} = info, previous \\ nil) do
     from = info[:from] || 0
@@ -96,15 +92,13 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
 
     {state, groups} = group(state, rows, info[:origin])
 
-    {%{state | muted: max(state.count - @colours, 0), sent: length(rows)},
-     entries(config, state, groups)}
+    {%{state | sent: length(rows)}, entries(config, state, groups)}
   end
 
   @doc """
   Extends the plot with one batch of live reports, `%{x: reports, y: …,
   series: …, segment: …}`. Returns `{state, events}`, events in order:
-  `:reset` (the segment changed; the chart empties) and `{:add, series,
-  muted_keys}` (the `k` of the series muted since).
+  `:reset` (the segment changed; the chart empties) and `{:add, series}`.
   """
   def apply_batch(%__MODULE__{} = state, reports, config) do
     {state, events} = segments(state, Map.get(reports, :segment, []), config)
@@ -126,19 +120,11 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
         {state, events}
 
       points ->
-        before = state.muted
         {state, groups} = group(state, points)
-        muted = max(state.count - @colours, 0)
-        state = %{state | muted: muted, sent: state.sent + length(points)}
-
-        newly_muted = Enum.to_list(before..(muted - 1)//1)
-
-        {state, events ++ [{:add, entries(config, state, groups), newly_muted}]}
+        state = %{state | sent: state.sent + length(points)}
+        {state, events ++ [{:add, entries(config, state, groups)}]}
     end
   end
-
-  @doc "The number of colours, and so of series drawn in their own colour."
-  def colours, do: @colours
 
   @doc "The number of series values kept with their times."
   def max_series_changes, do: @max_series_changes
@@ -213,7 +199,6 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
             | segment: {t, v},
               ordinals: %{},
               count: 0,
-              muted: 0,
               pending_x: %{},
               pending_y: %{},
               sent: 0
@@ -417,18 +402,8 @@ defmodule SecantServiceWeb.Components.XYPlot.Points do
   end
 
   defp entries(config, state, groups) do
-    muted = max(state.count - @colours, 0)
-
     Enum.map(groups, fn {key, points} ->
-      ordinal = Map.fetch!(state.ordinals, key)
-
-      %{
-        k: ordinal,
-        name: series_name(config, key),
-        c: rem(ordinal, @colours),
-        muted: ordinal < muted,
-        points: points
-      }
+      %{k: Map.fetch!(state.ordinals, key), name: series_name(config, key), points: points}
     end)
   end
 end

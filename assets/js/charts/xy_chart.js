@@ -1,17 +1,9 @@
 import * as echarts from "echarts";
-import { CHART_PALETTE, ThemeWatch, formatAxisNumber, isDarkTheme } from "./common";
+import { ThemeWatch, formatAxisNumber, isDarkTheme } from "./common";
 import { cutAt, followCursor } from "./follow.mjs";
+import { xyColors } from "./palette.mjs";
 
 // ECharts hook for sv_xy_plot (one quantity vs another, throttled to rAF).
-const XY_PALETTE = [
-  ...CHART_PALETTE.filter((c) => c !== "#a3a3a8"),
-  "#06b6d4",
-  "#f97316",
-  "#6366f1",
-  "#14b8a6",
-  "#b45309",
-];
-
 const cssVar = (name, fallback) =>
   getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 
@@ -21,8 +13,8 @@ export const XYChart = {
   mounted() {
     this.box = this.el.querySelector("[data-role=chart]");
     this.empty = this.el.querySelector("[data-role=empty]");
-    // key -> {name, c, muted, data: [[x, y], …]}, in order of first
-    // appearance; the key `k` tells series apart whose names read the same
+    // key -> {name, data: [[x, y], …]}; the keys count up in order of first
+    // appearance and tell series apart whose names read the same
     this.series = new Map();
     this.chart = null;
     this._frame = null;
@@ -50,15 +42,11 @@ export const XYChart = {
       if (!this.recorded) return;
       this.recorded.exact = {
         at,
-        series: new Map(series.map(({ k, name, c, points }) => [k, { name, c, data: points }])),
+        series: new Map(series.map(({ k, name, points }) => [k, { name, data: points }])),
       };
       if (this.recorded.shown === at) this._showUntil(at);
     });
-    this.handleEvent(`xy-add-${id}`, ({ series, mute }) => {
-      (mute || []).forEach((k) => {
-        const s = this.series.get(k);
-        if (s) s.muted = true;
-      });
+    this.handleEvent(`xy-add-${id}`, ({ series }) => {
       this._add(series || []);
       this._schedule();
     });
@@ -113,19 +101,14 @@ export const XYChart = {
   },
 
   _showUntil(at) {
-    const { exact, colours } = this.recorded;
+    const { exact } = this.recorded;
     this.recorded.shown = at;
     const shown = cutAt(this.recorded, at);
     const from = exact?.at === at ? `${at} ` : "";
     const key = from + shown.map(([k, , first, end]) => `${k}:${first}-${end}`).join();
     if (key === this.recorded.key) return;
     this.recorded.key = key;
-    // only the latest of those shown by then have their own colours
-    const ranked = shown.map(([k]) => k).sort((a, b) => a - b);
-    const muted = new Set(ranked.slice(0, Math.max(ranked.length - colours, 0)));
-    this.series = new Map(
-      shown.map(([k, s, first, end]) => [k, { ...s, muted: muted.has(k), data: s.data.slice(first, end) }]),
-    );
+    this.series = new Map(shown.map(([k, s, first, end]) => [k, { ...s, data: s.data.slice(first, end) }]));
     this._schedule();
   },
 
@@ -139,13 +122,12 @@ export const XYChart = {
   },
 
   _add(series) {
-    series.forEach(({ k, name, c, muted, points }) => {
+    series.forEach(({ k, name, points }) => {
       const s = this.series.get(k);
       if (s) {
-        s.muted = muted;
         for (const p of points) s.data.push(p);
       } else {
-        this.series.set(k, { name, c, muted, data: points.slice() });
+        this.series.set(k, { name, data: points.slice() });
       }
     });
   },
@@ -205,8 +187,9 @@ export const XYChart = {
     const muted = cssVar("--sc-muted", "#888");
     const line = cssVar("--sc-line", "#ddd");
     const dark = isDarkTheme();
-    const named = [...this.series.entries()];
-    const legendNames = named.filter(([, s]) => !s.muted).map(([, s]) => s.name);
+    const colors = xyColors(this.series.keys());
+    const named = [...this.series].map(([k, s]) => ({ k, ...s, color: colors.get(k) }));
+    const legendNames = named.filter((s) => s.color).map((s) => s.name);
     const showLegend = named.length > 1;
     const { x, y } = this._axes();
 
@@ -262,18 +245,18 @@ export const XYChart = {
         lineStyle: { color: muted, type: "dashed" },
         crossStyle: { color: muted },
       },
-      series: named.map(([k, s]) => {
-        const color = s.muted ? muted : XY_PALETTE[s.c % XY_PALETTE.length];
+      series: named.map((s) => {
+        const color = s.color || muted;
         return {
-          id: `s${k}`,
+          id: `s${s.k}`,
           name: s.name,
           type: "line",
           data: s.data,
           showSymbol: false,
           symbolSize: 4,
           sampling: false,
-          z: s.muted ? 1 : 2,
-          lineStyle: { width: s.muted ? 1 : 1.5, color, opacity: s.muted ? 0.35 : 1 },
+          z: s.color ? 2 : 1,
+          lineStyle: { width: s.color ? 1.5 : 1, color, opacity: s.color ? 1 : 0.35 },
           itemStyle: { color },
           emphasis: { focus: "series" },
         };

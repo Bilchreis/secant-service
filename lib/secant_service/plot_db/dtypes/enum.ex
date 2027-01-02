@@ -3,32 +3,8 @@ defmodule SecantService.PlotDB.DTypes.Enum do
 
   @behaviour SecantService.PlotDB.DTypePlot
 
+  alias SecantService.EnumColour
   alias SecantService.PlotDB.Builders
-
-  # Mirrors the color_lut in ParameterValueDisplay, same order, Tailwind-500 hex equivalents.
-  # Index via rem(integer_value, length(@enum_colors)) — identical to the display component.
-  @enum_colors [
-    "#64748b",
-    "#3b82f6",
-    "#14b8a6",
-    "#a855f7",
-    "#ec4899",
-    "#06b6d4",
-    "#84cc16",
-    "#6366f1",
-    "#d946ef",
-    "#0ea5e9",
-    "#8b5cf6",
-    "#10b981",
-    "#71717a",
-    "#78716c",
-    "#22c55e",
-    "#eab308",
-    "#f97316",
-    "#f59e0b",
-    "#ef4444",
-    "#f43f5e"
-  ]
 
   @impl true
   def supported_type?(%{"type" => "enum"}), do: true
@@ -36,10 +12,8 @@ defmodule SecantService.PlotDB.DTypes.Enum do
 
   @doc "int (as a string) → `%{name:, color:}` of an enum's members."
   def enum_int_to_info(members) do
-    Map.new(members, fn {k, v} -> {to_string(v), %{name: k, color: color(v)}} end)
+    Map.new(members, fn {k, v} -> {to_string(v), %{name: k, color: EnumColour.hex(v)}} end)
   end
-
-  defp color(v), do: Enum.at(@enum_colors, rem(v, length(@enum_colors)))
 
   def enum_series(name, ts_list, val_list, members, y_val \\ 0) do
     info = enum_int_to_info(members)
@@ -76,7 +50,7 @@ defmodule SecantService.PlotDB.DTypes.Enum do
     # One ghost line series per enum member — empty data, exists only for the legend.
     legend_series =
       Enum.map(sorted_members, fn {name, val} ->
-        color = color(val)
+        color = EnumColour.hex(val)
 
         %{
           name: "#{name} (#{val})",
