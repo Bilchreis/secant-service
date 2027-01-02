@@ -324,6 +324,10 @@ defmodule SecantServiceWeb.SystemNavCacheTest do
     _ = :sys.get_state(pid)
     refute_received {:system_nav_updated, ^a, _, _}
 
+    # All a client process that was started again says before its handshake ends
+    send(pid, {:new_node, topic_a, %{state: :connected, uuid: "uuid-a"}})
+    assert_receive {:system_nav_updated, ^a, _, {"uuid-a", [%{online?: false}]}}, 1_000
+
     # node_services_stopped deletes from ETS and broadcasts removal
     send(pid, {:node_services_stopped, a})
     assert_receive {:system_nav_removed, ^a}, 1_000

@@ -49,7 +49,7 @@ defmodule SecantServiceWeb.SECoPComponents do
     case {state, active} do
       {:initialized, true} -> "connected, live updates on"
       {:initialized, _} -> "connected, live updates paused"
-      {:connected, _} -> "connected, waiting for description"
+      {:connected, _} -> "connecting, waiting for description"
       {:disconnected, _} -> "disconnected"
       _ -> to_string(state)
     end

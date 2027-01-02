@@ -189,18 +189,24 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       assert on_screen?(view, state)
     end
 
-    test "is shown with its data while it is asked, and its state once it answers",
-         %{conn: conn} do
+    test "is shown with its data and state at once while it is asked again", %{conn: conn} do
       state = start("lab")
       # published before the page is opened, and not again
       fail_handshake(state, %{class: "InternalError", text: "still starting"})
-      SecantService.FakeNodeStatem.set_delay(state.node_id, 400)
+      SecantService.FakeNodeStatem.hold(state.node_id, :get_state)
       view = open(conn)
       assert on_screen?(view, state)
-      refute has_element?(view, "#handshake-error")
+      assert has_element?(view, "#handshake-error", "still starting")
+    end
 
-      SecantService.FakeNodeStatem.set_delay(state.node_id, 0)
-      eventually(fn -> has_element?(view, "#handshake-error", "still starting") end)
+    test "is connecting, with its data, while it has not answered yet", %{conn: conn} do
+      state = start("lab")
+      disconnect_node(state)
+      SecantService.FakeNodeStatem.handshake(state.node_id)
+      view = open(conn)
+      assert on_screen?(view, state)
+      assert has_element?(view, "#stale-banner", "Reconnecting to the node.")
+      refute has_element?(view, "#close-disconnected-btn")
     end
 
     test "says so in the connection steps while it has no data", %{conn: conn} do
@@ -217,6 +223,18 @@ defmodule SecantServiceWeb.DashboardGroupsLiveTest do
       update_node(Map.merge(node, %{state: :initialized, handshake_error: nil}))
       refute has_element?(view, failed)
     end
+  end
+
+  test "a node that the client has given up is gone", %{conn: conn} do
+    other = start("lab")
+    # connected by hand, and lost before it said what it is
+    node = update_node(%{never_connected() | state: :connected})
+    view = open(conn, other)
+    assert has_element?(view, button(node))
+
+    remove_node(node.node_id)
+    broadcast("new_node", {:new_node, node.pubsub_topic, :connection_failed})
+    refute has_element?(view, button(node))
   end
 
   describe "asking before nodes are closed" do

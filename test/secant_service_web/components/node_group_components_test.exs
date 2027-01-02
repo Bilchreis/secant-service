@@ -58,9 +58,9 @@ defmodule SecantServiceWeb.NodeGroupComponentsTest do
         online("h:2", active: false),
         member("h:3", state: :disconnected, disconnected_at: @at),
         member("h:4", state: :disconnected),
-        # its connection is open: an earlier disconnect says nothing
+        # their connection is open: an earlier disconnect says nothing
         member("h:5", state: :could_not_initialize, disconnected_at: @at),
-        member("h:6", state: :connected),
+        member("h:6", state: :connected, disconnected_at: @at),
         member("h:7", [])
       ])
 

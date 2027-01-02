@@ -107,21 +107,22 @@ defmodule SecantServiceWeb.PulseLiveTest do
     eventually(fn -> has_element?(view, "#pulse[data-level=joining]", "1 of 1") end)
   end
 
-  test "is not steady while a node does not answer", %{conn: conn} do
+  test "is not steady while a node is in a handshake", %{conn: conn} do
     [answers, stalls] = for _ <- 1..2, do: unique_node_id()
 
-    for {node_id, n} <- [{answers, 1}, {stalls, 2}],
-        do: connect_node(node_id, raw_description("eq-#{n}", %{"temp" => ["value"]}))
+    [_, state] =
+      for {node_id, n} <- [{answers, 1}, {stalls, 2}],
+          do: connect_node(node_id, raw_description("eq-#{n}", %{"temp" => ["value"]}))
 
     {:ok, view, _html} = live_isolated(conn, PulseLive)
     eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "2 recording") end, 5_000)
 
-    SecantService.FakeNodeStatem.set_delay(stalls, 400)
+    SecantService.FakeNodeStatem.handshake(stalls)
     send(view.pid, :state_change)
     eventually(fn -> has_element?(view, "#pulse[data-level=joining]", "1 of 2") end)
 
-    # asks again by itself
-    SecantService.FakeNodeStatem.set_delay(stalls, 0)
+    SecantService.FakeNodeStatem.put_state(stalls, state)
+    send(view.pid, :state_change)
     eventually(fn -> has_element?(view, "#pulse[data-level=steady]", "2 recording") end, 5_000)
   end
 end

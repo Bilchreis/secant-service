@@ -180,20 +180,33 @@ defmodule SecantServiceWeb.DistributedSystemsTest do
     end)
   end
 
-  test "a client that was busy when asked for its state is asked again", ctx do
+  test "a node in a handshake is not connected until it has answered", ctx do
     start(ctx.a, @current)
     start(ctx.b, @voltage)
     contributed_by([ctx.a, ctx.b])
 
-    # longer than it waits
-    SecantService.FakeNodeStatem.set_delay(ctx.b, 400)
+    SecantService.FakeNodeStatem.handshake(ctx.b)
     restart()
     listed = contributed_by([ctx.a, ctx.b])
     assert Enum.map(listed.contributors, & &1.connected?) |> Enum.sort() == [false, true]
 
-    # no change of state is sent
-    SecantService.FakeNodeStatem.set_delay(ctx.b, 0)
+    raw = description(ctx.b, @voltage, @modules)
+    state = node_state(ctx.b, raw, NodeSupervisor.running_uuid(ctx.b))
+    broadcast("state_change", {:state_change, topic(ctx.b), state})
     eventually(fn -> Enum.all?(magnet().contributors, & &1.connected?) end, 5_000)
+  end
+
+  test "a node whose client process was started again is not connected", ctx do
+    start(ctx.a, @current)
+    start(ctx.b, @voltage)
+    contributed_by([ctx.a, ctx.b])
+    eventually(fn -> Enum.all?(magnet().contributors, & &1.connected?) end)
+
+    # all it says before its handshake has ended
+    raw = description(ctx.b, @voltage, @modules)
+    state = node_state(ctx.b, raw, NodeSupervisor.running_uuid(ctx.b))
+    broadcast("new_node", {:new_node, topic(ctx.b), %{state | state: :connected}})
+    eventually(fn -> not Enum.all?(magnet().contributors, & &1.connected?) end)
   end
 
   test "of two reads of one node only the later counts", ctx do

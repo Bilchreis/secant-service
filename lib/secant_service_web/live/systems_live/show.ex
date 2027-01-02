@@ -82,6 +82,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
   require Logger
 
   alias SecantClient.NodeStatem
+  alias SecantService.ClientNode
   alias SecantService.NodeControl
   alias SecantService.NodeValues
   alias SecantService.Topics
@@ -188,6 +189,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.processed_values(node_id))
       Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.plot_data(node_id))
       Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
+      Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
     end
 
     Phoenix.PubSub.subscribe(SecantService.PubSub, Topics.node_services())
@@ -231,7 +233,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
             |> assign(:status, :no_view)
             |> assign(:lacking, Systems.lacking(node, socket.assigns.local_name))
             |> assign_assembled_path()
-            |> assign_own_nav(node, views, connection(node_id, node.uuid, 500))
+            |> assign_own_nav(node, views, connection(node_id, node.uuid))
 
           match ->
             connection = connection(node_id, node.uuid)
@@ -262,7 +264,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
 
       {:error, _} ->
         status =
-          if NodeControl.client_state(node_id, 500) == :error, do: :unknown_node, else: :starting
+          if ClientNode.last_state(node_id) == :error, do: :unknown_node, else: :starting
 
         assign(socket, :status, status)
     end
@@ -580,7 +582,7 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     if own_parts(socket) == socket.assigns.nav_parts do
       socket
     else
-      connection = connection(socket.assigns.node_id, node.uuid, 500)
+      connection = connection(socket.assigns.node_id, node.uuid)
       assign_own_nav(socket, node, Systems.views(node), connection)
     end
   end
@@ -615,8 +617,8 @@ defmodule SecantServiceWeb.SystemsLive.Show do
     assign(socket, :acq_cycles_uuid, next_uuid)
   end
 
-  defp connection(node_id, uuid, timeout \\ 2_000) do
-    case NodeControl.client_state(node_id, timeout) do
+  defp connection(node_id, uuid) do
+    case ClientNode.last_state(node_id) do
       {:ok, client_state} -> SystemNav.connection(client_state, uuid)
       :error -> SystemNav.connection(nil, uuid)
     end
@@ -1030,8 +1032,12 @@ defmodule SecantServiceWeb.SystemsLive.Show do
       when node_id != own,
       do: {:noreply, drop_nav_node(socket, node_id)}
 
-  def handle_info({:state_change, pubsub_topic, state}, %{assigns: %{node_id: node_id}} = socket)
-      when node_id != nil do
+  # a client process that was started again announces its node as new
+  def handle_info(
+        {event, pubsub_topic, %{} = state},
+        %{assigns: %{node_id: node_id}} = socket
+      )
+      when event in [:state_change, :new_node] and node_id != nil do
     if pubsub_topic == Topics.node_address(node_id) do
       {:noreply, own_state_change(socket, state)}
     else

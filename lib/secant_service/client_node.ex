@@ -25,6 +25,14 @@ defmodule SecantService.ClientNode do
     end
   end
 
+  @doc """
+  The last state the client has published for a node, for pages: `{:ok, state}`
+  at once, also while the node is in a handshake, or `:error` when the client
+  does not have it. What records asks the state machine (`snapshot/1`): its
+  answer comes after everything it has received before.
+  """
+  def last_state(node_id), do: SecantClient.NodeStatem.fetch_state(node_id)
+
   @doc "The part of the client's state for a node that a recording depends on."
   def from_state(node_state), do: Map.take(node_state, [:state, :active, :uuid])
 

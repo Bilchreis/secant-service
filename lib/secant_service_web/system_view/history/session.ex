@@ -154,25 +154,23 @@ defmodule SecantServiceWeb.SystemView.History.Session do
   def lanes(_source, _range, _interval), do: []
 
   @impl true
-  def follow(_source), do: Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
+  def follow(_source) do
+    Phoenix.PubSub.subscribe(:secant_client_pubsub, "state_change")
+    Phoenix.PubSub.subscribe(:secant_client_pubsub, "new_node")
+  end
 
-  # Whether a client of the session's node is connected and initialised now;
-  # one busy in its handshake counts as not connected rather than holding up
-  # the page.
+  # Whether a client of the session's node is connected and initialised now
   @impl true
   def live(%{node_id: nil}), do: nil
 
   def live(%{node_id: node_id} = source) do
-    if match?(
-         {:ok, %{state: :initialized}},
-         SecantService.NodeControl.client_state(node_id, 200)
-       ),
-       do: live_path(source)
+    if match?({:ok, %{state: :initialized}}, SecantService.ClientNode.last_state(node_id)),
+      do: live_path(source)
   end
 
   @impl true
-  def live(%{address: address} = source, {:state_change, address, state}, _live)
-      when is_binary(address),
+  def live(%{address: address} = source, {event, address, %{} = state}, _live)
+      when event in [:state_change, :new_node] and is_binary(address),
       do: if(Map.get(state, :state) == :initialized, do: live_path(source))
 
   def live(_source, _message, live), do: live
